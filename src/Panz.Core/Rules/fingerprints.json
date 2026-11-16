@@ -1,0 +1,2550 @@
+{
+ "v": 1,
+ "source": "seed",
+ "entries": [
+  {
+   "k": "$recycle.bin",
+   "vol": "any",
+   "f": "app",
+   "a": "回收站",
+   "c": "回收站",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "onedrivetemp",
+   "vol": "sys",
+   "f": "app",
+   "a": "OneDrive",
+   "c": "云盘与同步",
+   "n": "",
+   "s": 90
+  },
+  {
+   "k": "program files",
+   "vol": "any",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)",
+   "vol": "any",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\ccbcomponents",
+   "vol": "any",
+   "f": "app",
+   "a": "中国建设银行E路护航网银安全组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\common files",
+   "vol": "any",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\common files\\microsoft shared",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\common files\\steam",
+   "vol": "any",
+   "f": "app",
+   "a": "Steam",
+   "c": "游戏",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\common files\\system",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\dotnet",
+   "vol": "any",
+   "f": "app",
+   "a": ".NET",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\installshield installation information",
+   "vol": "any",
+   "f": "nonapp",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\intel",
+   "vol": "any",
+   "f": "app",
+   "a": "英特尔驱动程序",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\internet explorer",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\microsoft",
+   "vol": "any",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\microsoft sdks",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows SDK",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\microsoft visual studio",
+   "vol": "any",
+   "f": "app",
+   "a": "Visual Studio",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\microsoft.net",
+   "vol": "any",
+   "f": "app",
+   "a": ".NET",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\microsoft\\copilot",
+   "vol": "any",
+   "f": "app",
+   "a": "Copilot",
+   "c": "AI 工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\microsoft\\edge",
+   "vol": "any",
+   "f": "app",
+   "a": "Microsoft Edge",
+   "c": "浏览器",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\microsoft\\edgecore",
+   "vol": "any",
+   "f": "app",
+   "a": "Microsoft Edge",
+   "c": "浏览器",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\microsoft\\edgeupdate",
+   "vol": "any",
+   "f": "app",
+   "a": "Microsoft Edge",
+   "c": "浏览器",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\microsoft\\edgewebview",
+   "vol": "any",
+   "f": "app",
+   "a": "Microsoft Edge",
+   "c": "浏览器",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\msbuild",
+   "vol": "any",
+   "f": "app",
+   "a": "MSBuild",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\msi",
+   "vol": "any",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\msi\\msi_driver_utility_installer",
+   "vol": "any",
+   "f": "app",
+   "a": "MSI Driver Utility Installer",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\nvidia corporation",
+   "vol": "any",
+   "f": "app",
+   "a": "NVIDIA 图形驱动程序",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\realtek",
+   "vol": "any",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\realtek\\audio",
+   "vol": "any",
+   "f": "app",
+   "a": "Realtek Audio Driver",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\realtek\\nicdrv_8169",
+   "vol": "any",
+   "f": "app",
+   "a": "Realtek Ethernet Controller Driver",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\reference assemblies",
+   "vol": "any",
+   "f": "app",
+   "a": "Reference Assemblies",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\samsung",
+   "vol": "any",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\samsung\\rapid",
+   "vol": "any",
+   "f": "app",
+   "a": "Samsung Magician",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\samsung\\samsung magician",
+   "vol": "any",
+   "f": "app",
+   "a": "Samsung Magician",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\steam",
+   "vol": "any",
+   "f": "app",
+   "a": "Steam",
+   "c": "游戏",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\tencent",
+   "vol": "any",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\tencent\\qqmusic",
+   "vol": "any",
+   "f": "app",
+   "a": "QQ音乐",
+   "c": "媒体与资讯",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\windows defender",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 安全中心",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\windows kits",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows SDK",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\windows media player",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\windows nt",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\windows photo viewer",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files (x86)\\windowspowershell",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\7-zip",
+   "vol": "any",
+   "f": "app",
+   "a": "7-Zip",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\ccbcomponents",
+   "vol": "any",
+   "f": "app",
+   "a": "中国建设银行E路护航网银安全组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\common files",
+   "vol": "any",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\common files\\microsoft shared",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\common files\\system",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\corsair",
+   "vol": "any",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\corsair\\corsair device control service",
+   "vol": "any",
+   "f": "app",
+   "a": "Corsair Device Control Service",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\cpuid",
+   "vol": "any",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 88
+  },
+  {
+   "k": "program files\\cpuid\\cpu-z msi",
+   "vol": "any",
+   "f": "app",
+   "a": "CPU-Z MSI",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\daum",
+   "vol": "any",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 88
+  },
+  {
+   "k": "program files\\daum\\potplayer",
+   "vol": "any",
+   "f": "app",
+   "a": "PotPlayer",
+   "c": "媒体与资讯",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\dotnet",
+   "vol": "any",
+   "f": "app",
+   "a": ".NET",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\ene",
+   "vol": "any",
+   "f": "app",
+   "a": "ENE Driver",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\flypyinput",
+   "vol": "any",
+   "f": "app",
+   "a": "小鹤音形",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\git",
+   "vol": "any",
+   "f": "app",
+   "a": "Git",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\intel",
+   "vol": "any",
+   "f": "app",
+   "a": "英特尔驱动程序",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\internet explorer",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\microsoft onedrive",
+   "vol": "any",
+   "f": "app",
+   "a": "OneDrive",
+   "c": "云盘与同步",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\nefarius software solutions",
+   "vol": "any",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 88
+  },
+  {
+   "k": "program files\\nefarius software solutions\\vigem bus driver",
+   "vol": "any",
+   "f": "app",
+   "a": "ViGEm Bus Driver",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\neovim",
+   "vol": "any",
+   "f": "app",
+   "a": "Neovim",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\netease",
+   "vol": "any",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 88
+  },
+  {
+   "k": "program files\\netease\\gameviewer",
+   "vol": "any",
+   "f": "app",
+   "a": "UU远程",
+   "c": "网络与远程",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\nvidia corporation",
+   "vol": "any",
+   "f": "app",
+   "a": "NVIDIA 图形驱动程序",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\nzxt cam",
+   "vol": "any",
+   "f": "app",
+   "a": "NZXT CAM",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\process lasso",
+   "vol": "any",
+   "f": "app",
+   "a": "Process Lasso",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\reference assemblies",
+   "vol": "any",
+   "f": "app",
+   "a": "Reference Assemblies",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\sunshine",
+   "vol": "any",
+   "f": "app",
+   "a": "Sunshine",
+   "c": "网络与远程",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\tencent",
+   "vol": "any",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\tencent\\qqnt",
+   "vol": "any",
+   "f": "app",
+   "a": "QQ",
+   "c": "社交与通讯",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\tencent\\weixin",
+   "vol": "any",
+   "f": "app",
+   "a": "微信",
+   "c": "社交与通讯",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windows defender",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 安全中心",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windows defender advanced threat protection",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 安全中心",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windows media player",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windows nt",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windows photo viewer",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps",
+   "vol": "any",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\28017charlesmilette.translucenttb*",
+   "vol": "any",
+   "f": "app",
+   "a": "TranslucentTB",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\9426micro-starinternation.msicenter_*",
+   "vol": "any",
+   "f": "app",
+   "a": "MSI Center",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\clipchamp.clipchamp_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Microsoft Clipchamp",
+   "c": "媒体与资讯",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\deleted",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\deletedalluserpackages",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.applicationcompatibilityenhancements_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.av1videoextension_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.avcencodervideoextension_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.bingweather_*",
+   "vol": "any",
+   "f": "app",
+   "a": "天气",
+   "c": "媒体与资讯",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.commandpalette_*",
+   "vol": "any",
+   "f": "app",
+   "a": "命令面板",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.desktopappinstaller_*",
+   "vol": "any",
+   "f": "app",
+   "a": "应用安装程序",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.edge.gameassist_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Microsoft Edge",
+   "c": "浏览器",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.gamingapp_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Xbox",
+   "c": "游戏",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.gethelp_*",
+   "vol": "any",
+   "f": "app",
+   "a": "获取帮助",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.heifimageextension_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.hevcvideoextension_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.ink.handwriting.zh-hans.1.0_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.languageexperiencepackzh-cn_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.microsoftofficehub_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Microsoft 365 Copilot",
+   "c": "办公与文档",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.microsoftpcmanager_*",
+   "vol": "any",
+   "f": "app",
+   "a": "微软电脑管家",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.microsoftsolitairecollection_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Solitaire & Casual Games",
+   "c": "游戏",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.microsoftstickynotes_*",
+   "vol": "any",
+   "f": "app",
+   "a": "便笺",
+   "c": "办公与文档",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.mpeg2videoextension_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.net.native.framework.2.2_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.outlookforwindows_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Outlook",
+   "c": "办公与文档",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.paint_*",
+   "vol": "any",
+   "f": "app",
+   "a": "画图",
+   "c": "媒体与资讯",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.rawimageextension_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.screensketch_*",
+   "vol": "any",
+   "f": "app",
+   "a": "截图工具",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.sechealthui_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 安全中心",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.startexperiencesapp_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.storepurchaseapp_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.todos_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Microsoft To Do",
+   "c": "办公与文档",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.ui.xaml.2.8_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.vclibs.140.00.uwpdesktop_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.vclibs.140.00_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.vp9videoextensions_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.webmediaextensions_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.widgetsplatformruntime_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.windows.devhome_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Dev Home",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.windows.photos_*",
+   "vol": "any",
+   "f": "app",
+   "a": "照片",
+   "c": "媒体与资讯",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.windowsalarms_*",
+   "vol": "any",
+   "f": "app",
+   "a": "时钟",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.windowsappruntime.1.5_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.windowsappruntime.1.7_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.windowsappruntime.1.8_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.windowsappruntime.2_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.windowscalculator_*",
+   "vol": "any",
+   "f": "app",
+   "a": "计算器",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.windowscamera_*",
+   "vol": "any",
+   "f": "app",
+   "a": "相机",
+   "c": "媒体与资讯",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.windowsfeedbackhub_*",
+   "vol": "any",
+   "f": "app",
+   "a": "反馈中心",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.windowsnotepad_*",
+   "vol": "any",
+   "f": "app",
+   "a": "记事本",
+   "c": "办公与文档",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.windowssoundrecorder_*",
+   "vol": "any",
+   "f": "app",
+   "a": "录音机",
+   "c": "媒体与资讯",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.windowsstore_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Microsoft Store",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.windowsterminal_*",
+   "vol": "any",
+   "f": "app",
+   "a": "终端",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.winget.source_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.winml.onnx.webgpu.ep.2_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.xbox.tcui_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Xbox",
+   "c": "游戏",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.xboxgamingoverlay_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Game Bar",
+   "c": "游戏",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.xboxidentityprovider_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Xbox",
+   "c": "游戏",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.yourphone_*",
+   "vol": "any",
+   "f": "app",
+   "a": "手机连接",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.zunemusic_*",
+   "vol": "any",
+   "f": "app",
+   "a": "媒体播放器",
+   "c": "媒体与资讯",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoftcorporationii.quickassist_*",
+   "vol": "any",
+   "f": "app",
+   "a": "快速助手",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoftcorporationii.windowssubsystemforlinux_*",
+   "vol": "any",
+   "f": "app",
+   "a": "WSL",
+   "c": "虚拟化环境",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoftwindows.client.webexperience_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoftwindows.crossdevice_*",
+   "vol": "any",
+   "f": "app",
+   "a": "手机连接",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\realteksemiconductorcorp.realtekaudiocontrol_1.54.398.0_x64__dt26b99r8h8gj",
+   "vol": "any",
+   "f": "app",
+   "a": "Realtek Audio Driver",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowspowershell",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\wsl",
+   "vol": "any",
+   "f": "app",
+   "a": "WSL",
+   "c": "虚拟化环境",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata",
+   "vol": "sys",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\corsair",
+   "vol": "sys",
+   "f": "app",
+   "a": "Corsair Device Control Service",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\duoduoime4",
+   "vol": "sys",
+   "f": "app",
+   "a": "小鹤音形",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\intel",
+   "vol": "sys",
+   "f": "app",
+   "a": "英特尔驱动程序",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\intel package cache {*}",
+   "vol": "sys",
+   "f": "nonapp",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\microsoft",
+   "vol": "sys",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\microsoft onedrive",
+   "vol": "sys",
+   "f": "app",
+   "a": "OneDrive",
+   "c": "云盘与同步",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\microsoft\\*",
+   "vol": "sys",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\microsoft\\edgeupdate",
+   "vol": "sys",
+   "f": "app",
+   "a": "Microsoft Edge",
+   "c": "浏览器",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\microsoft\\visualstudio",
+   "vol": "sys",
+   "f": "app",
+   "a": "Visual Studio",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\microsoft\\windows defender",
+   "vol": "sys",
+   "f": "app",
+   "a": "Windows 安全中心",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\microsoft\\windows defender advanced threat protection",
+   "vol": "sys",
+   "f": "app",
+   "a": "Windows 安全中心",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\microsoft\\windows security health",
+   "vol": "sys",
+   "f": "app",
+   "a": "Windows 安全中心",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\netease",
+   "vol": "sys",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\netease\\gameviewer",
+   "vol": "sys",
+   "f": "app",
+   "a": "UU远程",
+   "c": "网络与远程",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\nvidia",
+   "vol": "sys",
+   "f": "app",
+   "a": "NVIDIA 图形驱动程序",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\nvidia corporation",
+   "vol": "sys",
+   "f": "app",
+   "a": "NVIDIA 图形驱动程序",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\package cache",
+   "vol": "sys",
+   "f": "nonapp",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\processlasso",
+   "vol": "sys",
+   "f": "app",
+   "a": "Process Lasso",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\samsung",
+   "vol": "sys",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\samsung\\backup",
+   "vol": "sys",
+   "f": "nonapp",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\samsung\\samsung magician",
+   "vol": "sys",
+   "f": "app",
+   "a": "Samsung Magician",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\sunshine",
+   "vol": "sys",
+   "f": "app",
+   "a": "Sunshine",
+   "c": "网络与远程",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\tencent",
+   "vol": "sys",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\tencent\\qq",
+   "vol": "sys",
+   "f": "app",
+   "a": "QQ",
+   "c": "社交与通讯",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\usoprivate",
+   "vol": "sys",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\usoshared",
+   "vol": "sys",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\windows app certification kit",
+   "vol": "sys",
+   "f": "app",
+   "a": "Windows SDK",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\windows master store",
+   "vol": "sys",
+   "f": "app",
+   "a": "微软电脑管家",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "system volume information",
+   "vol": "any",
+   "f": "app",
+   "a": "系统还原点（卷影副本）",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users",
+   "vol": "sys",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>",
+   "vol": "sys",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\.local",
+   "vol": "sys",
+   "f": "nonapp",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\.nuget",
+   "vol": "sys",
+   "f": "app",
+   "a": "NuGet",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\.vscode",
+   "vol": "sys",
+   "f": "app",
+   "a": "Visual Studio Code",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\.workbuddy",
+   "vol": "sys",
+   "f": "app",
+   "a": "WorkBuddy",
+   "c": "AI 工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata",
+   "vol": "sys",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local",
+   "vol": "sys",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\@genieworkbuddy-desktop-updater",
+   "vol": "sys",
+   "f": "app",
+   "a": "WorkBuddy",
+   "c": "AI 工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\com.212333.app",
+   "vol": "sys",
+   "f": "app",
+   "a": "Sunshine",
+   "c": "网络与远程",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\com.github.wasilibs",
+   "vol": "sys",
+   "f": "nonapp",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\comms",
+   "vol": "sys",
+   "f": "nonapp",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\connecteddevicesplatform",
+   "vol": "sys",
+   "f": "nonapp",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\crashdumps",
+   "vol": "sys",
+   "f": "nonapp",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\d3dscache",
+   "vol": "sys",
+   "f": "nonapp",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\easytier-manager-pro",
+   "vol": "sys",
+   "f": "app",
+   "a": "EasyTier 管理器",
+   "c": "网络与远程",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\fontconfig",
+   "vol": "sys",
+   "f": "nonapp",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\gameviewer",
+   "vol": "sys",
+   "f": "app",
+   "a": "UU远程",
+   "c": "网络与远程",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\gbfr",
+   "vol": "sys",
+   "f": "app",
+   "a": "碧蓝幻想：Relink",
+   "c": "游戏",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\gitkrakencli",
+   "vol": "sys",
+   "f": "app",
+   "a": "Git",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\microsoft",
+   "vol": "sys",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\microsoft\\copilot",
+   "vol": "sys",
+   "f": "app",
+   "a": "Copilot",
+   "c": "AI 工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\microsoft\\edge",
+   "vol": "sys",
+   "f": "app",
+   "a": "Microsoft Edge",
+   "c": "浏览器",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\microsoft\\gamedvr",
+   "vol": "sys",
+   "f": "app",
+   "a": "Game Bar",
+   "c": "游戏",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\microsoft\\internet explorer",
+   "vol": "sys",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\microsoft\\media player",
+   "vol": "sys",
+   "f": "app",
+   "a": "媒体播放器",
+   "c": "媒体与资讯",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\microsoft\\onedrive",
+   "vol": "sys",
+   "f": "app",
+   "a": "OneDrive",
+   "c": "云盘与同步",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\microsoft\\powertoys",
+   "vol": "sys",
+   "f": "app",
+   "a": "PowerToys",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\microsoft\\visualstudio",
+   "vol": "sys",
+   "f": "app",
+   "a": "Visual Studio",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\microsoft\\vsapplicationinsights",
+   "vol": "sys",
+   "f": "app",
+   "a": "Visual Studio",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\microsoft\\windows",
+   "vol": "sys",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\npm-cache",
+   "vol": "sys",
+   "f": "app",
+   "a": "Node.js",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\nuget",
+   "vol": "sys",
+   "f": "app",
+   "a": "NuGet",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\nvidia",
+   "vol": "sys",
+   "f": "app",
+   "a": "NVIDIA 图形驱动程序",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\nvidia corporation",
+   "vol": "sys",
+   "f": "app",
+   "a": "NVIDIA 图形驱动程序",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\nzxt cam-updater",
+   "vol": "sys",
+   "f": "app",
+   "a": "NZXT CAM",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\onedrive",
+   "vol": "sys",
+   "f": "app",
+   "a": "OneDrive",
+   "c": "云盘与同步",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\package cache",
+   "vol": "sys",
+   "f": "nonapp",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\packages",
+   "vol": "sys",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\packages\\clipchamp.clipchamp_yxz26nhyzhsrt",
+   "vol": "sys",
+   "f": "app",
+   "a": "Microsoft Clipchamp",
+   "c": "媒体与资讯",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\packages\\microsoft.desktopappinstaller_8wekyb3d8bbwe",
+   "vol": "sys",
+   "f": "app",
+   "a": "应用安装程序",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\packages\\microsoft.microsoftofficehub_8wekyb3d8bbwe",
+   "vol": "sys",
+   "f": "app",
+   "a": "Microsoft 365 Copilot",
+   "c": "办公与文档",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\packages\\microsoft.microsoftpcmanager_8wekyb3d8bbwe",
+   "vol": "sys",
+   "f": "app",
+   "a": "微软电脑管家",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\packages\\microsoft.microsoftsolitairecollection_8wekyb3d8bbwe",
+   "vol": "sys",
+   "f": "app",
+   "a": "Solitaire & Casual Games",
+   "c": "游戏",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\packages\\microsoft.startexperiencesapp_8wekyb3d8bbwe",
+   "vol": "sys",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\packages\\microsoft.windows.cloudexperiencehost_cw5n1h2txyewy",
+   "vol": "sys",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\packages\\microsoft.windows.contentdeliverymanager_cw5n1h2txyewy",
+   "vol": "sys",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\packages\\microsoft.windows.startmenuexperiencehost_cw5n1h2txyewy",
+   "vol": "sys",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\packages\\microsoft.windowsstore_8wekyb3d8bbwe",
+   "vol": "sys",
+   "f": "app",
+   "a": "Microsoft Store",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\packages\\microsoft.xboxgamingoverlay_8wekyb3d8bbwe",
+   "vol": "sys",
+   "f": "app",
+   "a": "Game Bar",
+   "c": "游戏",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\packages\\microsoft.yourphone_8wekyb3d8bbwe",
+   "vol": "sys",
+   "f": "app",
+   "a": "手机连接",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\packages\\microsoftwindows.client.cbs_cw5n1h2txyewy",
+   "vol": "sys",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\packages\\microsoftwindows.client.webexperience_cw5n1h2txyewy",
+   "vol": "sys",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\packages\\microsoftwindows.crossdevice_cw5n1h2txyewy",
+   "vol": "sys",
+   "f": "app",
+   "a": "手机连接",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\packages\\windows.immersivecontrolpanel_cw5n1h2txyewy",
+   "vol": "sys",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\panz",
+   "vol": "sys",
+   "f": "app",
+   "a": "Panz",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\pc manager store",
+   "vol": "sys",
+   "f": "app",
+   "a": "微软电脑管家",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\pip",
+   "vol": "sys",
+   "f": "app",
+   "a": "Python",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\powertoys",
+   "vol": "sys",
+   "f": "app",
+   "a": "PowerToys",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\processlasso",
+   "vol": "sys",
+   "f": "app",
+   "a": "Process Lasso",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\programs",
+   "vol": "sys",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\programs\\common",
+   "vol": "sys",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\programs\\common\\quark",
+   "vol": "sys",
+   "f": "app",
+   "a": "夸克",
+   "c": "云盘与同步",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\programs\\microsoft vs code",
+   "vol": "sys",
+   "f": "app",
+   "a": "Visual Studio Code",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\programs\\quark",
+   "vol": "sys",
+   "f": "app",
+   "a": "夸克",
+   "c": "云盘与同步",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\programs\\workbuddy",
+   "vol": "sys",
+   "f": "app",
+   "a": "WorkBuddy",
+   "c": "AI 工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\quark",
+   "vol": "sys",
+   "f": "app",
+   "a": "夸克",
+   "c": "云盘与同步",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\quarkupdater",
+   "vol": "sys",
+   "f": "app",
+   "a": "夸克",
+   "c": "云盘与同步",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\steam",
+   "vol": "sys",
+   "f": "app",
+   "a": "Steam",
+   "c": "游戏",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\sunshine gui",
+   "vol": "sys",
+   "f": "app",
+   "a": "Sunshine",
+   "c": "网络与远程",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\temp",
+   "vol": "sys",
+   "f": "nonapp",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\top.catroute.cat.windows",
+   "vol": "sys",
+   "f": "app",
+   "a": "Cat",
+   "c": "网络与远程",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\uv",
+   "vol": "sys",
+   "f": "app",
+   "a": "uv",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\wandering_sword",
+   "vol": "sys",
+   "f": "app",
+   "a": "逸剑风云诀",
+   "c": "游戏",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\windows master store",
+   "vol": "sys",
+   "f": "app",
+   "a": "微软电脑管家",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\wslc",
+   "vol": "sys",
+   "f": "app",
+   "a": "WSL",
+   "c": "虚拟化环境",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\locallow",
+   "vol": "sys",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\locallow\\microsoft",
+   "vol": "sys",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\locallow\\nvidia",
+   "vol": "sys",
+   "f": "app",
+   "a": "NVIDIA 图形驱动程序",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\locallow\\packages",
+   "vol": "sys",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\locallow\\programs",
+   "vol": "sys",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\locallow\\userjoy",
+   "vol": "sys",
+   "f": "app",
+   "a": "幻世录 重制版",
+   "c": "游戏",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming",
+   "vol": "sys",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\code",
+   "vol": "sys",
+   "f": "app",
+   "a": "Visual Studio Code",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\microsoft",
+   "vol": "sys",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\nzxt cam",
+   "vol": "sys",
+   "f": "app",
+   "a": "NZXT CAM",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\packages",
+   "vol": "sys",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\programs",
+   "vol": "sys",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\qq",
+   "vol": "sys",
+   "f": "app",
+   "a": "QQ",
+   "c": "社交与通讯",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\samsung magician",
+   "vol": "sys",
+   "f": "app",
+   "a": "Samsung Magician",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\tencent",
+   "vol": "sys",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\tencent\\qq",
+   "vol": "sys",
+   "f": "app",
+   "a": "QQ",
+   "c": "社交与通讯",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\tencent\\qqlive",
+   "vol": "sys",
+   "f": "app",
+   "a": "腾讯视频",
+   "c": "媒体与资讯",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\tencent\\qqmusic",
+   "vol": "sys",
+   "f": "app",
+   "a": "QQ音乐",
+   "c": "媒体与资讯",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\tencent\\qqnt",
+   "vol": "sys",
+   "f": "app",
+   "a": "QQ",
+   "c": "社交与通讯",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\tencent\\xwechat",
+   "vol": "sys",
+   "f": "app",
+   "a": "微信",
+   "c": "社交与通讯",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\utforpc",
+   "vol": "sys",
+   "f": "app",
+   "a": "夸克",
+   "c": "云盘与同步",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\uv",
+   "vol": "sys",
+   "f": "app",
+   "a": "uv",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\crossdevice",
+   "vol": "sys",
+   "f": "app",
+   "a": "手机连接",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\onedrive",
+   "vol": "sys",
+   "f": "app",
+   "a": "OneDrive",
+   "c": "云盘与同步",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\workbuddy",
+   "vol": "sys",
+   "f": "app",
+   "a": "WorkBuddy",
+   "c": "AI 工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\default",
+   "vol": "sys",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "windows",
+   "vol": "sys",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  }
+ ],
+ "traits": {
+  "installAreas": [
+   "program files",
+   "program files (x86)",
+   "program files\\windowsapps",
+   "programdata",
+   "users\\<user>\\appdata\\local",
+   "users\\<user>\\appdata\\local\\packages",
+   "users\\<user>\\appdata\\local\\programs",
+   "users\\<user>\\appdata\\locallow",
+   "users\\<user>\\appdata\\roaming"
+  ],
+  "cacheLeafKeys": [
+   "cache",
+   "package cache",
+   "installation information",
+   "installshield installation information",
+   "installer",
+   "installers",
+   "uninstall",
+   "uninstaller",
+   "uninstall information",
+   "setup",
+   "setups",
+   "download",
+   "downloads",
+   "update",
+   "updates",
+   "updater",
+   "temp",
+   "tmp",
+   "redist",
+   "redistributable",
+   "crashdumps",
+   "logs",
+   "packages"
+  ],
+  "systemPrefixes": [
+   "windows",
+   "programdata\\microsoft"
+  ]
+ }
+}

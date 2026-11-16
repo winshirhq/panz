@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- S3 门禁：SQLite 在 NativeAOT 下能否用。
+       ADR-002 已选定 SQLite 作为事实源（6 条只追加不变量），此 spike 不通则 ADR-002 需回退。
+
+       实测结论（2026-10-28）：通过。
+         sqlite_version 3.53.4 / 2000 行插入 10 ms / 聚合与点查数字全部对得上
+       两条必须记住的事：
+         1) AOT 下必须显式 SQLitePCL.Batteries_V2.Init()，模块初始化器会被裁掉
+         2) e_sqlite3.dll 默认是独立文件，靠 IncludeNativeLibrariesForSelfExtract 嵌入
+
+       版本已锁死（原来是 10.0.* / 3.*，测通后锚定实际解析值）。 -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>PanzS3SqliteAot</AssemblyName>
+    <RootNamespace>Panz.S3</RootNamespace>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.14" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
+  </ItemGroup>
+
+</Project>

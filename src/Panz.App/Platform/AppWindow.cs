@@ -1,0 +1,916 @@
+using Panz.App.WebView;
+using Panz.Core.Diagnostics;
+
+namespace Panz.App.Platform;
+
+/// <summary>
+/// 主窗口。**创建、消息循环、SynchronizationContext 必须全在同一条 STA 线程上**，
+/// 这是整个宿主的地基（踩过两次，见 ADR-001 坑 6）。
+///
+/// 用法（都在 UI 线程上）：
+/// <code>
+/// using var window = AppWindow.Create("panz", 1360, 860);   // 客户区；启动时按工作区居中
+/// window.Show();
+/// _ = RunAsync(window);        // 启动异步流程，别 await
+/// window.RunMessageLoop();    // 阻塞到 WM_QUIT
+/// </code>
+///
+/// 只支持单主窗口 —— 静态 <see cref="_current"/> 是刻意的简化。真要做多窗口
+/// 得改用 <c>GWLP_USERDATA</c> 存实例指针，那时再说。
+/// </summary>
+internal sealed unsafe class AppWindow : IDisposable
+{
+    /// <summary>窗口类名。单实例检查靠它 FindWindow，改名等于放行第二个实例。</summary>
+    public const string ClassName = "PanzMainWindow";
+
+    // 必须保持强引用：GetFunctionPointerForDelegate 生成的 stub 不持有委托，
+    // 委托被 GC 回收后窗口过程指针就悬空 —— 崩溃不报错、位置随机。
+    private static readonly Win32Native.WndProcDelegate WndProcRef = WndProc;
+    private static AppWindow? _current;
+
+    /// <summary>上一次看到的「是否最大化」。WM_SIZE 在拖动缩放时高频触发，
+    /// 只有它变了才记一次位置 —— 不然拖一次窗口能写几十遍盘。</summary>
+    private static bool _lastZoomed;
+
+    private bool _disposed;
+
+    /// <summary>UI 线程心跳的定时器 id。</summary>
+    private static readonly IntPtr HeartbeatTimerId = 1;
+
+    /// <summary>上一次心跳的时间（TickCount64）。</summary>
+    private static long _heartbeatAt;
+
+    /// <summary>
+    /// 阈值：心跳间隔超过这个值就记一条 stall。正常是 100 ms 上下，
+    /// 页面切卷卡顿那类问题的关键证据就是「宿主主线程到底停没停」。
+    /// </summary>
+    private const int HeartbeatStallMs = 500;
+
+
+    public IntPtr Handle { get; }
+    public UiSynchronizationContext Context { get; }
+
+    /// <summary>客户区尺寸变化（单位像素）。WebView 要靠它跟着调整。</summary>
+    public event Action<int, int>? ClientResized;
+
+    private AppWindow(IntPtr handle)
+    {
+        Handle = handle;
+        Context = new UiSynchronizationContext(handle);
+    }
+
+    public static AppWindow Create(string title, int clientWidth, int clientHeight)
+    {
+        if (Thread.CurrentThread.GetApartmentState() != ApartmentState.STA)
+            throw new InvalidOperationException("AppWindow must be created on an STA thread");
+
+        var hInst = Win32Native.GetModuleHandleW(null);
+
+        var wc = new Win32Native.WNDCLASSEXW
+        {
+            cbSize = (uint)Marshal.SizeOf<Win32Native.WNDCLASSEXW>(),
+            lpfnWndProc = Marshal.GetFunctionPointerForDelegate(WndProcRef),
+            hInstance = hInst,
+            hCursor = Win32Native.LoadCursorW(IntPtr.Zero, (IntPtr)Win32Native.IDC_ARROW),
+            // 任务栏 / Alt+Tab / 窗口左上角都用它。不设的话是系统默认的方块图标 ——
+            // exe 自带图标（csproj ApplicationIcon）不影响窗口类，这两处是分开的。
+            hIcon = LoadAppIcon(hInst, Win32Native.SM_CXICON),
+            hIconSm = LoadAppIcon(hInst, Win32Native.SM_CXSMICON),
+            // WebView 四周留了 6px 边框（缩放用），这一圈由窗口自己擦。
+            // 默认的 COLOR_WINDOW 是白色，深色页面下会露一圈白边，所以直接用页面底色。
+            hbrBackground = Win32Native.CreateSolidBrush(0x001C1715),   // #15171c
+            lpszClassName = ClassName,
+        };
+
+        if (Win32Native.RegisterClassExW(ref wc) == 0)
+            throw new InvalidOperationException($"RegisterClassExW failed, err={Marshal.GetLastWin32Error()}");
+
+        // 自绘标题栏：WM_NCCALCSIZE 里把客户区撑满整个窗口，所以窗口尺寸 = 客户区尺寸，
+        // 不再需要 AdjustWindowRectEx 去补边框与标题栏。
+        // 样式仍保留 WS_OVERLAPPEDWINDOW：WS_THICKFRAME 让 DWM 继续给阴影和圆角，
+        // WS_MAXIMIZEBOX / WS_SYSMENU 让 Win+方向键、Aero Snap、系统菜单仍然可用。
+        var w = clientWidth;
+        var h = clientHeight;
+
+        // 工作区（已排除任务栏）。PerMonitorV2 进程下这里和 CreateWindowExW 是同一套物理像素坐标。
+        var work = new Win32Native.Rect();
+        if (!Win32Native.SystemParametersInfoW(Win32Native.SPI_GETWORKAREA, 0, ref work, 0))
+            work = new Win32Native.Rect { right = 1920, bottom = 1080 };
+
+        var workW = Math.Max(1, work.right - work.left);
+        var workH = Math.Max(1, work.bottom - work.top);
+
+        // 小屏兜底：超过工作区 90% 就等比缩，别让窗口一开就出界。
+        if (w > workW * 0.9 || h > workH * 0.9)
+        {
+            var scale = Math.Min(workW * 0.9 / w, workH * 0.9 / h);
+            w = (int)(w * scale);
+            h = (int)(h * scale);
+        }
+
+        // 居中。工作区原点可能不是 (0,0)（任务栏在左/上时），所以要加偏移。
+        var x = work.left + Math.Max(0, (workW - w) / 2);
+        var y = work.top + Math.Max(0, (workH - h) / 2);
+
+        // 设置里开了「记住窗口状态」就按上次的记录还原（位置 + 大小 + 是否最大化），
+        // 否则保持居中。默认关闭，所以这条分支平时不生效。
+        var restoreMaximized = false;
+
+        // 上次「还原后」的那块矩形。SetWindowPlacement 的 rcNormalPosition 要用它 ——
+        // 不能直接拿建窗坐标，因为恢复最大化时建窗坐标已经改成工作区了（见下面）。
+        var restoreNormal = new Win32Native.Rect();
+
+        if (SettingsStore.WindowEnabled && SettingsStore.WindowHasPlacement)
+        {
+            var saved = new Win32Native.Rect
+            {
+                left = SettingsStore.WindowX,
+                top = SettingsStore.WindowY,
+                right = SettingsStore.WindowX + SettingsStore.WindowWidth,
+                bottom = SettingsStore.WindowY + SettingsStore.WindowHeight,
+            };
+
+            // 上次那块矩形还落在某块显示器上吗？拔掉外接屏之后坐标会悬空 ——
+            // 照原样开窗就是「双击图标没反应」，实际开在看不见的地方。那种情况退回居中。
+            var mon = Win32Native.MonitorFromRect(ref saved, Win32Native.MONITOR_DEFAULTTONULL);
+            if (mon != IntPtr.Zero)
+            {
+                w = SettingsStore.WindowWidth;
+                h = SettingsStore.WindowHeight;
+                x = SettingsStore.WindowX;
+                y = SettingsStore.WindowY;
+
+                // 夹进那块显示器的工作区：分辨率变小了就缩，位置出界就推回来。
+                // 用 Min/Max 而不是 Math.Clamp —— 小屏上 min 可能大于 max，Clamp 会抛。
+                var mi = new Win32Native.MONITORINFO { cbSize = Marshal.SizeOf<Win32Native.MONITORINFO>() };
+                if (Win32Native.GetMonitorInfoW(mon, ref mi))
+                {
+                    var mw = Math.Max(320, mi.rcWork.right - mi.rcWork.left);
+                    var mh = Math.Max(240, mi.rcWork.bottom - mi.rcWork.top);
+                    w = Math.Max(320, Math.Min(w, mw));
+                    h = Math.Max(240, Math.Min(h, mh));
+                    x = Math.Min(Math.Max(x, mi.rcWork.left), mi.rcWork.right - w);
+                    y = Math.Min(Math.Max(y, mi.rcWork.top), mi.rcWork.bottom - h);
+                }
+
+                restoreNormal = new Win32Native.Rect { left = x, top = y, right = x + w, bottom = y + h };
+                restoreMaximized = SettingsStore.WindowMaximized;
+
+                if (restoreMaximized && Win32Native.GetMonitorInfoW(mon, ref mi))
+                {
+                    // **直接按工作区建窗**，不要建成「还原尺寸」再让它最大化。
+                    //
+                    // 建成还原尺寸的话，窗口被显示出来那一帧就是还原尺寸 —— 用户看到的是
+                    // 「屏幕中间闪一个半屏窗口，然后才变全屏」。窗口压根没有半屏这个状态，
+                    // 就没什么可闪的。还原矩形仍然交给 SetWindowPlacement，还原时不丢。
+                    x = mi.rcWork.left;
+                    y = mi.rcWork.top;
+                    w = mi.rcWork.right - mi.rcWork.left;
+                    h = mi.rcWork.bottom - mi.rcWork.top;
+                }
+            }
+        }
+
+        var hwnd = Win32Native.CreateWindowExW(
+            0, ClassName, title, Win32Native.WS_OVERLAPPEDWINDOW,
+            x, y, w, h,
+            IntPtr.Zero, IntPtr.Zero, hInst, IntPtr.Zero);
+
+        if (hwnd == IntPtr.Zero)
+            throw new InvalidOperationException($"CreateWindowExW failed, err={Marshal.GetLastWin32Error()}");
+
+        var window = new AppWindow(hwnd);
+        _current = window;
+
+        // 起 UI 线程心跳（100 ms）。只做诊断用，不改变任何行为 ——
+        // 卡顿类问题最要紧的一条信息是「宿主主线程到底停没停」，没有它就只能猜。
+        _heartbeatAt = Environment.TickCount64;
+        Win32Native.SetTimer(hwnd, HeartbeatTimerId, 100, IntPtr.Zero);
+
+        // 建窗时那一次 WM_NCCALCSIZE 是系统在窗口还没完全成形时算的，客户区没撑满 ——
+        // 结果就是系统标题栏还在，页面下面再画一条自绘标题栏，两层并存。
+        // 这里强制重算一次非客户区，让我们的 WM_NCCALCSIZE 生效。
+        // **只在这里做一次**：放进 SetDarkTitleBar 会连锁触发 WM_SIZE → WebView 重排，
+        // 切主题时每切一次重排一次，曾把换肤拖成指数变慢。
+        Win32Native.SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
+            Win32Native.SWP_NOMOVE | Win32Native.SWP_NOSIZE | Win32Native.SWP_NOZORDER
+            | Win32Native.SWP_NOACTIVATE | Win32Native.SWP_FRAMECHANGED);
+
+        // 客户区铺满之后圆角会被抹平，显式要 Win11 的圆角
+        var corner = Win32Native.DWMWCP_ROUND;
+        Win32Native.DwmSetWindowAttribute(hwnd, Win32Native.DWMWA_WINDOW_CORNER_PREFERENCE,
+            ref corner, sizeof(int));
+
+        // 「记住窗口状态」恢复到最大化时，**在这里把状态和还原矩形一次设好**，
+        // 而不是等 Show 的时候再 SW_MAXIMIZE。
+        //
+        // 后者会让 Win11 播一段「从还原尺寸展开到全屏」的过渡动画；动画起手那一刻窗口
+        // 还没画过任何一帧，DWM 没有内容可用，就先铺一层白 —— 那就是启动时闪的白。
+        // 关掉过渡（DWMWA_TRANSITIONS_FORCEDISABLED）能消白，但最小化 / 还原也没动画了，
+        // 手感很生硬。SetWindowPlacement 是更好的切法：窗口第一次显示时就已经是最大化状态，
+        // 没有「从还原展开」这个起点，动画自然不播；而后续的最小化 / 还原动画原样保留。
+        if (restoreMaximized)
+        {
+            var placement = new Win32Native.WINDOWPLACEMENT
+            {
+                length = Marshal.SizeOf<Win32Native.WINDOWPLACEMENT>(),
+
+                // **showCmd 用 SW_HIDE，不是 SW_SHOWMAXIMIZED**。
+                //
+                // SetWindowPlacement 的文档写得很含蓄：窗口不可见时它会「让窗口可见」。
+                // 更糟的是它内部会先把窗口挪到 rcNormalPosition 再应用 showCmd ——
+                // 用 SW_SHOWMAXIMIZED 时，用户就能看到「屏幕中间闪一个还原尺寸的窗口，
+                // 然后才变成全屏」。那正是这条路径上最后剩的一闪。
+                //
+                // 用 SW_HIDE 它只把 rcNormalPosition 记下来，窗口保持隐藏；
+                // 最大化状态改由下面那句 SetWindowLongPtr 直接置样式，不经过任何会显示
+                // 窗口的 API。
+                showCmd = Win32Native.SW_HIDE,
+
+                // 用保存的「还原矩形」，不是建窗坐标 —— 恢复最大化时建窗坐标已经是工作区了，
+                // 拿它当还原矩形等于把还原尺寸弄丢（下次还原就变成整屏）。
+                rcNormalPosition = restoreNormal,
+            };
+
+            if (!Win32Native.SetWindowPlacement(hwnd, ref placement))
+            {
+                // 失败就退回「按还原尺寸显示」，不该静默 —— 表现是启动后没最大化
+                Core.Diagnostics.ErrorLog.Note("lifecycle",
+                    $"SetWindowPlacement failed err={Marshal.GetLastWin32Error()}");
+            }
+            else
+            {
+                // **SetWindowPlacement 会顺手把窗口挪到 rcNormalPosition**（哪怕 showCmd 是
+                // SW_HIDE）。不拉回来，窗口就是「还原尺寸 + 最大化样式」——
+                // 看着是个小窗口，日志里却写着 3840x2088。这里必须重新铺回工作区。
+                Win32Native.SetWindowPos(hwnd, IntPtr.Zero,
+                    x, y, w, h,
+                    Win32Native.SWP_NOZORDER | Win32Native.SWP_NOACTIVATE);
+
+                // 窗口已经是工作区大小，只差一个 WS_MAXIMIZE 样式 —— 系统靠它判断
+                // 「这个窗口处于最大化」，标题栏双击 / 还原 / 任务栏右键菜单都读它。
+                // 直接改样式不会显示窗口，也不会播过渡动画。
+                var style = Win32Native.GetWindowLongPtrW(hwnd, Win32Native.GWL_STYLE).ToInt64();
+                Win32Native.SetWindowLongPtrW(hwnd, Win32Native.GWL_STYLE,
+                    (IntPtr)(style | Win32Native.WS_MAXIMIZE));
+            }
+        }
+
+        // 窗口落在哪、按不按上次的记录还原 —— 只能靠日志看，代码里读不出来
+        Core.Diagnostics.ErrorLog.Note("lifecycle",
+            $"window {w}x{h} at {x},{y}"
+            + (restoreMaximized ? " maximized" : string.Empty)
+            + (SettingsStore.WindowEnabled ? " [remember]" : string.Empty));
+
+        // 装上下文必须在这里 —— 早于任何 await，否则第一个续体就跑到线程池去了
+        SynchronizationContext.SetSynchronizationContext(window.Context);
+        return window;
+    }
+
+    /// <summary>
+    /// 显示窗口。最大化状态已经在 <see cref="Create"/> 里用 SetWindowPlacement 设好了，
+    /// 这里一律 SW_SHOW —— 再用 SW_MAXIMIZE 等于让系统「最大化一个还原状态的窗口」，
+    /// 那段过渡动画又会回来。
+    /// </summary>
+    public void Show() => Win32Native.ShowWindow(Handle, Win32Native.SW_SHOW);
+
+    /// <summary>
+    /// 取应用图标。
+    ///
+    /// **AOT 下 LoadIcon(exe 资源) 返回 0** —— exe 里明明有 7 个尺寸的图标（资源管理器能看到），
+    /// 但 LoadIconW(hInst, 1) 在 NativeAOT 产物上取不到，所以退到同目录的 app.ico 文件。
+    /// 三条兜底：exe 资源 → 同目录文件 → 系统默认图标（至少不是空白）。
+    /// </summary>
+    private static IntPtr LoadAppIcon(IntPtr hInst, int metric)
+    {
+        var fromRes = Win32Native.LoadIconW(hInst, (IntPtr)1);
+        if (fromRes != IntPtr.Zero)
+            return fromRes;
+
+        var iconPath = Path.Combine(AppContext.BaseDirectory, "app.ico");
+        if (File.Exists(iconPath))
+        {
+            var cx = Win32Native.GetSystemMetrics(metric);
+            var cy = Win32Native.GetSystemMetrics(metric == Win32Native.SM_CXICON
+                ? Win32Native.SM_CYICON : Win32Native.SM_CYSMICON);
+            var fromFile = Win32Native.LoadImageW(IntPtr.Zero, iconPath,
+                Win32Native.IMAGE_ICON, cx, cy, Win32Native.LR_LOADFROMFILE);
+            if (fromFile != IntPtr.Zero)
+                return fromFile;
+        }
+
+        return Win32Native.LoadIconW(IntPtr.Zero, (IntPtr)Win32Native.IDI_APPLICATION);
+    }
+
+    public (int Width, int Height) ClientSize()
+    {
+        Win32Native.GetClientRect(Handle, out var rc);
+        return (rc.right - rc.left, rc.bottom - rc.top);
+    }
+
+    /// <summary>窗口外部矩形（屏幕坐标，含标题栏与边框）。自检用它验证「居中」是真的居中。</summary>
+    public (int X, int Y, int Width, int Height) Bounds()
+    {
+        Win32Native.GetWindowRect(Handle, out var rc);
+        return (rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top);
+    }
+
+    /// <summary>
+    /// 让系统标题栏跟随页面主题。
+    ///
+    /// 三层叠加，从精确到兜底：
+    ///   ① Win11 的 DWMWA_CAPTION_COLOR / TEXT_COLOR —— 能精确取页面里那两个色值，
+    ///      标题栏和内容区看起来是同一块；
+    ///   ② DWMWA_USE_IMMERSIVE_DARK_MODE（Win10 1809 是 19，1909+ 是 20）—— 老系统靠它
+    ///      至少把深/浅对上，具体色值交给系统；
+    ///   ③ 最后强制重绘非客户区。不重绘的话，新颜色要等到下次激活窗口才生效，
+    ///      表现就是「切了主题，标题栏还是白的」。
+    ///
+    /// 主题色写死在这里是刻意的：它们和 dashboard.html 里 :root 的 --bg / --tx 是同一对值，
+    /// 两边一起改。为读这两个数去解析 HTML 不值得。
+    /// </summary>
+    public static void SetDarkTitleBar(bool dark)
+    {
+        var window = _current;
+        if (window is null)
+            return;
+
+        var useDark = dark ? 1 : 0;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+
+        // 只设边框色。
+        //
+        // 原来这里调 5 次 DwmSetWindowAttribute（标题栏色 / 文字色 / 边框色 / 深色开关 ×2），
+        // 标题栏已经由页面自绘，前四个**根本不可见**；但这 5 次调用会在 DWM 的合成队列里
+        // 留下工作，下一次 WebView 提交帧要等它 —— 每切一次主题就多等一倍，
+        // 实测间隔 0.7s → 1.3s → 2.9s → 9.3s → 35s，八次就卡死。
+        // 现在只留边框色（Win11 那圈 1px），切 8 次稳定在 110 秒。
+        //
+        // COLORREF 是 0x00BBGGRR（不是 RGB），所以 2F/34/3D 要倒着拼。
+        var border = dark ? 0x003D342F : 0x00ECE6E3;     // #2f343d / #e3e6ec
+        Win32Native.DwmSetWindowAttribute(window.Handle, Win32Native.DWMWA_BORDER_COLOR, ref border, sizeof(int));
+
+
+        // ③ 四周那圈缩放边框也要跟着换色，否则浅色主题下会留一圈深色边
+        ApplyBackgroundBrush(dark);
+        var swBrush = sw.ElapsedMilliseconds;
+
+        // 只记异常慢的。正常是 2ms，超过 100ms 说明哪里不对了。
+        if (sw.ElapsedMilliseconds > 100)
+            ErrorLog.Note("timing", $"brush={swBrush}ms total={sw.ElapsedMilliseconds}ms");
+
+        // ④ 不再调 SetWindowPos(SWP_FRAMECHANGED)。
+        // 那一下会连锁触发 WM_NCCALCSIZE → WM_SIZE → host.Resize → WebView 重设 Bounds，
+        // 而每次重排 WebView 都要重绘整页。连着切十几次主题，UI 线程就再也排不完，
+        // 表现是 ExecuteScriptAsync 不再返回、界面像卡死。
+        // 标题栏现在由页面画，DwmSetWindowAttribute 本身就会让系统边框重绘，不需要再来这一下。
+    }
+
+    /// <summary>标题栏高度。和 dashboard.html 里 .titlebar 的 height 是同一个数，改要一起改。</summary>
+    private const int TitleBarHeight = 28;
+
+    // 两个刷子要留着，换的时候删旧的，不然每切一次主题漏一个 GDI 对象
+    private static IntPtr _bgBrush;
+    private static IntPtr _titleBrush;
+    // 设置面板开着时，边框条与页面一起压暗用的刷子；没开就是 IntPtr.Zero
+    private static IntPtr _scrimBrush;
+    private static bool _loggedBand;
+    private static int _eraseCount;
+
+    /// <summary>
+    /// 换四周边框用的刷子。
+    ///
+    /// **不要用 <c>SetClassLongPtr(GCLP_HBRBACKGROUND)</c>**：那条路会替换窗口类的背景刷子，
+    /// 既要处理「第一次返回的是系统共享刷子不能删」，又要处理「返回值和自己的字段是同一个句柄」，
+    /// 稍不留神就重复 DeleteObject —— 句柄被回收再分配后，FillRect 拿到废刷子，画面直接不更新。
+    /// 反正 WM_ERASEBKGND 是自己画的，类刷子只在启动那一瞬间兜底，这里只管自己这两个。
+    /// </summary>
+    private static void ApplyBackgroundBrush(bool dark)
+    {
+        var window = _current;
+        if (window is null)
+            return;
+
+        var pageColor = dark ? 0x001C1715u : 0x00F8F6F5u;    // #15171c / #f5f6f8
+        // 必须跟页面的 .titlebar 背景同色（CSS 里是 --input-bg）。
+        // 这两个数写死在这里是没办法的事：宿主画边框条时页面还没渲染。
+        // 改 CSS 的 --input-bg 必须同步改这里，否则标题栏下面露出一条异色。
+        var titleColor = dark ? 0x00332B27u : 0x00FFFFFFu;   // #272b33 / #ffffff
+
+        var pageBrush = Win32Native.CreateSolidBrush(pageColor);
+        if (pageBrush == IntPtr.Zero)
+            return;
+
+        var titleBrush = Win32Native.CreateSolidBrush(titleColor);
+        if (titleBrush == IntPtr.Zero)
+        {
+            Win32Native.DeleteObject(pageBrush);
+            return;
+        }
+
+        // 先把新刷子记下来，再删旧的。反过来的话，删掉的可能是刚刚生效的那一个。
+        var oldPage = _bgBrush;
+        var oldTitle = _titleBrush;
+        _bgBrush = pageBrush;
+        _titleBrush = titleBrush;
+
+        if (oldPage != IntPtr.Zero) Win32Native.DeleteObject(oldPage);
+        if (oldTitle != IntPtr.Zero) Win32Native.DeleteObject(oldTitle);
+
+        // GDI 句柄数只在异常增长时才记（正常稳定在 14/22 左右）
+        {
+            var proc = Win32Native.GetCurrentProcess();
+            var gdi = (int)Win32Native.GetGuiResources(proc, 0);
+            if (gdi > 60)
+                ErrorLog.Note("gdi", $"gdi objects = {gdi}");
+        }
+
+        // 立刻同步重绘，**不留待处理的无效区域**。
+        //
+        // 早先用的是 InvalidateRect：它只打标记，真正的 WM_PAINT 属于低优先级消息，
+        // 会被 WebView 的消息一直压着排不上。于是区域越堆越大，切主题的间隔从 0.9s 一路
+        // 涨到 34s（指数级），最后彻底卡住。RedrawWindow + RDW_UPDATENOW 是同步画完再返回。
+        //
+        // 不加 RDW_ALLCHILDREN：WebView 是子窗口，让它自己管自己的重绘，
+        // 父窗口只负责擦四周那几根窄条（WM_ERASEBKGND 里也只画这些）。
+        Win32Native.RedrawWindow(window.Handle, IntPtr.Zero, IntPtr.Zero,
+            Win32Native.RDW_INVALIDATE | Win32Native.RDW_ERASE | Win32Native.RDW_UPDATENOW);
+    }
+
+    /// <summary>
+    /// 窗口四周那圈边框，拆成不会盖住 WebView 的窄条。
+    /// 顶部那条高度用标题栏的实际像素高度（CSS 值 × DPI），否则 150% 缩放下会矮一截。
+    /// </summary>
+    private static IEnumerable<(Win32Native.Rect Rect, IntPtr Brush)> FrameStrips(
+        IntPtr hwnd, Win32Native.Rect rc)
+    {
+        var b = WebViewHost.ClientBorder;
+        if (rc.right <= b * 2 || rc.bottom <= b * 2)
+            yield break;
+
+        if (_titleBrush == IntPtr.Zero || _bgBrush == IntPtr.Zero)
+            yield break;
+
+        var dpi = Win32Native.GetDpiForWindow(hwnd);
+        var scale = dpi > 0 ? dpi / 96.0 : 1.0;
+        var bandBottom = b + (int)Math.Ceiling(TitleBarHeight * scale);
+
+        if (!_loggedBand)
+        {
+            _loggedBand = true;
+            ErrorLog.Note("frame",
+                $"dpi={dpi} scale={scale:F3} bandBottom={bandBottom} " +
+                $"(border {b} + {TitleBarHeight}px@{scale:F2} = {(int)Math.Ceiling(TitleBarHeight * scale)})");
+        }
+
+        // 标题栏以下那一段：默认页面底色；设置面板开着时换成「压暗后的颜色」，
+        // 否则页面内容被遮罩压暗、这一圈还是原底色，浅色主题下会成了一圈白边。
+        var page = _scrimBrush != IntPtr.Zero ? _scrimBrush : _bgBrush;
+
+        // 整窗先铺一遍页面底色。
+        //
+        // **不能只画四边那几根条**：中间那块平时被 WebView 盖着看不见，但 WebView 起来之前
+        // （启动后约 400 毫秒）那块是「从未绘制」的 —— DWM 给它的是白色。最大化启动时
+        // 就是整屏白闪一下。铺一层底色，那 400 毫秒里看到的就是页面底色。
+        yield return (new Win32Native.Rect { left = 0, top = 0, right = rc.right, bottom = rc.bottom }, page);
+
+        // 标题栏那一条压在最上面（含顶边与左右上角），用标题栏色 ——
+        // 不然整窗铺完，标题栏会被一圈页面底色包住，像嵌在相框里。
+        yield return (new Win32Native.Rect { left = 0, top = 0, right = rc.right, bottom = bandBottom }, _titleBrush);
+    }
+
+    /// <summary>
+    /// 读回「深色标题栏」开关：1 = 深色，0 = 浅色，负数 = 读不到。
+    /// 自检用。没这个的话，「标题栏跟着主题变」只能靠人眼看，回归测试里等于没有断言。
+    /// </summary>
+    public static int ReadDarkTitleBar()
+    {
+        var window = _current;
+        if (window is null)
+            return -1;
+
+        return Win32Native.DwmGetWindowAttribute(
+            window.Handle, Win32Native.DWMWA_USE_IMMERSIVE_DARK_MODE, out var value, sizeof(int)) == 0
+            ? value
+            : -2;
+    }
+
+    /// <summary>阻塞式消息循环，直到收到 WM_QUIT。</summary>
+    public void RunMessageLoop()
+    {
+        while (true)
+        {
+            var result = Win32Native.GetMessageW(out var msg, IntPtr.Zero, 0, 0);
+            if (result <= 0)
+                break;
+
+            Win32Native.TranslateMessage(ref msg);
+            Win32Native.DispatchMessageW(ref msg);
+        }
+    }
+
+    public void PostQuit() => Win32Native.PostQuitMessage(0);
+
+    private static IntPtr WndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
+    {
+        switch (msg)
+        {
+            case UiSynchronizationContext.RunCallbackMessage:
+                _current?.Context.Drain();
+                return IntPtr.Zero;
+
+            // UI 线程心跳：100 ms 一次。主线程被堵住时这个回调会迟到，
+            // 迟到多少就是被堵多久 —— 用它能一句话判定「卡在宿主还是卡在页面」。
+            case Win32Native.WM_TIMER:
+                if (wParam == HeartbeatTimerId)
+                {
+                    var now = Environment.TickCount64;
+                    var gap = (int)(now - _heartbeatAt);
+                    _heartbeatAt = now;
+                    if (gap > HeartbeatStallMs)
+                    {
+                        var text = $"[stall] host-ui {gap} ms";
+                        Core.Diagnostics.ErrorLog.Note("stall", $"host-ui {gap} ms");
+                        Console.WriteLine(text);
+                    }
+                    return IntPtr.Zero;
+                }
+                break;
+
+            // 自绘标题栏的核心：让客户区等于整个窗口矩形，系统标题栏那一行就不再占地方。
+            case Win32Native.WM_NCCALCSIZE:
+                if (wParam != IntPtr.Zero)
+                {
+                    var p = (Win32Native.NCCALCSIZE_PARAMS*)lParam;
+
+                    if (Win32Native.IsZoomed(hwnd))
+                    {
+                        // 最大化时系统把窗口往外扩了一圈边框，直接返 0 会让内容超出屏幕边缘。
+                        // 换回显示器工作区，边就齐了。
+                        var mon = Win32Native.MonitorFromWindow(hwnd, Win32Native.MONITOR_DEFAULTTONEAREST);
+                        var mi = new Win32Native.MONITORINFO
+                        {
+                            cbSize = Marshal.SizeOf<Win32Native.MONITORINFO>(),
+                        };
+                        if (Win32Native.GetMonitorInfoW(mon, ref mi))
+                            p->rgrc0 = mi.rcWork;
+                    }
+
+                    return IntPtr.Zero;
+                }
+                break;
+
+            // 没有非客户区就没有可拖的边框，缩放区得自己声明。
+            // 标题栏区域**不**在这里返回 HTCAPTION —— 那一行上面有菜单和窗口按钮，
+            // 交回 CLIENT 才能让页面收到点击；拖动由页面 mousedown 发消息触发（见 BeginDrag）。
+            case Win32Native.WM_NCHITTEST:
+            {
+                var x = (short)(lParam.ToInt64() & 0xFFFF);
+                var y = (short)((lParam.ToInt64() >> 16) & 0xFFFF);
+                var pt = new Win32Native.Point { x = x, y = y };
+                Win32Native.ScreenToClient(hwnd, ref pt);
+
+                Win32Native.GetClientRect(hwnd, out var rc);
+                var cw = rc.right - rc.left;
+                var ch = rc.bottom - rc.top;
+                const int g = Win32Native.ResizeBorder;
+
+                var left = pt.x < g;
+                var right = pt.x >= cw - g;
+                var top = pt.y < g;
+                var bottom = pt.y >= ch - g;
+
+                // 最大化/全屏时贴边，不留缩放区（否则鼠标在屏幕边缘会变成缩放光标）。
+                if (!Win32Native.IsZoomed(hwnd))
+                {
+                    if (top && left) return (IntPtr)Win32Native.HTTOPLEFT;
+                    if (top && right) return (IntPtr)Win32Native.HTTOPRIGHT;
+                    if (bottom && left) return (IntPtr)Win32Native.HTBOTTOMLEFT;
+                    if (bottom && right) return (IntPtr)Win32Native.HTBOTTOMRIGHT;
+                    if (left) return (IntPtr)Win32Native.HTLEFT;
+                    if (right) return (IntPtr)Win32Native.HTRIGHT;
+                    if (top) return (IntPtr)Win32Native.HTTOP;
+                    if (bottom) return (IntPtr)Win32Native.HTBOTTOM;
+                }
+
+                // 标题栏那块**不在这里处理**：鼠标落在 WebView 上时命中测试走的是子窗口，
+                // 本函数根本不会被调用。拖动/双击/右键由 app-region:drag 交给 WebView2，
+                // 见 WebViewHost 里的 IsNonClientRegionSupportEnabled。
+                break;
+            }
+
+            // 四周那圈边框自己擦。默认整窗一种底色，但标题栏那一段必须用标题栏色 ——
+            // 否则标题栏会被一圈更深的底面包住，看起来像嵌在相框里。
+            case Win32Native.WM_ERASEBKGND:
+            {
+                var window = _current;
+                if (window is null || _bgBrush == IntPtr.Zero)
+                    break;
+
+                _eraseCount++;
+                if (_eraseCount % 200 == 0)
+                    ErrorLog.Note("paint", $"erase #{_eraseCount}");
+
+                Win32Native.GetClientRect(hwnd, out var rc);
+                foreach (var (rect, brush) in FrameStrips(hwnd, rc))
+                {
+                    var r = rect;   // 迭代变量不能直接 ref 传出
+                    Win32Native.FillRect(wParam, ref r, brush);
+                }
+
+                return (IntPtr)1;   // 已处理，别再让系统用类刷子擦一遍
+            }
+
+            case Win32Native.WM_SIZE:
+            {
+                var window = _current;
+                if (window is not null)
+                {
+                    var (w, h) = window.ClientSize();
+                    window.ClientResized?.Invoke(w, h);
+                    window.MaximizedChanged?.Invoke(Win32Native.IsZoomed(hwnd));
+                }
+
+                // 最大化 / 还原会改变「该记住哪块矩形」，得记一次。拖动缩放过程中的
+                // WM_SIZE 不动它 —— 那一段由 WM_EXITSIZEMOVE 统一收尾。
+                var zoomed = Win32Native.IsZoomed(hwnd);
+                if (zoomed != _lastZoomed)
+                {
+                    _lastZoomed = zoomed;
+                    CapturePlacement(hwnd);
+                }
+                return IntPtr.Zero;
+            }
+
+            // 拖动 / 缩放结束。窗口位置只在松手那一刻存一次，过程中不碰盘。
+            case Win32Native.WM_EXITSIZEMOVE:
+                CapturePlacement(hwnd);
+                break;
+
+            case Win32Native.WM_CLOSE:
+            {
+                // 关窗口之前先把窗口藏掉。
+                //
+                // 不藏的话用户会看到两块黑矩形闪一下：宿主窗口本身从来不画客户区中间那块
+                // （WM_ERASEBKGND 只填四周那 6px 边框条，中间一直由 WebView 的子窗口盖着），
+                // 收尾时 controller.Close() 把 WebView2 那两个子窗口（承载窗口 + 渲染窗口）
+                // 撤掉，露出来的就是从未绘制过的区域 —— 黑色。最大化时子窗口是整屏大小，
+                // 两块错开就很显眼；小窗口时同样存在，只是被界面其他内容糊过去了。
+                //
+                // 隐藏窗口是同步生效的（SW_HIDE 直接改可见状态，不等重绘），所以后面的
+                // WebView 拆除、进程退出全在看不见的情况下完成。顺手也免了「关闭动画期间
+                // 窗口内容重新布局」那一串 WM_SIZE。
+                // 藏之前把位置记下来 —— 窗口不可见之后 GetWindowPlacement 拿到的
+                // showCmd 会变，保存出来的「上次是最小化」就错了。
+                CapturePlacement(hwnd);
+
+                Win32Native.ShowWindow(hwnd, Win32Native.SW_HIDE);
+                Core.Diagnostics.ErrorLog.Note("lifecycle", "close: window hidden, quitting");
+
+                Win32Native.PostQuitMessage(0);
+                return IntPtr.Zero;
+            }
+
+        }
+
+        return Win32Native.DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+
+    /// <summary>
+    /// 把当前窗口位置记进 <see cref="SettingsStore"/>；设置没开时它自己会忽略。
+    ///
+    /// 两条分支，因为最大化状态下系统给的数据不可靠：
+    ///
+    /// - **最大化**：`GetWindowRect` 是整屏不能要；`rcNormalPosition` 也会被改写（我们是用
+    ///   SetWindowLongPtr 直接置样式的，系统会顺手把它改成自己算的默认值，实测位置会漂移）。
+    ///   所以位置保持上次记的那份，只翻转标志。只有**第一次**记录就赶上最大化时没得选，
+    ///   才退回用 rcNormalPosition。
+    /// - **非最大化**：`rcNormalPosition` 就是窗口矩形，直接存。
+    /// </summary>
+    private static void CapturePlacement(IntPtr hwnd)
+    {
+        if (!SettingsStore.WindowEnabled)
+            return;
+
+        var placement = new Win32Native.WINDOWPLACEMENT
+        {
+            length = Marshal.SizeOf<Win32Native.WINDOWPLACEMENT>(),
+        };
+
+        if (Win32Native.IsZoomed(hwnd))
+        {
+            Core.Diagnostics.ErrorLog.Note("window-state", "capture: maximized");
+            if (SettingsStore.WindowHasPlacement)
+            {
+                SettingsStore.RememberWindowMaximized(true);
+                return;
+            }
+
+            // 没有历史位置：只能用系统给的还原矩形（可能是个默认值，但总比 0 强）
+            if (Win32Native.GetWindowPlacement(hwnd, ref placement))
+            {
+                var r = placement.rcNormalPosition;
+                if (r.right > r.left && r.bottom > r.top)
+                {
+                    SettingsStore.RememberWindow(
+                        r.left, r.top, r.right - r.left, r.bottom - r.top, true);
+                }
+            }
+            return;
+        }
+
+        if (!Win32Native.GetWindowPlacement(hwnd, ref placement))
+            return;
+
+        var rc = placement.rcNormalPosition;
+        Core.Diagnostics.ErrorLog.Note("window-state",
+            $"capture: normal {rc.left},{rc.top} {rc.right - rc.left}x{rc.bottom - rc.top}");
+        SettingsStore.RememberWindow(
+            rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top, false);
+    }
+
+    /// <summary>设置里刚把开关拨开：立刻把当前位置存下来，不用等用户再拖一次窗口。</summary>
+    public static void RememberPlacementNow()
+    {
+        var window = _current;
+        if (window is not null)
+            CapturePlacement(window.Handle);
+    }
+
+    /// <summary>窗口最大化状态变化。页面靠它切换右上角那个「最大化 / 还原」图标。</summary>
+    public event Action<bool>? MaximizedChanged;
+
+    /// <summary>
+    /// 设置面板遮罩的颜色（<c>#rrggbb</c>，null = 面板关了）。
+    ///
+    /// 页面自己算好「页面底色 + 遮罩 alpha」的混合结果报过来，宿主照抄给边框条上色 ——
+    /// 不在这里猜颜色，免得两边的 alpha 规则对不上。
+    /// </summary>
+    public static void SetScrimColor(string? hex)
+    {
+        var window = _current;
+        if (window is null)
+            return;
+
+        var brush = IntPtr.Zero;
+        if (!string.IsNullOrEmpty(hex) && hex.Length == 7 && hex[0] == '#')
+        {
+            try
+            {
+                var r = Convert.ToInt32(hex.Substring(1, 2), 16);
+                var g = Convert.ToInt32(hex.Substring(3, 2), 16);
+                var b = Convert.ToInt32(hex.Substring(5, 2), 16);
+                brush = Win32Native.CreateSolidBrush((uint)(b << 16 | g << 8 | r));   // COLORREF 0x00BBGGRR
+            }
+            catch
+            {
+                brush = IntPtr.Zero;
+            }
+        }
+
+        var old = _scrimBrush;
+        _scrimBrush = brush;
+        if (old != IntPtr.Zero)
+            Win32Native.DeleteObject(old);
+
+        Win32Native.RedrawWindow(window.Handle, IntPtr.Zero, IntPtr.Zero,
+            Win32Native.RDW_INVALIDATE | Win32Native.RDW_ERASE | Win32Native.RDW_UPDATENOW);
+    }
+
+    /// <summary>开始拖动窗口。页面在标题栏空白处按下鼠标时调这个。</summary>
+    public static void BeginDrag()
+    {
+        var window = _current;
+        if (window is null)
+            return;
+
+        // 交给系统的移动循环：贴靠布局、拖到屏幕边缘吸附都还是原生行为。
+        Win32Native.ReleaseCapture();
+        Win32Native.SendMessageW(window.Handle, Win32Native.WM_NCLBUTTONDOWN, (IntPtr)Win32Native.HTCAPTION, IntPtr.Zero);
+    }
+
+    public static void Minimize()
+    {
+        var window = _current;
+        if (window is not null)
+            Win32Native.ShowWindow(window.Handle, Win32Native.SW_MINIMIZE);
+    }
+
+    public static void ToggleMaximize()
+    {
+        var window = _current;
+        if (window is null)
+            return;
+
+        Win32Native.ShowWindow(window.Handle,
+            Win32Native.IsZoomed(window.Handle) ? Win32Native.SW_RESTORE : Win32Native.SW_MAXIMIZE);
+    }
+
+    public static void Close()
+    {
+        var window = _current;
+        if (window is not null)
+            Win32Native.PostMessageW(window.Handle, Win32Native.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+    }
+
+    public static bool IsMaximized()
+        => _current is not null && Win32Native.IsZoomed(_current.Handle);
+
+    /// <summary>
+    /// 窗口类上挂着的图标句柄。0 表示没挂上（任务栏会是系统默认的空白图标）。
+    /// AOT 下 LoadIcon 的资源和普通编译不完全一样，所以留个读回来的口子给冒烟兜底。
+    /// </summary>
+    public static IntPtr ClassIcon()
+    {
+        var window = _current;
+        return window is null ? IntPtr.Zero : Win32Native.GetClassLongPtrW(window.Handle, Win32Native.GCLP_HICON);
+    }
+
+    /// <summary>当前客户区尺寸。冒烟算边缘坐标用。</summary>
+    public static (int Width, int Height) CurrentClientSize()
+    {
+        var window = _current;
+        if (window is null)
+            return (0, 0);
+        return window.ClientSize();
+    }
+
+    /// <summary>
+    /// 问**真实鼠标会落到哪个窗口**、它说这一点算什么。这才是完整链路：
+    /// <c>WindowFromPoint</c> 找到光标下最深的窗口（WebView2 的子 HWND），再问它命中测试。
+    /// 返回 2 = Chromium 认了这块的 <c>app-region:drag</c>，系统会当标题栏处理。
+    ///
+    /// 不能用「遍历所有子窗口，有一个返回 2 就算过」—— WebView2 底下不止一个 HWND，
+    /// 某些不参与鼠标的窗口对任何点都返回 HTCAPTION，那样测出来是假绿（踩过一次）。
+    /// </summary>
+    public static int ProbeChildHitTest(int clientX, int clientY)
+    {
+        var window = _current;
+        if (window is null)
+            return -1;
+
+        var pt = new Win32Native.Point { x = clientX, y = clientY };
+        Win32Native.ClientToScreen(window.Handle, ref pt);
+
+        var target = Win32Native.WindowFromPoint(pt);
+        if (target == IntPtr.Zero)
+            return -2;
+
+        var lp = (IntPtr)((pt.y << 16) | (pt.x & 0xFFFF));
+        return (int)Win32Native.SendMessageW(
+            target, Win32Native.WM_NCHITTEST, IntPtr.Zero, lp);
+    }
+
+    /// <summary>
+    /// 把窗口提到最前并激活。
+    /// 冒烟的命中测试依赖「窗口确实在最上层」—— `WindowFromPoint` 返回的是屏幕最上层的窗口，
+    /// 只要被任何窗口盖住，测出来的就是别人的结果（踩过：hitDrag 莫名从 2 变 1）。
+    /// </summary>
+    public static void BringToFront()
+    {
+        var window = _current;
+        if (window is null)
+            return;
+
+        const int HWND_TOPMOST = -1;
+        const int HWND_NOTOPMOST = -2;
+        var flags = Win32Native.SWP_NOMOVE | Win32Native.SWP_NOSIZE | Win32Native.SWP_NOACTIVATE;
+
+        Win32Native.ShowWindow(window.Handle, Win32Native.SW_SHOW);
+        // 置顶再取消置顶 = 提到 Z 序最前，但不常驻置顶
+        Win32Native.SetWindowPos(window.Handle, (IntPtr)HWND_TOPMOST, 0, 0, 0, 0, flags);
+        Win32Native.SetWindowPos(window.Handle, (IntPtr)HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+        Win32Native.SetForegroundWindow(window.Handle);
+    }
+
+    /// <summary>光标下那个窗口是谁。诊断用，判断命中测试到底打到了哪个 HWND。</summary>
+    public static string DescribeWindowAt(int clientX, int clientY)
+    {
+        var window = _current;
+        if (window is null)
+            return "no-window";
+
+        var pt = new Win32Native.Point { x = clientX, y = clientY };
+        Win32Native.ClientToScreen(window.Handle, ref pt);
+
+        var target = Win32Native.WindowFromPoint(pt);
+        if (target == IntPtr.Zero)
+            return "none";
+        if (target == window.Handle)
+            return "self(main)";
+
+        var cls = new System.Text.StringBuilder(64);
+        var n = Win32Native.GetClassNameW(target, cls, 64);
+        return n > 0 ? $"{cls} (0x{target.ToInt64():X})" : $"0x{target.ToInt64():X}";
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        if (_current == this)
+            _current = null;
+    }
+}

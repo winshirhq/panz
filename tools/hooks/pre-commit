@@ -1,0 +1,123 @@
+#!/bin/sh
+# pre-commit - encoding, secrets, binaries, size.
+#
+# Install once per clone:
+#     git config core.hooksPath tools/hooks
+#
+# Design rule: only checks with ZERO false positives are allowed to FAIL.
+# A hook that cries wolf gets --no-verify'd within a week, and then it
+# protects nothing. Judgement calls (suspicious paths) only WARN.
+#
+# FAIL: stray BOM, .bat without CRLF, non-ASCII .bat, secrets, binaries
+# WARN: big file, machine-specific path, reminders from AGENTS.md
+
+set -u
+
+fail=0
+# Keep the scratch file inside the git dir: mktemp hands back a /tmp path,
+# which the sandbox's safe-delete layer refuses to remove on Windows.
+gd=$(git rev-parse --git-dir)
+list="$gd/panz-precommit.$$"
+trap 'rm -f "$list"' EXIT INT TERM
+
+git diff --cached --name-only --diff-filter=ACMR >"$list"
+
+red()  { printf '  [FAIL] %s\n' "$1"; fail=1; }
+warn() { printf '  [warn] %s\n' "$1"; }
+info() { printf '  [info] %s\n' "$1"; }
+
+while IFS= read -r f; do
+    [ -z "$f" ] && continue
+    [ -f "$f" ] || continue
+
+    # ---- 1. UTF-8 BOM -------------------------------------------------
+    # Everything must be BOM-free except .ps1: Windows PowerShell 5.1
+    # reads a BOM-less UTF-8 script as ANSI and mangles every CJK glyph.
+    # A pure-ASCII .ps1 survives either way, so only the CJK case is fatal.
+    case "$f" in
+    *.ps1)
+        if [ "$(head -c3 "$f" | od -An -tx1 | tr -d ' \n')" != "efbbbf" ] &&
+            [ "$(LC_ALL=C tr -dc '\200-\377' <"$f" | wc -c)" -gt 0 ]; then
+            red "$f is non-ASCII UTF-8 without BOM - PS 5.1 will mangle it"
+        fi
+        ;;
+    *)
+        if [ "$(head -c3 "$f" | od -An -tx1 | tr -d ' \n')" = "efbbbf" ]; then
+            red "BOM in $f - only .ps1 may carry one (AGENTS.md 8)"
+        fi
+        ;;
+    esac
+
+    # ---- 2. batch files: CRLF + pure ASCII ----------------------------
+    case "$f" in
+    *.bat | *.cmd)
+        # Count bytes rather than grep for a literal CR: passing a control
+        # character as a grep pattern is implementation-defined and some
+        # builds silently match nothing, which made every .bat look broken.
+        nl=$(LC_ALL=C tr -dc '\n' <"$f" | wc -c)
+        nr=$(LC_ALL=C tr -dc '\r' <"$f" | wc -c)
+        if [ "$nl" -ne "$nr" ]; then
+            red "$f has $((nl - nr)) bare LF - batch files need CRLF (AGENTS.md 8)"
+        fi
+        # Drop tab, LF, CR and every printable ASCII byte; anything left
+        # is non-ASCII. Done at byte level so it does not depend on the
+        # grep flavour or the console code page.
+        if [ "$(LC_ALL=C tr -d '\11\12\15\40-\176' <"$f" | wc -c)" -gt 0 ]; then
+            red "$f has non-ASCII bytes - keep .bat ASCII only"
+        fi
+        ;;
+    esac
+
+    # ---- 3. secrets ---------------------------------------------------
+    if grep -qE '@qq\.com|sk-[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}' "$f" 2>/dev/null; then
+        red "looks like a secret in $f (mail / API token / AWS key)"
+    fi
+
+    # ---- 4. binaries --------------------------------------------------
+    case "$f" in
+    *.dll | *.exe | *.pdb | *.lib | *.zip | *.nupkg)
+        red "binary staged: $f - build output or third-party blob (AGENTS.md 7)"
+        ;;
+    esac
+
+    # ---- 5. size ------------------------------------------------------
+    size=$(wc -c <"$f" 2>/dev/null)
+    size=${size:-0}
+    if [ "$size" -gt 1048576 ]; then
+        warn "$f is $((size / 1024)) KB - intentional?"
+    fi
+
+    # ---- 6. machine-specific path -------------------------------------
+    # <user> contains angle brackets, so the character class below skips
+    # it for free. Everything after the pipe is a documented placeholder
+    # (docs use "me"; ADRs and tests use alice / bob / xxx).
+    hit=$(grep -oE 'C:\\+Users\\+[A-Za-z0-9_.-]+' "$f" 2>/dev/null |
+        grep -viE 'C:\\+Users\\+(me|public|default|defaultuser0|alice|bob|xxx|username|user|example|someone|test|demo|foo|bar)$' |
+        head -1)
+    if [ -n "$hit" ]; then
+        warn "machine path in $f: $hit"
+    fi
+
+done <"$list"
+
+rm -f "$list"
+
+# ---- 7. reminders -----------------------------------------------------
+staged=$(git diff --cached --name-only)
+
+if printf '%s\n' "$staged" | grep -q '^web/'; then
+    info "web/ changed - the HTML is an EmbeddedResource, rebuild Panz.App to see it"
+fi
+
+if printf '%s\n' "$staged" | grep -qE '^(src|spike)/' &&
+    ! printf '%s\n' "$staged" | grep -qE '^(docs/|AGENTS\.md|README\.md)'; then
+    info "code changed without docs - AGENTS.md 6: did any comment or spec go stale?"
+fi
+
+if [ "$fail" -ne 0 ]; then
+    printf '\npre-commit blocked. Fix the [FAIL] lines above.\n'
+    printf 'Only bypass with --no-verify if you are certain it is a false positive.\n'
+    exit 1
+fi
+
+exit 0

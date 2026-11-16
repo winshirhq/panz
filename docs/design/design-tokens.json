@@ -1,0 +1,229 @@
+{
+  "$meta": {
+    "name": "Panz desktop",
+    "version": "0.1.0",
+    "date": "2026-10-27",
+    "register": "product",
+    "platform": "windows-desktop",
+    "host": ".NET 10 NativeAOT Win32 + WebView2",
+    "axes": { "designVariance": 3, "motionIntensity": 2, "visualDensity": 7 },
+    "themeStrategy": "跟随系统（默认），可在设置里覆盖为 浅色 / 深色 / 跟随系统",
+    "iconSet": "Lucide (ISC) 24x24 / stroke-width 1.5 / currentColor / 渲染档位 16·20·24",
+    "notes": [
+      "$shared 内的 token 与主题无关，两个主题共用；",
+      "color 与 shadow 分 dark / light 两份，CSS 侧由 :root 与 [data-theme=light] 承载；",
+      "除 #fff / #000 与 focus ring、modal scrim 的显式 rgba 外，UI 层不得出现裸色值。"
+    ]
+  },
+
+  "$shared": {
+    "font": {
+      "ui": { "value": "\"Segoe UI Variable Display\", \"Segoe UI Variable Text\", \"Segoe UI\", \"Microsoft YaHei UI\", \"Microsoft YaHei\", system-ui, sans-serif", "type": "fontFamily" },
+      "body": { "value": "\"Segoe UI Variable Text\", \"Segoe UI\", \"Microsoft YaHei UI\", \"Microsoft YaHei\", system-ui, sans-serif", "type": "fontFamily" },
+      "mono": { "value": "\"Cascadia Mono\", \"Cascadia Code\", \"Consolas\", \"Sarasa Mono SC\", \"Microsoft YaHei\", monospace", "type": "fontFamily" }
+    },
+    "fontSize": {
+      "xs":  { "value": "11px", "type": "dimension", "usage": "徽标、单位后缀、脚注" },
+      "sm":  { "value": "12px", "type": "dimension", "usage": "表头、元数据、次要说明" },
+      "base":{ "value": "14px", "type": "dimension", "usage": "正文、表格行、按钮" },
+      "lg":  { "value": "16px", "type": "dimension", "usage": "分区标题、输入框" },
+      "xl":  { "value": "20px", "type": "dimension", "usage": "面板标题" },
+      "2xl": { "value": "24px", "type": "dimension", "usage": "区块大标题" },
+      "3xl": { "value": "28px", "type": "dimension", "usage": "卷头主数字" },
+      "4xl": { "value": "32px", "type": "dimension", "usage": "首屏一句话结论（仅首屏 1 处）" }
+    },
+    "lineHeight": {
+      "xs":  { "value": "16px", "type": "dimension" },
+      "sm":  { "value": "16px", "type": "dimension" },
+      "base":{ "value": "20px", "type": "dimension" },
+      "lg":  { "value": "24px", "type": "dimension" },
+      "xl":  { "value": "28px", "type": "dimension" },
+      "2xl": { "value": "32px", "type": "dimension" },
+      "3xl": { "value": "36px", "type": "dimension" },
+      "4xl": { "value": "40px", "type": "dimension" }
+    },
+    "fontWeight": {
+      "regular":  { "value": "400", "type": "fontWeight", "usage": "正文、表格、说明" },
+      "emphasis": { "value": "600", "type": "fontWeight", "usage": "表头、小标题、按钮文字、数值" },
+      "announce": { "value": "600", "type": "fontWeight", "usage": "卷头主数字、页面标题" },
+      "_note": "不用 510 / 590：Segoe UI Variable 只在 Win11 存在，Win10 静态 Segoe UI 只有 400/600/700，中间字重会回退或合成。项目要覆盖 Win10，故收敛到 400 / 600。"
+    },
+    "letterSpacing": {
+      "body":    { "value": "0", "type": "dimension" },
+      "small":   { "value": "0.01em", "type": "dimension", "usage": "11-12px 辅助文字" },
+      "caps":    { "value": "0.06em", "type": "dimension", "usage": "全大写标签（本项目仅英文缩写用）" },
+      "display": { "value": "-0.01em", "type": "dimension", "usage": "24px 及以上标题" },
+      "numeric": { "value": "0", "type": "dimension", "usage": "数值一律 tabular-nums，不加字距" }
+    },
+    "space": {
+      "1":  { "value": "4px",  "type": "dimension" },
+      "2":  { "value": "8px",  "type": "dimension" },
+      "3":  { "value": "12px", "type": "dimension" },
+      "4":  { "value": "16px", "type": "dimension" },
+      "5":  { "value": "20px", "type": "dimension" },
+      "6":  { "value": "24px", "type": "dimension" },
+      "8":  { "value": "32px", "type": "dimension" },
+      "10": { "value": "40px", "type": "dimension" },
+      "12": { "value": "48px", "type": "dimension" },
+      "16": { "value": "64px", "type": "dimension" }
+    },
+    "radius": {
+      "xs":   { "value": "2px",    "type": "dimension", "usage": "进度条、占比条" },
+      "sm":   { "value": "4px",    "type": "dimension", "usage": "按钮、输入框、chip（Win11 控件圆角）" },
+      "md":   { "value": "6px",    "type": "dimension", "usage": "卡片、面板" },
+      "lg":   { "value": "8px",    "type": "dimension", "usage": "弹窗、窗口（Win11 窗口圆角，硬上限）" },
+      "pill": { "value": "9999px", "type": "dimension", "usage": "卷切换器、计数徽标" }
+    },
+    "size": {
+      "titlebarH": { "value": "32px", "type": "dimension", "usage": "系统绘制，不在 WebView 内" },
+      "toolbarH":  { "value": "44px", "type": "dimension" },
+      "tabH":      { "value": "36px", "type": "dimension" },
+      "rowDense":  { "value": "26px", "type": "dimension", "usage": "目录树 / 大文件虚拟滚动行高（固定，虚拟化前提）" },
+      "row":       { "value": "30px", "type": "dimension", "usage": "普通表格行" },
+      "rowCard":   { "value": "40px", "type": "dimension", "usage": "Top 应用榜行" },
+      "hit":       { "value": "32px", "type": "dimension", "usage": "鼠标下最小命中区" },
+      "hitTouch":  { "value": "44px", "type": "dimension", "usage": "@media (pointer: coarse) 时升级" },
+      "icon16":    { "value": "16px", "type": "dimension" },
+      "icon20":    { "value": "20px", "type": "dimension" },
+      "icon24":    { "value": "24px", "type": "dimension" },
+      "windowMinW":{ "value": "720px", "type": "dimension" },
+      "windowDefW":{ "value": "1180px","type": "dimension" },
+      "windowDefH":{ "value": "820px", "type": "dimension" },
+      "contentPad":{ "value": "16px", "type": "dimension", "usage": "窗口内容左右内边距；>=1280px 时 24px" },
+      "progressH": { "value": "3px",  "type": "dimension", "usage": "扫描进度条（细，不抢视觉）" },
+
+      "chartH":        { "value": "220px", "type": "dimension", "usage": "趋势图区高度（面板态）", "added": "2026-10-28" },
+      "chartHCompact": { "value": "140px", "type": "dimension", "usage": "趋势图区高度（420px 抽屉态）", "added": "2026-10-28" },
+      "keycapH":       { "value": "18px",  "type": "dimension", "usage": "快捷键键帽高度", "added": "2026-10-28" }
+    },
+
+    "chart": {
+      "_note": "2026-10-28 追加。四个色值 token 全是已有 token 的别名，不引入新色相：趋势图靠形状与线型区分两条权限序列（实心/空心、实线/虚线），不靠颜色。",
+      "grid":        { "value": "var(--border-soft)", "type": "color", "usage": "网格线、mode 断点竖线、engine 台阶竖线" },
+      "axis":        { "value": "var(--meta)",        "type": "color", "usage": "轴标签" },
+      "pointHollow": { "value": "var(--surface)",     "type": "color", "usage": "空心点填充，读作「洞」而非「浅色点」" },
+      "band":        { "value": "var(--accent-soft)", "type": "color", "usage": "区间刷选底" }
+    },
+    "motion": {
+      "durationInstant": { "value": "80ms",  "type": "duration", "usage": "按下反馈、开关" },
+      "durationFast":    { "value": "120ms", "type": "duration", "usage": "hover / 选中 / 行内数字更新" },
+      "durationBase":    { "value": "160ms", "type": "duration", "usage": "展开/折叠、菜单、toast、排名 FLIP 重排" },
+      "durationSlow":    { "value": "200ms", "type": "duration", "usage": "抽屉、弹窗（上限，不得更慢）" },
+      "easeStandard":    { "value": "cubic-bezier(0.4, 0, 0.2, 1)", "type": "cubicBezier" },
+      "easeDecelerate":  { "value": "cubic-bezier(0.2, 0, 0, 1)",   "type": "cubicBezier" },
+      "_ban": "禁止 cubic-bezier(0.68,-0.55,0.265,1.55) 及任何回弹/弹性缓动"
+    },
+    "z": {
+      "base": "0", "sticky": "10", "dropdown": "100", "drawer": "200",
+      "scrim": "290", "modal": "300", "toast": "400"
+    }
+  },
+
+  "$themes": {
+    "dark": {
+      "color": {
+        "bg":           { "value": "#14161B", "type": "color", "usage": "窗口客户区底色" },
+        "surface":      { "value": "#1C1F26", "type": "color", "usage": "卡片 / 面板" },
+        "surface2":     { "value": "#23272F", "type": "color", "usage": "表头、选中行、次级容器" },
+        "surface3":     { "value": "#2B303A", "type": "color", "usage": "hover 行" },
+        "fg":           { "value": "#E7E9EE", "type": "color" },
+        "fg2":          { "value": "#B9C0CB", "type": "color", "usage": "次要正文" },
+        "muted":        { "value": "#8A929E", "type": "color", "usage": "表头、说明文字" },
+        "meta":         { "value": "#767E8A", "type": "color", "usage": "时间戳、三级信息" },
+        "border":       { "value": "#2F343D", "type": "color" },
+        "borderSoft":   { "value": "#242830", "type": "color", "usage": "行分隔线" },
+
+        "accent":       { "value": "#59A7E8", "type": "color" },
+        "accentOn":     { "value": "#0B1119", "type": "color", "usage": "accent 填充上的文字（深色主题下用深色字）" },
+        "accentHover":  { "value": "#6FB4EC", "type": "color" },
+        "accentActive": { "value": "#4A97D9", "type": "color" },
+        "accentSoft":   { "value": "#1B2A38", "type": "color", "usage": "accent 底（选中态、信息条）" },
+
+        "success":      { "value": "#4FC882", "type": "color" },
+        "successSoft":  { "value": "#14301F", "type": "color" },
+        "warn":         { "value": "#E0A53A", "type": "color" },
+        "warnSoft":     { "value": "#33290F", "type": "color" },
+        "danger":       { "value": "#F0705F", "type": "color" },
+        "dangerSoft":   { "value": "#3A1F1D", "type": "color" },
+        "growth":       { "value": "#E0A53A", "type": "color", "usage": "近 7 天增量为正，必须同时带 + 号" },
+        "growthSoft":   { "value": "#33290F", "type": "color" },
+        "shrink":       { "value": "#4FC882", "type": "color", "usage": "近 7 天增量为负，必须同时带 - 号" },
+        "shrinkSoft":   { "value": "#14301F", "type": "color" },
+
+        "seriesUsed":   { "value": "#59A7E8", "type": "color", "usage": "趋势图：已用" },
+        "seriesAlloc":  { "value": "#44D1A2", "type": "color", "usage": "趋势图：应用占用" },
+        "seriesHidden": { "value": "#E0A53A", "type": "color", "usage": "趋势图：未核验/隐藏占用（虚线）" },
+
+        "catSys":       { "value": "#8A97AB", "type": "color", "usage": "系统组件 / 系统工具与安全 / 硬件驱动" },
+        "catDev":       { "value": "#4FA3C7", "type": "color", "usage": "开发工具" },
+        "catMedia":     { "value": "#C08552", "type": "color", "usage": "影音与图像 / 办公与文档" },
+        "catNet":       { "value": "#3FA08A", "type": "color", "usage": "浏览器 / 社交与通讯 / 云同步占位" },
+        "catGame":      { "value": "#C46A80", "type": "color", "usage": "游戏（仅 16px 图标着色，禁入主视觉与按钮）" },
+        "catOther":     { "value": "#767E8A", "type": "color", "usage": "缓存与临时 / 用户数据 / 其他 / 未识别" },
+
+        "skeleton":     { "value": "#23272F", "type": "color", "usage": "骨架块（静态，不做 shimmer）" },
+        "scrollbar":    { "value": "#343A44", "type": "color" },
+        "scrollbarHover": { "value": "#48505D", "type": "color" },
+        "scrim":        { "value": "rgba(8, 10, 14, 0.60)", "type": "color" }
+      },
+      "shadow": {
+        "none":   { "value": "none", "type": "boxShadow" },
+        "menu":   { "value": "0 8px 24px rgba(0,0,0,0.32), 0 0 0 1px #2F343D", "type": "boxShadow" },
+        "modal":  { "value": "0 16px 48px rgba(0,0,0,0.48), 0 0 0 1px #2F343D", "type": "boxShadow" },
+        "_note": "卡片与列表无阴影。层级靠 1px hairline 与底色差表达（Hairline First）。"
+      }
+    },
+    "light": {
+      "color": {
+        "bg":           { "value": "#F4F5F7", "type": "color" },
+        "surface":      { "value": "#FFFFFF", "type": "color" },
+        "surface2":     { "value": "#F7F8FA", "type": "color" },
+        "surface3":     { "value": "#EFF1F4", "type": "color" },
+        "fg":           { "value": "#1A1D21", "type": "color" },
+        "fg2":          { "value": "#434A53", "type": "color" },
+        "muted":        { "value": "#5F6771", "type": "color" },
+        "meta":         { "value": "#858C96", "type": "color" },
+        "border":       { "value": "#E2E5EA", "type": "color" },
+        "borderSoft":   { "value": "#EDEFF3", "type": "color" },
+
+        "accent":       { "value": "#1A6CB8", "type": "color" },
+        "accentOn":     { "value": "#FFFFFF", "type": "color" },
+        "accentHover":  { "value": "#1560A6", "type": "color" },
+        "accentActive": { "value": "#11528F", "type": "color" },
+        "accentSoft":   { "value": "#E7F0FA", "type": "color" },
+
+        "success":      { "value": "#1E7A46", "type": "color" },
+        "successSoft":  { "value": "#E9F7EF", "type": "color" },
+        "warn":         { "value": "#A56B00", "type": "color" },
+        "warnSoft":     { "value": "#FDF3E3", "type": "color" },
+        "danger":       { "value": "#C4402F", "type": "color" },
+        "dangerSoft":   { "value": "#FDECEA", "type": "color" },
+        "growth":       { "value": "#A56B00", "type": "color" },
+        "growthSoft":   { "value": "#FDF3E3", "type": "color" },
+        "shrink":       { "value": "#1E7A46", "type": "color" },
+        "shrinkSoft":   { "value": "#E9F7EF", "type": "color" },
+
+        "seriesUsed":   { "value": "#1A6CB8", "type": "color" },
+        "seriesAlloc":  { "value": "#1D9E75", "type": "color" },
+        "seriesHidden": { "value": "#A56B00", "type": "color" },
+
+        "catSys":       { "value": "#5A687C", "type": "color" },
+        "catDev":       { "value": "#2C6F8F", "type": "color" },
+        "catMedia":     { "value": "#8A6A2A", "type": "color" },
+        "catNet":       { "value": "#1F7566", "type": "color" },
+        "catGame":      { "value": "#95455C", "type": "color" },
+        "catOther":     { "value": "#6B7280", "type": "color" },
+
+        "skeleton":     { "value": "#EFF1F4", "type": "color" },
+        "scrollbar":    { "value": "#D5D9E0", "type": "color" },
+        "scrollbarHover": { "value": "#BCC2CC", "type": "color" },
+        "scrim":        { "value": "rgba(20, 24, 31, 0.32)", "type": "color" }
+      },
+      "shadow": {
+        "none":  { "value": "none", "type": "boxShadow" },
+        "menu":  { "value": "0 8px 24px rgba(20,24,31,0.16), 0 0 0 1px #E2E5EA", "type": "boxShadow" },
+        "modal": { "value": "0 16px 48px rgba(20,24,31,0.24), 0 0 0 1px #E2E5EA", "type": "boxShadow" }
+      }
+    }
+  }
+}

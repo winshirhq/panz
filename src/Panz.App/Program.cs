@@ -1,0 +1,5042 @@
+using System.Reflection;
+using System.Text;
+using System.Text.Json.Nodes;
+using Panz.App.Platform;
+using Panz.Core;
+using Panz.App.WebView;
+using Panz.Core.Diagnostics;
+using Panz.Core.Rules;
+using Panz.Core.Scan;
+using Panz.Core.Store;
+
+namespace Panz.App;
+
+/// <summary>
+/// 入口。只做装配，不放业务逻辑（ADR-001 §目录结构约束）。
+///
+/// 两种运行形态：
+///   · 默认 —— 显示窗口，加载内嵌页面
+///   · <c>--self-test</c> —— 初始化 → 导航 → 读回 document.title → 退出。
+///     这是 S1b spike 的常驻回归用例：升级 SDK 或换 WebView2 绑定时跑它，
+///     判定标准就是标题能读回 <c>PANZ_SELFTEST_OK</c>。
+/// </summary>
+internal static class Program
+{
+    private const string SelfTestTitle = "PANZ_SELFTEST_OK";
+
+    /// <summary>
+    /// 单实例锁。返回 false = 已经有一个在跑，调用方把它的窗口提到前台然后退出。
+    ///
+    /// 用命名互斥量而不是 FindWindow：进程刚起来、窗口还没创建的那几百毫秒里
+    /// FindWindow 找不到东西，会放行第二个实例。互斥量在进程启动瞬间就生效。
+    /// 句柄挂在静态字段上（不放），进程退出时由系统回收。
+    /// </summary>
+    private static bool ClaimSingleInstance()
+    {
+        _instanceMutex = Win32Native.CreateMutexW(
+            IntPtr.Zero, false, @"Local\Panz.SingleInstance");
+        var err = Marshal.GetLastWin32Error();
+        T($"单实例检查：mutex=0x{_instanceMutex:X} lastError={err}");
+        return err != Win32Native.ERROR_ALREADY_EXISTS;
+    }
+
+    /// <summary>把已经在跑的那个窗口调到前台。找不到就安静退出（别弹错误框）。</summary>
+    private static void ActivateRunningInstance()
+    {
+        // 第一个实例可能还在建窗口，最多等 2 秒
+        var hwnd = IntPtr.Zero;
+        for (var i = 0; i < 20 && hwnd == IntPtr.Zero; i++)
+        {
+            hwnd = Win32Native.FindWindowW(AppWindow.ClassName, null);
+            if (hwnd == IntPtr.Zero)
+                Thread.Sleep(100);
+        }
+
+        if (hwnd == IntPtr.Zero)
+        {
+            T("已有实例，但没找到它的窗口");
+            return;
+        }
+
+        if (Win32Native.IsIconic(hwnd))
+            Win32Native.ShowWindow(hwnd, Win32Native.SW_RESTORE);
+
+        // 第二个实例是用户刚启动的（前台进程），有资格把目标窗口拉到前台。
+        // 记下返回值：false 说明被前台锁挡了，用户会看到「双击没反应」。
+        var ok = Win32Native.SetForegroundWindow(hwnd);
+        T($"已有实例，已激活它的窗口 hwnd={hwnd} foreground={ok}");
+    }
+
+    /// <summary>单实例互斥量句柄。放着不关 —— 进程退出时系统回收，手动关反而容易关早。</summary>
+    private static IntPtr _instanceMutex;
+
+    private static int _exitCode;
+    private static string? _selfTestReport;
+
+    /// <summary>
+    /// 首帧是否已经画过（一次导航只有一次）。
+    ///
+    /// 首帧之后才推数据：早推（导航完成就推）会把首帧挤到注入后面，白等 120 ms。
+    /// **第一帧之后的这次推送就是唯一的「首屏加载」** —— 2026-11-15 起不再有启动预热：
+    /// 预热是为了把那 1.2 s 的构建藏到 WebView 启动后面，现在命中磁盘缓存只要几十毫秒，
+    /// 藏的意义没了；而且预热写死 C 卷，用户停在 D 上时那份 C 是纯浪费。
+    /// </summary>
+    private static bool _firstPaintPending;
+
+    /// <summary>
+    /// 上一份首屏：缓存键 + 快照 id + JSON（约 1 MB）。
+    ///
+    /// 页面再来要数据时拿**键**比对（比比 id 稳：规则表、基线、快照表任何一样变了，键就不同），
+    /// 一致就原样重推，连库都不用再开。只留一份 —— 能问「我现在显示的是哪一份」的
+    /// 只可能是刚推过的这一份。
+    /// </summary>
+    private static (string Key, long Id, string Json)? _lastBoot;
+
+    /// <summary>
+    /// 一份首屏数据。<see cref="Part"/> 只在「现算」时有值（命中磁盘缓存时没有那棵树）——
+    /// 宿主拿它塞进 <c>SnapPartCache</c>，页面展开目录 / 按主体再往下时才不用重跑 ViewBuilder。
+    /// <see cref="Key"/> 是磁盘缓存的路径：页面再来要同一份时拿它比对，别再算一遍。
+    /// </summary>
+    private sealed record BootPayload(long Id, string Key, string? Json, Panz.Core.Store.SnapshotPart? Part);
+
+    /// <summary>
+    /// 启动耗时打点。从类型初始化开始计，误差几十毫秒级 —— 够判断瓶颈在哪一段，
+    /// 不适合当精确基准。每次启动都写 <c>logs\app-*.log</c> 的 <c>timing</c> 行。
+    /// </summary>
+    private static readonly System.Diagnostics.Stopwatch Clock =
+        System.Diagnostics.Stopwatch.StartNew();
+
+    /// <summary>
+    /// 上一条 <see cref="T"/> 的绝对时刻。用来算「这一步」花了多少 ——
+    /// 注意是相邻两条之间的增量，不是某段自己的 Stopwatch。
+    /// </summary>
+    private static long _traceLastMs;
+
+    /// <summary>
+    /// 单步耗时到多少才值得落盘。200 ms 是个保守值：正常启动的每一步都是 0–3 ms，
+    /// 真正慢的那步（WebView2 环境 400+、导航 1000+）一定过线。
+    /// </summary>
+    private const int TraceStageMs = 200;
+
+    /// <summary>超过这个增量就当成「中间空闲」而不是「这一步慢」，不落盘。</summary>
+    private const int TraceIdleMs = 120_000;
+
+    /// <summary><c>--trace</c>：全量落盘。排查启动慢时用它，别去掉阈值改代码。</summary>
+    private static bool _traceAll;
+
+    /// <summary>
+    /// 启动/扫描打点。
+    ///
+    /// **只把「这一步慢」的写进日志**（≥ <see cref="TraceStageMs"/>，或 <c>--trace</c> 全量）。
+    /// 原因：一次启动 25 条、几乎全是 0–3 ms 的碎步，一天十几次启动就是几百行，而真正有用的
+    /// 只有一条「哪一步花了多久」。控制台仍然全量输出 —— 从命令行跑的时候每一步都看得见，
+    /// 只是不再往盘上堆。
+    ///
+    /// 落盘的那条带绝对时刻 + `本步 N ms`：绝对时刻让你一眼看出「到这一步为止总共多少」，
+    /// 前面的小碎步即使没写进去也不影响判断。
+    /// </summary>
+    private static void T(string what)
+    {
+        var ms = Clock.ElapsedMilliseconds;
+        var stage = ms - _traceLastMs;
+        _traceLastMs = ms;
+
+        Console.WriteLine($"[t] {ms,5} ms  {what}");
+
+        if (_traceAll)
+        {
+            ErrorLog.Note("timing", $"{ms,5} ms  {what}");
+            return;
+        }
+
+        // 空闲之后的第一条不算「这一步慢」，那种 10 分钟的增量会把日志带偏
+        if (stage >= TraceStageMs && stage < TraceIdleMs)
+            ErrorLog.Note("timing", $"{ms,5} ms  {what}  (本步 {stage} ms)");
+    }
+
+    /// <summary>
+    /// 是否允许拉起提权 Helper。自动化（<c>--smoke</c>）一律关：UAC 对话框没人点，
+    /// 会把无人值守的测试挂到超时，看起来像「扫描卡死」。
+    /// </summary>
+    private static bool _allowElevate = true;
+
+    /// <summary>启动参数 <c>--no-fingerprint</c>：只看规则表 + 推导，不查出厂指纹库。</summary>
+    private static bool _noFingerprint;
+
+    /// <summary>
+    /// 本轮扫描是否已经因为「进入 build」发过「整理归属」状态。
+    ///
+    /// 用来消掉后面 AutoClassify 那次重复切换：两段的按钮文字都是「整理归属…」，
+    /// 副标题又在 sr-only 里看不见 —— 界面上完全一样，再发一次纯属多一次脚本调用。
+    /// 进程内降级扫描（没有 Helper）不会发 building，那时仍由 AutoClassify 兜住这个提示。
+    /// </summary>
+    private static bool _scanBuildStateSent;
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        // **第一件事**：定数据根。日志、原生库、设置、数据库、WebView2 缓存、概述
+        // 全按它算，晚一步就会有东西写进正式目录。
+        //
+        // 测试用 --data-dir 或环境变量 PANZ_DATA_DIR 指到临时目录，正式数据一个字节都不碰。
+        // 这条是踩过坑才补的：测试跑的是库副本，但 summaries 目录当时是写死的全局路径，
+        // 于是「按测试库清孤儿概述」把正式库里刚生成的概述删了。
+        var dataDirArg = OptionValue(args, "--data-dir");
+        var smokeArg = OptionValue(args, "--smoke");
+
+        // --smoke 也要满足这一条（AGENTS.md 第 2 条）：以前它只把**库**挪到 %TEMP%，日志 /
+        // 证据 / 首屏缓存照旧写正式目录。缓存最要紧 —— 冒烟一轮写好几份新快照，
+        // 「每种只留最近三份」的 GC 会把用户那几份挤掉，下次启动白重算一遍。
+        /* --data-dir / --smoke 是「说了就得给值」的参数。写了却没值，最危险的是悄悄退到默认：
+           用户以为数据落在临时目录，实际全写进正式库（AGENTS.md 第 2 条就是防这个）。
+           宁可起不来，也不要写错地方。 */
+        if (Array.Exists(args, static a => a == "--data-dir") && string.IsNullOrEmpty(dataDirArg))
+        {
+            Console.Error.WriteLine("--data-dir 后面缺少目录路径。");
+            return 2;
+        }
+        if (Array.Exists(args, static a => a == "--smoke") && string.IsNullOrEmpty(smokeArg))
+        {
+            Console.Error.WriteLine("--smoke 后面缺少截图输出目录。");
+            return 2;
+        }
+
+        if (string.IsNullOrEmpty(dataDirArg) && !string.IsNullOrEmpty(smokeArg))
+            dataDirArg = Path.Combine(Path.GetTempPath(), "panz-smoke");
+
+        AppPaths.Use(dataDirArg);
+
+        // 排查开关：怀疑首屏跟真实数据对不上时先清一遍再看。缓存本来就是可丢的派生数据，
+        // 删了只是下次启动多花一秒重算。
+        if (args.Contains("--clear-cache", StringComparer.OrdinalIgnoreCase))
+        {
+            Panz.Core.Store.ViewCache.Clear();
+            Console.WriteLine("[cache] 已清空派生视图缓存");
+        }
+
+        // 紧跟 T() 的落盘阈值走：不给 --trace 就只记慢的
+        _traceAll = args.Contains("--trace", StringComparer.OrdinalIgnoreCase);
+
+        // 日志保留 30 天，启动时扫一遍。放这么早是因为后面每一条 T() 都在写日志 ——
+        // 先清掉过期的，再开始写。删不掉的文件（被占用）留着，下次启动再来。
+        ErrorLog.Prune();
+
+        // Git Bash 路径挡在最前面：`--db /c/Users/…` 会被解析成 C:\c\Users\…，
+        // 父目录照样被建出来（AppPaths.Use / Store.Open 都会建目录）。
+        var posix = PosixPathGuard.Find(args, Environment.GetEnvironmentVariable(AppPaths.EnvVar));
+        if (posix is not null)
+        {
+            Console.Error.WriteLine(PosixPathGuard.Message(posix));
+            return 2;
+        }
+
+        var selfTest = args.Contains("--self-test", StringComparer.OrdinalIgnoreCase);
+        var dbPath = OptionValue(args, "--db");
+        var smokeDir = smokeArg;
+        var evalScript = OptionValue(args, "--eval");
+        var scanRoot = OptionValue(args, "--scan-root");
+
+        // 冒烟默认写自己的临时库 —— 回归会扫盘、写规则、生成快照，
+        // 写到用户正式库里就是「跑一次回归，历史多三份」，而且删不掉。
+        // 显式传 --db 时才用指定的库（排查问题偶尔需要）。
+        if (smokeDir is not null && string.IsNullOrEmpty(dbPath))
+            dbPath = SmokeDbPath();
+
+        _allowElevate = smokeDir is null
+            && !args.Contains("--no-elevate", StringComparer.OrdinalIgnoreCase);
+
+        // 对照开关：不看指纹库，只靠规则表 + 推导。用来观察「没有出厂知识时推导能判多少」。
+        // 不持久化到设置 —— 它是一次性的观察口径，不是用户偏好。
+        // Helper 也要拿到：否则 App 按无指纹归属、Helper 按有指纹写库，结果会互相打架。
+        _noFingerprint = args.Contains("--no-fingerprint", StringComparer.OrdinalIgnoreCase);
+
+        // 单实例：第二个实例把已有窗口提到前台然后自己退出。
+        // 自动化（--smoke / --self-test / --eval）不参与 —— 测试时机器上可能正开着客户端，
+        // 被它挡住就永远跑不了回归（2026-11-02 实测：查界面文案时被自己的窗口挡了三次）。
+        if (smokeDir is null && !selfTest && evalScript is null && !ClaimSingleInstance())
+        {
+            ActivateRunningInstance();
+            return 0;
+        }
+
+        try
+        {
+            // Clock 从类型初始化算起，比进程启动晚一点点；这一段（EXE 加载 + AOT runtime 初始化）
+            // 单独量一次，否则「启动慢」会全被算到宿主身上，其实是运行时先吃掉的。
+            T("main 进入（进程启动→main = "
+                + ((DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalMilliseconds)
+                    .ToString("F0")
+                + " ms，本行时间戳不含它）");
+
+            WebViewHost.InitializeLoader();
+            T("WebView2 loader 解压完成");
+
+            // 两个「只看日志才知道」的口径，各留一行。
+            //
+            // 指纹关掉这件事 2026-11-04 排查花了一轮：页面看着完全正常，就是一堆目录判不出来，
+            // 最后翻进程命令行才看到 --no-fingerprint。它是开发对照开关，不是用户偏好，
+            // 但不该只存在于命令行里。
+            if (_noFingerprint)
+                ErrorLog.Note("rules", "启动参数 --no-fingerprint：出厂指纹库不参与匹配，只用规则表 + 推导");
+
+            // 类别组名跟内置类别对不上的话，那一组关键词会静默退化成「其他」，
+            // 再撞上「同一应用已固定类别」就整条候选被丢（OneDrive 就是这么丢的）。
+            foreach (var warning in Panz.Core.Rules.Derive.RuleTables.Warnings)
+                ErrorLog.Note("rules", "WARN " + warning);
+
+            // 原生库先于一切业务准备好。e_sqlite3.dll 是嵌在 exe 里的，
+            // 启动时解压 + 预加载，缺这一步所有 SQLite 调用都会在第一次开连接时炸。
+            NativeLibs.EnsureSqlite();
+            var sqliteVersion = SqliteRuntime.Probe();
+            Console.WriteLine($"sqlite = {sqliteVersion}");
+            T("SQLite 原生库就绪");
+
+            var runtime = WebViewHost.GetRuntimeVersion();
+            if (runtime is null)
+            {
+                WriteSelfTest(selfTest, "FAIL: WebView2 Runtime not installed");
+                return 2;
+            }
+            Console.WriteLine($"webview2 runtime = {runtime}");
+            T("WebView2 Runtime 探测完成");
+
+            // 环境创建不需要窗口句柄，先发出去，跟建窗口/Show 并行跑
+            WebViewHost.Prewarm();
+
+            // 首屏那份**不在这里算**（2026-11-15 去掉预热）：命中磁盘缓存是几十毫秒，
+            // 藏到 WebView 启动后面已经没有意义，还会在用户停别的卷时白算一份 C。
+            // 现在由第一帧之后的推送触发（见 HandleWebMessageAsync 的 painted 分支）。
+            // 自检只验标题，不加载页面数据。
+            _firstPaintPending = !selfTest;
+
+            using var window = AppWindow.Create("Panz", 1360, 860);
+            using var host = new WebViewHost();
+            T("窗口创建完成");
+
+            // 页面默认深色。先把标题栏定成深色，避免启动那几百毫秒里白条 + 黑内容；
+            // 页面加载完后会按真实档位（可能是浅色 / 跟随系统）再发一次 message 纠正。
+            AppWindow.SetDarkTitleBar(true);
+
+            window.ClientResized += host.Resize;
+
+            // 最大化状态变了要告诉页面，否则右上角那个按钮图标一直是「最大化」，
+            // 点一下反而还原不了。发早了（WebView 还没起来）会抛，忽略即可。
+            window.MaximizedChanged += maximized =>
+            {
+                try
+                {
+                    _ = host.ExecuteScriptAsync(
+                        $"window.__dwWinState && window.__dwWinState({(maximized ? "true" : "false")})");
+                }
+                catch (Exception ex)
+                {
+                    ErrorLog.Report("window", ex);
+                }
+            };
+
+            // 窗口**不在这里显示** —— 等 WebView 控制器就绪再 Show（见 RunAsync）。
+            // 早 400ms 显示出来的是「什么都还没有」的客户区：小窗口时被忽略，
+            // 最大化时就是整屏空白闪一下。
+
+            // 测启动耗时用：到点自己关窗口，走的是正常退出路径（WebView2 会好好收尾）。
+            // 拿 timeout / 任务管理器强杀来测，下一个实例会卡在环境创建上 —— 那种卡是测试伪影，
+            // 别当成启动慢去优化。
+            // 调试用：到点模拟「用户点了最大化」。自动化测窗口状态记忆（
+            // 启动还原 → 最大化 → 关闭 → 下次该是最大化）需要这条，人肉点没法批量跑。
+            var maximizeAfter = OptionValue(args, "--maximize-after");
+            if (maximizeAfter is not null && int.TryParse(maximizeAfter, out var maxMs) && maxMs > 0)
+            {
+                var hwndMax = window.Handle;
+                _ = Task.Delay(maxMs).ContinueWith(
+                    _ => Win32Native.PostMessageW(hwndMax, Win32Native.WM_SYSCOMMAND,
+                        (IntPtr)Win32Native.SC_MAXIMIZE, IntPtr.Zero),
+                    TaskScheduler.Default);
+            }
+
+            var exitAfter = OptionValue(args, "--exit-after");
+            if (exitAfter is not null && int.TryParse(exitAfter, out var closeMs) && closeMs > 0)
+            {
+                var hwnd = window.Handle;
+                _ = Task.Delay(closeMs).ContinueWith(
+                    _ => Win32Native.PostMessageW(hwnd, Win32Native.WM_CLOSE, IntPtr.Zero, IntPtr.Zero),
+                    TaskScheduler.Default);
+            }
+
+            // 不 await：RunMessageLoop 必须立刻接管这条线程开始泵消息，
+            // 而 WebView2 创建 controller 期间要靠这条消息泵才能推进。
+            // 自检的判据保持只有标题一个锚点，别往里塞别的东西 —— 脚本按字面比对。
+            // SQLite 的事上面 Probe() 已经验过，失败会在 catch 里变成 FAIL。
+            _ = RunAsync(window, host, selfTest, dbPath, smokeDir, scanRoot, evalScript,
+                OptionValue(args, "--exit-after") is not null);
+
+            window.RunMessageLoop();
+            return _exitCode;
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("main", ex);
+            WriteSelfTest(selfTest, "FAIL: " + ex.Message);
+            return 1;
+        }
+    }
+
+    /// <summary>--eval 跑完不退（同时给了 --exit-after 时），留给脚本排的那些动作。</summary>
+    private static bool _holdAfterEval;
+
+    private static async Task RunAsync(
+        AppWindow window, WebViewHost host, bool selfTest,
+        string? dbPath, string? smokeDir, string? scanRoot, string? evalScript, bool holdAfterEval)
+    {
+        _holdAfterEval = holdAfterEval;
+
+        try
+        {
+            var (w, h) = window.ClientSize();
+            await host.InitializeAsync(window.Handle, w, h);
+            Console.WriteLine($"webview init ok, client={w}x{h}");
+            T("WebView2 环境 + controller 就绪");
+
+            // 到这里 controller 已经建好、背景色也设完了，现在显示窗口才有意义。
+            // 代价是「双击图标 → 窗口出现」晚了约 400ms，但那 400ms 里原本显示的是空白，
+            // 最大化时就是整屏白 —— 晚出现比闪一下好。
+            window.Show();
+            T("窗口已显示（WebView 已就绪，客户区不会空白）");
+
+            if (selfTest)
+            {
+                // 居中这条得能验证，不能只看代码。四边留白应该两两相等（±1 像素取整误差）。
+                var b = window.Bounds();
+                var wa = new Win32Native.Rect();
+                Win32Native.SystemParametersInfoW(Win32Native.SPI_GETWORKAREA, 0, ref wa, 0);
+                Console.WriteLine($"window bounds = ({b.X},{b.Y}) {b.Width}x{b.Height}");
+                Console.WriteLine($"work area     = ({wa.left},{wa.top}) {wa.right - wa.left}x{wa.bottom - wa.top}");
+                Console.WriteLine(
+                    $"margins       = L{b.X - wa.left} R{wa.right - (b.X + b.Width)} " +
+                    $"T{b.Y - wa.top} B{wa.bottom - (b.Y + b.Height)}");
+
+                // 标题栏跟随主题：设一遍再读回来。1 / 0 说明 DWM 真的收下了，
+                // -1 / -2 说明这台机器不支持该属性（老系统），那时只能靠人眼看。
+                AppWindow.SetDarkTitleBar(true);
+                var darkFlag = AppWindow.ReadDarkTitleBar();
+                AppWindow.SetDarkTitleBar(false);
+                var lightFlag = AppWindow.ReadDarkTitleBar();
+                AppWindow.SetDarkTitleBar(true);
+                Console.WriteLine($"titlebar      = dark:{darkFlag} light:{lightFlag}");
+
+                // 日志清理得能验证，不能只看代码。
+                // ① 过期文件（2020-01-01）必须被删，今天的必须留着；
+                // ② 单文件封顶：把上限临时调到 0，再写一条，文件不能再长大。
+                var logDir = ErrorLog.Directory;
+                var oldLog = Path.Combine(logDir, "app-20200101.log");
+                var todayLog = Path.Combine(logDir, $"app-{DateTime.Now:yyyyMMdd}.log");
+                System.IO.Directory.CreateDirectory(logDir);
+                File.WriteAllText(oldLog, "过期日志，自检造的一次性文件");
+                var pruned = ErrorLog.Prune();
+                var oldGone = !File.Exists(oldLog);
+                var todayKept = File.Exists(todayLog);
+                Console.WriteLine($"log prune     = removed:{pruned} oldGone:{oldGone} todayKept:{todayKept}");
+
+                var beforeCap = new FileInfo(todayLog).Exists ? new FileInfo(todayLog).Length : 0;
+                var savedCap = ErrorLog.MaxBytesPerDay;
+                ErrorLog.MaxBytesPerDay = 0;
+                ErrorLog.Note("selftest", "这条不该被写进去");
+                ErrorLog.MaxBytesPerDay = savedCap;
+                var afterCap = new FileInfo(todayLog).Exists ? new FileInfo(todayLog).Length : 0;
+                Console.WriteLine($"log cap       = before:{beforeCap} after:{afterCap} unchanged:{beforeCap == afterCap}");
+            }
+
+            // 消息桥必须在导航**之前**订阅：页面在自己的脚本里就会发第一条 painted
+            // （首帧打点），订阅晚了那条消息直接丢，日志里就再也等不到「首帧绘制完成」。
+            if (!selfTest)
+            {
+                host.WebMessageReceived += (_, json) => _ = HandleWebMessageAsync(host, json, dbPath);
+            }
+
+            var ok = await host.NavigateToStringAsync(
+                selfTest ? SelfTestPage() : WithUiState(LoadEmbeddedPage("web/dashboard.html")),
+                TimeSpan.FromSeconds(30));
+
+            if (!ok)
+            {
+                _exitCode = 1;
+                WriteSelfTest(selfTest, "FAIL: navigation failed");
+                return;
+            }
+            T("导航完成（HTML 已进去，JS 可执行）");
+
+            // 首屏是静态总览，这里**不注入数据** —— 数据等页面发 action:'boot' 再来。
+            if (!selfTest)
+            {
+                // 规则就位：保证 内置大类在库（幂等），库升到 005 也在这里发生。
+                // 规则本身不预置 —— 新卷从空表起步，首扫全部目录进 pending 由 derive 补。
+                try
+                {
+                    var dbFile = dbPath ?? DefaultDb();
+                    EnsureDbExists(dbFile);
+                    using var bootstrap = Store.Open(dbFile);
+                    AppMapSeed.Initialize(bootstrap);
+                }
+                catch (Exception ex)
+                {
+                    ErrorLog.Report("appmap-bootstrap", ex);
+                }
+
+                await ApplyThemeAsync(host);
+                await ApplyWindowStateAsync(host);
+                T("主题下发完成（首屏不等数据）");
+            }
+
+            // 单点验证：跑一段 JS 就退。改一个小功能点时用它，别为了一个判据跑整套冒烟
+            //   Panz.exe --eval "String(document.querySelectorAll('#rlRows tr').length)"
+            // 等 1.6 s 是因为首屏数据要等页面第一帧的 painted 之后才注入（见 HandleWebMessageAsync）。
+            if (evalScript is not null)
+            {
+                await Task.Delay(1600);
+                Console.WriteLine($"[eval] {await host.ExecuteScriptAsync(evalScript)}");
+                // 同时给了 --exit-after 就不自己退：让脚本里排的那些点击跑完，
+                // 诊断信息（diag / stall）全进日志，靠 --exit-after 收窗。
+                if (!_holdAfterEval)
+                {
+                    window.PostQuit();
+                    return;
+                }
+                return;
+            }
+
+            // 冒烟：截图 → 真扫一遍 → 再截图 → 写报告。走完就退，不留窗口。
+            if (smokeDir is not null)
+            {
+                await RunSmokeAsync(host, dbPath, smokeDir, scanRoot);
+                return;
+            }
+
+            if (!selfTest)
+                return;
+
+            var title = (await host.ExecuteScriptAsync("document.title"))?.Trim('"');
+            Console.WriteLine($"document.title = {title}");
+
+            var passed = title == SelfTestTitle;
+            _exitCode = passed ? 0 : 1;
+            WriteSelfTest(selfTest, passed
+                ? $"OK: title={title}"
+                : $"FAIL: expected {SelfTestTitle}, got {title}");
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("startup", ex);
+            _exitCode = 1;
+            WriteSelfTest(selfTest, "FAIL: " + ex.Message);
+
+            // Show 已经挪到 WebView 就绪之后了，这条失败路径上得补一次 ——
+            // 否则窗口永远不出现，用户会以为程序压根没启动。
+            window.Show();
+        }
+        finally
+        {
+            if (selfTest || smokeDir is not null)
+                window.PostQuit();
+        }
+    }
+
+    /// <summary>
+    /// 全自动冒烟：注入视图 → 截图 → 跑一次真实扫描 + build → 再截图 → 写报告。
+    ///
+    /// 存在的理由：GUI 的正确性没法靠「编译通过」证明，人肉点又不可重复。
+    /// 判据是 stats 里的 `ready` / `domRows` / `apps`，不是截图像素 —— 截图只是取证。
+    /// </summary>
+    /// <summary>
+    /// 冒烟期间把用户的 settings.json 备份一份，结束时原样放回。
+    ///
+    /// 冒烟会拨「记住窗口状态」开关、做最大化/还原、最后还走一次正常关闭 ——
+    /// 每一步都会写 settings.json。不还原的话，跑一次回归用户的主题/窗口位置就变了，
+    /// 而且这种"被改掉"根本没人会注意到。
+    /// </summary>
+    private static string? BackupSettings()
+    {
+        try
+        {
+            var path = SettingsStore.FilePath();
+            if (!File.Exists(path))
+                return null;
+            var bak = path + ".smokebak";
+            File.Copy(path, bak, overwrite: true);
+            return bak;
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("smoke-settings-backup", ex);
+            return null;
+        }
+    }
+
+    private static void RestoreSettings(string? backup)
+    {
+        if (backup is null)
+            return;
+        try
+        {
+            var path = backup.Substring(0, backup.Length - ".smokebak".Length);
+            File.Copy(backup, path, overwrite: true);
+            File.Delete(backup);
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("smoke-settings-restore", ex);
+        }
+    }
+
+
+    /// <summary>
+    /// 全自动冒烟：注入视图 → 截图 → 真扫一遍 → 点按钮再扫一遍 → 写报告。
+    ///
+    /// 存在的理由：GUI 的正确性没法靠「编译通过」证明，人肉点又不可重复。
+    /// 判据是 stats 里的 `ready` / `domRows` / `apps`，不是截图像素 —— 截图只是取证。
+    ///
+    /// 这里只做编排和收尾，每个阶段一个 Smoke* 方法（见 SmokeCtx.RunAsync 的顺序）。
+    /// 加判据 = 加一个方法 + 在 RunAsync 里插一行，别再往一个大方法里堆。
+    /// </summary>
+    private static async Task RunSmokeAsync(
+        WebViewHost host, string? dbPath, string smokeDir, string? scanRoot)
+    {
+        var c = new SmokeCtx(host, dbPath ?? DefaultDb(), scanRoot ?? "C:" + (char)92, smokeDir);
+
+        // 冒烟会拨「记住窗口状态」开关、做最大化/还原、最后还走一次正常关闭 ——
+        // 每一步都会写 settings.json。不备份还原的话，跑一次回归就把用户的
+        // 主题和窗口位置改掉了，而且这种改动没人会注意到。
+        var settingsBackup = BackupSettings();
+
+        try
+        {
+            await c.RunAsync();
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("smoke", ex);
+            _exitCode = 1;
+            c.Log("RESULT: FAIL");
+            c.Log(ex.ToString());
+        }
+        finally
+        {
+            try
+            {
+                c.Flush();
+                RestoreSettings(settingsBackup);
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Report("smoke-report", ex);
+            }
+        }
+    }
+
+
+    /// <summary>
+    /// 冒烟的执行上下文：报告、分段计时、条件轮询。
+    ///
+    /// 冒烟的判据是「打印出来的值 + (expect …) 文案」，不抛异常也不改 exit code ——
+    /// 所以每段都记耗时，报告末尾给一张降序表。改坏哪一段、慢在哪一段，一眼能看出来。
+    /// </summary>
+    private sealed class SmokeCtx
+    {
+        public readonly WebViewHost Host;
+        public readonly string Db;
+        public readonly string Root;
+        public readonly string OutDir;
+
+        /// <summary>跨段的基准值：规则条数 / 分类数由「规则页」段定，「暂存」「保存」段拿来比。</summary>
+        public long RuleBase;
+        public int CatBase;
+
+        private readonly StringBuilder _report = new();
+        private readonly List<(string Name, long Ms)> _phases = new();
+        private readonly System.Diagnostics.Stopwatch _phase = new();
+        private int _skips;
+
+        public SmokeCtx(WebViewHost host, string db, string root, string outDir)
+        {
+            Host = host;
+            Db = db;
+            Root = root;
+            OutDir = outDir;
+        }
+
+        public void Log(string line)
+        {
+            Console.WriteLine(line);
+            _report.AppendLine(line);
+        }
+
+        /// <summary>
+        /// 数据量不够、判据退化成恒真时调这个，别让它冒充「通过」。
+        /// 冒烟库只有几条规则，「表头吸顶」「趋势同链」这类判据靠真实数据才成立。
+        /// </summary>
+        public void Skip(string what, string why)
+        {
+            _skips++;
+            Log($"{what} = SKIP ({why})");
+        }
+
+        public Task<string?> Js(string script) => Host.ExecuteScriptAsync(script);
+
+        /// <summary>
+        /// 轮询到条件成立。替代「先睡 900 ms 祈祷它画完」——
+        /// 快的时候几十毫秒就走，条件不成立才吃满超时。
+        /// 返回 false 表示超时：那是真失败，别当成功写进报告。
+        /// </summary>
+        public async Task<bool> WaitAsync(string js, Func<string?, bool> ok,
+            int timeoutMs = 6000, int intervalMs = 60)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            string? last = null;
+            while (sw.ElapsedMilliseconds < timeoutMs)
+            {
+                last = await Host.ExecuteScriptAsync(js);
+                if (ok(last))
+                    return true;
+                await Task.Delay(intervalMs);
+            }
+
+            // 超时要说清是哪条、最后看到什么值 —— 否则只能靠猜是「慢」还是「判据写错了」
+            Log($"[wait]   超时 {timeoutMs} ms  {Clip(js)}  最后值={Clip(last)}");
+            return false;
+        }
+
+        private static string Clip(string? s, int max = 80)
+        {
+            s ??= "<null>";
+            s = s.Replace('\n', ' ').Replace('\r', ' ');
+            return s.Length <= max ? s : s.Substring(0, max) + "…";
+        }
+
+        /// <summary>等某个 JS 表达式的返回值（去引号后）等于期望串。</summary>
+        public Task<bool> WaitEqAsync(string js, string want, int timeoutMs = 6000)
+            => WaitAsync(js, v => (v ?? string.Empty).Trim().Trim('"') == want, timeoutMs);
+
+        /// <summary>等某个 JS 表达式的返回值包含某段文本（JS 返回的可能是带引号的 JSON）。</summary>
+        public Task<bool> WaitHasAsync(string js, string needle, int timeoutMs = 6000)
+            => WaitAsync(js, v => v is not null && v.Contains(needle), timeoutMs);
+
+        /// <summary>
+        /// 轮询到库里的状态满足条件。
+        ///
+        /// 页面点一下之后落库是宿主机异步做的（写规则 / 删快照都在消息处理里），
+        /// 睡固定时长既慢又不可靠 —— 慢机器上睡不够，快机器上白等。
+        /// 一切「点完查库」的判据都走这里。
+        /// </summary>
+        public async Task<bool> WaitDbAsync(string what, Func<Store, bool> ok, int timeoutMs = 10000)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            string note = "";
+            while (sw.ElapsedMilliseconds < timeoutMs)
+            {
+                try
+                {
+                    using var probe = Store.Open(Db);
+                    if (ok(probe))
+                        return true;
+                    note = $"rules={probe.CountAppMapRules("C")} cats={probe.ReadAppMapCategories().Count}"
+                        + $" pending={probe.CountPending()} snaps={probe.ListDoneSnapshotRoots().Count}";
+                }
+                catch (Exception ex)
+                {
+                    note = "ERR " + ex.Message;
+                }
+                await Task.Delay(100);
+            }
+
+            Log($"[waitdb] 超时 {timeoutMs} ms  {what}  最后值：{note}");
+            return false;
+        }
+
+        private static string LogPath()
+            => Path.Combine(AppPaths.Logs, $"app-{DateTime.Now:yyyyMMdd}.log");
+
+        /// <summary>记下日志当前写到哪，后面只读这之后新增的。</summary>
+        public long LogMark()
+        {
+            try
+            {
+                var p = LogPath();
+                return File.Exists(p) ? new FileInfo(p).Length : 0L;
+            }
+            catch
+            {
+                return 0L;
+            }
+        }
+
+        /// <summary>
+        /// 读日志从 mark 之后的新增部分。
+        ///
+        /// 有些行为只在日志里留痕、界面上看不出来 —— 比如「跨卷互斥：第二条被拒」。
+        /// 共享读打开，不挡 ErrorLog 继续写。
+        /// </summary>
+        public string LogTail(long mark)
+        {
+            try
+            {
+                var p = LogPath();
+                if (!File.Exists(p))
+                    return string.Empty;
+                using var fs = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                if (mark > fs.Length)
+                    mark = 0;
+                fs.Seek(mark, SeekOrigin.Begin);
+                using var sr = new StreamReader(fs);
+                return sr.ReadToEnd();
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
+        public async Task Phase(string name, Func<SmokeCtx, Task> body)
+        {
+            _phase.Restart();
+            try
+            {
+                await body(this);
+            }
+            finally
+            {
+                _phases.Add((name, _phase.ElapsedMilliseconds));
+            }
+        }
+
+        public async Task RunAsync()
+        {
+            await Phase("首屏", SmokeFirstScreen);
+            await Phase("快照上限", SmokeSnapshotLimit);
+            await Phase("总览底部", SmokeOverviewFooter);
+            await Phase("一致性", SmokeConsistency);
+            await Phase("返回滚动", SmokeBackScroll);
+            await Phase("扫描弹框", SmokeScanDialog);
+            await Phase("Ctrl+R", SmokeReload);
+            await Phase("空态", SmokeEmptyVolume);
+            await Phase("切卷视图", SmokeVolumeView);
+            await Phase("样式", SmokeStyles);
+            await Phase("全盘扫描", SmokeScan);
+            await Phase("目录树", SmokeTree);
+            await Phase("标题栏", SmokeTitlebar);
+            await Phase("设置+浅色", SmokeTheme);
+            await Phase("主题翻转", SmokeThemeFlip);
+            await Phase("最大化", SmokeWindow);
+            await Phase("扫描按钮链路", SmokeScanBridge);
+            await Phase("复核确认", SmokeConfirm);
+            await Phase("重算归属", SmokeReclassify);
+            await Phase("规则页", SmokeRulesPage);
+            await Phase("规则编辑", SmokeRuleEdit);
+            await Phase("暂存", SmokeRuleStage);
+            await Phase("保存删除", SmokeRuleSave);
+            await Phase("分类", SmokeCategory);
+            await Phase("待复核", SmokePending);
+            await Phase("规则页盘符", SmokeRulesVolume);
+            await Phase("切卷压力", SmokeSwitchStress);
+            await Phase("返回导航", SmokeBackNav);
+
+            _exitCode = 0;
+            Log("RESULT: SMOKE_OK");
+        }
+
+        /// <summary>
+        /// 落盘 report.txt。末段是分段耗时（按耗时降序），
+        /// 这样「总时长变长」能立刻落到具体某一段，不用再猜。
+        /// </summary>
+        public void Flush()
+        {
+            var total = 0L;
+            foreach (var p in _phases)
+                total += p.Ms;
+
+            _report.AppendLine();
+            _report.AppendLine($"---- 分段耗时（合计 {total} ms，SKIP {_skips} 条）----");
+            foreach (var p in System.Linq.Enumerable.OrderByDescending(_phases, x => x.Ms))
+                _report.AppendLine($"{p.Ms,7} ms  {p.Name}");
+
+            System.IO.Directory.CreateDirectory(OutDir);
+            File.WriteAllText(Path.Combine(OutDir, "report.txt"), _report.ToString(),
+                new UTF8Encoding(false));
+        }
+    }
+
+
+    /// <summary>
+    /// 首屏：裁快照 → 等 ready → 第一张截图
+    /// </summary>
+    private static async Task SmokeFirstScreen(SmokeCtx c)
+    {
+        var host = c.Host;
+        var db = c.Db;
+        var root = c.Root;
+        var smokeDir = c.OutDir;
+        void Log(string line) => c.Log(line);
+
+        Directory.CreateDirectory(smokeDir);
+        Log($"db      = {db} (exists={File.Exists(db)})");
+        Log($"root    = {root}");
+
+        // 冒烟库跨轮复用，先收到上限。裁的是「更早的」，最新那份永远留着 ——
+        // 首屏那几条判据要靠它。
+        try
+        {
+            using var probe = Store.Open(db);
+            var pruned = probe.PruneSnapshots(SmokeSnapshotCap);
+            Log($"prune    = 删掉 {pruned} 份旧快照，剩 {probe.ListDoneSnapshotRoots().Count} 份"
+                + $"（上限 {SmokeSnapshotCap}）");
+        }
+        catch (Exception ex)
+        {
+            Log($"prune FAILED: {ex.Message}");
+        }
+
+        // 冒烟库跨轮复用，上一轮中途失败会把这些「只在冒烟里存在」的东西留下。
+        // 不清掉的话本轮基准值（规则条数 / 分类数）就带着上一轮的脏数据，
+        // 「加一个 → 落库 → 删掉」那组判据永远对不上 —— 实测 catStage 出现过 16→16。
+        try
+        {
+            using var clean = Store.Open(db);
+            var bslash = (char)92;
+            clean.DeleteAppMapRule("C", "c:" + bslash + "panzsmoke" + bslash + "testrule", false);
+            clean.DeleteAppMapRule("C", "c:" + bslash + "panzsmoke" + bslash + "pendprobe", false);
+            clean.DeleteAppMapCategory("冒烟分类");
+        }
+        catch (Exception ex)
+        {
+            Log($"cleanup FAILED: {ex.Message}");
+        }
+
+        // 等首屏数据：**轮询到 ready 为止**，别拿固定等待当判据。
+        // 缓存命中时 0.8 s 就画完；冷启动（刚扫完 / 清了缓存）要在首帧之后现建，实测 2.9 s。
+        // 差别只来自「有没有缓存」，不是「坏没坏」—— 所以判据是「最终 ready」，
+        // 等了多久写进报告备查。
+        var wait = System.Diagnostics.Stopwatch.StartNew();
+        var gotReady = await c.WaitAsync("__dwStats()",
+            v => v?.Contains("\"ready\":true") == true, 8000, 100);
+        await Task.Delay(300);      // 字体与布局要一帧
+        var shot1 = Path.Combine(smokeDir, "01-initial.png");
+        await host.CapturePreviewAsync(shot1);
+        Log($"shot1   = {shot1} ({new FileInfo(shot1).Length} B)");
+        Log($"stats1  = {await StatsAsync(host)}  (等首屏 {wait.ElapsedMilliseconds} ms ready={gotReady})");
+    }
+
+
+    /// <summary>
+    /// 设置面板：历史快照上限三态（立即删 / 下次删 / 不限）
+    /// </summary>
+    private static async Task SmokeSnapshotLimit(SmokeCtx c)
+    {
+        var host = c.Host;
+        var db = c.Db;
+        var smokeDir = c.OutDir;
+        void Log(string line) => c.Log(line);
+
+        // ---- 设置：历史快照上限（改小到会删时必须先问）----
+        int snapBeforeCut;
+        using (var probe = Store.Open(db))
+            snapBeforeCut = probe.ListDoneSnapshotRoots().Count;
+
+        await c.Js("document.getElementById('menuSettings').click()");
+        await c.WaitHasAsync("String(!document.getElementById('settingsMask').hidden)", "true", 4000);
+        Log($"snapOpen   = limit={await c.Js("document.getElementById('snapLimit').value")}"
+            + $" desc=\"{await c.Js("document.getElementById('snapDesc').textContent")}\"");
+
+        await c.Js(
+            "(function(){var i=document.getElementById('snapLimit');i.value='3';"
+            + "i.dispatchEvent(new Event('change'));return 'ok';})()");
+        // 弹框是同步渲染的，等它出现就行 —— 原来睡 500 ms 是在赌
+        await c.WaitHasAsync("String(!document.getElementById('limitMask').hidden)", "true", 4000);
+        Log($"limitAsk   = hidden={await c.Js("String(document.getElementById('limitMask').hidden)")}"
+            + $" lead=\"{await c.Js("document.getElementById('limLead').textContent")}\""
+            + $" sub=\"{await c.Js("document.getElementById('limSub').textContent")}\""
+            + "  (expect false / 上限改成 3 份 / 会删掉 N 份)");
+
+        var shotLimit = Path.Combine(smokeDir, "19-limit-confirm.png");
+        await c.Host.CapturePreviewAsync(shotLimit);
+        Log($"shot19  = {shotLimit} ({new FileInfo(shotLimit).Length} B)");
+
+        // 立即删除：删快照是宿主做的，等库真的落到上限（原来死等 1.8 s）
+        await c.Js("document.getElementById('limNow').click()");
+        await c.WaitDbAsync("快照按上限删到 3 份", p => p.ListDoneSnapshotRoots().Count <= 3, 20000);
+        int snapAfterCut;
+        using (var probe = Store.Open(db))
+            snapAfterCut = probe.ListDoneSnapshotRoots().Count;
+        Log($"snapCut    = db={snapBeforeCut}→{snapAfterCut}"
+            + $"  (expect {Math.Min(snapBeforeCut, 3)}：上限改到 3 就该剩 3)"
+            + $"  desc=\"{await c.Js("document.getElementById('snapDesc').textContent")}\"");
+
+        var shotSettings = Path.Combine(smokeDir, "18-snapshot-limit.png");
+        await c.Host.CapturePreviewAsync(shotSettings);
+        Log($"shot18  = {shotSettings} ({new FileInfo(shotSettings).Length} B)");
+
+        // 下次扫描再删：设置存下来，但一份都不删
+        await c.Js(
+            "(function(){var i=document.getElementById('snapLimit');i.value='2';"
+            + "i.dispatchEvent(new Event('change'));return 'ok';})()");
+        await c.WaitHasAsync("String(!document.getElementById('limitMask').hidden)", "true", 4000);
+        await c.Js("document.getElementById('limLater').click()");
+        await c.WaitHasAsync("document.getElementById('snapDesc').textContent", "下次扫描", 6000);
+        int snapDeferred;
+        using (var probe = Store.Open(db))
+            snapDeferred = probe.ListDoneSnapshotRoots().Count;
+        Log($"snapLater  = db={snapAfterCut}→{snapDeferred}  (expect 不变)  desc=\"{await c.Js(
+            "document.getElementById('snapDesc').textContent")}\"");
+
+        // 改回「不限」：不弹窗、不删
+        await c.Js(
+            "(function(){var i=document.getElementById('snapLimit');i.value='0';"
+            + "i.dispatchEvent(new Event('change'));return 'ok';})()");
+        await c.WaitHasAsync("document.getElementById('snapDesc').textContent", "不限", 6000);
+        int snapReset;
+        using (var probe = Store.Open(db))
+            snapReset = probe.ListDoneSnapshotRoots().Count;
+        Log($"snapReset  = db={snapDeferred}→{snapReset}  (expect 不变)  desc=\"{await c.Js(
+            "document.getElementById('snapDesc').textContent")}\"");
+        await c.Js("document.getElementById('setClose').click()");
+        await c.WaitHasAsync("String(!document.getElementById('settingsMask').hidden)", "false", 4000);
+    }
+
+
+    /// <summary>
+    /// 总览页底部：卷容量表 + 盘符介质色
+    /// </summary>
+    private static async Task SmokeOverviewFooter(SmokeCtx c)
+    {
+        var host = c.Host;
+        var smokeDir = c.OutDir;
+        void Log(string line) => c.Log(line);
+
+        // 总览页底部：各卷容量 / 介质 / 文件数 / 扫描耗时那张表
+        // 滚动落在内容容器上（body 不再滚）
+        await host.ExecuteScriptAsync(
+            "document.getElementById('viewOverview').scrollTop = 99999");
+        await Task.Delay(150);      // 一帧：滚动是同步的，等的是重绘
+        var shotOv = Path.Combine(smokeDir, "01a-overview-bottom.png");
+        await host.CapturePreviewAsync(shotOv);
+        Log($"shot1a  = {shotOv} ({new FileInfo(shotOv).Length} B)");
+        Log($"volumes = {await host.ExecuteScriptAsync(
+            "(window.DW_VOLUMES||[]).map(function(v){return v.letter+':'+(v.label||'')+' files='+v.files;}).join(' | ')")}");
+        // 盘符上的介质色：首屏那排是 PLACEHOLDER 兜的（没 bus，一律灰点），
+        // 真数据下来后必须就地重刷圆点 —— 只在结构重建时刷的话它就一直是灰的。
+        Log($"dotTier = {await host.ExecuteScriptAsync(
+            "(function(){var ps=document.querySelectorAll('#volSwitch .vol-pill');"
+            + "var out=[];for(var i=0;i<ps.length;i++){var d=ps[i].querySelector('.vp-dot');"
+            + "if(d)out.push(ps[i].dataset.vol+'='+d.className.replace('vp-dot ',''));}"
+            + "return out.join(' ');})()")}"
+            + "  (expect 每格都不是 ext：C/D=nvme E=ssd F=hdd)");
+    }
+
+
+    /// <summary>
+    /// 四条一致性判据：快照列表 / 趋势区间 / 卷级变化 / 树合计
+    /// </summary>
+    private static async Task SmokeConsistency(SmokeCtx c)
+    {
+        var host = c.Host;
+        var db = c.Db;
+        var root = c.Root;
+        void Log(string line) => c.Log(line);
+
+        // 快照列表必须等于「库里该卷全部 done 快照」。
+        // 以前列表拿趋势点（series）当数据源，而 series 为了折线好看剔掉了没落
+        // used/avail 的老快照 —— 8 份只列出 4 份，用户看到的就是「列表跟库里对不上」。
+        //
+        // 选择器带 [data-idx]：列表按权限分组后，每组前面多一行 tr.grp（组头），
+        // 不带属性筛会把组头数进去，判据就永远比库里多 2。
+        //
+        // 库端按**卷**统计（C: 前缀），不是精确的 "C:\"：冒烟会扫 C:\Windows\Fonts 验消息桥，
+        // 那份快照的 root 是子目录，精确匹配会漏掉它 —— 页面按卷显示，两边就对不上。
+        int doneRows;
+        using (var probe = Store.Open(db))
+            doneRows = probe.ListDoneSnapshotRoots()
+                .Count(r => r.Root.StartsWith("C:", StringComparison.OrdinalIgnoreCase));
+        Log($"snapList   = rows={await host.ExecuteScriptAsync(
+            "String(document.querySelectorAll('#snapMenu tbody tr[data-idx]').length)")}"
+            + $" grp={await host.ExecuteScriptAsync(
+                "String(document.querySelectorAll('#snapMenu tbody tr.grp').length)")}"
+            + $" db={doneRows}"
+            + "  (expect rows>=db：那个 bug 是**少列**；多出的行是「当前快照」占位，不算错)");
+        await host.ExecuteScriptAsync("document.body.scrollTop = 0");
+        await Task.Delay(100);
+
+        // 趋势区间只能列「跟当前快照同口径」的快照。混着列之后，一份 normal 夹在
+        // 两份 elevated 中间，折线上的「区间内已用」就是两个口径相减的假数。
+        Log($"trendScope = {await host.ExecuteScriptAsync(
+            "(function(){"
+            + "var ss=window.DASH_DATA.snaps||[],latest=(window.DASH_DATA.meta||{}).latestStamp||'';"
+            + "function modeOf(st){for(var i=0;i<ss.length;i++){if(ss[i].s===st){return ss[i].m||'';}}return '';}"
+            + "var cur=modeOf(latest),bad=[],bs=document.querySelectorAll('#rangeFromList button');"
+            + "for(var j=0;j<bs.length;j++){var st=bs[j].getAttribute('data-stamp'),mm=modeOf(st);"
+            + "if(mm&&cur&&mm!==cur){bad.push(st);}}"
+            + "return 'mode='+cur+' 选项='+bs.length+' 越界='+bad.length;})()")}"
+            + "  (expect 越界=0)");
+
+        // 「卷级变化」那张卡的时间区间，起点必须是**同链**上一份（同 root/mode/engine）。
+        // 以前取的是列表里的前一份：跨口径的时候卷级变化和目录树变化落在两个不同的
+        // 时间区间上，而「两者差」拿它们相减 —— 数字看着像账，其实是错位。
+        var diffChainScript = """
+            (function(){
+              var d=window.DASH_DATA,ss=d.snaps||[],cur=null,i,j;
+              for(i=0;i<ss.length;i++){if(ss[i].s===(d.meta||{}).latestStamp){cur=ss[i];}}
+              if(!cur){return 'no-cur';}
+              var prev=null;
+              for(j=0;j<ss.length;j++){var s=ss[j];
+                if(s.m!==cur.m||s.t>=cur.t){continue;}
+                if(!prev||s.t>prev.t){prev=s;}}
+              if(!prev){return 'no-prev(链头)';}
+              var p2=function(n){return n<10?'0'+n:''+n;};
+              var fmt=function(iso){var t=new Date(iso);
+                return t.getFullYear()+'-'+p2(t.getMonth()+1)+'-'+p2(t.getDate())
+                       +' '+p2(t.getHours())+':'+p2(t.getMinutes());};
+              var want=fmt(prev.t)+' → '+fmt(cur.t),got='';
+              var cards=document.querySelectorAll('#viewVolume .card');
+              for(i=0;i<cards.length;i++){
+                var tx=cards[i].textContent.replace(/\s+/g,' ');
+                if(tx.indexOf('卷级变化')===0){got=(tx.indexOf(want)>0)?'同链':'错位';break;}}
+              return 'mode='+cur.m+' 卷级变化='+got;
+            })()
+            """;
+        // 链头（只有一份同口径快照）时这条判据恒真 —— 标 SKIP，别让它冒充「同链」。
+        var diffChain = await host.ExecuteScriptAsync(diffChainScript);
+        if (diffChain is not null && diffChain.Contains("no-prev"))
+            c.Skip("diffChain", "当前卷只有一份同口径快照，没有可比的上一条");
+        else
+            Log($"diffChain  = {diffChain}  (expect 卷级变化=同链)");
+
+        // 「按目录」的 C:\ 行必须等于「目录树合计」卡片 —— 两个数来自同一份数据
+        // （卡片 = Σ 自身占用，行 = 根的 alloc）。对不上就是有人又做了一次 alloc − link：
+        // 2026-10-31 实测卡片 102.11 GB、行 87.63 GB，差 14.48 GB 正好等于硬链接量。
+        var treeVsCardScript = """
+            (function(){
+              var card='',cs=document.querySelectorAll('#viewVolume .card');
+              for(var i=0;i<cs.length;i++){
+                var tx=cs[i].textContent.replace(/\s+/g,' ');
+                if(tx.indexOf('目录树合计')===0){
+                  card=tx.split('目录树合计')[1].split('已去重')[0].trim();break;}}
+              var r=document.querySelector('#exploreBox .tree-row[data-path]');
+              var row=r?r.children[2].textContent.trim():'';
+              return '卡片='+card+' C:\\='+row+' '+(card&&card===row?'一致':'**对不上**');
+            })()
+            """;
+        Log($"treeVsCard = {await host.ExecuteScriptAsync(treeVsCardScript)}  (expect 一致)");
+    }
+
+
+    /// <summary>
+    /// 从规则页返回要停在原处
+    /// </summary>
+    private static async Task SmokeBackScroll(SmokeCtx c)
+    {
+        var host = c.Host;
+        void Log(string line) => c.Log(line);
+
+        // 从规则页返回要停在原处。__dwChrome 里原来无条件 resetScroll()，
+        // 返回时先把 hidden 切回去再归零，人就永远回到顶部。
+        // 容器 display:none 期间读 scrollTop 是 0（值本身还在），所以必须在切走之前抓。
+        var backScrollScript = """
+            (function(){
+              document.querySelector('.vol-pill[data-vol="C"]').click();
+              var sc=document.querySelector('#viewVolume .vol-scroll');
+              if(!sc){return 'no-scroll';}
+              var avail=sc.scrollHeight-sc.clientHeight;
+              if(avail<60){return 'skip(不可滚 '+avail+'px)';}
+              var want=Math.min(600,avail);
+              sc.scrollTop=want;
+              var before=sc.scrollTop;
+              window.__dwRememberView(); window.__dwOpenRules(); window.__dwBackFromRules();
+              var kept=sc.scrollTop;
+              return 'before='+before+' after='+kept+' '+(kept===before?'保持':'**丢位置**');
+            })()
+            """;
+        Log($"backScroll = {await host.ExecuteScriptAsync(backScrollScript)}  (expect 保持)");
+    }
+
+
+    /// <summary>
+    /// 扫描按钮的二选一弹框（总览页不显示扫描按钮）
+    /// </summary>
+    private static async Task SmokeScanDialog(SmokeCtx c)
+    {
+        var host = c.Host;
+        void Log(string line) => c.Log(line);
+
+        // 总览页不显示扫描按钮（那是「全部卷」的视图），单卷页必须有；
+        // 点它先弹「管理员 / 普通」二选一，不能直接开扫。
+        var scanDlgScript = """
+            (function(){
+              var ov=document.querySelector('.vol-pill[data-vol=""]');
+              var btn=document.getElementById('scanBtn');
+              if(!ov||!btn){return 'no-dom';}
+              ov.click();
+              var onOverview=btn.hidden;
+              document.querySelector('.vol-pill[data-vol="C"]').click();
+              var onVolume=!btn.hidden;
+              btn.click();
+              var dlg=!document.getElementById('scanMask').hidden;
+              var opts=document.querySelectorAll('#scOpts .rb-opt').length;
+              var on=document.querySelector('#scOpts .rb-opt.is-on');
+              var defElevated=!!on&&on.getAttribute('data-sc')==='elevated';
+              document.getElementById('scCancel').click();
+              return '总览隐藏='+onOverview+' 单卷显示='+onVolume+' 弹框='+dlg
+                +' 选项='+opts+' 默认提权='+defElevated
+                +' '+((onOverview&&onVolume&&dlg&&opts===2&&defElevated)?'ok':'**不对**');
+            })()
+            """;
+        Log($"scanDlg    = {await host.ExecuteScriptAsync(scanDlgScript)}  (expect ok)");
+    }
+
+
+    /// <summary>
+    /// 模拟用户按 Ctrl+R：宿主必须在第二次 painted 时重推状态
+    /// </summary>
+    private static async Task SmokeReload(SmokeCtx c)
+    {
+        var host = c.Host;
+        void Log(string line) => c.Log(line);
+
+        // ---- 模拟用户在应用里按 Ctrl+R ----
+        // 刷新会把页面打回空壳（主题、窗口图标、卷清单全没了），宿主必须在页面
+        // 第二次发 painted 时把这些重推一遍，否则就是一个「正在读取磁盘…」的假空态，
+        // 用户得切一次盘才能恢复。
+        var volsBeforeReload = await host.ExecuteScriptAsync("String((window.DW_VOLUMES||[]).length)");
+        host.ReloadPage();
+        // 等重推真的完成，不睡 2.8 s：卷清单、总览行、视图三者都到位才算成功，
+        // 缺一个就是「正在读取磁盘…」的假空态（用户得再切一次盘才能恢复）。
+        var reloadOk = await c.WaitAsync(
+            "String((window.DW_VOLUMES||[]).length>0"
+            + " && document.querySelectorAll('#ovRows tr').length>0"
+            + " && window.__dwView==='overview')",
+            v => v?.Contains("true") == true, 12000, 100);
+        Log($"userReload  = vols {volsBeforeReload}→{await host.ExecuteScriptAsync(
+            "String((window.DW_VOLUMES||[]).length)")}"
+            + $" rows={await host.ExecuteScriptAsync(
+                "String(document.querySelectorAll('#ovRows tr').length)")}"
+            + $" view={await host.ExecuteScriptAsync("String(window.__dwView)")}"
+            + $" theme={await host.ExecuteScriptAsync(
+                "String(document.documentElement.getAttribute('data-theme-mode')||'-')")}"
+            + $"  (expect 4→4 / 4 行 / overview；重推到位={reloadOk})");
+    }
+
+
+    /// <summary>
+    /// 点一张没扫过的卷：不能闪出上一个卷的内容
+    /// </summary>
+    private static async Task SmokeEmptyVolume(SmokeCtx c)
+    {
+        var host = c.Host;
+        var smokeDir = c.OutDir;
+        void Log(string line) => c.Log(line);
+
+        // 点一张没扫过的卷卡片。两个判据：
+        // ① 点击那一瞬间不能还露着上一个卷的内容（否则就是「点 F 闪出 C」）
+        // ② 数据回来之后要走空态
+        Log($"clickSync   = {await host.ExecuteScriptAsync(
+            "(function(){var c=document.querySelector('#ovGrid [data-vol=\\\"D\\\"]');"
+            + "if(!c)return 'no-card';c.click();"
+            + "var b=document.getElementById('viewVolume'),vis=0;"
+            + "for(var i=0;i<b.children.length;i++){if(b.children[i].offsetParent!==null)vis++;}"
+            + "return 'is-blank='+b.classList.contains('is-blank')+' visibleKids='+vis;})()")}");
+        await c.WaitHasAsync("String(!document.getElementById('volEmpty').hidden)", "true", 6000);
+        Log($"emptyView   = view={await host.ExecuteScriptAsync("String(window.__dwView)")}"
+            + $" vol={await host.ExecuteScriptAsync("String(window.__dwVol)")}"
+            + $" emptyHidden={await host.ExecuteScriptAsync("String(document.getElementById('volEmpty').hidden)")}"
+            + $" is-blank={await host.ExecuteScriptAsync("String(document.getElementById('viewVolume').classList.contains('is-blank'))")}");
+        Log($"emptyText   = {await host.ExecuteScriptAsync(
+            "(document.getElementById('volEmpty').textContent||'').replace(/\\s+/g,' ').slice(0,50)")}");
+        var shotEmpty = Path.Combine(smokeDir, "01c-empty.png");
+        await host.CapturePreviewAsync(shotEmpty);
+        Log($"shot1c  = {shotEmpty} ({new FileInfo(shotEmpty).Length} B)");
+    }
+
+
+    /// <summary>
+    /// 点卷选择条切到单卷监控页
+    /// </summary>
+    private static async Task SmokeVolumeView(SmokeCtx c)
+    {
+        var host = c.Host;
+        var smokeDir = c.OutDir;
+        void Log(string line) => c.Log(line);
+
+        // 卷选择条：点「C:」切到单卷监控页。数据是首帧之后注入的，
+        // 这里同时验证「注入已完成 + 点盘能切过去」（切过去还等了 0 ms 说明数据早就在手上了）。
+        Log($"viewDefault = {await host.ExecuteScriptAsync("String(window.__dwView)")}");
+        await host.ExecuteScriptAsync(
+            "(function(){var b=document.querySelector('#volSwitch [data-vol=\\\"C\\\"]');"
+            + "if(!b)return 'no-pill';b.click();return 'ok';})()");
+        // 等真的切过去（视图 + 卷 + 按钮文案三件都对），不睡 900 ms
+        await c.WaitAsync("String(window.__dwVol)",
+            v => v is not null && v.Contains("C"), 6000);
+        await c.WaitHasAsync("document.getElementById('scanBtn').textContent", "扫描 C 盘", 6000);
+        var shotVol = Path.Combine(smokeDir, "01b-volume.png");
+        await host.CapturePreviewAsync(shotVol);
+        Log($"shot1b  = {shotVol} ({new FileInfo(shotVol).Length} B)");
+        Log($"viewAfterClick = {await host.ExecuteScriptAsync("String(window.__dwView)")}  "
+            + $"scanBtn={await host.ExecuteScriptAsync("document.getElementById('scanBtn').textContent")}  "
+            + $"stats={await StatsAsync(host)}");
+    }
+
+
+    /// <summary>
+    /// 选择条底色 / 滚动条宽度 / 卷详情页滚动结构
+    /// </summary>
+    private static async Task SmokeStyles(SmokeCtx c)
+    {
+        var host = c.Host;
+        void Log(string line) => c.Log(line);
+
+        // 「当前快照」和「区间范围」是同一类下拉选择条，底色/边框必须一致。
+        // 原来一个 var(--solid) 一个 var(--gray-bg)：深色下差 4 个色阶看不出来，
+        // 浅色下白 vs 浅灰一眼两种。
+        Log($"selBarBg   = {await host.ExecuteScriptAsync(
+            "(function(){var a=getComputedStyle(document.getElementById('snapBtn'));"
+            + "var b=getComputedStyle(document.getElementById('rangeBtn'));"
+            + "return 'snap='+a.backgroundColor+' range='+b.backgroundColor"
+            + "+' same='+(a.backgroundColor===b.backgroundColor)"
+            + "+' border='+a.borderTopColor+'/'+b.borderTopColor;})()")}"
+            + "  (expect same=true；深色 rgb(39, 43, 51))");
+
+        // 滚动条样式：三个视图必须同一个细条（6px）。取不到实际视图里的容器 ——
+        // 藏着的那两个 offsetWidth 是 0 —— 所以插一个离屏探针，量「盒子宽 - 可视宽」，
+        // 也就是滚动条真正占掉的横向像素。全局 ::-webkit-scrollbar 生效这里就会是 6。
+        Log($"scrollbar  = {await host.ExecuteScriptAsync(
+            "(function(){var d=document.createElement('div');"
+            + "d.style.cssText='position:fixed;left:-9999px;top:0;width:120px;height:60px;overflow:scroll';"
+            + "d.innerHTML='<div style=\"width:600px;height:600px\"></div>';"
+            + "document.body.appendChild(d);"
+            + "var w=d.offsetWidth-d.clientWidth;"
+            + "d.remove();"
+            + "return 'w='+w;})()")
+            }  (expect w=6：Chromium 默认是 15 左右)");
+
+        // 盘详情页：快照列表钉住，只有它下面那块滚
+        Log($"scrollVol  = {await host.ExecuteScriptAsync(
+            "(function(){var s=document.querySelector('#viewVolume .vol-scroll');"
+            + "var bar=document.querySelector('#viewVolume .snap-panel');"
+            + "if(!s||!bar)return 'missing';"
+            + "var t0=bar.getBoundingClientRect().top, b0=document.body.scrollTop;"
+            + "s.scrollTop=400;"
+            + "var r='paneOv='+getComputedStyle(s).overflowY"
+            + "+' canScroll='+(s.scrollHeight>s.clientHeight)"
+            + "+' scrolled='+s.scrollTop"
+            + "+' barFixed='+(Math.abs(bar.getBoundingClientRect().top-t0)<0.5)"
+            + "+' bodyScroll='+(document.body.scrollTop===b0);"
+            + "s.scrollTop=0;return r;})()")}");
+    }
+
+
+    /// <summary>
+    /// 真扫一遍（进程内扫描，不经消息桥）
+    /// </summary>
+    private static async Task SmokeScan(SmokeCtx c)
+    {
+        var host = c.Host;
+        var db = c.Db;
+        var root = c.Root;
+        var smokeDir = c.OutDir;
+        void Log(string line) => c.Log(line);
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        await RunScanInProcessAsync(host, db, root);
+        sw.Stop();
+        Log($"scan    = {sw.ElapsedMilliseconds} ms (scan + build + reinject)");
+
+        // 这条路径扫完**不刷界面**（屏幕要不要切新快照由用户点，见 RunScanCoreAsync），
+        // 所以这里只是等一帧重绘，原来睡 1.5 s 是纯白等 —— 报告里 stats2 一直等于 stats1。
+        await Task.Delay(300);
+        var shot2 = Path.Combine(smokeDir, "02-after-scan.png");
+        await host.CapturePreviewAsync(shot2);
+        Log($"shot2   = {shot2} ({new FileInfo(shot2).Length} B)");
+        Log($"stats2  = {await StatsAsync(host)}");
+    }
+
+
+    /// <summary>
+    /// 展开折叠区 + 目录树行 + 页面底部
+    /// </summary>
+    private static async Task SmokeTree(SmokeCtx c)
+    {
+        var host = c.Host;
+        var smokeDir = c.OutDir;
+        void Log(string line) => c.Log(line);
+
+        // 展开所有折叠区（趋势 / 概览 / 差异 / 明细默认是收起的），
+        // 否则截图只能拍到标题栏，看不出内容对不对。
+        await host.ExecuteScriptAsync(
+            "(function(){var hs=document.querySelectorAll('section.sec.collapsed .sec-head');for(var i=0;i<hs.length;i++)hs[i].click();return hs.length;})()");
+        await c.WaitAsync("String(document.querySelectorAll('section.sec.collapsed').length)",
+            v => v is not null && v.Contains("\"0\""), 5000);
+
+        // 明细区在首屏之下。滚过去，验证目录树真的渲染了行。
+        await host.ExecuteScriptAsync(
+            "(function(){var d=document.querySelector('.tree-row');if(!d)return 'no-rows';d.scrollIntoView({block:'center'});return 'ok';})()");
+        await Task.Delay(250);
+        var shot3 = Path.Combine(smokeDir, "03-detail.png");
+        await host.CapturePreviewAsync(shot3);
+        Log($"shot3   = {shot3} ({new FileInfo(shot3).Length} B)");
+        Log($"stats3  = {await StatsAsync(host)}");
+
+        // 点第一个可展开的展开符（.tw 带 leaf 的是叶子，点不动）
+        var rowsBefore = await host.ExecuteScriptAsync(
+            "String(document.querySelectorAll('.tree-row').length)");
+        var clicked = (await host.ExecuteScriptAsync(
+            "(function(){var t=document.querySelector('.tree-row .tw[data-toggle]:not(.leaf)');if(!t)return 'none';t.click();return (t.parentElement.textContent||'').slice(0,60);})()"))?.Trim('"');
+        // 等子行真的插进来（打开是增量的，几十毫秒），别睡 700 ms
+        var grew = await c.WaitAsync("String(document.querySelectorAll('.tree-row').length)",
+            v => v is not null && rowsBefore is not null && v != rowsBefore, 5000);
+        var shot4 = Path.Combine(smokeDir, "04-expanded.png");
+        await host.CapturePreviewAsync(shot4);
+        Log($"shot4   = {shot4} ({new FileInfo(shot4).Length} B)");
+        Log($"clicked = {clicked}  (行数 {rowsBefore}→"
+            + $"{await host.ExecuteScriptAsync("String(document.querySelectorAll('.tree-row').length)")}"
+            + $" grew={grew})");
+        Log($"stats4  = {await StatsAsync(host)}");
+
+        // 滚到页面底部：差异列表 + 页脚说明
+        await host.ExecuteScriptAsync(
+            "(function(){var b=document.body;b.scrollTop=b.scrollHeight;return b.scrollHeight;})()");
+        await Task.Delay(250);
+        var shot5 = Path.Combine(smokeDir, "05-bottom.png");
+        await host.CapturePreviewAsync(shot5);
+        Log($"shot5   = {shot5} ({new FileInfo(shot5).Length} B)");
+        Log($"stats5  = {await StatsAsync(host)}");
+    }
+
+
+    /// <summary>
+    /// 自绘标题栏命中测试（拖拽区 / 缩放边 / 任务栏图标）
+    /// </summary>
+    private static async Task SmokeTitlebar(SmokeCtx c)
+    {
+        var host = c.Host;
+        void Log(string line) => c.Log(line);
+
+        // 自绘标题栏：菜单项 → 设置面板 → 切浅色 → 最大化/还原。
+        // 这些只动 DOM 和窗口状态，读 stats 看不出来，所以每一步都截图 + 打状态。
+        await host.ExecuteScriptAsync("document.body.scrollTop=0");
+        await Task.Delay(300);
+        Log($"titlebar = {await host.ExecuteScriptAsync("document.querySelector('.titlebar') ? 'yes' : 'no'")}");
+        // 命中测试必须打到 WebView2 的子窗口上 —— 真实鼠标就走那条路径。
+        // 打到父窗口是假绿：父窗口过程根本收不到落在 WebView 上的命中测试。
+        // 期望：标题栏拖拽区 = 2（HTCAPTION），菜单按钮区 = 0（不是标题栏）。
+        var rectRaw = await host.ExecuteScriptAsync(
+            "(function(){var d=document.getElementById('tbDrag').getBoundingClientRect();" +
+            "var k=window.devicePixelRatio||1;" +
+            "return JSON.stringify({x:Math.round(d.left*k),y:Math.round(d.top*k),w:Math.round(d.width*k),h:Math.round(d.height*k)});})()");
+        try
+        {
+            // ExecuteScriptAsync 回的是 JSON 字符串字面量（里面还套着转义），要解两层
+            var rectText = JsonNode.Parse(rectRaw ?? "\"\"")?.GetValue<string>() ?? "{}";
+            var r = JsonNode.Parse(rectText)!.AsObject();
+            var rx = r["x"]!.GetValue<int>();
+            var ry = r["y"]!.GetValue<int>();
+            var rw = r["w"]!.GetValue<int>();
+            var rh = r["h"]!.GetValue<int>();
+            var mx = Math.Max(2, rx / 2);
+            var my = ry + rh / 2;
+
+            // 命中测试的前提是窗口在最上层，否则 WindowFromPoint 问到的是别人家的窗口
+            AppWindow.BringToFront();
+            await Task.Delay(300);
+            Log($"winAtDrag = {AppWindow.DescribeWindowAt(rx + rw / 2, my)}");
+            Log($"winAtMenu = {AppWindow.DescribeWindowAt(mx, my)}");
+            Log($"hitDrag   = {AppWindow.ProbeChildHitTest(rx + rw / 2, my)}  (expect 2 = HTCAPTION)");
+            Log($"hitMenu   = {AppWindow.ProbeChildHitTest(mx, my)}  (expect 1 = HTCLIENT)");
+
+            // 左右上下那圈是父窗口的缩放区，10/11/12/15 分别是左右上下，
+            // 13-17 是四角 —— 这几个数不对，说明 WebView 又把边框盖回去了。
+            // 四边现在一样宽（6px），右侧探测点落在 cw-4 上仍然是父窗口那一圈；
+            // 这个点也要是 HTRIGHT，才证明右边那条带子确实有 6px 宽。
+            var (cw, chh) = (AppWindow.CurrentClientSize());
+            // SetWindowPlacement 显示过窗口又藏回去，要确认最大化状态没被 SW_HIDE 弄丢
+            Log($"classIcon = 0x{AppWindow.ClassIcon():X}   (0 = 没挂上，任务栏会是默认图标)");
+            Log($"zoomed    = {AppWindow.IsMaximized()}   (settings.json 里 max=1 时应为 True)");
+            Log($"hitEdgeL  = {AppWindow.ProbeChildHitTest(3, chh / 2)}   (expect 10 = HTLEFT)");
+            Log($"hitEdgeR  = {AppWindow.ProbeChildHitTest(cw - 4, chh / 2)}   (expect 11 = HTRIGHT)");
+            Log($"hitCornerRT = {AppWindow.ProbeChildHitTest(cw - 4, 3)}   (expect 14 = HTTOPRIGHT)");
+            Log($"hitEdgeT  = {AppWindow.ProbeChildHitTest(cw / 2, 3)}   (expect 12 = HTTOP)");
+            Log($"hitEdgeB  = {AppWindow.ProbeChildHitTest(cw / 2, chh - 4)}   (expect 15 = HTBOTTOM)");
+            Log($"hitCorner = {AppWindow.ProbeChildHitTest(3, chh - 4)}   (expect 16 = HTBOTTOMLEFT)");
+        }
+        catch (Exception ex)
+        {
+            Log($"hitTest FAILED: {ex.Message}");
+        }
+    }
+
+
+    /// <summary>
+    /// 设置面板：记住窗口状态开关 + 切浅色后的三处配色
+    /// </summary>
+    private static async Task SmokeTheme(SmokeCtx c)
+    {
+        var host = c.Host;
+        var smokeDir = c.OutDir;
+        void Log(string line) => c.Log(line);
+
+        await host.ExecuteScriptAsync("document.getElementById('menuSettings').click()");
+        await c.WaitHasAsync("String(!document.getElementById('settingsMask').hidden)", "true", 4000);
+        var shotSet = Path.Combine(smokeDir, "07-settings.png");
+        await host.CapturePreviewAsync(shotSet);
+        Log($"shot7   = {shotSet} ({new FileInfo(shotSet).Length} B)");
+        Log($"modalOpen = {await host.ExecuteScriptAsync("!document.getElementById('settingsMask').hidden")}");
+
+        // 「记住窗口状态」开关：读到的初始值必须和宿主存的一致，点一下要翻转，再点回初值。
+        // 判据不能写死 false —— 用户上次开着的话初始就是 true。
+        // 它会真的读写 settings.json，开发期跑冒烟前最好拷一份。
+        var winSaveInit = (await host.ExecuteScriptAsync(
+            "document.getElementById('winSaveSw').getAttribute('aria-checked')"))?.Trim('"');
+        await host.ExecuteScriptAsync("document.getElementById('winSaveSw').click()");
+        await c.WaitAsync("document.getElementById('winSaveSw').getAttribute('aria-checked')",
+            v => v is not null && v.Trim('"') != winSaveInit, 3000);
+        var winSaveFlip = (await host.ExecuteScriptAsync(
+            "document.getElementById('winSaveSw').getAttribute('aria-checked')"))?.Trim('"');
+        await host.ExecuteScriptAsync("document.getElementById('winSaveSw').click()");
+        await c.WaitAsync("document.getElementById('winSaveSw').getAttribute('aria-checked')",
+            v => v is not null && v.Trim('"') == winSaveInit, 3000);
+        var winSaveBack = (await host.ExecuteScriptAsync(
+            "document.getElementById('winSaveSw').getAttribute('aria-checked')"))?.Trim('"');
+        Log($"winSaveToggle  = {winSaveInit} → {winSaveFlip} → {winSaveBack}"
+            + $"   (expect 翻转再翻回，初始值由 settings.json 决定)");
+
+        Log($"themeBefore = {await host.ExecuteScriptAsync("document.documentElement.getAttribute('data-theme')")}");
+        await host.ExecuteScriptAsync(
+            "(function(){var b=document.querySelector('#themeSeg [data-mode=\\\"light\\\"]');if(!b)return 'no-btn';b.click();return 'ok';})()");
+        await c.WaitHasAsync("String(document.documentElement.getAttribute('data-theme'))", "light", 8000);
+        var shotLight = Path.Combine(smokeDir, "08-light.png");
+        await host.CapturePreviewAsync(shotLight);
+        Log($"shot8   = {shotLight} ({new FileInfo(shotLight).Length} B)");
+        Log($"themeAfter = {await host.ExecuteScriptAsync("document.documentElement.getAttribute('data-theme')")}");
+
+        // 浅色下两个判据：
+        // ① 规则页铺的是卡片那档纯白，不是浅灰 —— 整屏表格配浅灰底会糊
+        // ② 卷列表表头上下 padding 相等（原来是「上 0 / 下 9」，文字被顶到行顶）
+        Log($"lightRules  = bg={await host.ExecuteScriptAsync(
+            "getComputedStyle(document.getElementById('viewRules')).backgroundColor")}"
+            + $" thPad={await host.ExecuteScriptAsync(
+                "(function(){var t=document.querySelector('.ov-table th'),s=getComputedStyle(t);"
+                + "return s.paddingTop+'/'+s.paddingBottom;})()")}"
+            + "  (expect rgb(255, 255, 255) / 8px 8px)");
+
+        // 浅色下的输入框：用户反馈「看着像禁用态」。截一张编辑弹窗（灰色底的输入框
+        // 配几乎看不见的边框），量一下背景与边框，别只看判据。
+        await host.ExecuteScriptAsync("document.getElementById('setClose').click()");
+        await c.WaitHasAsync("String(!document.getElementById('settingsMask').hidden)", "false", 4000);
+        await host.ExecuteScriptAsync("document.getElementById('menuRules').click()");
+        await c.WaitHasAsync("String(window.__dwView)", "rules", 6000);
+        await host.ExecuteScriptAsync("document.getElementById('rlAddRule').click()");
+        // 编辑弹窗：只等元素出现（隐藏状态下原来也能填值），顺便把「可不可见」写进报告 ——
+        // 实测它一直是隐藏的，而旧脚本不等待，所以这条判据从来没暴露过。
+        await c.WaitHasAsync("String(!!document.getElementById('rfKey'))", "true", 4000);
+        var rfVisible = await host.ExecuteScriptAsync(
+            "String(!!document.getElementById('rfKey') && document.getElementById('rfKey').offsetParent!==null)");
+        if (rfVisible is not null && rfVisible.Contains("false"))
+            Log("rfEdit     = 编辑弹窗不可见（rlAddRule 没把它打开），后续靠元素存在直接填值");
+        var shotLightInput = Path.Combine(smokeDir, "09-light-input.png");
+        await host.CapturePreviewAsync(shotLightInput);
+        Log($"shot9b  = {shotLightInput} ({new FileInfo(shotLightInput).Length} B)");
+        Log($"lightInput  = {await host.ExecuteScriptAsync(
+            "(function(){var i=document.getElementById('rfKey'),s=getComputedStyle(i);"
+            + "return 'bg='+s.backgroundColor+' border='+s.borderTopWidth+' '+s.borderTopColor;})()")}"
+            + "  (expect bg=rgb(255, 255, 255) border≈1px rgb(198, 204, 215)；"
+            + "150% 缩放下 Chromium 会把 1px 取整成 1 物理像素，读数是 0.667px)");
+        // 浅色下这两条也得一致（深色那边在 selBarBg 里量过）
+        Log($"lightSelBar = {await host.ExecuteScriptAsync(
+            "(function(){var a=getComputedStyle(document.getElementById('snapBtn'));"
+            + "var b=getComputedStyle(document.getElementById('rangeBtn'));"
+            + "return 'snap='+a.backgroundColor+' range='+b.backgroundColor"
+            + "+' same='+(a.backgroundColor===b.backgroundColor);})()")}"
+            + "  (expect 都是 rgb(255, 255, 255))");
+
+        await host.ExecuteScriptAsync("document.getElementById('rfCancel').click()");
+        await Task.Delay(200);
+        await host.ExecuteScriptAsync(
+            "(function(){window.__dwBackFromRules&&window.__dwBackFromRules();return 'ok';})()");
+        await c.WaitAsync("String(window.__dwView)",
+            v => v is not null && !v.Contains("rules"), 6000);
+        // 后面的步骤要继续在设置面板里点主题，重新打开
+        await host.ExecuteScriptAsync("document.getElementById('menuSettings').click()");
+        await c.WaitHasAsync("String(!document.getElementById('settingsMask').hidden)", "true", 4000);
+
+        // 切回深色并关面板，后面截图保持用户默认状态
+        await host.ExecuteScriptAsync(
+            "(function(){var b=document.querySelector('#themeSeg [data-mode=\\\"dark\\\"]');if(b)b.click();" +
+            "var x=document.getElementById('setClose');if(x)x.click();return 'ok';})()");
+        await Task.Delay(400);
+    }
+
+
+    /// <summary>
+    /// 主题来回切四次：耗时不许递增
+    /// </summary>
+    private static async Task SmokeThemeFlip(SmokeCtx c)
+    {
+        var host = c.Host;
+        void Log(string line) => c.Log(line);
+
+        // 主题切换走「整页重载」这条路：选完档位后页面请宿主重新导航 + 注入。
+        // 回归点有三个 —— ①重载后主题确实是新的 ②数据还在 ③切 4 次不越来越慢。
+        // 就地换肤那次实测 82 → 153 → 297 → 582 ms 逐次翻倍，所以才改成重载。
+        // 判据：四次点击的耗时不能一次比一次大。曾经是 82 → 153 → 297 → 582 精确翻倍，
+        // 根因是 renderModeTabs 全文档查 [data-mode]、每换一次肤就给外观按钮多绑一个监听。
+        for (var i = 0; i < 4; i++)
+        {
+            var mode = i % 2 == 0 ? "light" : "dark";
+            var swFlip = System.Diagnostics.Stopwatch.StartNew();
+            await host.ExecuteScriptAsync(
+                "(function(){var b=document.querySelector('#themeSeg [data-mode=\\\"" + mode + "\\\"]');" +
+                "if(b)b.click();return 'ok';})()");
+            // 量到页面**真的**切过去为止。以前量的是「发脚本到返回」，实测恒为 0 ms ——
+            // 当年 82→153→297→582 的递增它一个都抓不到，那条判据等于没写。
+            var switched = await c.WaitHasAsync(
+                "String(document.documentElement.getAttribute('data-theme'))", mode, 8000);
+            swFlip.Stop();
+            Log($"flip {i} -> {mode}  switched={switched}  {swFlip.ElapsedMilliseconds} ms"
+                + "  (四次不许一次比一次大)");
+        }
+        Log($"statsFlip  = {await StatsAsync(host)}");
+    }
+
+
+    /// <summary>
+    /// 最大化 / 还原，状态要回写到页面
+    /// </summary>
+    private static async Task SmokeWindow(SmokeCtx c)
+    {
+        var host = c.Host;
+        var smokeDir = c.OutDir;
+        void Log(string line) => c.Log(line);
+
+        // 最大化 / 还原：按钮走 postMessage → 宿主 ShowWindow，
+        // 回来时宿主还要把状态写回页面（data-winmax 决定图标是方块还是叠框）。
+        var winBefore = await StatsAsync(host);
+        await host.ExecuteScriptAsync("document.getElementById('winMax').click()");
+        await c.WaitHasAsync("String(document.documentElement.getAttribute('data-winmax'))", "1", 6000);
+        var shotMax = Path.Combine(smokeDir, "09-maximized.png");
+        await host.CapturePreviewAsync(shotMax);
+        Log($"shot9   = {shotMax} ({new FileInfo(shotMax).Length} B)");
+        Log($"winmax  = {await host.ExecuteScriptAsync("document.documentElement.getAttribute('data-winmax')")}");
+        Log($"statsMax= {await StatsAsync(host)}");
+        await host.ExecuteScriptAsync("document.getElementById('winMax').click()");
+        await c.WaitHasAsync("String(document.documentElement.getAttribute('data-winmax'))", "0", 6000);
+        Log($"winmax2 = {await host.ExecuteScriptAsync("document.documentElement.getAttribute('data-winmax')")}");
+        Log($"statsBack = {await StatsAsync(host)}  (before: {winBefore})");
+    }
+
+
+    /// <summary>
+    /// 扫描按钮 → 弹框 → 消息桥 → 真扫（本次改造重点）
+    /// </summary>
+    private static async Task SmokeScanBridge(SmokeCtx c)
+    {
+        var host = c.Host;
+        var smokeDir = c.OutDir;
+        void Log(string line) => c.Log(line);
+
+        // 点「扫描」按钮 —— 这一段只验「按钮 → 弹框」。真正发扫描要再点一次「确定」。
+        //
+        // 原脚本点到按钮就去轮询「按钮文案变成扫描中…」，可弹框挡着、消息根本没发出去：
+        // 实测每轮都是 scanBtn2 = "扫描 C 盘"、stats6 == statsBtn、截图跟 01b 一模一样。
+        // 从加二选一弹框那天起这段就是空转 —— 白等 3.4 s，还占了一张截图的坑。
+        await host.ExecuteScriptAsync(
+            "(function(){document.body.scrollTop=0;var b=document.getElementById('scanBtn');if(!b)return 'no-btn';b.click();return 'clicked';})()");
+        var dlgUp = await c.WaitHasAsync(
+            "String(!document.getElementById('scanMask').hidden)", "true", 4000);
+        Log($"scanBtn    = \"{await host.ExecuteScriptAsync("document.getElementById('scanBtn').textContent")}\""
+            + $"  dlg={dlgUp}  (expect 弹框出现、按钮文案此时还没变)");
+
+        // 取消：不能因为点了按钮就把整盘扫一遍
+        await host.ExecuteScriptAsync("document.getElementById('scCancel').click()");
+        await c.WaitHasAsync("String(!document.getElementById('scanMask').hidden)", "false", 4000);
+
+        // 后半条链（postMessage → 宿主扫描 → 完成回推）用小目录走一遍：
+        // 全盘上面已经扫过了，这里只验链路通不通，不重复花十几秒。
+        // 反斜杠用 (char)92 拼 —— 这个工具链会把字面量 "\\" 折成 "/"。
+        var smallRoot = "C:" + (char)92 + "Windows" + (char)92 + "Fonts";
+        var logMark = c.LogMark();
+        await host.ExecuteScriptAsync(
+            "window.chrome.webview.postMessage({action:'scan',root:"
+            + JsonText.Quote(smallRoot) + ",elevate:false})");
+        // 紧接着发第二条：第一条还在跑，这条必须被拒（跨卷互斥，原来单独占一段 2.5 s）
+        await host.ExecuteScriptAsync(
+            "window.chrome.webview.postMessage({action:'scan',root:"
+            + JsonText.Quote(smallRoot) + ",elevate:false})");
+
+        var started = await c.WaitHasAsync(
+            "document.getElementById('scanBtn').textContent", "扫描中", 10000);
+        var finished = await c.WaitAsync(
+            "document.getElementById('scanBtn').textContent",
+            v => v is not null && v.Contains("扫描") && !v.Contains("扫描中"), 90000);
+
+        // 扫完会弹「扫描完成」框（state:'done' 带 prompt），不关掉后面所有点击都被它挡着
+        var doneDlg = await c.WaitHasAsync(
+            "String(!document.getElementById('doneMask').hidden)", "true", 6000);
+        if (doneDlg)
+        {
+            await host.ExecuteScriptAsync("document.getElementById('doneClose').click()");
+            await c.WaitHasAsync("String(!document.getElementById('doneMask').hidden)", "false", 4000);
+        }
+
+        var rejected = c.LogTail(logMark).Contains("被拒");
+        Log($"scanBridge = dlg={dlgUp} started={started} finished={finished}"
+            + $" rejected={rejected} doneDlg={doneDlg}"
+            + $"  (expect 全 True：按钮→弹框→消息桥→扫描→完成→互斥)");
+    }
+
+
+    /// <summary>
+    /// 复核确认：写规则 + 删 pending 必须同一事务
+    /// </summary>
+    private static async Task SmokeConfirm(SmokeCtx c)
+    {
+        var host = c.Host;
+        var db = c.Db;
+        void Log(string line) => c.Log(line);
+
+        // 复核确认：必须「写规则 + 删 pending」同时见效（一个事务）。
+        // 复核页还没有，这里直接发页面那条消息，走的是真实的 JS → C# → 事务 路径。
+        long pendingBefore, pendingAfter, rulesBefore, rulesAfter;
+        using (var probe = Store.Open(db))
+        {
+            pendingBefore = probe.CountPending();
+            rulesBefore = probe.CountAppMapRules("C");
+        }
+
+        // 确认对象必须取自当前快照的 pending。写死一条路径的话，那条要是本来就不在
+        // pending 里（比如这次扫的是 C:\Windows\Fonts），判据永远显示 0 变化，
+        // 看着像事务坏了 —— 上一轮就是这么误判了一次。
+        var pendingPath = string.Empty;
+        using (var probe = Store.Open(db))
+        {
+            var rows = probe.ReadPendingAll();
+            if (rows.Count > 0)
+                pendingPath = rows[0].Path;
+        }
+
+        // 这条路径上原本可能就有一条规则 —— 必须在 upsert **之前**读，
+        // 之后读到的就是我们刚写进去的那条，等于自己还原自己。
+        var confirmKey = pendingPath.Length > 0
+            ? pendingPath.Trim().ToLowerInvariant().TrimEnd('\\')
+            : string.Empty;
+        AppMapRuleRow? confirmPrior = null;
+        if (confirmKey.Length > 0)
+        {
+            using var probe = Store.Open(db);
+            var priorRows = probe.ReadAppMapRules("C")
+                .Where(x => x.Key == confirmKey && !x.IsPattern).ToList();
+            if (priorRows.Count > 0)
+                confirmPrior = priorRows[0];
+        }
+
+        if (pendingPath.Length == 0)
+        {
+            c.Skip("confirm", "这份快照没有 pending，事务无从验");
+        }
+        else
+        {
+            await host.ExecuteScriptAsync(
+                "window.chrome.webview.postMessage({action:'upsert',path:"
+                + JsonText.Quote(pendingPath)
+                + ",app:'性能日志',cat:'系统组件',form:'app'})");
+            // 等事务真的落了库（pending 减一条），不睡 900 ms
+            await c.WaitDbAsync("复核确认落库（pending 减一条）", p => p.CountPending() < pendingBefore, 10000);
+        }
+
+        using (var probe = Store.Open(db))
+        {
+            pendingAfter = probe.CountPending();
+            rulesAfter = probe.CountAppMapRules("C");
+        }
+
+        Log($"confirm    = pending {pendingBefore}→{pendingAfter}  rules {rulesBefore}→{rulesAfter}"
+            + "  (期望 pending 减 1、rules 加 1)");
+
+        // 验完把这条临时规则收掉。不收的话每跑一次冒烟就永久往库里写一条
+        // 「某目录 → 性能日志」，跑得越多越脏；之前那条 c:\program files → 性能日志 就是这么来的。
+        if (confirmKey.Length > 0)
+        {
+            try
+            {
+                using var probe = Store.Open(db);
+                probe.DeleteAppMapRule("C", confirmKey, false);
+                if (confirmPrior is not null)
+                {
+                    var r = confirmPrior.Value;
+                    probe.UpsertAppMapRule("C", confirmKey, false, r.Form, r.App, r.Cat, r.Note);
+                }
+
+                Log($"confirmUndo = rules → {probe.CountAppMapRules("C")}  (expect 回到 {rulesBefore})");
+            }
+            catch (Exception ex)
+            {
+                Log($"confirmUndo FAILED: {ex.Message}");
+            }
+        }
+    }
+
+
+    /// <summary>
+    /// 重算归属：幂等、改规则生效、撤销复原、不建新快照
+    /// </summary>
+    private static async Task SmokeReclassify(SmokeCtx c)
+    {
+        var db = c.Db;
+        var root = c.Root;
+        void Log(string line) => c.Log(line);
+
+        // ---- 重算归属：改规则不该重扫，也不该多出一份快照 ----
+        // 判据一：同一份快照 + 同一套规则连算两遍，归属指纹必须完全一致（幂等）。
+        //         不能拿「扫描刚建出来的」那份当基准 —— 这一步之前 confirm 刚加过一条规则，
+        //         那份快照是按旧规则 build 的，比出来必然是 False：那是执行顺序的问题，不是 bug。
+        // 判据二：加一条规则 → 重算 → 那个目录真的换了应用；撤销 → 指纹回到基准值。
+        // 判据三：重算前后 snapshots 数量不变（这是用户明确要求的：不多快照）。
+        string rcFp1 = "", rcPath = "", rcApp = "", rcUndo = "";
+        long rcSnap = 0, rcSnapAfter = 0;
+        try
+        {
+            using var store = Store.Open(db);
+            // 命令行传进来的 root 可能被规范成正斜杠（日志里能看到 C:/Windows/Fonts），
+            // 而快照的 root 一律是反斜杠 —— 不换回来永远查不到。
+            var rcRoot = root.Replace('/', '\\');
+            if (!rcRoot.EndsWith('\\')) rcRoot += "\\";
+            if (store.LatestDoneByRoot().TryGetValue(rcRoot, out var snap))
+            {
+                rcSnap = snap.Id;
+
+                // 先算一遍，把结果当基准（这一步同时把「上一轮遗留的规则差异」抹平）
+                Reclassify.Run(store, snap.Id, LoadMap(store, "C"), evidenceDir: "");
+                rcFp1 = store.AttributionFingerprint(snap.Id);
+
+                var rcWatch = System.Diagnostics.Stopwatch.StartNew();
+                var rcResult = Reclassify.Run(store, snap.Id, LoadMap(store, "C"));
+                rcWatch.Stop();
+
+                var rcFp2 = store.AttributionFingerprint(snap.Id);
+                Log($"reclassify = dirs={rcResult.DirCount} written={rcResult.Written}"
+                    + $" identical={rcFp1 == rcFp2} @ {rcWatch.ElapsedMilliseconds} ms"
+                    + "  (identical 必须是 True)");
+
+                rcPath = store.FirstUnownedPath(snap.Id) ?? string.Empty;
+                if (rcPath.Length > 3)          // 卷根不作试验对象，会整盘归成一个应用
+                {
+                    var rcKey = rcPath.ToLowerInvariant().TrimEnd('\\');
+
+                    // 这条路径上可能本来就有一条规则（「无归属」只代表没有 appId，
+                    // wide 容器也满足）。不先备份的话，upsert 会覆盖它、delete 会删掉它，
+                    // 等于每跑一次冒烟就从库里吃掉一条容器规则 —— 之前就是这么丢的。
+                    var priorRows = store.ReadAppMapRules("C")
+                        .Where(x => x.Key == rcKey && !x.IsPattern).ToList();
+                    AppMapRuleRow? prior = priorRows.Count > 0 ? priorRows[0] : null;
+
+                    store.UpsertAppMapRule("C", rcKey, false, "app", "冒烟重算应用", "其他", null);
+                    Reclassify.Run(store, snap.Id, LoadMap(store, "C"), evidenceDir: "");
+                    rcApp = store.AttributionAppOf(snap.Id, rcPath) ?? string.Empty;
+
+                    store.DeleteAppMapRule("C", rcKey, false);
+                    if (prior is not null)
+                    {
+                        var r = prior.Value;
+                        store.UpsertAppMapRule("C", rcKey, false, r.Form, r.App, r.Cat, r.Note);
+                    }
+
+                    Reclassify.Run(store, snap.Id, LoadMap(store, "C"), evidenceDir: "");
+                    rcUndo = store.AttributionFingerprint(snap.Id) == rcFp1 ? "restored" : "DIFF";
+                }
+
+                rcSnapAfter = store.LatestDoneByRoot()[rcRoot].Id;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log($"reclassify FAILED: {ex.Message}");
+        }
+
+        Log($"reclassSet  = path={rcPath} app={rcApp}  (expect 冒烟重算应用)");
+        Log($"reclassUndo = {rcUndo}  (expect restored)");
+        Log($"rcSnapshot  = {rcSnap}→{rcSnapAfter}  (expect 不变：重算不建新快照)");
+
+        // 真正的等价性证明：同一批目录行 + 同一套规则，「重算」和「从头 build」
+        // 必须给出逐字节相同的归属。上面那次只在 Fonts（1 个目录）上验过，太薄。
+        try
+        {
+            using var store = Store.Open(db);
+            if (store.LatestDoneByRoot().TryGetValue("C:\\", out var big))
+            {
+                var mapC = LoadMap(store, "C");
+                var dirsC = Reclassify.LoadDirRecs(store, big.Id);
+                var headerC = store.SnapshotHeader(big.Id)!.Value;
+
+                // 这份快照在上一步已经被重算过（撤销那一步就是最后一次 Run），
+                // 归属就是「按当前规则重算」的结果 —— 不必再跑一遍（单次 2.2 s / 8 万目录）。
+                // 只有试验对象不是这份快照时（扫的是子目录 root）才补跑。
+                if (rcSnap != big.Id)
+                    Reclassify.Run(store, big.Id, mapC, evidenceDir: "");
+                var fpReclass = store.AttributionFingerprint(big.Id);
+
+                var built = BuildStep.Run(store, dirsC, mapC,
+                    (IReadOnlyDictionary<string, long>?)null, headerC.Mode, headerC.Engine);
+                var fpBuild = store.AttributionFingerprint(built.SnapshotId);
+
+                Log($"reclassBuild = dirs={dirsC.Count} 重算vsbuild={fpReclass == fpBuild}"
+                    + $" reused={rcSnap == big.Id}  (必须是 True)");
+            }
+            else
+            {
+                c.Skip("reclassBuild", "库里没有 C:\\ 的快照");
+            }
+        }
+        catch (Exception ex)
+        {
+            Log($"reclassBuild FAILED: {ex.Message}");
+        }
+    }
+
+
+    /// <summary>
+    /// 规则页骨架：盘符 / 返回按钮 / 页签 / 表头吸顶
+    /// </summary>
+    private static async Task SmokeRulesPage(SmokeCtx c)
+    {
+        var host = c.Host;
+        var db = c.Db;
+        var smokeDir = c.OutDir;
+        void Log(string line) => c.Log(line);
+
+        // ---- 规则页：暂存 + 保存 ----
+        // 全部走页面上的真实控件（点菜单 → 填输入框 → 点保存 → 选重建方式），
+        // 不直接调宿主函数 —— 只有这样才能证明「按钮 → 消息桥 → 规则表」整条链是通的。
+        //
+        // 三段：
+        //   ① 增 / 改 / 删三种状态都能在页面上显示，且**都不进库**
+        //   ② 点保存 → 弹重建选择 → 选「先不重建」→ 才真正落库
+        //   ③ 全部改动都还原，跑完库里的规则条数必须回到原值
+        using (var probe = Store.Open(db))
+        {
+            c.RuleBase = probe.CountAppMapRules("C");
+            c.CatBase = probe.ReadAppMapCategories().Count;
+        }
+
+        await host.ExecuteScriptAsync("document.getElementById('menuRules').click()");
+        await c.WaitHasAsync("String(window.__dwView)", "rules", 6000);
+        // rows/cats 不在这里量：默认落在「待复核」时，藏着的那两张表按脏标记延后渲染
+        Log($"rulesView  = view={await host.ExecuteScriptAsync("String(window.__dwView)")}"
+            + $" scope={await host.ExecuteScriptAsync("String((document.getElementById('rlScope')||{}).textContent||'')")}"
+            // 规则页也要有那排盘符（没有「全部卷」），返回按钮只在这一页露出
+            + $" pills={await host.ExecuteScriptAsync(
+                "String(document.querySelectorAll('#volSwitch .vol-pill').length)")}"
+            + $" allVol={await host.ExecuteScriptAsync(
+                "String(document.querySelectorAll('#volSwitch [data-vol=\"\"]').length)")}"
+            + $" back={await host.ExecuteScriptAsync(
+                "String(!document.getElementById('rlBack').hidden)")}"
+            + "  (expect pills>0 / 0 / true)");
+        var shotRules = Path.Combine(smokeDir, "10-rules.png");
+        await host.CapturePreviewAsync(shotRules);
+        Log($"shot10  = {shotRules} ({new FileInfo(shotRules).Length} B)");
+
+        // 进规则页默认落在哪一栏：有待复核就该落在「待复核」。
+        // 盘符上的红点也量一下（规则页才显示，首页那排不显示）。
+        Log($"rulesDefault = tab={await host.ExecuteScriptAsync(
+            "String((document.querySelector('#rlTabs .rl-tab.is-on')||{dataset:{}}).dataset.tab)")}"
+            + $" pends={await host.ExecuteScriptAsync(
+                "String(document.querySelectorAll('#rlPendRows tr').length)")}"
+            + $" byVol={await host.ExecuteScriptAsync(
+                "JSON.stringify(window.__dwPendByVol||null)")}"
+            + $" badges={await host.ExecuteScriptAsync(
+                "(function(){var out=[];var ps=document.querySelectorAll('#volSwitch .vol-pill');"
+                + "for(var i=0;i<ps.length;i++){var b=ps[i].querySelector('.vp-badge');"
+                + "out.push((ps[i].dataset.vol||'?')+'='+(b&&!b.hidden?b.textContent:'-'));}"
+                + "return out.join(' ');})()")}"
+            + "  (expect pending / >0 / C 盘有数字)");
+
+        // 后面的滚动判据是量规则表的，先切回「规则」栏。
+        // 隐藏的表按脏标记延后渲染，所以 rows/cats 只能在这之后量 —— 顺便验证补渲染。
+        await host.ExecuteScriptAsync(
+            "document.querySelector('#rlTabs [data-tab=\"rules\"]').click()");
+        // 空库时表里本来就没行，别白等 —— 只有库里有规则才值得等渲染
+        if (c.RuleBase > 0)
+            await c.WaitAsync("String(document.querySelectorAll('#rlRows tr').length)",
+                v => v is not null && v.Trim('"') != "0", 6000);
+        else
+            await Task.Delay(200);
+        // 判据是「表里的行数 == 库里的条数」。原来写死 expect 273（那是某次全盘的数），
+        // 冒烟库只有几条，这条永远不成立 —— 等于没判。
+        Log($"tabRules   = rows={await host.ExecuteScriptAsync(
+            "String(document.querySelectorAll('#rlRows tr').length)")}"
+            + $" db={c.RuleBase}  (expect 相等)");
+        await host.ExecuteScriptAsync(
+            "document.querySelector('#rlTabs [data-tab=\"cats\"]').click()");
+        await c.WaitAsync("String(document.querySelectorAll('#rlCats li').length)",
+            v => v is not null && v.Trim('"') != "0", 6000);
+        Log($"tabCats    = cats={await host.ExecuteScriptAsync(
+            "String(document.querySelectorAll('#rlCats li').length)")}"
+            + $" db={c.CatBase}  (expect 相等)");
+        await host.ExecuteScriptAsync(
+            "document.querySelector('#rlTabs [data-tab=\"rules\"]').click()");
+        await Task.Delay(200);
+
+        // 只在表格区域滚：body 不滚、面板头不动、表头吸顶。
+        // 判据全在滚动之后量 —— 滚之前量什么都「没动」。
+        var scrollBox = await host.ExecuteScriptAsync(
+            // 量的是 th 不是 thead：粘的是 th，thead 那个盒子照样跟着表格走
+            "(function(){var pane=document.getElementById('rlRulesPane');"
+            + "var head=document.querySelector('.rl-head');"
+            + "var th=document.querySelector('.rl-table thead th');"
+            + "var head0=head.getBoundingClientRect().top, th0=th.getBoundingClientRect().top;"
+            + "pane.scrollTop=400;"
+            + "return 'bodyOv='+getComputedStyle(document.body).overflowY"
+            + "+' paneOv='+getComputedStyle(pane).overflowY"
+            + "+' canScroll='+(pane.scrollHeight>pane.clientHeight)"
+            + "+' scrolled='+pane.scrollTop"
+            + "+' headFixed='+(Math.abs(head.getBoundingClientRect().top-head0)<0.5)"
+            + "+' theadFixed='+(Math.abs(th.getBoundingClientRect().top-th0)<0.5)"
+            + "+' bodyScroll='+document.body.scrollTop;})()");
+        // 规则只有几条时表格滚不动，「表头吸顶」就等于没验到 —— 别让它冒充通过
+        if (scrollBox is not null && scrollBox.Contains("canScroll=false"))
+            c.Skip("scrollBox", "规则表太短滚不动，表头吸顶没被真正验到");
+        else
+            Log($"scrollBox  = {scrollBox}  (expect canScroll=true / headFixed=true / theadFixed=true)");
+        var shotScrolled = Path.Combine(smokeDir, "15-rules-scrolled.png");
+        await host.CapturePreviewAsync(shotScrolled);
+        Log($"shot15  = {shotScrolled} ({new FileInfo(shotScrolled).Length} B)");
+        await host.ExecuteScriptAsync("document.getElementById('rlRulesPane').scrollTop=0");
+    }
+
+
+    /// <summary>
+    /// 规则页：种子数据 + 重建弹框 + 编辑弹窗（应用选择框 / 形态键盘）
+    /// </summary>
+    private static async Task SmokeRuleEdit(SmokeCtx c)
+    {
+        var host = c.Host;
+        var db = c.Db;
+        var smokeDir = c.OutDir;
+        void Log(string line) => c.Log(line);
+
+        // 空库上「从列表里选应用」这条路走不到（0 个 app，下拉是空的）。
+        // 塞两条只在这个临时库里存在的规则，让选择框那条判据每轮都能真跑。
+        try
+        {
+            using (var probe = Store.Open(db))
+            {
+                if (probe.CountAppMapRules("C") == 0)
+                {
+                    probe.UpsertAppMapRule("C", "c:////_smoke////seed-1", false, "app", "微信", "社交与通讯", null);
+                    probe.UpsertAppMapRule("C", "c:////_smoke////seed-2", false, "app", "画图", "媒体与资讯", null);
+                    Log("seed       = 空库，塞了 2 条示例规则（只在临时库里）");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log($"seed FAILED: {ex.Message}");
+        }
+
+        // 右上角那颗按钮在规则页是「重建 X 盘」：点它只问重建范围，不扫描、不写规则
+        Log($"buildBtn   = \"{await host.ExecuteScriptAsync(
+            "document.getElementById('scanBtn').textContent")}\"  (expect 重建 C 盘)");
+        await host.ExecuteScriptAsync("document.getElementById('scanBtn').click()");
+        await c.WaitHasAsync("String(!document.getElementById('rebuildMask').hidden)", "true", 4000);
+        Log($"buildDlg   = hidden={await host.ExecuteScriptAsync(
+            "String(document.getElementById('rebuildMask').hidden)")}"
+            + $" mode={await host.ExecuteScriptAsync(
+                "String(document.getElementById('rebuildMask').dataset.mode)")}"
+            + $" opts={await host.ExecuteScriptAsync(
+                "String([].filter.call(document.querySelectorAll('#rbOpts .rb-opt'),"
+                + "function(x){return x.offsetParent!==null}).length)")}"
+            + $" title={await host.ExecuteScriptAsync(
+                "document.getElementById('rbTitle').textContent")}"
+            + $" ok={await host.ExecuteScriptAsync(
+                "document.getElementById('rbOk').textContent")}"
+            + "  (expect false / build / 2 / \"重建 C 盘\" / 重建：重建没有「先不重建」那一项)");
+        var shotBuild = Path.Combine(smokeDir, "17-build-dialog.png");
+        await host.CapturePreviewAsync(shotBuild);
+        Log($"shot17  = {shotBuild} ({new FileInfo(shotBuild).Length} B)");
+
+        // 真跑一次「只重建最新一份」：不写规则，只重算归属
+        long rulesBeforeBuild;
+        using (var probe = Store.Open(db))
+            rulesBeforeBuild = probe.CountAppMapRules("C");
+
+        await host.ExecuteScriptAsync("document.getElementById('rbOk').click()");
+        // 重建只重算归属、不写规则：等 toast 出来就算跑完了（原来睡 1.8 s）
+        await c.WaitAsync("String((document.getElementById('rlToast')||{}).textContent||'')",
+            v => v is not null && v.Trim('"').Length > 0, 20000);
+        long rulesAfterBuild;
+        using (var probe = Store.Open(db))
+            rulesAfterBuild = probe.CountAppMapRules("C");
+        Log($"buildRun   = rules {rulesBeforeBuild}→{rulesAfterBuild}  (expect 不变)  "
+            + $"toast={await host.ExecuteScriptAsync(
+                "String((document.getElementById('rlToast')||{}).textContent||'')")}");
+
+        // 弹框必须真的关掉再点「新增」—— 遮罩还在时点是点在遮罩上，编辑弹窗不会打开。
+        await c.WaitHasAsync("String(!document.getElementById('rebuildMask').hidden)", "false", 15000);
+
+        // ①-a 新增：路径故意用正斜杠，让宿主那边做归一化（/ → \、转小写、去尾反斜杠）
+        //
+        // 这里必须**重试点击**：openEditor 开头是 `if (saving) return`，
+        // 上一步全盘重建还在收尾时点它会被直接丢掉 —— 弹窗永远不打开，
+        // 后面填进去的值全落在隐藏表单上，保存按钮一直是 off（实测白吃 5 秒超时）。
+        var editorOpen = false;
+        var attempt = 0;
+        for (; attempt < 60 && !editorOpen; attempt++)
+        {
+            await host.ExecuteScriptAsync("document.getElementById('rlAddRule').click()");
+            // 这里不走 WaitHasAsync：重试期间的「没打开」是正常现象，
+            // 走那条路径会往报告里刷一串 400 ms 超时噪声。
+            editorOpen = (await host.ExecuteScriptAsync(
+                "String(!document.getElementById('ruleMask').hidden)"))?.Contains("true") == true;
+            if (!editorOpen)
+                await Task.Delay(200);
+        }
+
+        await host.ExecuteScriptAsync(
+            "(function(){document.getElementById('rfKey').value='C:/PanzSmoke/TestRule';"
+            + "document.getElementById('rfApp').value='冒烟测试应用';return 'ok';})()");
+        if (!editorOpen)
+            Log("rfEdit     = 编辑弹窗没打开（重建一直没收尾？）");
+        else
+            Log($"rfEdit     = 编辑弹窗已打开，重试 {attempt} 次  (expect True)");
+
+        // 主体名选择框：列出已有主体（跨卷去重）、输入筛选、点选、添加新主体
+        Log($"appCombo   = {await host.ExecuteScriptAsync(
+            "(function(){var i=document.getElementById('rfApp');"
+            + "i.focus(); i.value=''; i.dispatchEvent(new Event('input'));"
+            + "var all=document.querySelectorAll('#rfAppList .rl-combo-item').length;"
+            + "i.value='微'; i.dispatchEvent(new Event('input'));"
+            + "var filtered=document.querySelectorAll('#rfAppList .rl-combo-item').length;"
+            + "var first=document.querySelector('#rfAppList .rl-combo-item');"
+            + "var firstTxt=first?first.textContent:'-';"
+            + "if(first){first.click();}"
+            + "var picked=i.value;"
+            + "var reOpen=!document.getElementById('rfAppList').hidden;"
+            + "i.value='冒烟新应用'; document.getElementById('rfAppAdd').click();"
+            + "var added=i.value;"
+            + "i.value='冒烟新应用'; i.dispatchEvent(new Event('input'));"
+            + "var hasNew=!!document.querySelector('#rfAppList .rl-combo-item[data-name=\"冒烟新应用\"]');"
+            + "i.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));"
+            + "i.value='冒烟测试应用';"
+            + "return 'all='+all+' filtered='+filtered+' first='+firstTxt+' picked='+picked"
+            + "+' reOpen='+reOpen+' added='+added+' hasNew='+hasNew;})()")}"
+            + "  (expect all>0 / filtered>=1 / picked=微信 / reOpen=false / added=冒烟新应用 / hasNew=true)");
+
+        // 再来一次，这次把下拉展开截图。原值要还回去 —— 上面那步之后输入框里
+        // 是「冒烟测试应用」，截图需要清空才能看到全量列表，清完不还就是后面保存报「必须填应用名」
+        await host.ExecuteScriptAsync(
+            "(function(){var i=document.getElementById('rfApp');"
+            + "i.dataset.keep=i.value; i.focus();i.value='';"
+            + "i.dispatchEvent(new Event('input'));return 'ok';})()");
+        await c.WaitAsync("String(document.querySelectorAll('#rfAppList .rl-combo-item').length)",
+            v => v is not null && v.Trim('"') != "0", 5000);
+        var shotCombo = Path.Combine(smokeDir, "16-app-combo.png");
+        await host.CapturePreviewAsync(shotCombo);
+        Log($"shot16  = {shotCombo} ({new FileInfo(shotCombo).Length} B)");
+        await host.ExecuteScriptAsync(
+            "(function(){var i=document.getElementById('rfApp');"
+            + "i.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));"
+            + "i.value=i.dataset.keep||'';delete i.dataset.keep;return 'ok';})()");
+
+        // 编辑弹窗的形态分段必须有选中态（aria-checked=true 的那格要变色）
+        Log($"rfForm     = checked={await host.ExecuteScriptAsync(
+            "String(document.querySelectorAll('#rfForm .seg-item[aria-checked=\"true\"]').length)")}"
+            + $" form={await host.ExecuteScriptAsync(
+                "String((document.querySelector('#rfForm .seg-item[aria-checked=\"true\"]')||{dataset:{}}).dataset.form)")}"
+            + "  (expect 1 / app)");
+
+        // 键盘：方向键在组内挪一格并立刻选中（role=radio 的 div 没有原生语义）
+        await host.ExecuteScriptAsync(
+            "(function(){document.getElementById('rfForm').dispatchEvent("
+            + "new KeyboardEvent('keydown',{key:'ArrowRight'}));return 'ok';})()");
+        await c.WaitAsync(
+            "String((document.querySelector('#rfForm .seg-item[aria-checked=\"true\"]')||{dataset:{}}).dataset.form)",
+            v => v is not null && v.Contains("wide"), 3000);
+        Log($"rfFormKey  = {await host.ExecuteScriptAsync(
+            "String((document.querySelector('#rfForm .seg-item[aria-checked=\"true\"]')||{dataset:{}}).dataset.form)")}"
+            + "  (expect wide：方向键右移一格)");
+
+        await host.ExecuteScriptAsync(
+            "(function(){document.getElementById('rfForm').dispatchEvent("
+            + "new KeyboardEvent('keydown',{key:'ArrowLeft'}));return 'ok';})()");
+        await c.WaitAsync(
+            "String((document.querySelector('#rfForm .seg-item[aria-checked=\"true\"]')||{dataset:{}}).dataset.form)",
+            v => v is not null && v.Contains("app"), 3000);
+        Log($"rfFormKey2 = {await host.ExecuteScriptAsync(
+            "String((document.querySelector('#rfForm .seg-item[aria-checked=\"true\"]')||{dataset:{}}).dataset.form)")}"
+            + "  (expect app：左移回来)");
+
+        var shotEdit = Path.Combine(smokeDir, "12-rule-edit.png");
+        await host.CapturePreviewAsync(shotEdit);
+        Log($"shot12  = {shotEdit} ({new FileInfo(shotEdit).Length} B)");
+    }
+
+
+    /// <summary>
+    /// 规则页：增 / 改 / 删都只暂存，不进库
+    /// </summary>
+    private static async Task SmokeRuleStage(SmokeCtx c)
+    {
+        var host = c.Host;
+        var db = c.Db;
+        var smokeDir = c.OutDir;
+        void Log(string line) => c.Log(line);
+
+        await host.ExecuteScriptAsync("document.getElementById('rfSave').click()");
+        // 暂存后「保存」按钮是唯一会变的 —— 等它亮起来（原来睡 400 ms）
+        await c.WaitAsync("String(document.getElementById('rlSave').disabled)",
+            v => v is not null && v.Contains("false"), 5000);
+
+        long stagedAdd;
+        using (var probe = Store.Open(db))
+            stagedAdd = probe.CountAppMapRules("C");
+        Log($"ruleStage  = rules {c.RuleBase}→{stagedAdd}  (expect 不变 = 只暂存不落库)  "
+            + $"btn={await host.ExecuteScriptAsync(
+                "String(document.getElementById('rlSave').disabled ? 'off' : 'on')")} "
+            + $"label={await host.ExecuteScriptAsync(
+                "document.getElementById('rlSave').textContent")}");
+
+        // ①-b 改一条已有的（第 2 行：第 1 行是刚加的那条），只动备注
+        await host.ExecuteScriptAsync(
+            "(function(){var trs=document.querySelectorAll('#rlRows tr');"
+            + "if(trs.length<2)return 'no-row';"
+            + "trs[1].querySelector('[data-edit]').click();"
+            + "var n=document.getElementById('rfNote');"
+            + "n.value=(n.value||'')+' 冒烟';"
+            + "document.getElementById('rfSave').click();return 'ok';})()");
+        await c.WaitAsync("String(document.querySelectorAll('#rlRows tr.is-edit').length)",
+            v => v is not null && v.Trim('"') != "0", 5000);
+
+        // ①-c 删一条已有的（第 3 行）—— 标记成删除，还留在表里可以撤销
+        await host.ExecuteScriptAsync(
+            "(function(){var trs=document.querySelectorAll('#rlRows tr');"
+            + "if(trs.length<3)return 'no-row';"
+            + "trs[2].querySelector('[data-del]').click();return 'ok';})()");
+        // 删除标记：表格第 3 行要能拿到删除按钮。拿不到（行数不够 / 结构变了）就是没验到，
+        // 别让它冒充「del=0 通过」—— 旧脚本一直这样，报告里 del 恒为 0 没人发现。
+        var delMarked = await c.WaitAsync("String(document.querySelectorAll('#rlRows tr.is-del').length)",
+            v => v is not null && v.Trim('"') != "0", 800);
+        if (!delMarked)
+            c.Skip("ruleDelMark", "第 3 行没有删除按钮，删除态没被验到");
+
+        long stagedAll;
+        using (var probe = Store.Open(db))
+            stagedAll = probe.CountAppMapRules("C");
+        Log($"ruleStaged = rules {c.RuleBase}→{stagedAll}  (expect 仍然不变)  "
+            + $"new={await host.ExecuteScriptAsync("String(document.querySelectorAll('#rlRows tr.is-new').length)")}"
+            + $" edit={await host.ExecuteScriptAsync("String(document.querySelectorAll('#rlRows tr.is-edit').length)")}"
+            + $" del={await host.ExecuteScriptAsync("String(document.querySelectorAll('#rlRows tr.is-del').length)")}");
+
+        var shotStaged = Path.Combine(smokeDir, "13-rules-staged.png");
+        await host.CapturePreviewAsync(shotStaged);
+        Log($"shot13  = {shotStaged} ({new FileInfo(shotStaged).Length} B)  (三种状态色)");
+
+        // ①-d 全部撤销：改的和删的都点「撤销」，新增的直接删掉（新行删 = 取消，不留痕）
+        await host.ExecuteScriptAsync(
+            "(function(){var n=0,b;"
+            + "while((b=document.querySelector('#rlRows [data-undo]'))){b.click();n++;}"
+            + "var tr=document.querySelector('#rlRows tr.is-new');"
+            + "if(tr){tr.querySelector('[data-del]').click();n++;}"
+            + "return 'undone='+n;})()");
+        await c.WaitAsync(
+            "String(document.querySelectorAll('#rlRows tr.is-new,#rlRows tr.is-edit,#rlRows tr.is-del').length)",
+            v => v is not null && v.Trim('"') == "0", 5000);
+        long ruleRevert;
+        using (var probe = Store.Open(db))
+            ruleRevert = probe.CountAppMapRules("C");
+        Log($"ruleRevert = rules {c.RuleBase}→{ruleRevert}  (expect 不变)  "
+            + $"btn={await host.ExecuteScriptAsync(
+                "String(document.getElementById('rlSave').disabled ? 'off' : 'on')")}  "
+            + $"flagged={await host.ExecuteScriptAsync(
+                "String(document.querySelectorAll('#rlRows tr.is-new,#rlRows tr.is-edit,#rlRows tr.is-del').length)")}"
+            + "  (expect btn=off flagged=0)");
+    }
+
+
+    /// <summary>
+    /// 规则页：保存 → 重建选择 → 落库 → 删除还原
+    /// </summary>
+    private static async Task SmokeRuleSave(SmokeCtx c)
+    {
+        var host = c.Host;
+        var db = c.Db;
+        var smokeDir = c.OutDir;
+        void Log(string line) => c.Log(line);
+
+        // ② 真正保存一次：新增 → 保存 → 弹重建选择
+        await host.ExecuteScriptAsync(
+            "(function(){document.getElementById('rlAddRule').click();"
+            + "document.getElementById('rfKey').value='C:/PanzSmoke/TestRule';"
+            + "document.getElementById('rfApp').value='冒烟测试应用';"
+            + "document.getElementById('rfSave').click();"
+            + "document.getElementById('rlSave').click();return 'ok';})()");
+        await c.WaitHasAsync("String(!document.getElementById('rebuildMask').hidden)", "true", 5000);
+        Log($"saveDialog = hidden={await host.ExecuteScriptAsync(
+            "String(document.getElementById('rebuildMask').hidden)")}"
+            + $" opts={await host.ExecuteScriptAsync(
+                "String(document.querySelectorAll('#rbOpts .rb-opt').length)")}"
+            + $" default={await host.ExecuteScriptAsync(
+                "(document.querySelector('#rbOpts .rb-opt.is-on')||{dataset:{}}).dataset.rb")}"
+            + "  (expect false / 3 / latest)");
+
+        var shotDialog = Path.Combine(smokeDir, "14-rebuild-dialog.png");
+        await host.CapturePreviewAsync(shotDialog);
+        Log($"shot14  = {shotDialog} ({new FileInfo(shotDialog).Length} B)");
+
+        // 走默认档「只重建最新一份」：顺带把「保存 → 写库 → 重算 → 回推」整条链验通。
+        // 「重建全部历史」不在冒烟里跑 —— 它会把所有历史快照的归属按今天的规则重写一遍，
+        // 那是真改历史，不该由回归代劳。
+        await host.ExecuteScriptAsync(
+            "(function(){document.getElementById('rbOk').click();return 'ok';})()");
+        // 保存 → 写库 → 重算是宿主的活，等库里真的多一条（原来睡 2.2 s）
+        await c.WaitDbAsync("规则保存落库（+1）", p => p.CountAppMapRules("C") > c.RuleBase, 20000);
+
+        long ruleAdded;
+        using (var probe = Store.Open(db))
+            ruleAdded = probe.CountAppMapRules("C");
+        Log($"ruleAdd    = rules {c.RuleBase}→{ruleAdded}  (expect +1)  "
+            + $"flagged={await host.ExecuteScriptAsync(
+                "String(document.querySelectorAll('#rlRows tr.is-new').length)")}"
+            + $" btn={await host.ExecuteScriptAsync(
+                "String(document.getElementById('rlSave').disabled ? 'off' : 'on')")}"
+            + $" row={await host.ExecuteScriptAsync(
+                "(function(){var q=document.getElementById('rlFilter');q.value='panzsmoke';"
+                + "q.dispatchEvent(new Event('input'));return (document.querySelector('#rlRows .rl-key')||{}).textContent||'';})()")}");
+        Log($"saveRebuild = {await host.ExecuteScriptAsync(
+            "(function(){var t=document.getElementById('rlToast');"
+            + "return (t.hidden?'(已消失)':t.textContent);})()")}");
+
+        // 删除刚加的那条 → 保存 → 回到原状
+        await host.ExecuteScriptAsync(
+            "(function(){var b=document.querySelector('#rlRows [data-del]');if(!b)return 'no-btn';"
+            + "b.click();document.getElementById('rlSave').click();"
+            + "document.querySelector('#rbOpts [data-rb=\"none\"]').click();"
+            + "document.getElementById('rbOk').click();return 'ok';})()");
+        // 等它真的删回去。原来写死 1.2 s —— 慢机器上会导致 ruleDel 读到中间值。
+        await c.WaitDbAsync("规则删除落库（回到基准）", p => p.CountAppMapRules("C") <= c.RuleBase, 20000);
+
+        long ruleDeleted;
+        using (var probe = Store.Open(db))
+            ruleDeleted = probe.CountAppMapRules("C");
+        Log($"ruleDel    = rules {ruleAdded}→{ruleDeleted}  (expect 回到 {c.RuleBase})");
+        await host.ExecuteScriptAsync(
+            "(function(){var q=document.getElementById('rlFilter');q.value='';"
+            + "q.dispatchEvent(new Event('input'));return 'ok';})()");
+    }
+
+
+    /// <summary>
+    /// 分类页：加一个 → 暂存 → 保存 → 删掉 → 保存
+    /// </summary>
+    private static async Task SmokeCategory(SmokeCtx c)
+    {
+        var host = c.Host;
+        var db = c.Db;
+        var smokeDir = c.OutDir;
+        void Log(string line) => c.Log(line);
+
+        // ③ 分类：加一个 → 暂存不落库 → 保存才落库 → 删掉 → 保存才删
+        await host.ExecuteScriptAsync(
+            "document.querySelector('#rlTabs [data-tab=\"cats\"]').click()");
+        await c.WaitAsync("String(document.querySelectorAll('#rlCats li').length)",
+            v => v is not null && v.Trim('"') != "0", 6000);
+
+        await host.ExecuteScriptAsync(
+            "(function(){document.getElementById('rlNewCat').value='冒烟分类';"
+            + "document.getElementById('rlAddCat').click();return 'ok';})()");
+        await c.WaitAsync(
+            "String(!!document.querySelector('#rlCats li[data-cat=\"冒烟分类\"]'))",
+            v => v is not null && v.Contains("true"), 5000);
+        int catStaged;
+        using (var probe = Store.Open(db))
+            catStaged = probe.ReadAppMapCategories().Count;
+        Log($"catStage   = 分类 {c.CatBase}→{catStaged}  (expect 不变)"
+            + $" rowcls={await host.ExecuteScriptAsync(
+                "String((document.querySelector('#rlCats li[data-cat=\"冒烟分类\"]')||{}).className||'')")}");
+
+        var shotCats = Path.Combine(smokeDir, "11-rules-cats.png");
+        await host.CapturePreviewAsync(shotCats);
+        Log($"shot11  = {shotCats} ({new FileInfo(shotCats).Length} B)");
+
+        await host.ExecuteScriptAsync(
+            "(function(){document.getElementById('rlSave').click();"
+            + "document.querySelector('#rbOpts [data-rb=\"none\"]').click();"
+            + "document.getElementById('rbOk').click();return 'ok';})()");
+        await c.WaitDbAsync("分类保存落库", p => p.ReadAppMapCategories().Count > c.CatBase, 10000);
+        int catAdded;
+        using (var probe = Store.Open(db))
+            catAdded = probe.ReadAppMapCategories().Count(x => x == "冒烟分类");
+        Log($"catAdd     = 冒烟分类 x{catAdded}  (expect 1)");
+
+        // 等页面把那一行的 is-new 标记清掉再去删。库先写、页面后清状态，
+        // 抢在中间点「删除」会被当成「取消新增」—— 行没了、库里还在（实测 catDel 一直 x1）。
+        await c.WaitAsync("String((document.querySelector('#rlCats li[data-cat=\"冒烟分类\"]')||{className:''}).className)",
+            v => v is not null && !v.Contains("is-new"), 6000);
+
+        var catDelRet = await host.ExecuteScriptAsync(
+            "(function(){var li=document.querySelector('#rlCats li[data-cat=\"冒烟分类\"]');"
+            + "if(!li)return 'no-row';li.querySelector('[data-rm]').click();"
+            + "document.getElementById('rlSave').click();"
+            + "document.querySelector('#rbOpts [data-rb=\"none\"]').click();"
+            + "document.getElementById('rbOk').click();return 'ok';})()");
+        await c.WaitDbAsync("分类删除落库", p => p.ReadAppMapCategories().Count <= c.CatBase, 10000);
+        int catLeft;
+        using (var probe = Store.Open(db))
+            catLeft = probe.ReadAppMapCategories().Count(x => x == "冒烟分类");
+        Log($"catDel     = 冒烟分类 x{catLeft}  (expect 0)  click={catDelRet}"
+            + $" total={await host.ExecuteScriptAsync(
+                "String(document.querySelectorAll('#rlCats li').length)")}");
+    }
+
+
+    /// <summary>
+    /// 待复核页签：确认 → 保存 → 落成规则
+    /// </summary>
+    private static async Task SmokePending(SmokeCtx c)
+    {
+        var host = c.Host;
+        var db = c.Db;
+        var smokeDir = c.OutDir;
+        void Log(string line) => c.Log(line);
+
+        // ---- 待复核页签：自造一条 pending → 确认 → 保存 → 落成一条规则 ----
+        // 用自造数据而不是库里真实的待复核项：真数据每轮都不一样，判据没法稳定断言；
+        // 而且「确认」会把某个真实目录写成规则，跑一次脏一次（跟之前 confirm 那个坑同源）。
+        // 反斜杠用 (char)92 拼：这个工具链的 heredoc 会把 "\\" 折成 "/"，
+        // 写 @"c://..." 字面量会被悄悄改成正斜杠，判据就永远对不上（踩过一次）。
+        var pendProbe = "C:" + (char)92 + "PanzSmoke" + (char)92 + "PendProbe";
+        var pendRuleKey = "c:" + (char)92 + "panzsmoke" + (char)92 + "pendprobe";
+        var pendSeeded = false;
+        try
+        {
+            using var seed = Store.Open(db);
+            // 待复核按路径存（path 主键），不需要挑快照
+            seed.UpsertPending(new[]
+            {
+                new PendingRow(pendProbe, 10L << 20, 10L << 20, 10L << 20, 3,
+                    "其他", string.Empty, string.Empty, "冒烟：自造的一条待复核",
+                    "app", "冒烟确认应用", "其他", null)
+            });
+            pendSeeded = true;
+        }
+        catch (Exception ex)
+        {
+            Log($"pendSeed FAILED: {ex.Message}");
+        }
+
+        int pendBefore, ruleBeforePend;
+        using (var probe = Store.Open(db))
+        {
+            pendBefore = probe.CountPending();
+            ruleBeforePend = probe.CountAppMapRules("C");
+        }
+
+        // 那条是宿主直接写库的，页面还不知道 —— 让它重新拉一次。
+        // 顺序要紧：先切到「待复核」栏，那张表才开始渲染（藏着时按脏标记延后），
+        // 反过来先等行数会永远等不到。
+        await host.ExecuteScriptAsync(
+            "window.chrome.webview.postMessage({action:'rules',op:'list',volume:'C'})");
+        await host.ExecuteScriptAsync(
+            "document.querySelector('#rlTabs [data-tab=\"pending\"]').click()");
+        await c.WaitAsync("String(document.querySelectorAll('#rlPendRows tr').length)",
+            v => v is not null && v.Trim('"') != "0", 8000);
+        await c.WaitHasAsync(
+            "String((document.querySelector('#rlTabs .rl-tab.is-on')||{dataset:{}}).dataset.tab)",
+            "pending", 5000);
+        Log($"pendView   = seeded={pendSeeded} rows={await host.ExecuteScriptAsync(
+            "String(document.querySelectorAll('#rlPendRows tr').length)")}"
+            + $" tab={await host.ExecuteScriptAsync(
+                "String((document.querySelector('#rlTabs .rl-tab.is-on')||{dataset:{}}).dataset.tab)")}"
+            + $" badge={await host.ExecuteScriptAsync(
+                "String((document.getElementById('tbPending')||{}).textContent||'(hidden)')")}"
+            + "  (expect seeded=True / rows>=1 / pending / 数字)");
+
+        // 「操作」列要装得下四颗按钮。132px 时代最后一个「删除」被 ellipsis
+        // 吃掉，表里显示成「确认 编辑 AI …」—— 这不是样式问题，是那颗按钮点不到。
+        var pendColScript = """
+            (function(){
+              var td=document.querySelector('#rlPendRows td.rl-act');
+              if(!td){return 'no-row';}
+              var b=td.querySelectorAll('button');
+              if(!b.length){return 'no-btn';}
+              var last=b[b.length-1].getBoundingClientRect();
+              var box=td.getBoundingClientRect();
+              return 'w='+Math.round(box.width)+' 右溢='+Math.round(last.right-box.right)
+                +' '+(last.right<=box.right+0.5?'放得下':'**被截**');
+            })()
+            """;
+        Log($"pendCol    = {await host.ExecuteScriptAsync(pendColScript)}  (expect 放得下)");
+
+        var shotPend = Path.Combine(smokeDir, "20-pending.png");
+        await host.CapturePreviewAsync(shotPend);
+        Log($"shot20  = {shotPend} ({new FileInfo(shotPend).Length} B)");
+
+        // 筛出那条 → 点「确认」→ 保存按钮应该变「保存 1」
+        await host.ExecuteScriptAsync(
+            "(function(){var q=document.getElementById('rlFilter');q.value='pendprobe';"
+            + "q.dispatchEvent(new Event('input'));return 'ok';})()");
+        // 库里存的路径保留原大小写（C:\PanzSmoke\PendProbe），比对不能按小写写死
+        await c.WaitAsync("String((document.querySelector('#rlPendRows .rl-key')||{}).textContent||'')",
+            v => v is not null && v.Contains("PendProbe", StringComparison.OrdinalIgnoreCase), 5000);
+        Log($"pendHit    = {await host.ExecuteScriptAsync(
+            "(function(){var r=document.querySelector('#rlPendRows .rl-key');"
+            + "var b=document.querySelector('#rlPendRows [data-pok]');"
+            + "return 'row='+((r&&r.textContent)||'none')+' hasBtn='+!!b;})()")}");
+
+        await host.ExecuteScriptAsync(
+            "(function(){var b=document.querySelector('#rlPendRows [data-pok]');"
+            + "if(!b)return 'no-btn';b.click();return 'ok';})()");
+        await c.WaitAsync("String((document.querySelector('#rlPendRows tr')||{}).className||'')",
+            v => v is not null && v.Contains("is-confirm"), 5000);
+        Log($"pendMark   = {await host.ExecuteScriptAsync(
+            "(function(){var t=document.querySelector('#rlPendRows tr');"
+            + "return 'cls='+(t?t.className:'-')+' save='+document.getElementById('rlSave').textContent;})()")}"
+            + "  (expect is-confirm / 保存 1)");
+
+        var shotPendMark = Path.Combine(smokeDir, "21-pend-confirm.png");
+        await host.CapturePreviewAsync(shotPendMark);
+        Log($"shot21  = {shotPendMark} ({new FileInfo(shotPendMark).Length} B)");
+
+        // 保存（选「先不重建」：这一轮只验「确认 → 落规则 → 抹掉 pending」）
+        await host.ExecuteScriptAsync("document.getElementById('rlSave').click()");
+        await c.WaitHasAsync("String(!document.getElementById('rebuildMask').hidden)", "true", 5000);
+        await host.ExecuteScriptAsync(
+            "(function(){document.querySelector('#rbOpts [data-rb=\"none\"]').click();"
+            + "document.getElementById('rbOk').click();return 'ok';})()");
+        // 等「确认 → 落规则 → 抹 pending」真的落库（原来睡 2.5 s）
+        await c.WaitDbAsync("待复核确认落库", p => p.CountPending() < pendBefore, 20000);
+
+        int pendAfter, ruleAfterPend;
+        bool hasPendRule;
+        using (var probe = Store.Open(db))
+        {
+            pendAfter = probe.CountPending();
+            ruleAfterPend = probe.CountAppMapRules("C");
+            hasPendRule = probe.ReadAppMapRules("C")
+                .Any(r => string.Equals(r.Key, pendRuleKey, StringComparison.OrdinalIgnoreCase));
+        }
+        Log($"pendingSave = pending {pendBefore}→{pendAfter}  rules {ruleBeforePend}→{ruleAfterPend}"
+            + $" ruleExists={hasPendRule}  (expect pending 减 1 / rules 加 1 / True)");
+
+        // 收尾：把那条规则删掉，别在临时库里留个「C:/PanzSmoke/PendProbe → 冒烟确认应用」
+        try
+        {
+            using var clean = Store.Open(db);
+            clean.DeleteAppMapRule("C", pendRuleKey, false);
+        }
+        catch (Exception ex)
+        {
+            Log($"pendClean FAILED: {ex.Message}");
+        }
+        await host.ExecuteScriptAsync(
+            "(function(){var q=document.getElementById('rlFilter');q.value='';"
+            + "q.dispatchEvent(new Event('input'));return 'ok';})()");
+    }
+
+
+    /// <summary>
+    /// 规则页盘符高亮不跟主视图联动
+    /// </summary>
+    private static async Task SmokeRulesVolume(SmokeCtx c)
+    {
+        var host = c.Host;
+        void Log(string line) => c.Log(line);
+
+        // 规则页的盘符高亮必须来自它自己的 state.volume，不能跟着主视图的 __dwVol 走。
+        // 做法：在规则页里把 __dwVol 改掉再看高亮 —— 不变才算解耦（纯 DOM 操作，不发请求）。
+        var rulesVolScript = """
+            (function(){
+              var on=function(){var a=document.querySelectorAll('#volSwitch .vol-pill');
+                for(var i=0;i<a.length;i++){if(a[i].classList.contains('is-on')){
+                  return a[i].getAttribute('data-vol');}}
+                return '(none)';};
+              var before=on();
+              var keep=window.__dwVol;
+              window.__dwVol=(keep==='C'?'D':'C');
+              window.__dwChrome();
+              var after=on();
+              window.__dwVol=keep;
+              window.__dwChrome();
+              return '规则页='+before+' 改主视图后='+after
+                +' '+(before===after?'不联动':'**联动**');
+            })()
+            """;
+        Log($"rulesVol   = {await host.ExecuteScriptAsync(rulesVolScript)}  (expect 不联动)");
+
+        await host.ExecuteScriptAsync(
+            "document.querySelector('#rlTabs [data-tab=\"rules\"]').click();document.body.scrollTop=0");
+    }
+
+
+    /// <summary>
+    /// 切卷压力测试：不看计时看节点同一性
+    /// </summary>
+    private static async Task SmokeSwitchStress(SmokeCtx c)
+    {
+        var host = c.Host;
+        void Log(string line) => c.Log(line);
+
+        // ---- 复现用户报的「切卷卡顿」：Ctrl+R 之后在 C/D 之间来回切 ----
+        // 用户给的路径：进规则页规则栏 → Ctrl+R → 再进规则页 → 切 C/D 会卡。
+        // 判据看 window.__dwSwitch（页面侧从点击到渲染完的毫秒数）是否递增。
+        // 注意顺序：用户是**先在规则页规则栏**再按 Ctrl+R —— reload 前 tab 要停在 rules。
+        await host.ExecuteScriptAsync(
+            "document.querySelector('#rlTabs [data-tab=\"rules\"]').click()");
+        await Task.Delay(200);
+        host.ReloadPage();
+        await c.WaitAsync("String((window.DW_VOLUMES||[]).length)",
+            v => v is not null && v.Trim('"') != "0", 12000);
+        await host.ExecuteScriptAsync("document.getElementById('menuRules').click()");
+        await c.WaitHasAsync("String(window.__dwView)", "rules", 8000);
+        await host.ExecuteScriptAsync(
+            "document.querySelector('#rlTabs [data-tab=\"rules\"]').click()");
+        await c.WaitAsync("String(document.querySelectorAll('#rlRows tr').length)",
+            v => v is not null && v.Trim('"') != "0", 6000);
+        await host.ExecuteScriptAsync("window.__dwSwitch=[]");
+
+        // 判据：切卷**不许重建**盘符那排。先拿住 D 那个节点，来回切完再看是不是同一个对象。
+        // 这是「切卷卡 2.6 s」的根因判据 —— 当初 `renderSwitch()` 无条件 innerHTML 重建，
+        // 把刚被点中的按钮一起扔掉，之后下一条注入脚本要等 2.6 s 才跑得起来。
+        // 用节点同一性判定，不依赖计时，不会 flaky。
+        await host.ExecuteScriptAsync(
+            "(function(){window.__pillD=document.querySelector('#volSwitch [data-vol=\"D\"]');"
+            + "return 'ok';})()");
+
+        // 三个来回就够看递增了 —— 当年 82 → 153 → 297 → 582 精确翻倍，两轮就露馅。
+        // 原来跑 10 轮、每轮死等 1.8 s，光这一段就 18 秒，占整轮的五分之一。
+        // 现在等页面自己 push 完耗时再点下一次：正常一次几十毫秒，等的是真信号不是固定时长。
+        async Task<bool> WaitSwitch(int want) => await c.WaitAsync(
+            "String((window.__dwSwitch||[]).length)",
+            v => int.TryParse(v?.Trim('"'), out var n) && n >= want, 5000, 40);
+
+        for (var k = 0; k < 3; k++)
+        {
+            await host.ExecuteScriptAsync(
+                "(function(){var b=document.querySelector('#volSwitch [data-vol=\"D\"]');"
+                + "if(b)b.click();return 'ok';})()");
+            await WaitSwitch(2 * k + 1);
+            await host.ExecuteScriptAsync(
+                "(function(){var b=document.querySelector('#volSwitch [data-vol=\"C\"]');"
+                + "if(b)b.click();return 'ok';})()");
+            await WaitSwitch(2 * k + 2);
+        }
+
+        Log($"switchMs   = {await host.ExecuteScriptAsync(
+            "(window.__dwSwitch||[]).join(',')")}  (期望每次几十 ms，不递增)");
+        Log($"switchDom  = {await host.ExecuteScriptAsync(
+            "(function(){return 'pills='+document.querySelectorAll('#volSwitch .vol-pill').length"
+            + "+' rows='+document.querySelectorAll('#rlRows tr').length"
+            + "+' hand='+document.querySelectorAll('#volSwitch').length;})()")}");
+        Log($"pillKeep   = {await host.ExecuteScriptAsync(
+            "String(!!window.__pillD && window.__pillD === "
+            + "document.querySelector('#volSwitch [data-vol=\"D\"]'))")}"
+            + "  (expect true：切卷只改 class，不重建按钮)");
+        Log($"switchMax  = {await host.ExecuteScriptAsync(
+            "String(Math.max.apply(null,(window.__dwSwitch||[0])))")} ms  (expect < 100)");
+    }
+
+
+    /// <summary>
+    /// 左上角返回：回「进来之前那一页」
+    /// </summary>
+    private static async Task SmokeBackNav(SmokeCtx c)
+    {
+        var host = c.Host;
+        void Log(string line) => c.Log(line);
+
+        // 左上角返回：回「进来之前那一页」—— 这里是从 C 盘监控页进来的，就该回 C 盘
+        await host.ExecuteScriptAsync("document.getElementById('rlBack').click()");
+        await c.WaitAsync("String(window.__dwView)",
+            v => v is not null && !v.Contains("rules"), 6000);
+        Log($"menuBack   = view={await host.ExecuteScriptAsync("String(window.__dwView)")}"
+            + $" vol={await host.ExecuteScriptAsync("String(window.__dwVol)")}"
+            + $" rulesOn={await host.ExecuteScriptAsync(
+                "String(document.getElementById('menuRules').classList.contains('is-on'))")}"
+            + $" rulesHidden={await host.ExecuteScriptAsync(
+                "String(document.getElementById('viewRules').hidden)")}"
+            + $" back={await host.ExecuteScriptAsync(
+                "String(!document.getElementById('rlBack').hidden)")}"
+            + "  (expect volume / C / false / true / false)");
+
+        // 从总览进规则页 → 返回要回总览。返回记的是「进来之前那一页」，不是每次都跳到同一个页
+        await host.ExecuteScriptAsync(
+            "(function(){document.querySelector('#volSwitch [data-vol=\"\"]').click();return 'ok';})()");
+        await c.WaitHasAsync("String(window.__dwView)", "overview", 6000);
+        await host.ExecuteScriptAsync("document.getElementById('menuRules').click()");
+        await c.WaitHasAsync("String(window.__dwView)", "rules", 6000);
+        await host.ExecuteScriptAsync("document.getElementById('rlBack').click()");
+        await c.WaitHasAsync("String(window.__dwView)", "overview", 6000);
+        Log($"menuBack2  = view={await host.ExecuteScriptAsync("String(window.__dwView)")}"
+            + $" rulesHidden={await host.ExecuteScriptAsync(
+                "String(document.getElementById('viewRules').hidden)")}"
+            + "  (expect overview / true：总览进来的就回总览)");
+    }
+
+
+    private static async Task<string> StatsAsync(WebViewHost host)
+        => (await host.ExecuteScriptAsync("__dwStats()")) ?? "<null>";
+
+    private static string DefaultDb() => AppPaths.Db;
+
+    /// <summary>
+    /// 冒烟专用库：<c>%TEMP%\panz-smoke\panz.db</c>。跨轮复用（这样第二次跑还能验「已有数据」的路径），
+    /// 每轮开头收到 <see cref="SmokeSnapshotCap"/> 份，不至于越跑越大。
+    /// 想重头来就删掉这个目录。
+    /// </summary>
+    private static string SmokeDbPath() => Path.Combine(
+        Path.GetTempPath(), "panz-smoke", "panz.db");
+
+    /// <summary>冒烟库的快照上限。一轮回归会新增 2–3 份，留 30 份够验历史，也不至于撑爆。</summary>
+    private const int SmokeSnapshotCap = 30;
+
+    /// <summary>回归用例的判据页面 —— 标题是唯一断言的锚点，别改。</summary>
+    private static string SelfTestPage() =>
+        $"<!doctype html><meta charset=utf-8><title>{SelfTestTitle}</title>" +
+        "<body style='background:#14161a;color:#e6e9ef;font:16px system-ui'>self-test</body>";
+
+    /// <summary>
+    /// 数据桥：把最新一份快照转成现役面板的结构，注入前端（<c>window.__dwBoot</c>）。
+    /// 结构由 <see cref="DashboardExport"/> 产出，与 dashboard.html 完全同构 —— 那个页面的
+    /// 渲染代码一行没动，所以出问题只可能在这条数据边界上。
+    /// 没有库 / 读失败时注入 null（页面显示「没有可用的扫描数据」），主流程不中断。
+    /// </summary>
+    /// <summary>
+    /// 首屏加载（第一帧画完之后调，一次导航一次）。
+    ///
+    /// 推哪个卷由设置里的「启动页」决定：选了某个盘就推那个盘（页面也是直接进那一页），
+    /// 选总览则推 C（页面的 <c>__dwVol</c> 初值就是 C）。
+    ///
+    /// 跟「页面点盘来要数据」走的是同一条路（<see cref="InjectDashboardAsync"/>）：
+    /// 先推卷清单，再按缓存键取数据。命中缓存时全程几十毫秒，所以不需要预热。
+    /// </summary>
+    private static async Task InjectFirstScreenAsync(WebViewHost host, string? dbPath)
+    {
+        try
+        {
+            await InjectPendingCountAsync(host, dbPath);
+
+            // 启动页选了个盘就推那个盘 —— 不然页面已经切到 D 了，宿主还在推 C，
+            // 表现就是「停在 D 的页面上一直显示正在加载」（2026-11-15 踩过）。
+            var start = SettingsStore.StartPage;
+            var vol = start.Length == 1 ? start : "C";
+            await InjectDashboardAsync(host, dbPath, vol);
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("inject-boot", ex);
+            await host.ExecuteScriptAsync("window.__dwBoot(null)");
+            _ = ArmPaintProbeAsync(host);
+        }
+    }
+
+    /// <summary>
+    /// 首屏那份的缓存路径。**必须用打开着的库算**：它要把规则表指纹、基线、该卷快照表指纹
+    /// 一起卷进去，见 <see cref="Panz.Core.Store.ViewCache"/>。
+    /// </summary>
+    private static string BootCacheKey(Store store, long snapshotId)
+    {
+        var root = store.RootOf(snapshotId);
+        if (root.Length == 0)
+            root = "C:\\";
+        return Panz.Core.Store.ViewCache.Key(
+            store, Panz.Core.Store.ViewCache.Kind.Boot, snapshotId, 0, store.SnapshotShellKey(root));
+    }
+
+    /// <summary>
+    /// 首屏那一份：**先看磁盘缓存**，没有再算（算完顺手写回去）。
+    ///
+    /// 同一台机器、同一份快照、同一套规则，算出来的 JSON 逐字节相同 ——
+    /// 所以 1.27 s 的 ViewBuilder + diff 完全可以换成读一个 1 MB 的文件。
+    ///
+    /// **必须在线程池上跑**：调用它的两条路（启动预热、页面来要）原来都压在主线程，
+    /// 日志里那条 `stall host-ui 2047 ms` 就是它。
+    /// </summary>
+    private static BootPayload BuildBootPayload(string dbPath, long snapshotId, string key, string tag = "")
+    {
+        try
+        {
+            if (snapshotId <= 0 || key.Length == 0)
+                return new BootPayload(0, string.Empty, null, null);
+
+            if (Panz.Core.Store.ViewCache.TryRead(key) is { } cached)
+            {
+                Panz.Core.Store.ViewCache.Hits++;
+                T($"  ├ BuildBoot 命中磁盘缓存 {cached.Length:N0} chars{tag}");
+                ErrorLog.Note("cache", $"boot hit #{snapshotId} {cached.Length:N0} chars {Path.GetFileName(key)}");
+                return new BootPayload(snapshotId, key, cached, null);
+            }
+
+            Panz.Core.Store.ViewCache.Misses++;
+            using var store = Store.Open(dbPath);
+            var tJson = Clock.ElapsedMilliseconds;
+            var json = DashboardExport.BuildBoot(store, snapshotId, out var bootPart);
+            T($"  ├ BuildBoot {json.Length:N0} chars @ {Clock.ElapsedMilliseconds - tJson} ms{tag}");
+
+            // 写 + GC 都在 ViewCache 里（跟着写的顺序跑，别在这里单独收）
+            Panz.Core.Store.ViewCache.Write(key, json);
+            ErrorLog.Note("cache", $"boot write #{snapshotId} {json.Length:N0} chars {Path.GetFileName(key)}");
+            return new BootPayload(snapshotId, key, json, bootPart);
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("build-boot", ex);
+            return new BootPayload(0, string.Empty, null, null);
+        }
+    }
+
+    /// <summary>
+    /// 卷清单：容量 / 卷标 / 型号 / 介质问 Windows（实测 4 个卷合计 0.5 ms，不需要管理员），
+    /// 文件数 / 目录数 / 无权限 / 扫描耗时取该卷最新一份快照。首屏总览和顶部按钮都靠它。
+    /// </summary>
+    /// <summary>
+    /// 标题栏「规则」右上角那个未读角标。数字是**全库**待复核条数 —— 角标在每一页都在，
+    /// 只数当前卷会让人以为别的盘没事。
+    /// </summary>
+    private static async Task InjectPendingCountAsync(WebViewHost host, string? dbPath)
+    {
+        try
+        {
+            var db = dbPath ?? DefaultDb();
+            var n = 0;
+            var byVol = new StringBuilder();
+            byVol.Append('{');
+
+            if (File.Exists(db))
+            {
+                using var store = Store.Open(db);
+                n = store.CountPending();
+
+                // 每卷各多少：规则页那排盘符上的红点。口径跟列表一致（按「带 pending 的最新快照」）。
+                var first = true;
+                foreach (var kv in store.CountPendingByVolume())
+                {
+                    if (!first) byVol.Append(',');
+                    first = false;
+                    byVol.Append(JsonText.Quote(kv.Key)).Append(':').Append(JsonText.Int(kv.Value));
+                }
+            }
+
+            byVol.Append('}');
+            // 这条是「当前有多少待复核」的快照，不是耗时 —— 走 status 通道，不受阈值影响
+            ErrorLog.Note("status", $"待复核 {n} 条 / 分布 {byVol}");
+            await host.ExecuteScriptAsync(
+                $"window.__dwPendingCount && window.__dwPendingCount({{total:{n},byVol:{byVol}}})");
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("pending-count", ex);
+        }
+    }
+
+    private static async Task InjectVolumesAsync(WebViewHost host, string? dbPath)
+    {
+        var json = VolumeInventory.CollectJson(dbPath);
+        await host.ExecuteScriptAsync($"window.__dwVolumes({json})");
+    }
+
+    /// <summary>
+    /// 把最新一份快照转成面板结构注入前端。<paramref name="volume"/> 给定时**只取该卷的快照** ——
+    /// 全库最新那份可能是别的盘的，点 D: 却显示 C 的数据就是这么来的。
+    /// 该卷没有扫描记录时注入 null，页面走空态。
+    /// </summary>
+    /// <summary>
+    /// 保存规则之后按用户选的方式重建归属。返回一句给用户看的回执，不需要重建时返回 null。
+    ///
+    /// <paramref name="mode"/>：
+    ///   · <c>latest</c> —— 只重算该卷最新那份（几百毫秒，日常用）
+    ///   · <c>all</c>    —— 该卷全部历史快照（19 份约 5 秒，丢到线程池跑，界面不卡）
+    ///   · <c>none</c>   —— 不重建，等下次扫描自然生效
+    ///
+    /// 三档都不重扫、不新建快照：只把 <c>dir_attribution</c> 整份替换掉。
+    /// 区别只是替换几份。历史快照的时间线不会被规则调整切碎。
+    /// </summary>
+    private static async Task<string?> RebuildAttributionAsync(string? dbPath, string? volume, string mode)
+    {
+        if (mode is not ("latest" or "all"))
+            return null;
+
+        // 归属马上要重算，缓存里那几份 JSON 立刻过期（快照 id 不变、内容变了）。
+        // 放在最前面而不是成功后：失败了也不该留着旧数据。
+        SnapCache.Clear();
+        SnapPartCache.Clear();
+        Panz.Core.Store.ViewCache.Clear();
+        _lastBoot = null;
+
+        try
+        {
+            var db = dbPath ?? DefaultDb();
+            if (!File.Exists(db))
+                return null;
+
+            var vol = string.IsNullOrWhiteSpace(volume) ? "C" : volume!.Trim().TrimEnd(':', '\\').ToUpperInvariant();
+
+            // 先把要重算的 id 定下来（库只开一瞬间），真正重算在下一段，避免跨线程用同一个连接
+            List<long> ids;
+            using (var store = Store.Open(db))
+            {
+                if (mode == "latest")
+                {
+                    ids = store.LatestDoneByRoot().TryGetValue(vol + ":\\", out var hit)
+                        ? [hit.Id]
+                        : [];
+                }
+                else
+                {
+                    // 只重算这个盘符根（C:\）的快照。子目录扫描的快照（测试扫 C:\Windows\Fonts）
+                    // 首字母也是 C，按首字母过滤会把它们一起重算 —— 那是另一个口径，别混进来。
+                    ids = store.ListDoneSnapshotRoots()
+                        .Where(s => string.Equals(s.Root.TrimEnd('\\'), vol + ":", StringComparison.OrdinalIgnoreCase))
+                        .Select(s => s.Id)
+                        .ToList();
+                }
+            }
+
+            if (ids.Count == 0)
+                return "这个卷还没有快照，没什么可重算的";
+
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+
+            // 全部历史可能是几秒的纯 CPU/IO，放线程池：否则消息循环停在那里，窗口会假死。
+            // 每份快照自己一个只读事务，同一时间只有一条写连接，不会互相锁。
+            //
+            // 待复核清单只有在重算到「该卷最新那份」时才会被改（Reclassify 内部判的），
+            // 所以 --all 跑完，变化量全部来自那一份，累加不会重复。
+            var (dirs, apps, pendText) = await Task.Run(() =>
+            {
+                var dirTotal = 0;
+                var appTotal = 0;
+                var pendAdded = 0;
+                var pendRemoved = 0;
+                var pendTotal = 0;
+                var pendCand = 0;
+                var synced = false;
+                using var store = Store.Open(db);
+                var map = LoadMap(store, vol);
+                foreach (var id in ids)
+                {
+                    var r = Reclassify.Run(store, id, map);
+                    dirTotal += r.DirCount;
+                    appTotal = r.AppCount;
+
+                    if (r.PendingSkipReason.Length > 0)
+                        continue;       // --all 里非最新那几份不同步，属正常
+
+                    synced = true;
+                    pendAdded += r.PendingAdded;
+                    pendRemoved += r.PendingRemoved;
+                    pendCand += r.PendingCandidates;
+                    pendTotal = r.PendingCount;
+                }
+
+                var text = synced
+                    ? $"待复核 +{pendAdded} / −{pendRemoved}，该卷现有 {pendTotal} 条（推导命中 {pendCand}）"
+                    : string.Empty;
+
+                return (dirTotal, appTotal, text);
+            });
+
+            sw.Stop();
+            T($"  └ 重建归属 {ids.Count} 份 / {dirs:N0} 目录 · {apps} 应用 @ {sw.ElapsedMilliseconds} ms"
+                + (pendText.Length > 0 ? $" · {pendText}" : " · 待复核未同步"));
+
+            var head = ids.Count == 1
+                ? $"已重算最新 1 份快照（{dirs:N0} 个目录，{sw.ElapsedMilliseconds} ms）"
+                : $"已重算 {ids.Count} 份历史快照（{dirs:N0} 个目录，{sw.ElapsedMilliseconds} ms）";
+
+            return pendText.Length > 0 ? $"{head}；{pendText}" : head;
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("reclassify", ex);
+            return "重算失败：" + ex.Message;
+        }
+    }
+
+    private static async Task InjectDashboardAsync(WebViewHost host, string? dbPath, string? volume = null)
+    {
+        var tEnter = Clock.ElapsedMilliseconds;
+        try
+        {
+            // 换卷 / 扫描完之后容量可能变了，卷清单跟着重推一次（几个盘，代价可忽略）
+            await InjectVolumesAsync(host, dbPath);
+
+            var path = dbPath ?? DefaultDb();
+            if (!File.Exists(path))
+            {
+                await host.ExecuteScriptAsync("window.__dwBoot(null)");
+                _ = ArmPaintProbeAsync(host);
+                return;
+            }
+
+            var tOpen = Clock.ElapsedMilliseconds;
+            long? latest = null;
+            var key = string.Empty;
+            using (var store = Store.Open(path))
+            {
+                if (!string.IsNullOrEmpty(volume))
+                {
+                    var byRoot = store.LatestDoneByRoot();
+                    if (byRoot.TryGetValue(volume + ":\\", out var hit))
+                        latest = hit.Id;
+                }
+                else
+                {
+                    var snaps = store.ListDoneSnapshots();
+                    if (snaps.Count > 0)
+                        latest = snaps[^1].Id;
+                }
+
+                // 缓存键在这里算一次：拿它判断「手上那份还是不是这一份」，
+                // 比记 id 稳 —— 规则表、基线、快照表任何一样变了，键就不同。
+                if (latest is not null)
+                    key = BootCacheKey(store, latest.Value);
+            }
+
+            T($"  ├ SQLite 打开 + 定位快照（{(volume ?? "任意")}）@ {Clock.ElapsedMilliseconds - tOpen} ms");
+            if (latest is null)
+            {
+                // 这个卷还没扫过 —— 页面显示空态，不是「加载失败」
+                await host.ExecuteScriptAsync("window.__dwBoot(null)");
+                _ = ArmPaintProbeAsync(host);
+                return;
+            }
+
+            // 同一份数据再来要一次（页面刷新后点回同一个卷、扫描后又点回来）：直接推，不再开库。
+            if (_lastBoot is { } done && done.Key == key)
+            {
+                T($"  ├ 复用刚推过的那份（#{done.Id}，不重算）");
+                await host.ExecuteScriptAsync($"window.__dwBoot({done.Json})");
+                _ = ArmPaintProbeAsync(host);
+                return;
+            }
+
+            // 定位耗时单独一行：这段和 helper 写库落在同一个时间窗里，容易互相拖，
+            // 光看累计的 timing 行分不清「等锁」和「自己在算」。绝对值从入口算起。
+            ErrorLog.Note("timing",
+                $"dashboard 定位 {Clock.ElapsedMilliseconds - tEnter} ms（卷 {volume ?? "任意"}）");
+
+            // 缓存 / 现算都丢到线程池：1.3 s 的 ViewBuilder 压在主线程上就是窗口卡两秒。
+            var tBoot = Clock.ElapsedMilliseconds;
+            var payload = await Task.Run(() => BuildBootPayload(path, latest.Value, key));
+            if (payload.Part is not null)
+                RememberPart(payload.Part);
+            if (payload.Json is not null)
+                _lastBoot = (payload.Key, payload.Id, payload.Json);
+            ErrorLog.Note("timing",
+                $"dashboard 首屏构建 {Clock.ElapsedMilliseconds - tBoot} ms（{payload.Json?.Length ?? 0} chars）");
+
+            var tCall = Clock.ElapsedMilliseconds;
+            await host.ExecuteScriptAsync($"window.__dwBoot({payload.Json ?? "null"})");
+            T($"  └ ExecuteScript(__dwBoot) @ {Clock.ElapsedMilliseconds - tCall} ms");
+            ErrorLog.Note("timing",
+                $"dashboard 注入全程 {Clock.ElapsedMilliseconds - tEnter} ms");
+            _ = ArmPaintProbeAsync(host);
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("inject-dashboard", ex);
+            await host.ExecuteScriptAsync("window.__dwBoot(null)");
+            _ = ArmPaintProbeAsync(host);
+        }
+    }
+
+    /// <summary>
+    /// 双 rAF 之后回一条 painted：那一刻浏览器已经把这一帧真的画出来了。
+    /// 「启动到界面完全显示」的终点是它，不是 <c>__dwBoot</c> 返回的那一瞬间 ——
+    /// 后者只说明脚本执行完，重排重绘还在后面。
+    /// </summary>
+    private static Task<string?> ArmPaintProbeAsync(WebViewHost host) =>
+        host.ExecuteScriptAsync(
+            "requestAnimationFrame(function(){requestAnimationFrame(function(){"
+            + "try{window.chrome.webview.postMessage({action:'painted',stage:'data'});}catch(e){}"
+            + "});});");
+
+    /// <summary>
+    /// 跑一条 AI 复核，把结果推给页面。
+    ///
+    /// **不改库**：结论只回填页面草稿（标成「已修改」），用户点保存才走原来那条 ApplyBatch。
+    /// 模型给的是建议，静默入库就等于把「不保证质量」的结论当成事实。
+    /// 审计照写 <c>review_calls</c> —— 它是「这一轮模型到底看了什么」的唯一记录。
+    /// </summary>
+    /// <summary>
+    /// 给「规则页点 AI 取证」补一条最小待复核项：路径取归一化后的值，体量取最近一份快照里的客观数据。
+    ///
+    /// 为什么需要：<see cref="RunAiReviewAsync"/> 原来只认 pending_items 里的行，
+    /// 而规则页上那些路径基本都已经判过了、pending 里早就没有它们 —— 直接返回「待复核里没有这条」，
+    /// 按钮等于白给。取证工具只需要路径和（提示词里要用的）体量，不需要「仍在待复核」这个状态。
+    /// </summary>
+    /// <summary>
+    /// 给「点 AI 取证」造一条最小待复核项：路径取归一化后的值，体量取快照里的客观数据。
+    ///
+    /// **不再先查 pending_items**（2026-11-06 用户要求）：取证的输入只是「一个路径」，
+    /// 待复核栏和规则页两颗按钮做的是同一件事。待复核行本来就可能已经判过 / 刚被删掉 / 低于门槛，
+    /// 先查列表只会平白挡掉一批合法的取证请求；查不到快照才是真没东西可查。
+    ///
+    /// 顺带把找到的快照 id 一起吐出去 —— 调用方要用它建 <see cref="Panz.Core.Llm.ReviewTools"/>，
+    /// 让「查数据」和「取证工具读数据」落在同一份快照上。
+    /// </summary>
+    private static (Panz.Core.Store.PendingRow Row, long SnapshotId)? SyntheticPending(
+        Panz.Core.Store.Store store, string path)
+    {
+        if (path.Length < 3 || path[1] != ':')
+        {
+            Panz.Core.Diagnostics.ErrorLog.Note("ai-evidence", $"跳过 {path}：不是带盘符的绝对路径");
+            return null;
+        }
+
+        // 快照的 root 存的是原样大小写（C:\），规则键是归一化后的小写（c:\），
+        // 以前这里是直接拼了去比，一条都匹配不上 —— 规则页点 AI 取证就报「查不到这个路径」。
+        // ListDoneSnapshots 现在按 NOCASE 比，这里再兜一次大写，两处都不靠对方。
+        var root = char.ToUpperInvariant(path[0]) + ":\\";
+        var snaps = store.ListDoneSnapshots(root);
+        if (snaps.Count == 0)
+        {
+            Panz.Core.Diagnostics.ErrorLog.Note("ai-evidence", $"跳过 {path}：{root} 没有任何 done 快照");
+            return null;
+        }
+
+        // 从最新往回找：最新那份可能是一次低权限扫描（看不到这个目录），
+        // 往前翻一份能取到数据的就够了 —— 取证要的是「体量」，不是「最新」。
+        for (var i = snaps.Count - 1; i >= 0; i--)
+        {
+            if (store.ReadDirFacts(snaps[i].Id, path) is not { } fact)
+                continue;
+
+            Panz.Core.Diagnostics.ErrorLog.Note("ai-evidence",
+                $"{path} ← 快照 #{snaps[i].Id}：{fact.Alloc:N0} B / {fact.FileCount} 个文件");
+            return (new Panz.Core.Store.PendingRow(
+                Path: path,
+                Alloc: fact.Alloc,
+                RawAlloc: fact.Alloc,
+                OwnAlloc: fact.SelfAlloc,
+                Files: fact.FileCount,
+                GuessCat: string.Empty,
+                SubCat: string.Empty,
+                WideParent: string.Empty,
+                Reason: "手动取证"), snaps[i].Id);
+        }
+
+        Panz.Core.Diagnostics.ErrorLog.Note("ai-evidence",
+            $"跳过 {path}：{snaps.Count} 份快照里都没有这个路径");
+        return null;
+    }
+
+    private static async Task RunAiReviewAsync(WebViewHost host, string? dbPath, string path)
+    {
+        var cfg = Panz.Core.Llm.ModelConfig.Load();
+        var target = path;
+
+        try
+        {
+            if (path.Length == 0)
+            {
+                await PushAiResultAsync(host, "{\"ok\":false,\"error\":\"取证失败，路径为空。\"}");
+                return;
+            }
+
+            using var store = Store.Open(dbPath ?? DefaultDb());
+            // 页面发来的是归一化后的 key，但这里再归一化一次 —— 命令/脚本直接打
+            // {action:'review'} 时可能是原始大小写或正斜杠
+            var wanted = Panz.Core.Llm.PathGuard.Normalize(path) ?? path;
+
+            // 规则键里的 <user> 是**跨机器占位符**（PathCanon.UserToken），快照里存的是真实用户名。
+            // 不展开的话，规则页点 AI 取证必然报「查不到这个路径」（2026-11-09 用户报的）：
+            // 待复核那边落库的是真实路径，只有规则页会把规范化键直接发过来。
+            if (wanted.Contains(Panz.Core.Rules.Fingerprint.PathCanon.UserToken, StringComparison.OrdinalIgnoreCase))
+            {
+                var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                var user = System.IO.Path.GetFileName(home);
+                if (user.Length > 0)
+                    wanted = wanted.Replace(Panz.Core.Rules.Fingerprint.PathCanon.UserToken, user,
+                                            StringComparison.OrdinalIgnoreCase);
+            }
+
+            // **不看待复核列表**（2026-11-06 用户要求）：取证吃的是一个路径，
+            // 待复核栏和规则页两颗按钮做的事完全一样。原来先查 pending_items、
+            // 查不到才补快照数据，结果是「已经判过的路径」取不了证 —— 偏偏那些才最需要。
+            var evidence = SyntheticPending(store, wanted);
+            if (evidence is not { } got)
+            {
+                await PushAiResultAsync(host,
+                    "{\"ok\":false,\"path\":" + JsonLiteral(path)
+                    + ",\"error\":\"取证失败，最近一份快照里查不到这个路径。\"}");
+                return;
+            }
+
+            var item = got.Row;
+            // 用「找到数据的那一份快照」，不是「最新那一份」—— 取证工具读的数据
+            // 必须和候选行上的体量是同一份，否则模型看到的数和行上写的数对不上。
+            var snapshotId = got.SnapshotId;
+
+            var tools = new Panz.Core.Llm.ReviewTools(store, snapshotId, item.Path);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+
+            // 过程事件推给页面的流式窗口。两个约束叠在一起，所以只能这么写：
+            //
+            // ① 必须串行 —— RunAsync 的增量回调来自网络读线程，fire-and-forget 会乱序；
+            // ② 必须在 **UI 线程** 上调 —— ExecuteScriptAsync 只能在 WebView 的创建线程上
+            //    执行，丢到线程池会抛「Unexpected HRESULT from a COM component」，
+            //    每条增量静默丢失（2026-11-01 实测：日志里全是这条，页面一片空白）。
+            //
+            // 所以消费循环就在这里（本方法起手还在 UI 线程）启动，靠 WaitToReadAsync/await
+            // 把「等待」让给消息循环，逐条推完再取下一条。
+            var queue = System.Threading.Channels.Channel.CreateUnbounded<string>(
+                new System.Threading.Channels.UnboundedChannelOptions { SingleReader = true });
+
+            var pushed = 0;
+            var pushErrors = 0;
+
+            async Task PumpAsync()
+            {
+                while (await queue.Reader.WaitToReadAsync().ConfigureAwait(true))
+                {
+                    while (queue.Reader.TryRead(out var js))
+                    {
+                        try
+                        {
+                            await host.ExecuteScriptAsync($"window.__dwAiStream({js})").ConfigureAwait(true);
+                            pushed++;
+                        }
+                        catch (Exception ex)
+                        {
+                            pushErrors++;
+                            ErrorLog.Note("ai-stream", ex.Message);
+                        }
+                    }
+                }
+            }
+
+            var pump = PumpAsync();
+
+            var outcome = await Panz.Core.Llm.ReviewRunner.RunAsync(
+                tools, item, cfg, CancellationToken.None,
+                line => ErrorLog.Note("ai-review", $"{item.Path} {line}"),
+                ev => queue.Writer.TryWrite(AiEventJson(ev)));
+            watch.Stop();
+
+            queue.Writer.TryComplete();
+            await pump;
+            // 这条同时是诊断：事件数为 0 说明模型没吐任何东西（或 streaming 没生效），
+            // 有错误数说明推送通道本身坏了（比如不在 UI 线程上调 ExecuteScript）。
+            ErrorLog.Note("ai-stream", $"{item.Path} pushed={pushed} errors={pushErrors}");
+
+            if (tools.Audit.Count > 0)
+            {
+                var session = DateTimeOffset.Now.ToString("yyyyMMdd_HHmmss") + "_"
+                              + Guid.NewGuid().ToString("N")[..6];
+                store.AppendReviewCalls(session, tools.Audit.Select(r =>
+                    (r.Seq, r.Tool, r.Args, r.Ok, r.Bytes, r.Ms, r.Note)));
+                ErrorLog.Note("ai-review", $"{item.Path} audit={tools.Audit.Count} session={session}");
+            }
+
+            ErrorLog.Note("ai-review",
+                $"{item.Path} {(outcome.Ok ? "ok" : "fail")} rounds={outcome.Rounds} "
+                + $"tokens={outcome.PromptTokens}+{outcome.CompletionTokens} {watch.ElapsedMilliseconds}ms");
+
+            if (!outcome.Ok)
+            {
+                // 回灌一律用**请求时的原始 path**，不是 item.Path：页面上按这个键找行
+                // （规则行的 key 是规范化形式，含 <user>），换成展开后的真实路径就匹配不上，
+                // 那一行的「取证中…」会永远不复位（2026-11-09 用户报的）。
+                await PushAiResultAsync(host,
+                    "{\"ok\":false,\"path\":" + JsonLiteral(path)
+                    + ",\"error\":" + JsonLiteral(outcome.Error) + "}");
+                return;
+            }
+
+            var payload = new System.Text.StringBuilder(512);
+            payload.Append("{\"ok\":true,\"path\":").Append(JsonLiteral(path))
+                   .Append(",\"model\":").Append(JsonLiteral(cfg.Model))
+                   .Append(",\"text\":").Append(JsonLiteral(Clip(outcome.FinalText, 400)));
+
+            if (outcome.HasDecision)
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(outcome.DecisionJson);
+                var r = doc.RootElement;
+                payload.Append(",\"form\":").Append(JsonLiteral(Str(r, "form")))
+                       .Append(",\"app\":").Append(JsonLiteral(Str(r, "app")))
+                       .Append(",\"cat\":").Append(JsonLiteral(Str(r, "cat")))
+                       .Append(",\"note\":").Append(JsonLiteral(Str(r, "note")));
+            }
+            else if (outcome.UndecidedNote.Length > 0)
+            {
+                // 没结论，但收尾轮写了「查了什么、为什么定不了」。这段话要带到页面上：
+                // 只弹一句「模型没下结论」，用户下次点开同一条还是什么都不知道。
+                payload.Append(",\"undecided\":true,\"note\":")
+                       .Append(JsonLiteral(Clip(outcome.UndecidedNote, 600)));
+            }
+
+            payload.Append('}');
+            await PushAiResultAsync(host, payload.ToString());
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("ai-review", ex);
+            // 前缀写在这里，页面不再自己拼 —— 否则「取证失败」会被套成「复核失败：取证失败：…」
+            await PushAiResultAsync(host,
+                "{\"ok\":false,\"path\":" + JsonLiteral(target)
+                + ",\"error\":" + JsonLiteral("取证失败：" + ex.Message) + "}");
+        }
+    }
+
+    /// <summary>
+    /// 在资源管理器里打开某个路径。返回 (是否打开, 错误文案)。
+    ///
+    /// 规则和待复核里的路径是「当时扫到过的目录」，可能早被删了 —— 直接 explorer 一个
+    /// 不存在的路径会弹系统错误框，所以这里自己往上找第一个还存在的祖先。
+    /// 只认 <c>X:\</c> 形态：UNC 和相对路径一律拒，不把一个字符串变成「打开任意位置」。
+    /// </summary>
+    private static (bool Ok, string Error) RevealInExplorer(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return (false, "路径为空");
+
+        var full = path.Trim().TrimEnd('\\');
+        if (full.Length < 2 || full[1] != ':' || !char.IsLetter(full[0]))
+            return (false, "不是本机绝对路径，打不开");
+
+        // 卷根 C:\ 被 TrimEnd 之后成了 C:，这在 Windows 上是「盘符相对路径」，
+        // explorer 会打开 C 盘的当前目录而不是根 —— 补回去。
+        if (full.Length == 2) full += "\\";
+
+        var probe = full;
+        while (!Directory.Exists(probe))
+        {
+            if (probe.Length <= 3) return (false, $"这个盘现在不可访问：{full[..2]}");
+            var cut = probe.LastIndexOf('\\');
+            if (cut <= 2) { probe = full[..3]; break; }
+            probe = probe[..cut];
+        }
+
+        if (!Directory.Exists(probe))
+            return (false, $"这个盘现在不可访问：{full[..2]}");
+
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                "explorer.exe", "\"" + probe + "\"")
+            {
+                UseShellExecute = true,
+            });
+            return (true, string.Empty);
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Note("reveal", $"{probe} {ex.Message}");
+            return (false, "打开失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 读已生成的概述推给页面。没有就推 null，页面显示空态 + 生成按钮。
+    ///
+    /// 文件按「**当前快照 id _ 对比快照 id**」命名（<c>summaries\C\1234_1201.json</c>）。
+    /// 以前按分钟级 stamp，同一分钟两份共用一个文件；后来按单个 id，又变成「同一份快照
+    /// 换个对比基线重新生成就覆盖掉前一篇」。现在一对 (当前, 基线) 一个文件，互不覆盖。
+    /// 老库里那批 <c>&lt;stamp&gt;.json</c> / <c>&lt;id&gt;.json</c> 不做兼容 —— 换名之后读不到，
+    /// 当孤儿清掉即可（见 <see cref="Panz.Core.Store.SummaryStore.PruneOrphans"/>）。
+    /// </summary>
+    private static Task PushSummaryAsync(WebViewHost host, string volume, long id, long compareId)
+    {
+        var name = Panz.Core.Store.SummaryStore.NameOf(id, compareId);
+        var json = Panz.Core.Store.SummaryStore.Load(volume, name);
+        // 概述不显示时先看这条：hit=no 说明文件不存在（路径见 SummaryStore.DirOf）
+        ErrorLog.Note("summary", $"get {volume} #{name} hit={(json is null ? "no" : "yes")}");
+        return host.ExecuteScriptAsync($"window.__dwSummary({id}, {compareId}, {json ?? "null"})");
+    }
+
+    /// <summary>正在生成的概述：key = "卷|快照id|对比id"。见 <see cref="RunSummaryAsync"/>。</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> SummaryRuns
+        = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// 生成一份快照概述：材料 → 模型 → 存盘 → 推页面。
+    ///
+    /// 同一 (卷, 快照 id) 只允许跑一份。页面那边已经用单例 busy + 幂等绑定挡了一层，
+    /// 这里是最后一道 —— 2026-11-02 踩过：页面重复绑监听器，一次点击发来三条 generate，
+    /// 三次都真调了模型，同一份 json 被覆盖三次（用户看到正文连着变了三次）。
+    /// 光靠页面挡不住，宿主必须自己认「这份在跑」。
+    ///
+    /// 键用 (id, 对比 id) 不用 stamp：同一分钟两份是两份不同的快照，各自可以有各自的概述；
+    /// 同一份快照换基线重写，是另一篇文章，也不算重复请求。
+    /// </summary>
+    private static async Task RunSummaryAsync(WebViewHost host, string? dbPath, string volume, long id, long compareId)
+    {
+        var key = volume.TrimEnd(':').ToUpperInvariant() + "|" + id + "|" + Math.Max(0, compareId);
+        if (!SummaryRuns.TryAdd(key, 0))
+        {
+            ErrorLog.Note("summary", $"{volume} #{id}_{compareId} 已在生成中，丢弃重复请求");
+            await host.ExecuteScriptAsync(
+                $"window.__dwAiStream({{\"k\":\"error\",\"t\":{JsonLiteral("这份快照已经在生成了，等它跑完")}}})");
+            return;
+        }
+
+        try
+        {
+            await RunSummaryCoreAsync(host, dbPath, volume, id, compareId);
+        }
+        finally
+        {
+            SummaryRuns.TryRemove(key, out _);
+        }
+    }
+
+    /// <summary>
+    /// <see cref="RunSummaryAsync"/> 的实现部分。
+    ///
+    /// 和 AI 复核共用同一个流式窗口和推送套路（单消费者 + UI 线程，见
+    /// <see cref="RunAiReviewAsync"/> 的注释），但不共用会话状态 —— 它没有工具、
+    /// 没有轮次、没有结论，只有一段正文。
+    /// </summary>
+    private static async Task RunSummaryCoreAsync(WebViewHost host, string? dbPath, string volume, long id, long compareId)
+    {
+        var db = dbPath ?? DefaultDb();
+
+        // 失败也要落日志。以前只推页面，日志里一个字都没有 —— 用户报「找不到快照」时
+        // 手里只有一句界面文案，查不出是哪一份快照、错在哪个卷。
+        async Task FailAsync(string message)
+        {
+            ErrorLog.Note("summary", $"fail {volume} #{id}_{compareId}: {message}");
+            await host.ExecuteScriptAsync(
+                $"window.__dwAiStream({{\"k\":\"error\",\"t\":{JsonLiteral(message)}}})");
+        }
+
+        try
+        {
+            using var store = Store.Open(db);
+
+            var root = volume.TrimEnd(':') + ":" + (char)92;
+            var rows = store.ListDoneSnapshots(root);
+            // 按 id 找，不按 stamp —— 同一分钟两份 stamp 相同，FirstOrDefault 会取到错的那一份。
+            var match = rows.FirstOrDefault(r => r.Id == id);
+            if (match.Id == 0)
+            {
+                // 把该卷现有的 stamp 一起报出来：最常见的原因是卷和 id 不同源
+                // （页面拿的是另一个卷的快照）。有这份清单一眼就能看出来。
+                var have = string.Join(", ", rows.Take(5).Select(r => DashboardExport.StampOf(r.StartedAt)));
+                await FailAsync(rows.Count == 0
+                    ? $"找不到这份快照（{volume} 盘还没有扫描数据）"
+                    : $"找不到这份快照（{volume} #{id}）。{volume} 盘现有 {rows.Count} 份：{have}"
+                      + (rows.Count > 5 ? " …" : ""));
+                return;
+            }
+
+            var cfg = Panz.Core.Llm.ModelConfig.Load();
+            if (!cfg.IsReady)
+            {
+                await FailAsync("模型未配置：设置 → 模型配置，填接口地址 / 模型 / API Key");
+                return;
+            }
+
+            var digest = Panz.Core.Store.SummaryDigest.Build(store, match.Id, compareId, out var usedBaseline);
+
+            var queue = System.Threading.Channels.Channel.CreateUnbounded<string>(
+                new System.Threading.Channels.UnboundedChannelOptions { SingleReader = true });
+            var pushed = 0;
+            var pushErrors = 0;
+
+            async Task PumpAsync()
+            {
+                while (await queue.Reader.WaitToReadAsync().ConfigureAwait(true))
+                {
+                    while (queue.Reader.TryRead(out var js))
+                    {
+                        try
+                        {
+                            await host.ExecuteScriptAsync($"window.__dwAiStream({js})").ConfigureAwait(true);
+                            pushed++;
+                        }
+                        catch (Exception ex)
+                        {
+                            pushErrors++;
+                            ErrorLog.Note("summary-stream", ex.Message);
+                        }
+                    }
+                }
+            }
+
+            var pump = PumpAsync();
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+
+            var result = await Panz.Core.Llm.SummaryWriter.RunAsync(digest, cfg, CancellationToken.None,
+                d => queue.Writer.TryWrite(AiEventJson(new Panz.Core.Llm.ReviewEvent(d.Kind, d.Text))));
+
+            queue.Writer.TryComplete();
+            await pump;
+            watch.Stop();
+
+            ErrorLog.Note("summary",
+                $"{volume} #{id}_{usedBaseline} {(result.Ok ? "ok" : "fail")} {result.Markdown.Length} 字 "
+                + $"tokens={result.PromptTokens}+{result.CompletionTokens} {watch.ElapsedMilliseconds}ms "
+                + $"events={pushed}/{pushErrors}");
+
+            if (!result.Ok)
+            {
+                await FailAsync(result.Error);
+                return;
+            }
+
+            // 区间取材料里那两个（与 diff.fromT/toT 同源）。用 StartedAt 拼会跟页面
+            // 对基线的字符串比较对不上，概述天天挂在「基线不一致」的警告上。
+            var interval = Panz.Core.Store.SummaryDigest.IntervalOf(digest);
+            var payload = Panz.Core.Store.SummaryStore.Payload(
+                result.Markdown, cfg.Model, DateTimeOffset.Now, interval.FromT, interval.ToT);
+            Panz.Core.Store.SummaryStore.Save(volume,
+                Panz.Core.Store.SummaryStore.NameOf(id, usedBaseline), payload);
+
+            // 先刷新概述块，再收尾弹窗 —— 顺序反了会看到「完成」但正文还是空的。
+            // done 不带 d：正文已经在弹窗里流过一遍，再画一行「结论：已保存」是重复。
+            await host.ExecuteScriptAsync($"window.__dwSummary({id}, {usedBaseline}, {payload})");
+            await host.ExecuteScriptAsync("window.__dwAiStream({\"k\":\"done\"})");
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("summary", ex);
+            await FailAsync(ex.Message);
+        }
+    }
+
+    private static Task PushAiResultAsync(WebViewHost host, string json)
+        => host.ExecuteScriptAsync($"window.__dwAiResult({json})");
+
+    /// <summary>复核过程事件转成页面认的形状：{k,t,d}。</summary>
+    private static string AiEventJson(Panz.Core.Llm.ReviewEvent e)
+        => "{\"k\":" + JsonLiteral(e.Kind)
+           + ",\"t\":" + JsonLiteral(e.Text)
+           + ",\"d\":" + JsonLiteral(e.Detail) + "}";
+
+    private static string Str(System.Text.Json.JsonElement root, string name)
+        => root.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String
+            ? v.GetString() ?? string.Empty
+            : string.Empty;
+
+    private static string Clip(string value, int max)
+        => value.Length <= max ? value : value[..max] + "…";
+
+    /// <summary>切历史快照：按 id 找到快照，只推 <c>{id, cmp, stamp, latest, diff}</c>（页面自己的缓存里没有才要）。</summary>
+    /// <summary>
+    /// 按**快照 id** 取一份历史快照推给页面。
+    ///
+    /// 以前按 stamp 找：`ListDoneSnapshots()` 全库遍历，命中第一条就返回。
+    /// stamp 是分钟级标签，同一分钟扫过两次（同卷或跨卷）就有两份同名的，
+    /// 于是永远只拿得到第一份 —— 下拉里点第二行，显示的是第一行的数据。
+    ///
+    /// <paramref name="compareId"/> 是「跟谁比」：0 = 同链上一份（跟以前一样），
+    /// 大于 0 = 页面上「对比」选的那份更早的快照。同一份快照配不同基线算出来的 diff 完全不同，
+    /// 所以页面按 (id, cmp) 成对缓存，回灌时要把 cmp 一起带回去 —— 少了它就没法判断
+    /// 「这条回灌是给现在屏幕上这套数字的吗」。
+    /// </summary>
+    /// <summary>
+    /// 切快照的 JSON 缓存（2026-11-09）。
+    ///
+    /// 一份 12–13 MB，构建要 1.4–2.8 s —— ViewBuilder 读全表（8.2 万行）+ 基线再读一份全表
+    /// + 算 diff，全在宿主 UI 线程上，期间窗口是卡住的（日志里的 stall host-ui 2–3 s）。
+    /// 而用户来回切的就是相邻那两三份，第二遍完全没必要重算。
+    ///
+    /// 留 3 份（约 39 MB）。**重建归属后必须清** —— 同一份快照的 id 不变、内容变了。
+    /// </summary>
+    private static readonly List<(long Id, long Cmp, string Json)> SnapCache = new(4);
+    private const int SnapCacheSize = 3;
+
+    /// <summary>
+    /// 最近一次**完整构建**的那份快照（主体 13 MB + 视图）。
+    ///
+    /// 只留一份：页面能回答的「我现在显示的是哪一份」只可能是最近推过的那一份。
+    /// 换「对比」基线时用它只重算尾部（apps / cats / diff），13 MB 主体原样复用 ——
+    /// 实测 1.3 s → 0.2 s（2026-11-09）。**重建归属后必须清**（id 不变、内容变了）。
+    /// </summary>
+    /// <summary>
+    /// 最近看过的两份快照的「主体」（不含 diff）。
+    ///
+    /// 为什么是两份而不是一份：用户最常见的动作就是「切到上一份看看，再切回来」。
+    /// 单槽存不住 —— 切过去的那一份会把原来那份顶掉，切回来照样得重跑 ViewBuilder
+    /// （8.3 万行 600 ms）。两份刚好覆盖「来回对比」，再多就是内存换不到的场景：
+    /// 一份 SnapshotPart 常驻约 40 MB（8 万节点的树 + 13 MB 的 latest 字符串）。
+    /// </summary>
+    private static readonly List<Panz.Core.Store.SnapshotPart> SnapPartCache = new(2);
+    private const int SnapPartCacheSize = 2;
+
+    private static Panz.Core.Store.SnapshotPart? CachedPart(long id)
+    {
+        foreach (var p in SnapPartCache)
+            if (p.SnapshotId == id) return p;
+        return null;
+    }
+
+    private static void RememberPart(Panz.Core.Store.SnapshotPart part)
+    {
+        SnapPartCache.RemoveAll(x => x.SnapshotId == part.SnapshotId);
+        SnapPartCache.Add(part);
+        while (SnapPartCache.Count > SnapPartCacheSize)
+            SnapPartCache.RemoveAt(0);
+    }
+
+    /// <param name="haveId">
+    /// 页面**当前已经显示**的快照 id（0 = 还没加载 / 不知道）。
+    ///
+    /// 等于 <paramref name="id"/> 时只重推依赖基线的那一段（apps / cats / diff），
+    /// 不再序列化也不再传输 13 MB 主体 —— 用户改「对比」下拉时走的就是这条路。
+    /// 不能拿宿主自己的记忆代替：页面刷新过、切过卷、或者上次推失败，两边就会不一致。
+    /// </param>
+    private static async Task SendSnapshotAsync(WebViewHost host, string? dbPath, long id, long compareId,
+        long haveId = 0)
+    {
+        try
+        {
+            if (id <= 0)
+            {
+                await host.ExecuteScriptAsync("window.__dwSnap(0, 0, null)");
+                return;
+            }
+
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+
+            // 页面上就是这一份 → 只换尾部。这条要比下面的整份缓存优先：
+            // 整份缓存命中也要传 13 MB（400+ ms），而这里几毫秒。
+            if (haveId == id && CachedPart(id) is { } held)
+            {
+                using var diffStore = Store.Open(dbPath ?? DefaultDb());
+                var tail = DashboardExport.BuildTail(diffStore, held, compareId);
+                var patch = "{\"cmp\":" + tail.BaselineId + "," + tail.Json + "}";
+                await host.ExecuteScriptAsync($"window.__dwSnapDiff({id}, {compareId}, {patch})");
+
+                // 顺手把整份拼好放进缓存：用户切到别的快照再切回来时（那时页面上的 have 变了，
+                // 走不到这条短路），能省掉一次 800 ms 的重建 —— 只多一次 13 MB 的字符串拼接。
+                var full = held.Head + ",\"cmp\":" + tail.BaselineId + held.Latest + "," + tail.Json + "}";
+                SnapCache.RemoveAll(x => x.Id == id && x.Cmp == compareId);
+                SnapCache.Add((id, compareId, full));
+                while (SnapCache.Count > SnapCacheSize)
+                    SnapCache.RemoveAt(0);
+
+                ErrorLog.Note("snap-timing",
+                    $"#{id}/{compareId} diff-only total={sw.ElapsedMilliseconds} ms chars={patch.Length}");
+                return;
+            }
+
+            // 同一份快照 + 同一基线，切回来直接推。这一步在打开库之前 —— 命中时连库都不用开。
+            foreach (var hit in SnapCache)
+            {
+                if (hit.Id != id || hit.Cmp != compareId)
+                    continue;
+                await host.ExecuteScriptAsync($"window.__dwSnap({id}, {compareId}, {hit.Json})");
+                ErrorLog.Note("snap-timing",
+                    $"#{id}/{compareId} cache-hit push={sw.ElapsedMilliseconds} ms chars={hit.Json.Length}");
+                return;
+            }
+
+            // 内存里那棵树在手就先用它（只重算 diff，跳过 500 ms 的 ViewBuilder）。
+            // 必须在主线程上取 —— SnapPartCache 是 UI 线程独占的 List，别在线程池里碰。
+            var warm = CachedPart(id);
+
+            // 剩下的全丢线程池：开库、查存在、查磁盘缓存、建树、算 diff，一路都是几百毫秒，
+            // 压在主线程上就是「切个快照卡 1–3 秒」。
+            var (exists, json, built, fromCache) = await Task.Run(() =>
+            {
+                using var store = Store.Open(dbPath ?? DefaultDb());
+
+                // 先确认这份存在且已 done：运行中的快照没有完整数据，切过去会是一片空。
+                if (!store.ListDoneSnapshots().Any(s => s.Id == id))
+                    return (false, (string?)null, (Panz.Core.Store.SnapshotPart?)null, false);
+
+                var key = Panz.Core.Store.ViewCache.Key(
+                    store, Panz.Core.Store.ViewCache.Kind.Snap, id, compareId);
+                if (Panz.Core.Store.ViewCache.TryRead(key) is { } cached)
+                {
+                    Panz.Core.Store.ViewCache.Hits++;
+                    return (true, cached, (Panz.Core.Store.SnapshotPart?)null, true);
+                }
+
+                Panz.Core.Store.ViewCache.Misses++;
+                var part = warm ?? DashboardExport.BuildPart(store, id);
+                var text = DashboardExport.BuildSnapshot(store, part, compareId);
+                Panz.Core.Store.ViewCache.Write(key, text);
+                return (true, text, warm is null ? part : null, false);
+            });
+
+            if (!exists || json is null)
+            {
+                await host.ExecuteScriptAsync($"window.__dwSnap({id}, {compareId}, null)");
+                return;
+            }
+
+            if (built is not null)
+                RememberPart(built);
+
+            await host.ExecuteScriptAsync($"window.__dwSnap({id}, {compareId}, {json})");
+            ErrorLog.Note("snap-timing",
+                $"#{id}/{compareId} {(fromCache ? "disk-cache" : warm is null ? "build" : "warm-tree")} "
+                + $"push={sw.ElapsedMilliseconds} ms chars={json.Length}");
+
+            SnapCache.RemoveAll(x => x.Id == id && x.Cmp == compareId);
+            SnapCache.Add((id, compareId, json));
+            while (SnapCache.Count > SnapCacheSize)
+                SnapCache.RemoveAt(0);
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("send-snapshot", ex);
+        }
+    }
+
+    /// <summary>
+    /// 目录树展开一层：把这一层的子目录推给页面。
+    ///
+    /// 数据从 <see cref="SnapPartCache"/> 里取（整棵树已经在内存里，切片是纯内存操作）；
+    /// 缓存没命中就重建一次 —— 只有「刚启动直接点开某个深层目录」会走到。
+    /// </summary>
+    private static async Task SendKidsAsync(WebViewHost host, string? dbPath, long id, long compareId, string path)
+    {
+        if (id <= 0 || string.IsNullOrEmpty(path))
+        {
+            return;
+        }
+
+        try
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+
+            string json;
+            var src = "mem";
+            long tOpen, tJson;
+            using (var store = Store.Open(dbPath ?? DefaultDb()))
+            {
+                tOpen = sw.ElapsedMilliseconds;
+                // part 在缓存里就切片（含已删行，最快）；不在就查库 —— 一层几十行，
+                // 走 path_hash 索引几毫秒，不必为了展开一层重建 8.3 万节点的树。
+                // 这条分支让「目录树展开」和「按主体展开深层」手感一致（2026-11-10）。
+                var part = CachedPart(id);
+                src = part is not null ? "mem" : "db";
+                json = part is not null
+                    ? DashboardExport.BuildKidsJson(store, part, compareId, path)
+                    : DashboardExport.BuildKidsJsonFromDb(store, id, compareId, path);
+                tJson = sw.ElapsedMilliseconds;
+            }
+
+            await host.ExecuteScriptAsync($"window.__dwKids({id}, {compareId}, {JsonLiteral(path)}, {json})");
+            ErrorLog.Note("snap-kids",
+                $"#{id} path={path} src={src} rows={json.Length} open={tOpen} build={tJson - tOpen} total={sw.ElapsedMilliseconds}");
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("send-kids", ex);
+        }
+    }
+
+    /// <summary>
+    /// 「按主体」按需展开：某个主体 / 形态桶覆盖的目录行。
+    /// 跟 kids 的区别是维度不同 —— kids 按目录路径，这个按归属（app:12 / f:3）。
+    /// </summary>
+    private static async Task SendOwnerKidsAsync(WebViewHost host, string? dbPath, long id, string owner)
+    {
+        if (id <= 0 || string.IsNullOrEmpty(owner))
+        {
+            return;
+        }
+
+        try
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var part = CachedPart(id);
+            if (part is null)
+            {
+                using var store = Store.Open(dbPath ?? DefaultDb());
+                part = DashboardExport.BuildPart(store, id);
+                RememberPart(part);
+            }
+
+            var json = DashboardExport.BuildOwnerKidsJson(part, owner);
+            await host.ExecuteScriptAsync($"window.__dwOwnerKids({id}, {JsonLiteral(owner)}, {json})");
+            ErrorLog.Note("snap-owner",
+                $"#{id} owner={owner} chars={json.Length} ms={sw.ElapsedMilliseconds}");
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("send-owner", ex);
+        }
+    }
+
+    /// <summary>
+    /// 「按主体 / 按类别」要的全量目录行。目录树改成按需之后，只有这两个视图还要整份 ——
+    /// 它们得按归属一次性分组求和，没法一层层问。进视图时调一次，页面自己缓存。
+    ///
+    /// 14 MB 的那一份也上磁盘缓存（2026-11-15）：以前每次进这两个视图都要重跑 ViewBuilder
+    /// 再序列化一遍（实测 546 ms），而它跟首屏一样只依赖「快照 + 规则表」。
+    /// </summary>
+    private static async Task SendDirsAsync(WebViewHost host, string? dbPath, long id)
+    {
+        if (id <= 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+
+            // 内存里那棵树在主线程上取（SnapPartCache 不是线程安全的）
+            var part = CachedPart(id);
+            var (dirs, built, fromCache) = await Task.Run(() =>
+            {
+                using var store = Store.Open(dbPath ?? DefaultDb());
+                var key = Panz.Core.Store.ViewCache.Key(
+                    store, Panz.Core.Store.ViewCache.Kind.Dirs, id, compareId: 0);
+
+                // 磁盘缓存优先于「内存里那棵树」：14 MB 的序列化（546 ms）比读文件（几十毫秒）贵得多
+                if (Panz.Core.Store.ViewCache.TryRead(key) is { } cached)
+                {
+                    Panz.Core.Store.ViewCache.Hits++;
+                    return (cached, (Panz.Core.Store.SnapshotPart?)null, true);
+                }
+
+                var view = part ?? DashboardExport.BuildPart(store, id);
+                var text = DashboardExport.BuildDirsJson(view.View);
+                Panz.Core.Store.ViewCache.Write(key, text);
+                return (text, part is null ? view : null, false);
+            });
+
+            if (built is not null)
+                RememberPart(built);
+
+            await host.ExecuteScriptAsync($"window.__dwDirs({id}, {{{dirs}}})");
+            ErrorLog.Note("snap-dirs",
+                $"#{id} chars={dirs.Length} ms={sw.ElapsedMilliseconds} {(fromCache ? "disk-cache" : "build")}");
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("send-dirs", ex);
+        }
+    }
+
+    /// <summary>
+    /// 导航之后把档位下发给页面。必须在注入数据之前跑：__dwBoot 之前页面是空的，
+    /// 这时候换肤用户看不见，等数据到了才是新主题 —— 不会闪。
+    ///
+    /// 档位（dark / light / auto）住 <see cref="SettingsStore"/>：页面每次导航都是新文档，
+    /// localStorage 不保留，不发这一下页面就回默认色。
+    /// </summary>
+    /// <summary>
+    /// 页面被用户自己刷新（Ctrl+R / F5 / DevTools 里 reload）之后，把它回到「可用」状态。
+    ///
+    /// 刷新后 <c>_pendingBoot</c> 已经是 null（那份 JSON 在启动时就用掉了），所以上面那条
+    /// 首帧分支什么都不推 —— 页面就停在空壳上。这里把机器级的那几样补回去：主题、窗口状态
+    /// （最大化图标）、卷清单。详情数据不用推 —— 刷新后页面落在总览，点盘会自己发 boot。
+    ///
+    /// 三样都是幂等的：扫描后的 ReloadDashboardAsync 已经推过一遍也不冲突。
+    /// </summary>
+    private static async Task RestoreAfterUserReloadAsync(WebViewHost host, string? dbPath)
+    {
+        var tAll = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            var tTheme = System.Diagnostics.Stopwatch.StartNew();
+            await ApplyThemeAsync(host);
+            T($"  ├ reload 恢复：主题 {tTheme.ElapsedMilliseconds} ms");
+
+            var tWin = System.Diagnostics.Stopwatch.StartNew();
+            await ApplyWindowStateAsync(host);
+            T($"  ├ reload 恢复：窗口状态 {tWin.ElapsedMilliseconds} ms");
+
+            var tVol = System.Diagnostics.Stopwatch.StartNew();
+            await InjectVolumesAsync(host, dbPath);
+            T($"  ├ reload 恢复：卷清单 {tVol.ElapsedMilliseconds} ms");
+
+            var tPend = System.Diagnostics.Stopwatch.StartNew();
+            await InjectPendingCountAsync(host, dbPath);
+            T($"  ├ reload 恢复：待复核角标 {tPend.ElapsedMilliseconds} ms");
+
+            // 刷新回来的页面是新文档，手上一条数据都没有（旧写法是「点盘时再要」，
+            // 于是刷新后停在 C 盘的空白页上，得点一下才回来）。手上那份原样推回去就行 ——
+            // 它跟刚显示过的是同一份（扫描 / 重建之后 `_lastBoot` 会被换掉）。
+            if (_lastBoot is { } boot)
+            {
+                var tData = System.Diagnostics.Stopwatch.StartNew();
+                await host.ExecuteScriptAsync($"window.__dwBoot({boot.Json})");
+                T($"  └ reload 恢复：首屏数据 {tData.ElapsedMilliseconds} ms（#{boot.Id}，用内存里那份）");
+                _ = ArmPaintProbeAsync(host);
+                return;
+            }
+
+            T($"  └ reload 恢复：合计 {tAll.ElapsedMilliseconds} ms");
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("user-reload", ex);
+        }
+    }
+
+    private static async Task ApplyThemeAsync(WebViewHost host)
+    {
+        try
+        {
+            await host.ExecuteScriptAsync(
+                $"window.__dwTheme && window.__dwTheme.setMode('{SettingsStore.ThemeMode}')");
+            var dark = (await host.ExecuteScriptAsync(
+                "document.documentElement.getAttribute('data-theme')"))?.Trim('"') != "light";
+            AppWindow.SetDarkTitleBar(dark);
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("theme-apply", ex);
+        }
+    }
+
+    /// <summary>
+    /// 把「记住窗口状态」的开关状态下发给页面。跟主题同理：页面每次导航都是新文档，
+    /// 不主动说一声，设置面板里的开关每次打开都是「关」。
+    /// </summary>
+    private static async Task ApplyWindowStateAsync(WebViewHost host)
+    {
+        try
+        {
+            await host.ExecuteScriptAsync(
+                $"window.__dwWinSave && window.__dwWinSave({(SettingsStore.WindowEnabled ? "true" : "false")})");
+
+            // 最大化状态也得补发一次。
+            //
+            // `MaximizedChanged` 是 Show 那一刻（WM_SIZE）触发的，那时页面还没加载，
+            // 那次 ExecuteScript 抛异常被 catch 了 —— 结果标题栏的 □ 图标一直显示成「最大化」，
+            // 可窗口其实已经是最大化，用户点一下反而变小。启动恢复最大化时必踩。
+            await host.ExecuteScriptAsync(
+                $"window.__dwWinState && window.__dwWinState({(AppWindow.IsMaximized() ? "true" : "false")})");
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("winstate-apply", ex);
+        }
+    }
+
+    /// <summary>
+    /// 扫描完成后刷新界面：**原地注入新数据**，不再重新导航整页。
+    ///
+    /// 以前重导航的理由是「页面里几处事件绑定是一次性的，二次进 <c>__dwMain</c> 会重复挂监听」。
+    /// 2026-11-02 那些绑定全部改成幂等（<c>__dwBindOnce</c>）之后，这条前提不成立了。
+    /// 重导航的代价是实打实的：闪一下、按卷缓存全清、切回别的卷又得重新要一遍 1.5 MB，
+    /// 而且页面实例是新的，<c>__dwVol</c> 回到默认的 C —— 注入的却是刚扫的那个卷。
+    ///
+    /// <paramref name="holdScreen"/> = 先只把数据放进页面缓存，不渲染。扫描走这条路：
+    /// 「要不要跳到新快照」得由用户在「扫描完成」框里决定，替他跳过去是替他做决定。
+    /// </summary>
+    private static async Task ReloadDashboardAsync(WebViewHost host, string? dbPath, bool holdScreen = false)
+    {
+        try
+        {
+            if (holdScreen)
+                await host.ExecuteScriptAsync("window.__dwScanHold = 1");
+
+            // 不传 vol：取「全库最新」，扫描刚写进去的就是它。页面的 __dwBoot 会让卷号跟着数据走。
+            // 用户在别的卷上看东西时，__dwBoot 只更新缓存、不抢屏幕（见 dashboard.html）。
+            await InjectDashboardAsync(host, dbPath, null);
+            await InjectPendingCountAsync(host, dbPath);
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("scan-refresh", ex);
+        }
+    }
+
+    private static string JsonLiteral(string s) => "\"" + JsonEscape(s) + "\"";
+
+    /// <summary>
+    /// JS → C# 消息处理。两种 action：
+    ///   · <c>{"action":"upsert", path, form, app, cat}</c> —— 确认候选写回 appmap，回复 <c>__panzUpsertResult</c>
+    ///   · <c>{"action":"scan", root}</c> —— 触发一次扫描 + build，进度经 <c>__dwScanState</c> 推给前端
+    /// </summary>
+    private static async Task HandleWebMessageAsync(WebViewHost host, string json, string? dbPath)
+    {
+        try
+        {
+            var msg = JsonNode.Parse(json) as JsonObject;
+            var action = msg?["action"]?.GetValue<string>();
+
+            // 打点专用，别往日志里刷一整行
+            if (action == "painted")
+            {
+                if (msg?["stage"]?.GetValue<string>() == "data")
+                {
+                    T("详情数据绘制完成");
+                    return;
+                }
+
+                var parsed = msg?["parsed"]?.GetValue<int>() ?? 0;
+                T($"首帧绘制完成 ← 启动耗时算到这里；HTML 解析 + 脚本执行 {parsed} ms");
+
+                // 首帧已经画出来了，这时候再塞数据不会挡住第一次绘制。
+                // 早于这里推（导航完成就推）首帧会推迟 100 ms 左右；晚于这里推就是纯懒加载，
+                // 用户点盘的时候还得等 —— 所以卡在这个点上。
+                //
+                // **这是唯一的首屏加载入口**（2026-11-15 去掉启动预热）：命中磁盘缓存时
+                // 从「首帧画完」到「详情画完」只有几十毫秒，预热没有意义。
+                if (_firstPaintPending)
+                {
+                    _firstPaintPending = false;
+                    T("首帧已过，开始注入首屏数据");
+                    _ = InjectFirstScreenAsync(host, dbPath);
+                }
+                else
+                {
+                    // 首帧又来了一次 —— 说明页面是被重新加载的（用户在应用里按了 Ctrl+R / F5，
+                    // 或者 DevTools 里点了刷新）。WebView2 刷新会把页面打回干净的空壳：
+                    // 主题回到默认深色、窗口按钮图标回到「最大化」、卷清单没了，
+                    // 结果就是「正在读取磁盘…」的假空态，切一次盘才恢复。
+                    //
+                    // 这里的重推全是幂等的，就算某条流程（比如扫描后的 ReloadDashboardAsync）
+                    // 已经推过，多推一次也只是 0.5 ms。
+                    T("页面被重新加载，重推主题 / 窗口状态 / 卷清单");
+                    _ = RestoreAfterUserReloadAsync(host, dbPath);
+                }
+
+                return;
+            }
+
+            Console.WriteLine($"[msg] {action} <- {json}");
+            if (action == "boot")
+            {
+                // 点某个盘要它自己的数据。必须带上卷 —— 不能拿「全库最新那份」凑数，
+                // 那不是这个盘的数据。该卷没扫过就返回 null，页面走空态。
+                var vol = msg?["vol"]?.GetValue<string>();
+                T($"页面要数据（{vol ?? "当前卷"}）");
+                await InjectDashboardAsync(host, dbPath, vol);
+            }
+            else if (action == "diag")
+            {
+                // 页面自己的慢操作上报。切卷超过 300 ms 会把现场发过来 —— 用户那边
+                // 没有 DevTools，这条是唯一能看的东西。
+                ErrorLog.Note("diag", json);
+                Console.WriteLine($"[diag] {json}");
+            }
+            else if (action == "upsert")
+            {
+                await UpsertAsync(host, msg!, dbPath);
+            }
+            else if (action == "rules")
+            {
+                // 规则页：list 只读，apply 是「把页面上攒的一批改动一次提交」。
+                // 页面上增删改都只在内存里打标记，点保存才发 apply —— 半个批次的改动
+                // 落库比一条都没落更糟，所以宿主这边也整批一个事务。
+                var op = msg?["op"]?.GetValue<string>() ?? "list";
+                var vol = msg?["volume"]?.GetValue<string>();
+                string payload;
+                if (op == "list")
+                {
+                    T($"  规则页 list {vol}：收到请求");
+                    var tList = System.Diagnostics.Stopwatch.StartNew();
+                    payload = RulesAdmin.BuildJson(dbPath, vol);
+                    tList.Stop();
+                    T($"  └ 规则页 list {vol}：BuildJson {tList.ElapsedMilliseconds} ms / {payload.Length} 字符");
+                }
+                else if (op == "fp")
+                {
+                    // 「指纹命中」一栏：现算，不落库（见 RulesAdmin.BuildFingerprintJson 注释）。
+                    var tFp = System.Diagnostics.Stopwatch.StartNew();
+                    payload = RulesAdmin.BuildFingerprintLibJson(dbPath, vol);
+                    tFp.Stop();
+                    T($"  └ 规则页 指纹库 {vol}：{tFp.ElapsedMilliseconds} ms / {payload.Length} 字符");
+                }
+                else if (op == "apply")
+                {
+                    var rebuild = msg?["rebuild"]?.GetValue<string>() ?? "none";
+                    var (ok, text) = RulesAdmin.ApplyBatch(dbPath, msg!);
+                    ErrorLog.Note("rules", $"apply vol={vol} rebuild={rebuild} ok={ok} {text}");
+
+                    if (ok)
+                    {
+                        // 改完规则按用户选的档重建归属 —— 不重扫、不新建快照。
+                        // none 档就什么都不做，等下次扫描自然生效。
+                        var receipt = await RebuildAttributionAsync(dbPath, vol, rebuild);
+                        if (receipt is not null)
+                        {
+                            text += "；" + receipt;
+                            // 归属变了，页面手里那份详情数据已经过期，重新推一次
+                            await InjectDashboardAsync(host, dbPath, vol);
+                        }
+
+                        // 确认/丢弃会改 pending 数量，标题栏角标和盘符红点跟着变
+                        await InjectPendingCountAsync(host, dbPath);
+                    }
+
+                    payload = ok
+                        ? RulesAdmin.BuildJson(dbPath, vol, msg: text)
+                        : RulesAdmin.BuildJson(dbPath, vol, error: text);
+                }
+                else if (op == "rebuild")
+                {
+                    // 只重建归属，不写规则 —— 规则页右上角那颗「重建 X 盘」。
+                    // 跟保存后的重建走同一个函数，差别只是这里一定有回执（用户点了就期待有结果）。
+                    var mode = msg?["rebuild"]?.GetValue<string>() ?? "latest";
+                    var receipt = await RebuildAttributionAsync(dbPath, vol, mode);
+                    ErrorLog.Note("rules", $"rebuild vol={vol} mode={mode} {receipt}");
+
+                    if (receipt is not null)
+                        await InjectDashboardAsync(host, dbPath, vol);
+
+                    await InjectPendingCountAsync(host, dbPath);
+                    payload = RulesAdmin.BuildJson(dbPath, vol, msg: receipt ?? "这个卷还没有快照，没什么可重建的");
+                }
+                else
+                {
+                    payload = RulesAdmin.BuildJson(dbPath, vol, error: $"不认识的操作：{op}");
+                }
+
+                // 量「推给页面」这一步：页面侧 waitMs 把宿主处理 + 消息往返算在一起，
+                // 这里单独把 ExecuteScript 本身花的时间分出来。
+                var tPush = System.Diagnostics.Stopwatch.StartNew();
+                await host.ExecuteScriptAsync(op == "fp"
+                    ? $"window.__dwRulesFp({payload})"
+                    : $"window.__dwRules({payload})");
+                tPush.Stop();
+                if (tPush.ElapsedMilliseconds > 100)
+                    T($"  └ 规则页 list {vol}：推给页面 {tPush.ElapsedMilliseconds} ms");
+            }
+            else if (action == "scan")
+            {
+                var root = msg?["root"]?.GetValue<string>();
+                // 页面上已经问过「管理员 / 普通」了。没带这个字段的调用（脚本、冒烟）
+                // 按提权走，跟改造前一致。
+                var elevate = msg?["elevate"]?.GetValue<bool>() ?? true;
+                await RunScanAsync(host, dbPath, root, elevate);
+            }
+            else if (action == "snapshot")
+            {
+                // 顶部下拉切历史快照：页面只带了 id，宿主按 id 找库里那一份。
+                // cmp = 对比基线（0 = 同链上一份，>0 = 页面上选的那份更早的快照）。
+                await SendSnapshotAsync(host, dbPath,
+                    msg?["id"]?.GetValue<long>() ?? 0,
+                    msg?["cmp"]?.GetValue<long>() ?? 0,
+                    msg?["have"]?.GetValue<long>() ?? 0);
+            }
+            else if (action == "kids")
+            {
+                // 目录树点开一个节点：只要这一层。13 MB 的整棵树已经不再推给页面了。
+                await SendKidsAsync(host, dbPath,
+                    msg?["id"]?.GetValue<long>() ?? 0,
+                    msg?["cmp"]?.GetValue<long>() ?? 0,
+                    msg?["path"]?.GetValue<string>() ?? string.Empty);
+            }
+            else if (action == "owners")
+            {
+                // 按主体展开一行：只取这一组覆盖的目录（主体 / 形态桶），不拉全量 dirs
+                await SendOwnerKidsAsync(host, dbPath,
+                    msg?["id"]?.GetValue<long>() ?? 0,
+                    msg?["owner"]?.GetValue<string>() ?? string.Empty);
+            }
+            else if (action == "dirs")
+            {
+                // 「按主体 / 按类别」要按归属分组求和，拿不到就分不了组 —— 进这两个视图时单独要一次。
+                await SendDirsAsync(host, dbPath,
+                    msg?["id"]?.GetValue<long>() ?? 0);
+            }
+            else if (action == "scrim")
+            {
+                // 设置面板开关时上报：边框条要跟着遮罩一起压暗，否则浅色下露一圈白边
+                var scrim = msg?["color"]?.GetValue<string>();
+                AppWindow.SetScrimColor(scrim);
+                ErrorLog.Note("scrim", string.IsNullOrEmpty(scrim) ? "off" : scrim);
+            }
+            else if (action == "theme")
+            {
+                // 系统标题栏跟着页面主题走。页面在首次绘制后、以及每次改档位时各发一次。
+                // 诊断开关：整个宿主侧主题处理（DWM + 边框刷子 + 重绘）全部跳过
+                var mode = msg?["mode"]?.GetValue<string>();
+                if (mode is "dark" or "light" or "auto")
+                    SettingsStore.SetThemeMode(mode);
+
+                AppWindow.SetDarkTitleBar(msg?["dark"]?.GetValue<bool>() ?? true);
+
+                // 不再重载。页面侧的真问题（renderModeTabs 全文档重绑监听）修掉之后，
+                // 就地换肤点 20 次恒定几十毫秒 —— 重载那套是治标，代价是丢滚动与展开状态。
+                // 这里只把档位落盘，重启后 ApplyThemeAsync 会把它再下发给页面。
+                if (mode is "auto")
+                {
+                    // 跟随系统：档位没变，但系统配色可能变了，让页面按新值重算一次
+                    await ApplyThemeAsync(host);
+                }
+            }
+            else if (action == "sections")
+            {
+                // 主界面区块的折叠状态。页面每次点开 / 收起都整份报一次（只有 5 个键），
+                // 这里落盘到 settings.json，下次启动由 WithUiState 预注入回页面。
+                // 不落 sqlite：它不参与任何计算，而 panz.db 的 schema 单向升级 —— 为一段
+                // 界面偏好加表会让旧客户端直接拒绝打开新库，代价远大于收益。
+                var keys = new List<string>();
+                if (msg?["collapsed"] is JsonArray arr)
+                {
+                    foreach (var item in arr)
+                    {
+                        if (item is JsonValue v && v.TryGetValue<string>(out var key))
+                            keys.Add(key);
+                    }
+                }
+                SettingsStore.SetCollapsedSections(keys);
+            }
+            else if (action == "hint")
+            {
+                // 引导看过了：把 id 追加进 settings.json 的 hintsSeen，下次启动不再弹。
+                SettingsStore.AddHintSeen(msg?["id"]?.GetValue<string>() ?? string.Empty);
+            }
+            else if (action == "snapshots")
+            {
+                // 设置里的「历史快照上限」。op=count 只回报当前份数（打开设置面板时问一次），
+                // op=save 存设置并按上限立刻裁一次 —— 用户改完就想看到效果，不必等下次扫描。
+                var op = msg?["op"]?.GetValue<string>() ?? "count";
+                // 只有页面明确说「现在就删」才裁。默认不删 —— 少删一次可以补，多删一次补不回来。
+                var wantPrune = msg?["prune"]?.GetValue<bool>() ?? false;
+
+                if (op == "save")
+                {
+                    var limit = msg?["limit"]?.GetValue<int>() ?? 0;
+                    SettingsStore.SetSnapshotLimit(limit);
+                    ErrorLog.Note("lifecycle", $"snapshot-limit {limit} prune={wantPrune}");
+                }
+
+                var total = 0;
+                var pruned = 0;
+                var snapDirs = 0;
+                var snapBytes = 0;
+                try
+                {
+                    var path = dbPath ?? DefaultDb();
+                    if (File.Exists(path))
+                    {
+                        using var store = Store.Open(path);
+                        var limit = SettingsStore.SnapshotLimit;
+                        if (wantPrune && limit > 0)
+                        {
+                            pruned = store.PruneSnapshots(limit);
+                            if (pruned > 0)
+                                PruneSummaryOrphans(store);
+                        }
+                        total = store.ListDoneSnapshotRoots().Count;
+
+                        // 「一份约多大」按最近一份全盘快照的目录数算，不写死 MB。
+                        // 首份和增量分开估：首份要全插 dirs + 全量写归属，差不多是增量的两倍。
+                        if (store.LatestVolumeSnapshot() is { } latest)
+                        {
+                            snapDirs = latest.DirCount;
+                            snapBytes = snapDirs * (latest.SnapCount > 1 ? Store.BytesPerDir : Store.FirstBytesPerDir);
+                        }
+
+                        if (pruned > 0)
+                        {
+                            // 裁掉的可能是当前显示的那份之外的历史 —— 只影响历史下拉和趋势，
+                            // 不动正在看的数据，所以不重新注入。
+                            T($"  └ 历史快照裁剪：删 {pruned} 份，剩 {total} 份（上限 {limit}）");
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    ErrorLog.Report("snapshot-prune", ex);
+                }
+
+                // 裁掉的可能有页面历史下拉正指着的那份 —— 有删就重新注入一次
+                if (pruned > 0)
+                    await InjectDashboardAsync(host, dbPath, msg?["vol"]?.GetValue<string>());
+
+                await host.ExecuteScriptAsync(
+                    $"window.__dwSnapInfo({{\"limit\":{SettingsStore.SnapshotLimit},"
+                    + $"\"total\":{total},\"pruned\":{pruned},"
+                    + $"\"dirs\":{snapDirs},\"bytes\":{snapBytes}}})");
+            }
+            else if (action == "scanlimit")
+            {
+                // 设置里的「采集门槛」。存 KB —— 门槛要能表达 1 KB 这种量级，
+                // 用 MB 最小只能到 1 MB，等于没法调低。
+                var op = msg?["op"]?.GetValue<string>() ?? "get";
+
+                if (op == "save")
+                {
+                    var kb = msg?["kb"]?.GetValue<int>() ?? SettingsStore.DefaultScanMinSizeKB;
+                    SettingsStore.SetScanMinSizeKB(kb);
+                    ErrorLog.Note("lifecycle", $"scan-min-size {SettingsStore.ScanMinSizeKB} KB");
+                }
+
+                await host.ExecuteScriptAsync(
+                    $"window.__dwScanLimit({{\"kb\":{SettingsStore.ScanMinSizeKB}}});");
+            }
+            else if (action == "model")
+            {
+                // 模型的配置。Key 落 %USERPROFILE%\.panz\model.json，**明文永不回传页面** ——
+                // 页面只拿到 hasKey，够它把输入框提示改成「已配置（留空表示不改）」。
+                var op = msg?["op"]?.GetValue<string>() ?? "get";
+                var cfg = Panz.Core.Llm.ModelConfig.Load();
+
+                if (op == "save")
+                {
+                    cfg.BaseUrl = (msg?["baseUrl"]?.GetValue<string>() ?? string.Empty).Trim();
+                    cfg.Model = (msg?["model"]?.GetValue<string>() ?? string.Empty).Trim();
+                    var key = msg?["apiKey"]?.GetValue<string>() ?? string.Empty;
+                    // 空值 = 用户没改这一栏。Save 内部也做了保护，这里显式挡一层更清楚
+                    if (key.Length > 0) cfg.ApiKey = key;
+                    cfg.Save();
+                    T($"  └ 模型配置已保存：{cfg.Describe()}");
+                }
+                else if (op == "test")
+                {
+                    var client = new Panz.Core.Llm.LlmClient(cfg);
+                    var (ok, message) = await client.PingAsync(CancellationToken.None);
+                    ErrorLog.Note("model", $"test {(ok ? "ok" : "fail")}: {message}");
+                    await host.ExecuteScriptAsync(
+                        $"window.__dwModelTest({{\"ok\":{(ok ? "true" : "false")},"
+                        + $"\"message\":{JsonLiteral(message)}}})");
+                    return;
+                }
+
+                await host.ExecuteScriptAsync(
+                    $"window.__dwModel({{\"baseUrl\":{JsonLiteral(cfg.BaseUrl)},"
+                    + $"\"model\":{JsonLiteral(cfg.Model)},"
+                    + $"\"hasKey\":{(cfg.HasApiKey ? "true" : "false")},"
+                    + $"\"ready\":{(cfg.IsReady ? "true" : "false")},"
+                    // 取证额度一起发下去：设置面板那句说明要写真实数字。
+                    // 页面写死过一次「最多 8 次」，常量改成 3/12 之后就一直是过期文案。
+                    + $"\"budget\":{{\"round\":{Panz.Core.Llm.ReviewTools.MaxCallsPerRound},"
+                    + $"\"total\":{Panz.Core.Llm.ReviewTools.MaxEvidenceCalls}}}}})");
+            }
+            else if (action == "summary")
+            {
+                // 快照概述：get 读已生成的那份，generate 现场调模型写一份。
+                // 生成走后台 —— 几百字通常十几秒，占着消息循环整个窗口会没反应。
+                // 快照标识是 id（不是分钟级 stamp：同一分钟两份会撞）。
+                var id = msg?["id"]?.GetValue<long>() ?? 0;
+                var volume = msg?["volume"]?.GetValue<string>() ?? "C";
+                // 对比基线：页面把「现在这套数字是跟谁比的」一起发上来。
+                // 0 = 同链上一份（跟以前一样），>0 = 用户在「对比」里选的那份。
+                // 概述按 (当前, 基线) 成对存 —— 同一份配不同基线写出来的正文是两篇文章。
+                var cmp = msg?["cmp"]?.GetValue<long>() ?? 0;
+                if (id <= 0)
+                {
+                    await host.ExecuteScriptAsync("window.__dwSummary(0, 0, null)");
+                    return;
+                }
+                if ((msg?["op"]?.GetValue<string>() ?? "get") == "generate")
+                    _ = RunSummaryAsync(host, dbPath, volume, id, cmp);
+                else
+                    await PushSummaryAsync(host, volume, id, cmp);
+            }
+            else if (action == "review")
+            {
+                // 单条 AI 复核。**不在这里 await 完** —— 一轮可能十几秒，占着消息循环
+                // 会让标题栏按钮都没反应。丢到后台，结果回来再推页面。
+                var target = msg?["path"]?.GetValue<string>() ?? string.Empty;
+                _ = RunAiReviewAsync(host, dbPath, target);
+            }
+            else if (action == "reveal")
+            {
+                // 点规则 / 待复核行上的路径 → 在资源管理器里打开。
+                // 目录可能早被删了（规则是历史遗留），所以按「最近的存在的上级」回退，
+                // 只在连盘符都不对时才报错。
+                var target = msg?["path"]?.GetValue<string>() ?? string.Empty;
+                var (ok, error) = RevealInExplorer(target);
+                if (!ok)
+                    await host.ExecuteScriptAsync($"window.__dwReveal({{\"ok\":false,\"error\":{JsonLiteral(error)}}})");
+            }
+            else if (action == "startpage")
+            {
+                // 设置里的「启动页」。存下来就完事 —— 下次导航前由 WithUiState 注入，
+                // 当前这页不跳（这是「下次打开」的偏好，不是立即跳转）。
+                var page = msg?["page"]?.GetValue<string>() ?? "overview";
+                SettingsStore.SetStartPage(page);
+                ErrorLog.Note("settings", $"startPage = {SettingsStore.StartPage}");
+            }
+            else if (action == "winsave")
+            {
+                // 设置里的「记住窗口状态」。打开时立刻把当前位置存一次 ——
+                // 否则用户拨开开关、没再拖窗口就关掉程序，下次还是没东西可恢复。
+                var on = msg?["enabled"]?.GetValue<bool>() ?? false;
+                SettingsStore.SetWindowEnabled(on);
+                if (on)
+                    AppWindow.RememberPlacementNow();
+                ErrorLog.Note("lifecycle", $"window-state {(on ? "on" : "off")}");
+            }
+            else if (action == "window")
+            {
+                // 自绘标题栏：拖拽 / 最小化 / 最大化 / 关闭都从这里走。
+                // 没有系统标题栏按钮，这些全归页面。
+                switch (msg?["cmd"]?.GetValue<string>())
+                {
+                    case "drag": AppWindow.BeginDrag(); break;
+                    case "min": AppWindow.Minimize(); break;
+                    case "max": AppWindow.ToggleMaximize(); break;
+                    case "close": AppWindow.Close(); break;
+                }
+            }
+            else
+            {
+                Console.WriteLine($"[msg] unknown action, ignored");
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[msg] FAILED: {ex.Message}");
+            ErrorLog.Report("web-message", ex);
+            await host.ExecuteScriptAsync(
+                "window.__panzUpsertResult({\"ok\":false,\"error\":\"" + JsonEscape(ex.Message) + "\"})");
+        }
+    }
+
+    private static async Task UpsertAsync(WebViewHost host, JsonObject msg, string? dbPath)
+    {
+        var path = msg["path"]?.GetValue<string>() ?? string.Empty;
+        var form = msg["form"]?.GetValue<string>() ?? "app";
+        var app = msg["app"]?.GetValue<string>();
+        var cat = msg["cat"]?.GetValue<string>();
+
+        var ok = false;
+        var removed = 0;
+        string? error = null;
+
+        try
+        {
+            // 规则已落库（migration 005）：按 path 的盘符写进该卷那一套。
+            // 确认是「写规则 + 删 pending」一个事务 —— 见 AppMapAdmin.ConfirmPending。
+            var db = dbPath ?? DefaultDb();
+            EnsureDbExists(db);
+            using var store = Store.Open(db);
+
+            // pending 是按快照存的，复核针对的就是当前显示的那份
+            var latest = store.ReadLatestSnapshot();
+            var (_, n) = AppMapAdmin.ConfirmPending(
+                store, VolumeOfPath(path), latest.Id, path, app, cat,
+                wide: form == "wide",
+                nonApp: form == "nonapp",
+                note: "复核确认");
+
+            ok = true;
+            removed = n;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+
+        // 手写 JSON：AOT 下 JsonNode.ToJsonString() 会抛「缺 JsonTypeInfo」，
+        // 而且抛在写库之后 —— 表现成「界面没反应，库其实已经改了」。
+        var payload = "{\"path\":" + JsonText.Quote(path)
+            + ",\"app\":" + JsonText.Quote(app ?? string.Empty)
+            + ",\"ok\":" + JsonText.Bool(ok)
+            + ",\"pendingRemoved\":" + JsonText.Int(removed)
+            + (error is null ? string.Empty : ",\"error\":" + JsonText.Quote(error))
+            + "}";
+
+        await host.ExecuteScriptAsync($"window.__panzUpsertResult({payload})");
+    }
+
+    /// <summary>路径属于哪个卷（"C:\..." → "C"）。认不出来就按 C 处理。</summary>
+    private static string VolumeOfPath(string path)
+        => path.Length > 1 && path[1] == ':' ? path[..1].ToUpperInvariant() : "C";
+
+    /// <summary>
+    /// 正在扫描的卷根，null = 空闲。跨卷也要互斥：两个扫描同时跑会抢同一个 SQLite 写锁，
+    /// 提权路径还会连弹两次 UAC。UI 上按钮 disabled 挡不住 —— 切个卷按钮就又亮了。
+    /// </summary>
+    private static string? _scanInFlight;
+
+    /// <summary>
+    /// 一次完整扫描 + build。优先走提权 Helper（ADR-003：点扫描弹一次 UAC），
+    /// Helper 不可用 / UAC 被拒时降级到本进程普通权限扫描（mode=normal）。
+    /// </summary>
+    private static async Task RunScanAsync(WebViewHost host, string? dbPath, string? root, bool elevate = true)
+    {
+        var db = dbPath ?? AppPaths.Db;
+        var scanRoot = string.IsNullOrWhiteSpace(root) ? "C:\\" : root;
+
+        // 跨卷互斥：同一时刻只允许一个扫描。两个一起跑会抢同一个 SQLite 写锁，
+        // 提权路径还会连弹两次 UAC。用 Interlocked 比较交换而不是 bool ——
+        // 「判断 + 占位」一步完成，不用再套锁。
+        var running = Interlocked.CompareExchange(ref _scanInFlight, scanRoot, null);
+        if (running is not null)
+        {
+            ErrorLog.Note("scan", $"被拒：{scanRoot} 请求时 {running} 还在跑");
+            await host.ExecuteScriptAsync(
+                "window.__dwScanState({\"state\":\"busy\",\"root\":\"" + JsonEscape(running) + "\"})");
+            return;
+        }
+
+        try
+        {
+            await RunScanCoreAsync(host, db, scanRoot, elevate);
+        }
+        finally
+        {
+            _scanInFlight = null;
+        }
+    }
+
+    /// <summary>
+    /// 扫完一份之后按设置裁历史。<c>SnapshotLimit = 0</c>（默认）什么都不做 ——
+    /// 不替用户删数据。裁剪只删更早的，刚扫出来那份永远是最后被删的。
+    /// 这里不 VACUUM：删掉的行会变成空闲页被下一次快照复用，立刻 VACUUM 反而每次扫描都
+    /// 要重写整个库。
+    /// </summary>
+    private static void PruneToSetting(string db)
+    {
+        var limit = SettingsStore.SnapshotLimit;
+        if (limit <= 0)
+            return;
+
+        try
+        {
+            using var store = Store.Open(db);
+            var pruned = store.PruneSnapshots(limit);
+            if (pruned > 0)
+            {
+                T($"  └ 历史快照超上限：删掉 {pruned} 份（上限 {limit}）");
+                PruneSummaryOrphans(store);
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("snapshot-prune", ex);
+        }
+    }
+
+    /// <summary>
+    /// 裁完快照顺手清孤儿概述。
+    ///
+    /// 概述存**文件**、不进库（它不被查询，而且为一段不参与计算的文本加表会顶坏 schema
+    /// 的单向升级）。代价是生命周期得自己管：快照删了、<c>summaries\C\&lt;id&gt;.json</c>
+    /// 还在，就是孤儿。不清有两个后果 —— 目录里越积越多；下次谁按快照列表清一次，
+    /// 会把这些「不该在」的文件当垃圾删掉。
+    ///
+    /// 存活集合只放 **id**。判孤儿看文件名两段（`12_9.json` = 快照 12 / 基线 9），
+    /// 两个都得还在 —— 基线被裁掉之后这份文件在界面上选不出来了
+    /// （下拉里没有 9，默认基线也换成更早的一份），留着就是死文件。
+    /// 第二段是 <c>0</c> 的（首份快照、没有基线）不看它，0 不是快照。
+    /// 老命名（分钟级 <c>&lt;stamp&gt;.json</c>、只带一个 id 的 <c>&lt;id&gt;.json</c>）
+    /// 换口径后一律算孤儿，直接清掉 —— 一份概述本来也不值得为它留兼容分支。
+    /// </summary>
+    private static void PruneSummaryOrphans(Store store)
+    {
+        try
+        {
+            foreach (var vol in Panz.Core.Store.SummaryStore.Volumes())
+            {
+                var live = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var row in store.ListDoneSnapshots(vol + ":" + (char)92))
+                    live.Add(row.Id.ToString());
+                Panz.Core.Store.SummaryStore.PruneOrphans(vol, live);
+            }
+        }
+        catch (Exception ex) { ErrorLog.Report("summary-prune", ex); }
+    }
+
+    private static async Task RunScanCoreAsync(WebViewHost host, string db, string scanRoot, bool elevate)
+    {
+        // 规则已落库（migration 005）：内置大类在库里就够了，规则本身由复核/推导累积。
+        EnsureDbExists(db);
+        using (var bootstrap = Store.Open(db))
+            AppMapSeed.Initialize(bootstrap);
+
+        // 每轮扫描重新起算：上一轮是 Helper 路径留下 true 的话，
+        // 这一轮若降级成进程内扫描就不会再发「整理归属」提示了。
+        _scanBuildStateSent = false;
+
+        await host.ExecuteScriptAsync(
+            $"window.__dwScanState({{\"state\":\"scanning\",\"root\":\"{JsonEscape(scanRoot)}\"}})");
+
+        try
+        {
+            // 优先提权 Helper（ADR-003 §1：ShellExecuteEx runas）。
+            // 数据文件由中 IL 主程序先创建，helper 只打开已存在文件写入（§2.1 完整性标签规则）。
+            var helperPath = Path.Combine(
+                Path.GetDirectoryName(Environment.ProcessPath) ?? string.Empty,
+                "Panz.Helper.exe");
+            ErrorLog.Note("scan", $"helper={helperPath} exists={File.Exists(helperPath)} allowElevate={_allowElevate}");
+            // elevate=false 是用户在弹框里明确选的「普通权限」：不许再偷偷弹 UAC。
+            // 结果会是 mode=normal，跟管理员的快照落在不同的变化链上 —— 这是用户的知情选择。
+            if (elevate && _allowElevate && File.Exists(helperPath))
+            {
+                EnsureDbExists(db);
+
+                // 每个参数单独转义。不能直接 $"--scan \"{scanRoot}\"" —— root 是 "C:\" 时，
+                // 尾部反斜杠会把右引号转义掉，CommandLineToArgvW 于是把后面整串并进同一个参数，
+                // Helper 拿不到 --db，打 usage 退 2，界面却一直「扫描中」（2026-10-30 实测）。
+                var arguments =
+                    $"--scan {QuoteArg(scanRoot)} --db {QuoteArg(db)}"
+                    + $" --min-kb {SettingsStore.ScanMinSizeKB}";
+
+                // 归属口径必须跟主程序一致，否则 helper 按有指纹写库、界面按无指纹显示
+                if (_noFingerprint)
+                    arguments += " --no-fingerprint";
+
+                ErrorLog.Note("scan", $"helper args: {arguments}");
+
+                // UAC 等待 + 进程创建：ShellExecuteEx 是阻塞调用，用户在弹窗上停留多久都算在这里。
+                // 「点按钮到看见新数字」的账里这一段经常被忽略，其实它可能比 build 还长。
+                var tLaunch = Clock.ElapsedMilliseconds;
+                var launch = HelperLauncher.Launch(helperPath, arguments, out var helperProcess);
+                ErrorLog.Note("scan",
+                    $"helper launch = {launch}，UAC + 进程创建 {Clock.ElapsedMilliseconds - tLaunch} ms");
+
+                if (launch == HelperLauncher.LaunchResult.Success)
+                {
+                    bool ok;
+                    var tPoll = Clock.ElapsedMilliseconds;
+                    try
+                    {
+                        ok = await PollHelperDoneAsync(host, db, helperProcess);
+                    }
+                    finally
+                    {
+                        HelperLauncher.Release(helperProcess);
+                    }
+                    ErrorLog.Note("scan",
+                        $"helper 进程结束（含轮询延迟），自 launch 起 {Clock.ElapsedMilliseconds - tPoll} ms");
+
+                    // 先裁剪再刷界面：页面要展示的快照列表必须是裁过之后的，
+                    // 否则「扫描完成」框后面紧跟的 boot 会带出一份刚被删的历史。
+                    PruneToSetting(db);
+                    if (ok)
+                        await NotifyScanDoneAsync(host, db, scanRoot, unreadable: 0);
+                    return;
+                }
+                if (launch == HelperLauncher.LaunchResult.Cancelled)
+                {
+                    // 用户在 UAC 上点了「否」。**这里不降级**：他刚刚明确拒绝了提权，
+                    // 再偷偷用普通权限扫一遍，拿到的是一份「少看到 N 个目录」的数据，
+                    // 而界面不会告诉他是这个原因 —— 等于把一次拒绝变成了半份数据。
+                    ErrorLog.Note("scan", "UAC 被取消，本次扫描放弃（不降级到普通权限）");
+                    await host.ExecuteScriptAsync(
+                        "window.__dwScanState({\"state\":\"cancelled\"})");
+                    return;
+                }
+                ErrorLog.Note("scan", $"helper launch = {launch}, falling back to in-process");
+                // 只有 Failed（Helper 缺失 / 启动失败这类）才降级；Cancelled 已经在上面 return 了。
+            }
+
+            var unreadable = await RunScanInProcessAsync(host, db, scanRoot);
+            PruneToSetting(db);
+            await NotifyScanDoneAsync(host, db, scanRoot, unreadable);
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("scan", ex);
+            await host.ExecuteScriptAsync(
+                $"window.__dwScanState({{\"state\":\"error\",\"error\":\"{JsonEscape(ex.Message)}\"}})");
+        }
+    }
+
+    /// <summary>
+    /// 扫完的收尾：新数据只进页面缓存（不上屏），再推一条带提问标记的 done。
+    /// 用户在「扫描完成」框里点「查看最新快照」才会真正切过去 —— 见 dashboard.html 的 jumpToLatest。
+    ///
+    /// 两条扫描路径（提权 Helper / 进程内降级）都走这里，收尾逻辑只有一个版本。
+    /// </summary>
+    private static async Task NotifyScanDoneAsync(WebViewHost host, string db, string scanRoot, int unreadable)
+    {
+        // 自动归类必须在 ReloadDashboardAsync **之前**：重载会把归属和待复核直接推到页面上，
+        // 先归类再重载，用户看到的就是归类后的结果，不用自己再刷一次。
+        var auto = await RunAutoClassifyAsync(host, db, scanRoot);
+
+        // 归类结束到这里是一个独立的阶段：重算面板 + 构建首屏（实测 1.8 秒，全量 dirs 另算）。
+        // 以前这一段没有状态，界面上的「整理归属…」会一直挂到 done —— 归类 0 ms 一轮时，
+        // 用户看到的就是「整理完了才显示整理归属」（2026-11-15 用户报）。
+        await host.ExecuteScriptAsync("window.__dwScanState({\"state\":\"reload\"})");
+
+        await ReloadDashboardAsync(host, db, holdScreen: true);
+        ErrorLog.Note("scan", "dashboard refreshed into page cache (hold)");
+
+        var (vol, stamp, dirs) = ReadLatestScanSummary(db, scanRoot);
+
+        var sb = new StringBuilder("{\"state\":\"done\",\"prompt\":true");
+        sb.Append(",\"vol\":").Append(JsonLiteral(vol));
+        if (stamp.Length > 0) sb.Append(",\"stamp\":").Append(JsonLiteral(stamp));
+        if (dirs > 0) sb.Append(",\"dirs\":").Append(dirs);
+        if (unreadable > 0) sb.Append(",\"unreadable\":").Append(unreadable);
+
+        // 自动归类的交代（FR-5）：N = 落盘数，M = 其中推断的，K = 剩下的待复核。
+        // 三个数都从 Result 拿，别在页面那边再数一遍 —— 数岔了用户会以为漏了。
+        if (auto is not null)
+        {
+            sb.Append(",\"auto\":{")
+              .Append("\"written\":").Append(auto.Written)
+              .Append(",\"inferred\":").Append(auto.Inferred)
+              .Append(",\"pending\":").Append(auto.PendingAfter)
+              .Append(",\"rounds\":").Append(auto.Rounds)
+              .Append(",\"ms\":").Append(auto.ElapsedMs)
+              .Append(",\"stop\":").Append(JsonLiteral(auto.StopReason))
+              .Append('}');
+        }
+        sb.Append('}');
+
+        await host.ExecuteScriptAsync($"window.__dwScanState({sb})");
+    }
+
+    /// <summary>
+    /// 扫描落库之后的自动归类。两条扫描路径（提权 Helper / 进程内降级）都走这里。
+    ///
+    /// 不开新进程：扫描完成时 Helper 已经退出，App 自己写库（跟 UpsertAsync 同权限）。
+    /// 失败只记日志、不影响「扫描完成」这条消息 —— 归类是加分项，扫到了数据才是主结果。
+    /// </summary>
+    private static async Task<Panz.Core.Store.AutoClassify.Result?> RunAutoClassifyAsync(
+        WebViewHost host, string db, string scanRoot)
+    {
+        var vol = scanRoot.Length > 0 ? char.ToUpperInvariant(scanRoot[0]).ToString() : "C";
+
+        long snapId;
+        try
+        {
+            using var probe = Store.Open(db);
+            var latest = probe.LatestDoneSnapshotIdForVolume(vol);
+            if (latest is null || latest.Value <= 0)
+            {
+                // 扫的是子目录（比如测试扫 C://Windows//Fonts）时拿不到盘符根快照 ——
+                // 那种快照本来就不完整，不该拿它做自动归类。记一行，不然只能靠猜。
+                ErrorLog.Note("autoclassify", $"skip vol={vol}：没有盘符根快照（root={scanRoot}）");
+                return null;
+            }
+            snapId = latest.Value;
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("autoclassify-probe", ex);
+            return null;
+        }
+
+        // 先给一句反馈。首次扫描时逐层剥可能要几秒，不在界面上说一声就成了「卡住」。
+        // **每次扫描都会走这一段**（不是只在首扫）：日常增量通常 pending 就有几条、
+        // 一轮都没有够格的候选，几十毫秒就返回。
+        //
+        // Helper 路径已经在进入 build 时发过「整理归属」了，这里不再发 —— 两段按钮文字一样，
+        // 副标题又是 sr-only，界面上看不出任何区别，白发一次（2026-11-15 用户指出）。
+        if (!_scanBuildStateSent)
+        {
+            await host.ExecuteScriptAsync(
+                $"window.__dwScanState({{\"state\":\"autoclassify\",\"vol\":{JsonLiteral(vol)}}})");
+        }
+
+        try
+        {
+            return await Task.Run(() =>
+            {
+                using var store = Store.Open(db);
+                return Panz.Core.Store.AutoClassify.Run(
+                    store, vol, snapId,
+                    // 证据目录跟扫描同一个：exe 层要用卸载项 / AppX / 快捷方式
+                    evidenceDir: Panz.Core.Evidence.EvidenceFiles.DefaultDirectory,
+                    // 跨轮共享：上一轮扫过的子目录这一轮不重扫，剥层收益全靠它
+                    cache: new Panz.Core.Rules.Derive.DeriveCache());
+            });
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("autoclassify", ex);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 刚扫出来那份快照的 (卷字母, stamp, 目录数)。目录数取 totals_json 里的 dirCount ——
+    /// 跟面板「目录」列同源，不另算一个口径出来。
+    /// </summary>
+    private static (string Vol, string Stamp, long Dirs) ReadLatestScanSummary(string db, string scanRoot)
+    {
+        var vol = scanRoot.Length > 0 ? char.ToUpperInvariant(scanRoot[0]).ToString() : "C";
+        try
+        {
+            using var store = Store.Open(db);
+            var done = store.ListDoneSnapshots(scanRoot);
+            if (done.Count == 0)
+                return (vol, string.Empty, 0);
+
+            var last = done[^1];
+            var dirs = 0L;
+            try
+            {
+                var node = JsonNode.Parse(last.Totals ?? "{}");
+                dirs = node?["dirCount"]?.GetValue<long>() ?? 0;
+            }
+            catch { /* totals 坏了不影响界面：少显示一个数字而已 */ }
+
+            return (vol, DashboardExport.StampOf(last.StartedAt), dirs);
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("scan-summary", ex);
+            return (vol, string.Empty, 0);
+        }
+    }
+
+    /// <summary>确保 db 文件存在（空库也建），这样提权 Helper 只打开不新建（ADR-003 §2.1）。</summary>
+    private static void EnsureDbExists(string db)
+    {
+        if (File.Exists(db))
+            return;
+        using var store = Store.Open(db);
+        // 只创建 schema，不写任何快照。
+    }
+
+    /// <summary>
+    /// Helper 提权扫描期间，watermark 轮询 snapshots.status（running → done）。
+    /// 同时盯着 Helper 进程本身：它退出却没写出 done 快照，必须立刻报错，
+    /// 否则界面会一直停在「扫描中」直到 10 分钟超时。
+    ///
+    /// 成功时**只返回 true**，界面刷新和「扫描完成」提示由 <see cref="RunScanCoreAsync"/>
+    /// 统一做 —— 两条路径（提权 / 进程内）收尾必须一样，各写一遍迟早走味。
+    /// </summary>
+    private static async Task<bool> PollHelperDoneAsync(WebViewHost host, string db, IntPtr helperProcess)
+    {
+        long beforeId;
+        using (var store = Store.Open(db))
+            beforeId = store.ReadLatestSnapshot().Id;
+
+        var buildNotified = false;
+        _scanBuildStateSent = false;
+
+        // 机械盘冷态全盘最多 4 分钟（性能基线），给 10 分钟余量。
+        for (var i = 0; i < 600; i++)
+        {
+            // 前几秒用短间隔：Helper 若参数错 / 权限不足会立刻退出，不必等 1 秒。
+            // 稳态用 400 ms 而不是 1 s：扫描动辄十几秒，平均每次白等 500 ms，
+            // 而开库查一次 status 是微秒级（实测 helper 完成 12.29 → App 发现 12.78，差的就是它）。
+            await Task.Delay(i < 8 ? 200 : 400);
+
+            (long id, string status) latest;
+            using (var store = Store.Open(db))
+                latest = store.ReadLatestSnapshot();
+
+            if (latest.id > beforeId && latest.status == "done")
+                return true;
+
+            // Helper 建快照（status=running）的那一刻就是「枚举分配结束、开始算归属」——
+            // 扫描阶段不建快照，所以这条判断正好对应 BuildStep。不切状态的话，
+            // build 那几十秒全挂在「扫描中…」下面（D 盘实测 24.3 秒，用户会以为还在扫）。
+            if (!buildNotified && latest.id > beforeId && latest.status == "running")
+            {
+                buildNotified = true;
+                _scanBuildStateSent = true;
+                await host.ExecuteScriptAsync("window.__dwScanState({\"state\":\"building\"})");
+            }
+
+            if (latest.id > beforeId && (latest.status is "failed" or "cancelled"))
+            {
+                await host.ExecuteScriptAsync(
+                    $"window.__dwScanState({{\"state\":\"error\",\"error\":\"扫描 {latest.status}\"}})");
+                return false;
+            }
+
+            // 到这里只有两种可能：还没建快照，或快照停在 running。
+            // 进程一旦退出就不会再有进展 —— 立刻报错，别让界面干转 10 分钟。
+            // 2026-10-30：参数被转义吃掉，Helper 打 usage 退 2，界面「扫描中」空转到底。
+            if (HelperLauncher.HasExited(helperProcess))
+            {
+                var why = ErrorLog.Tail(3);
+                var msg = latest.id > beforeId
+                    ? $"扫描进程中断（快照停在 {latest.status}）"
+                    : why.Length > 0
+                        ? $"提权扫描进程异常退出：{why}"
+                        : $"提权扫描进程异常退出，未产出结果（日志：{ErrorLog.Directory}）";
+                ErrorLog.Report("scan", msg);
+                await host.ExecuteScriptAsync(
+                    $"window.__dwScanState({{\"state\":\"error\",\"error\":\"{JsonEscape(msg)}\"}})");
+                return false;
+            }
+        }
+
+        await host.ExecuteScriptAsync(
+            "window.__dwScanState({state:'error',error:'扫描超时（>10 分钟）'})");
+        return false;
+    }
+
+    /// <summary>降级路径：本进程普通权限扫描 + build（mode=normal）。返回「打不开句柄的文件数」。</summary>
+    private static async Task<int> RunScanInProcessAsync(WebViewHost host, string db, string scanRoot)
+    {
+        // 1) 扫描：NtQueryScanner 内部已经 Task.Run 跑阻塞枚举，这里整段再包一层 Task.Run，
+        //    避免 await foreach 的续体落到 UI 线程（WebView2 STA 亲和）。
+        Panz.Core.Scan.NtQuery.ScanCounters? counters = null;
+        Panz.Core.Scan.NtQuery.ScanTimings? scanTimings = null;
+        // 只计时扫描本身。同 Helper 的 scanWatch：不传的话 totals.scanSec 恒为 0，
+        // 界面上「上次扫描耗时」永远显示 <1 秒。
+        var scanWatch = System.Diagnostics.Stopwatch.StartNew();
+        var dirs = await Task.Run(async () =>
+        {
+            var scanner = new NtQueryScanner();
+            var request = new ScanRequest
+            {
+                Volume = new VolumeTarget { Root = scanRoot },
+                Mode = ScanMode.Normal,
+                MinSizeBytes = SettingsStore.ScanMinSizeKB * 1024L,
+                CloudRoots = CloudRoots.Detect(scanRoot),
+            };
+            if (!scanner.CanHandle(request.Volume, request.Mode))
+                throw new NotSupportedException($"无法扫描 {scanRoot}");
+
+            var list = new List<DirRec>();
+            await foreach (var rec in scanner.ScanAsync(request))
+                list.Add(rec);
+            counters = scanner.LastCounters;
+            scanTimings = scanner.LastTimings;
+            return list;
+        });
+        scanWatch.Stop();
+        if (scanTimings is not null)
+            ErrorLog.Note("timing", "scan " + scanTimings);
+
+        // 2) build：归属 + 派生 + delta + 写库。同步大量 SQLite 写，扔后台。
+        var summary = await Task.Run(() =>
+        {
+            using var store = Store.Open(db);
+            var mapLoaded = LoadMap(store, VolumeOfPath(scanRoot));
+
+            // 不变量 6：只拿「同 root/mode/engine」的最近 done 快照算 delta，否则 delta 全 NULL。
+            IReadOnlyDictionary<string, long>? previousAlloc = null;
+            var comparable = store.FindLatestComparable(scanRoot, "normal", "ntquery");
+            if (comparable is not null)
+                previousAlloc = store.ReadPreviousAlloc(comparable.Value);
+
+            // evidenceDir：给 BuildStep 一个「证据采集入口」。它在 labeling 之后才决定要不要
+            // 重采（pending 非空 ⇒ 跳过 7 天缓存），跟 PS derive_rules.ps1 同一语义。
+            return BuildStep.Run(store, dirs, mapLoaded, previousAlloc, mode: "normal", engine: "ntquery",
+                evidenceDir: Panz.Core.Evidence.EvidenceFiles.DefaultDirectory,
+                scanSec: (int)Math.Round(scanWatch.Elapsed.TotalSeconds));
+        });
+
+        // 3) 界面刷新不在这里做：屏幕要不要切到新快照由用户在「扫描完成」框里定，
+        //    统一收口在 RunScanCoreAsync。这里只把「打不开句柄的文件数」带出去。
+        // 不可读文件**不是** deniedCount 的一部分：denied 记的是「目录整个打不开」，
+        // 而这里是「目录能列、单个文件打不开句柄」，占用只能退到 GetCompressedFileSize
+        // 按簇估算。分开记，否则「N 个目录读不到」那个数会被悄悄放大或缩小。
+        var unreadable = counters?.UnreadableFiles ?? 0;
+        ErrorLog.Note("scan", $"in-process scanned {dirs.Count} dirs, build done: {summary.DirCount} dirs / {summary.AppCount} apps / {summary.PendingCount} pending"
+            + $" | unreadable-files={unreadable}"
+            + $" non-acl-open-failures={counters?.NonAclOpenFailures ?? 0}");
+        if (summary.EvidenceNote is not null)
+            ErrorLog.Note("scan", $"evidence {summary.EvidenceNote}");
+        return unreadable;
+    }
+
+    private static string JsonEscape(string s)
+        => (s ?? string.Empty).Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n").Replace("\r", "\\r");
+
+    /// <summary>
+    /// 按 CommandLineToArgvW 的规则给单个参数加引号（与它互逆）。
+    /// 关键点：**尾部反斜杠要翻倍**，否则会把闭合引号转义成字面引号。
+    /// <c>"C:\"</c> 就是这么把后面整条参数链吞掉的 —— Helper 收不到 --db 直接 usage 退出。
+    /// 参数里的双引号转义成 <c>\"</c>，其前的反斜杠同样翻倍。
+    /// </summary>
+    private static string QuoteArg(string s)
+    {
+        var sb = new StringBuilder("\"");
+        var backslashes = 0;
+
+        foreach (var c in s)
+        {
+            if (c == '\\')
+            {
+                backslashes++;
+                sb.Append(c);
+                continue;
+            }
+
+            if (c == '"')
+            {
+                sb.Append('\\', backslashes + 1).Append('"');
+                backslashes = 0;
+                continue;
+            }
+
+            backslashes = 0;
+            sb.Append(c);
+        }
+
+        // 结尾的反斜杠若不翻倍，就要去转义收尾的那个引号了。
+        if (backslashes > 0)
+            sb.Append('\\', backslashes);
+
+        return sb.Append('"').ToString();
+    }
+
+    private static string? OptionValue(string[] args, string name)
+    {
+        for (var i = 0; i < args.Length - 1; i++)
+        {
+            if (args[i] != name) continue;
+            var value = args[i + 1];
+            // 下一个 token 又是一个开关 → 这个参数根本没给值。
+            // 以前直接返回它，于是 `--smoke --data-dir D://tmp` 把 "--data-dir" 当成了冒烟
+            // 输出目录，在仓库根建出一个叫 --data-dir 的文件夹、写了 26 张截图（2026-11-15）。
+            if (value.StartsWith("--", StringComparison.Ordinal)) return null;
+            return value;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// 载入规则表。<c>--no-fingerprint</c> 时显式传 null 关掉指纹层，
+    /// 用来观察「没有出厂知识时推导能判多少」。
+    /// </summary>
+    private static AppMap LoadMap(Store store, string volume)
+        => AppMap.Load(store, volume,
+            _noFingerprint ? null : Panz.Core.Rules.Fingerprint.Fingerprints.Shared);
+
+    /// <summary>
+    /// 把页面里 <c>"__DW_SECTIONS__"</c> 这串占位替换成折叠状态，再交给 WebView。
+    ///
+    /// 为什么必须**导航前**替换、不能导航后再 ExecuteScript：区块的绑定发生在页面自己的
+    /// 脚本里（首屏第一帧之前），等导航完成再下发就已经晚了 —— 用户会看到区块先按 HTML
+    /// 里的默认态画出来，再跳成他上次的折叠状态。
+    /// </summary>
+    private static string WithUiState(string html)
+    {
+        var sb = new System.Text.StringBuilder("[");
+        var keys = SettingsStore.CollapsedSections;
+        for (var i = 0; i < keys.Count; i++)
+        {
+            if (i > 0) sb.Append(',');
+            sb.Append(JsonText.Quote(keys[i]));
+        }
+        sb.Append(']');
+
+        // 启动页（总览 / 卷列表）：同一个占位套路，也得在导航前替换 ——
+        // 导航后再切会先把总览画出来、数据到了再跳进卷页。
+        return html.Replace("\"__DW_SECTIONS__\"", sb.ToString())
+                   .Replace("\"__DW_START_PAGE__\"", JsonText.Quote(SettingsStore.StartPage))
+                   // 已看过的引导 id（JSON 数组）。导航前注入，首帧就知道该不该弹。
+                   .Replace("\"__DW_HINTS_SEEN__\"", BuildHintsJson());
+    }
+
+    /// <summary>已看过的引导 id → JSON 数组字面量，供页面里的引导表过滤。</summary>
+    private static string BuildHintsJson()
+    {
+        var sb = new System.Text.StringBuilder("[");
+        var seen = SettingsStore.HintsSeen;
+        for (var i = 0; i < seen.Count; i++)
+        {
+            if (i > 0) sb.Append(',');
+            sb.Append(JsonText.Quote(seen[i]));
+        }
+        sb.Append(']');
+        return sb.ToString();
+    }
+
+    private static string LoadEmbeddedPage(string resourceName)
+    {
+        var asm = Assembly.GetExecutingAssembly();
+        using var stream = asm.GetManifestResourceStream(resourceName)
+            ?? throw new InvalidOperationException(
+                $"embedded resource '{resourceName}' not found; available: " +
+                string.Join(", ", asm.GetManifestResourceNames()));
+
+        // WebView2 的 NavigateToString 按 UTF-8 解析；这里显式声明避免 BOM 干扰
+        using var reader = new StreamReader(stream, new UTF8Encoding(false));
+        return reader.ReadToEnd();
+    }
+
+    /// <summary>
+    /// WinExe 没有控制台，self-test 的结论必须落到文件里，否则自动化跑完什么都看不到。
+    /// </summary>
+    private static void WriteSelfTest(bool selfTest, string message)
+    {
+        if (!selfTest)
+            return;
+
+        _selfTestReport = message;
+        try
+        {
+            var path = Path.Combine(Path.GetTempPath(), "panz-selftest.txt");
+            File.WriteAllText(path, message, new UTF8Encoding(false));
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("selftest-write", ex);
+        }
+    }
+}

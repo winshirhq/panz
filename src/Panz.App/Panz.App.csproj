@@ -1,0 +1,93 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 主程序：Win32 窗口 + WebView2 宿主 + JS 桥。AOT 入口，asInvoker。
+       WebView2 用 WebView2Aot（官方包在 AOT 下不可用，见 ADR-001 S-26）。
+       业务代码不得直接 using WebView2 —— 全部收敛到 WebView/WebViewHost.cs 这一层。 -->
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Panz.App</RootNamespace>
+    <AssemblyName>Panz</AssemblyName>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 图标要跟着 exe 走：AOT 下 LoadIcon 取不到 exe 资源，窗口 / 任务栏图标靠这个文件 -->
+    <None Update="app.ico">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </None>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WebView2Aot" Version="1.7.0" />
+    <!-- WebView2Aot 只带 C# 绑定，不带原生的 WebView2Loader.dll。
+         ExcludeAssets="all" 是刻意的：这个包会拖一堆 WPF/WinForms 程序集进来，
+         我们只要 runtimes\win-x64\native 下那一个文件，路径靠 GeneratePathProperty 拿。 -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35"
+                      ExcludeAssets="all" GeneratePathProperty="true" />
+  </ItemGroup>
+
+  <!-- 两个原生库都从 NuGet 包取，**仓库里不放任何二进制**：
+       - WebView2Loader.dll 是微软的 bootstrapper（190 KB，真实逻辑在已安装的运行时里）；
+       - e_sqlite3.dll 的 native asset 不受 IncludeNativeLibrariesForSelfExtract 管（SPIKE-RESULTS §4 实测）。
+       两者都走 EmbeddedResource 嵌进 exe、启动时解压、NativeLibrary.Load，单文件分发。
+       版本号写死是刻意的 —— 包一升级这里立刻构建设错，不会静默用旧 dll。 -->
+  <PropertyGroup>
+    <WebView2LoaderSource>$(PkgMicrosoft_Web_WebView2)\runtimes\win-x64\native\WebView2Loader.dll</WebView2LoaderSource>
+    <SqliteNativeSource>$(NuGetPackageRoot)sqlite\3.53.4\runtimes\win-x64\native\e_sqlite3.dll</SqliteNativeSource>
+  </PropertyGroup>
+
+  <Target Name="CheckNativeSources" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(WebView2LoaderSource)')"
+           Text="WebView2Loader.dll not found: $(WebView2LoaderSource) — run restore, or bump the Microsoft.Web.WebView2 version." />
+    <Error Condition="!Exists('$(SqliteNativeSource)')"
+           Text="e_sqlite3.dll not found: $(SqliteNativeSource) — run restore, or update the version in Panz.App.csproj." />
+  </Target>
+
+  <!-- 既已嵌进 exe，就别再往发布目录塞一份独立 dll。
+       不删的后果：安装包会多带 1.9 MB，而且跑起来用的是旁挂那份 ——
+       等于嵌入这条路永远没被真正验证过。 -->
+  <Target Name="DropStandaloneSqliteNative" AfterTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)' == 'e_sqlite3'" />
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <!-- loader 从包路径直接嵌，资源名仍是默认的 WebView2Loader.dll（WebView2Utilities.Initialize 按这个名字找） -->
+    <EmbeddedResource Include="$(WebView2LoaderSource)" />
+    <!-- 1.9 MB 的 SQLite 原生库，同样嵌进 exe，见上面 NativeLibs 说明 -->
+    <EmbeddedResource Include="$(SqliteNativeSource)" LogicalName="native/e_sqlite3.dll" />
+    <!-- 前端产物一并嵌进 exe：离线零 CDN，也不依赖安装目录里有一堆 .html -->
+    <EmbeddedResource Include="..\..\web\**\*" LogicalName="web/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Panz.Core\Panz.Core.csproj" />
+  </ItemGroup>
+
+  <!-- 提权 Helper 必须和主程序同目录。
+       App 是靠「同目录下有没有 Panz.Helper.exe」决定走提权还是降级的，
+       少了它不会报错，只会静默降级成普通权限扫描 —— 功能都在，数据就是少一截
+       （23 个拒访目录 + 卷影副本相关内容全丢）。这种问题最难查，所以缺了要吵。 -->
+  <Target Name="CopyHelperToPublish" AfterTargets="Publish">
+    <PropertyGroup>
+      <HelperExe>$(MSBuildThisFileDirectory)..\Panz.Helper\bin\$(Configuration)\net10.0\win-x64\publish\Panz.Helper.exe</HelperExe>
+    </PropertyGroup>
+    <Copy SourceFiles="$(HelperExe)" DestinationFolder="$(PublishDir)" Condition="Exists('$(HelperExe)')" />
+    <Warning Condition="!Exists('$(HelperExe)')"
+             Text="Panz.Helper.exe 未找到（$(HelperExe)）。发布的包将只能普通权限扫描 —— 先跑 tools\publish_all.bat。" />
+  </Target>
+
+  <ItemGroup>
+    <Using Include="DirectN" />
+    <Using Include="DirectN.Extensions.Com" />
+    <Using Include="System.Runtime.InteropServices" />
+  </ItemGroup>
+
+</Project>

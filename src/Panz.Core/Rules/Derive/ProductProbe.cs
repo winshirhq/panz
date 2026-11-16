@@ -1,0 +1,184 @@
+namespace Panz.Core.Rules.Derive;
+
+/// <summary>一次产品判定的结果。<see cref="Source"/> 用来区分证据来源，出问题时要靠它定位。</summary>
+public readonly record struct ProductHit(string Name, string Source)
+{
+    public const string FromUninstall = "卸载项";
+    public const string FromAppx = "AppX";
+    public const string FromFingerprint = "指纹";
+    public const string FromExe = "exe";
+}
+
+/// <summary>
+/// 「这个路径是不是一个独立产品」的**唯一判定入口**。
+///
+/// 为什么要有它：容器判据原先只看卸载项表和 AppX 表（`ContainerCheck.IsProduct`），
+/// 而 exe 层另有一套自己的判断。同一个事实两处判、两种答案 ——
+/// <c>C:\Program Files (x86)\Tencent\qqmusic</c> 在卸载项表里查不到（容器判据认为「不是产品」），
+/// 但 exe 版本资源明确写着 <c>Product=QQ音乐</c>（exe 层认为「是产品」）。
+/// 结果父目录判不成 wide，整层被 exe 层抢去命名成「QQ音乐」。
+///
+/// 现在三层合一，从免费到昂贵：
+///   L1 卸载项 / AppX 字典 —— O(1)，覆盖已安装软件
+///   L2 指纹库条目        —— O(1)，覆盖出厂知识
+///   L3 exe 版本资源      —— 要扫子树，**只在子目录数量少时启用**
+///
+/// ⚠️ L3 必须限流，理由见 <see cref="ExeProbeMaxKids"/>。
+///
+/// 结果按路径缓存在 <see cref="DeriveCache"/> 里，**由调用方持有、跨轮复用**。
+/// 单轮内复用几乎不发生（exe 层扫的是目录自己，容器判据扫的是它的子目录，两批路径不重合），
+/// 真正的收益在下一轮：这一轮扫过的子目录，正是下一轮要判的目录本身。
+/// </summary>
+public sealed class ProductProbe
+{
+    /// <summary>
+    /// 子目录数超过这个值就不做 exe 探测。
+    ///
+    /// 成本模型是「对**每个子目录**扫一次 exe」。本机 58 条待复核里子目录 ≤3 的占 65%，
+    /// 全扫约 243 次、超 <see cref="ExeScanBudget"/> 上限 120 两倍，所以必须有个界。
+    ///
+    /// 定在 4：覆盖本机所有「需要按子目录判产品族」的目录 ——
+    /// <c>Samsung</c>(2) / <c>Microsoft Visual Studio</c>(3) / <c>WSL</c>(3)，
+    /// 同时避开子目录多、但靠卸载项就够的 <c>Program Files</c>(28) / <c>WindowsApps</c>(72)。
+    ///
+    /// 同族保护（多个子目录产品同族则不拆）能挡住 VS / WSL 这类「一个应用的多个部件」，
+    /// 所以不必靠收紧这个数字来防误拆 —— 收紧到 1 会让 Samsung 判不出 wide（用户报的）。
+    /// </summary>
+    public const int ExeProbeMaxKids = 4;
+
+    /// <summary>
+    /// 规则层 traits（安装区 / 缓存名 / 系统前缀）。容器范围判定要用 ——
+    /// <see cref="ContainerCheck.WithinWideScope"/> 靠它算「这一层允不允许判容器」。
+    /// </summary>
+    public Panz.Core.Rules.Fingerprint.FingerprintTraits Traits => _map.Traits;
+
+    private readonly IReadOnlyDictionary<string, UninstallEntry> _locExact;
+    private readonly IReadOnlyDictionary<string, AppxEntry> _appxByLoc;
+    private readonly AppMap _map;
+    private readonly ExeScanBudget _budget;
+
+    /// <summary>
+    /// 路径 → exe 扫描结果。命中时不消耗 <see cref="ExeScanBudget"/>。
+    ///
+    /// 这是唯一的缓存：只存证据，不存「是不是产品」这种判断 ——
+    /// 判断能从证据当场算出来（<see cref="Probe"/> 里几行），存两份必然有一天不一致。
+    /// </summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ExeMetadata?> _exeCache;
+
+    public ProductProbe(
+        IReadOnlyDictionary<string, UninstallEntry> locExact,
+        IReadOnlyDictionary<string, AppxEntry> appxByLoc,
+        AppMap map,
+        ExeScanBudget budget,
+        DeriveCache? cache = null)
+    {
+        _locExact = locExact;
+        _appxByLoc = appxByLoc;
+        _map = map;
+        _budget = budget;
+        _exeCache = cache?.Exe
+            ?? new System.Collections.Concurrent.ConcurrentDictionary<string, ExeMetadata?>(StringComparer.Ordinal);
+    }
+
+    /// <summary>这个路径是不是独立产品。不确定时返回 <c>null</c>。</summary>
+    /// <param name="allowExe">
+    /// 允不允许**去扫盘**。注意它只管「要不要产生新的 I/O」——
+    /// 已经有扫描结果时，哪怕传 false 也会用它（读缓存不是 I/O）。
+    /// 这条正是「上一轮靠 exe 判出来的产品，这一轮不扫盘也能认出」的机制。
+    /// </param>
+    public ProductHit? Probe(string path, bool allowExe)
+    {
+        var key = Normalize(path);
+        if (key.Length == 0)
+            return null;
+
+        // L1 卸载项 / L2 指纹：三次字典查，不值得缓存
+        if (Cheap(key, path) is { } cheap)
+            return cheap;
+
+        if (MetadataOf(key, path, allowScan: allowExe) is not { Skipped: not -1 } meta)
+            return null;
+
+        var name = meta.DominantProduct.Length > 0 ? meta.DominantProduct : meta.DominantCompany;
+        return name.Length > 0 ? new ProductHit(name, ProductHit.FromExe) : null;
+    }
+
+    public bool IsProduct(string path, bool allowExe) => Probe(path, allowExe) is not null;
+
+    /// <summary>已扫过的目录数（含云同步跳过）。排查「为什么这里不扫了」时看它。</summary>
+    public int ScannedCount => _exeCache.Count;
+
+
+    /// <summary>
+    /// 取目录的 exe 元数据。**命中缓存不扣预算**；预算用完返回 <c>null</c> 且不缓存
+    /// （否则下一轮允许扫了也会拿到这个假 null）。
+    ///
+    /// exe 层（<see cref="P2Resolver"/>）也走这里 —— 它要的不是「是不是产品」，
+    /// 而是 ExeRead / Company / Product 这些原始字段来算置信度和写依据。
+    /// </summary>
+    public ExeMetadata? MetadataOf(string path)
+    {
+        var key = Normalize(path);
+        return key.Length == 0 ? null : MetadataOf(key, path, allowScan: true);
+    }
+
+    /// <param name="allowScan">false = 只读已有结果，不产生新扫描。</param>
+    private ExeMetadata? MetadataOf(string key, string path, bool allowScan)
+    {
+        if (_exeCache.TryGetValue(key, out var cached))
+            return cached;
+
+        if (!allowScan || !_budget.TryTake())
+            return null;
+
+        // **只看本层直接 exe**（maxDepth: 1），跟 P2Resolver ③ 的口径一致。
+        // 用默认的 3 层递归会把子目录各产品的 exe 全算成「本目录的产品」：
+        // `D://Portable` 根下没有 exe，却因为子树里有 autoruns.exe 被判成
+        // 「主体 Sysinternals autoruns」—— 而它明明是四个便携软件的容器
+        // （2026-11-16 用户截图报的）。
+        var meta = ExeScanner.Scan(path, maxDepth: 1);
+        _exeCache[key] = meta;
+        return meta;
+    }
+
+    private static string Normalize(string path) => path.Trim().ToLowerInvariant().TrimEnd('\\');
+
+    /// <summary>
+    /// 预热：缓存里没有就把这个目录的 exe 元数据扫出来存进去。**不扣预算。**
+    ///
+    /// 用途：<see cref="Deriver"/> 在串行判定之前，先用几条线程把这批待复核目录本身扫一遍
+    /// （每条 pending 至少会被 P2 扫自己一次）。exe 扫描是纯读、结果幂等，
+    /// 提前扫只是把同一批 IO 并行化 —— 六层判定、候选顺序、闸门去重一行没动。
+    ///
+    /// 为什么不扣预算：预热集合就是 pending 路径本身，条数有界、不递归、不看子目录，
+    /// 不会退化成全盘遍历。子目录那部分照旧走 <see cref="ExeScanBudget"/>。
+    /// </summary>
+    public void Prefetch(string path)
+    {
+        var key = Normalize(path);
+        if (key.Length == 0 || _exeCache.ContainsKey(key))
+            return;
+
+        // 云同步目录 ExeScanner 自己会打 Skipped=-1，也要缓存下来，否则每条都去碰一次。
+        // 深度必须是 1：上面的注释写着「不递归、不看子目录」，而 Scan 的默认值是 3 ——
+        // 一直递归着扫，把子目录的产品算到了这条 pending 头上。
+        _exeCache[key] = ExeScanner.Scan(path, maxDepth: 1);
+    }
+
+    /// <summary>L1 + L2：不碰磁盘的两层。</summary>
+    private ProductHit? Cheap(string key, string path)
+    {
+        if (_locExact.TryGetValue(key, out var uninstall) && !uninstall.Component)
+            return new ProductHit(uninstall.DisplayName, ProductHit.FromUninstall);
+
+        if (_appxByLoc.TryGetValue(key, out var appx))
+            return new ProductHit(appx.DisplayName, ProductHit.FromAppx);
+
+        // 指纹库判成 app 且带名字 —— 等价于「这是产品」。
+        // 不用 map.Match 的宽/窄语义判断，只看它认不认得出一个应用名。
+        if (_map.Match(path) is { App.Length: > 0 } rule)
+            return new ProductHit(rule.App, ProductHit.FromFingerprint);
+
+        return null;
+    }
+}

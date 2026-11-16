@@ -1,0 +1,313 @@
+using System.Reflection;
+using DirectN;
+using WebView2;
+using WebView2.Utilities;
+
+namespace Panz.App.WebView;
+
+/// <summary>
+/// WebView2 宿主。**整个工程里唯一允许 <c>using WebView2</c> 的文件**（ADR-001 的硬规矩）。
+///
+/// 理由：官方 <c>Microsoft.Web.WebView2</c> 包在 NativeAOT 下不可用，我们退到第三方的
+/// <c>WebView2Aot</c>（MIT，单人维护）。这是本工程最大的单点风险，所以把它关在一层后面 ——
+/// 将来要换绑定时，改动范围就是这个文件。
+///
+/// 对外不暴露任何 <c>IComObject&lt;T&gt;</c> / <c>RECT</c> / <c>ICoreWebView2*</c>，
+/// 业务代码只看到 <c>Task</c> 和 <c>int</c>。
+///
+/// 线程要求：所有方法都必须在创建 controller 的那条 UI 线程上调用。
+/// 在别的线程调会抛 <c>COMException 0x802A000C</c>（STA 亲和），所以调用方要么在 UI 线程，
+/// 要么 await 回来 —— 前提是装了 <see cref="Platform.UiSynchronizationContext"/>。
+/// </summary>
+internal sealed class WebViewHost : IDisposable
+{
+    private IComObject<ICoreWebView2Environment>? _env;
+    private IComObject<ICoreWebView2Controller>? _controller;
+    private IComObject<ICoreWebView2>? _webView;
+    private CoreWebView2Events? _events;
+
+    // 订阅句柄要留着，Dispose 时才能精确退订（WebView2Aot 的委托签名带 EventArgs）
+    private EventHandler<ICoreWebView2NavigationCompletedEventArgs>? _navHandler;
+    private EventHandler<ICoreWebView2WebMessageReceivedEventArgs>? _msgHandler;
+    private bool _disposed;
+
+    /// <summary>导航结束（成功 / 失败）。在 UI 线程上触发。</summary>
+    public event EventHandler<bool>? NavigationCompleted;
+
+    /// <summary>
+    /// 收到前端 <c>window.chrome.webview.postMessage(json)</c> 发来的消息。在 UI 线程上触发。
+    /// 业务层拿到的是 JSON 字符串，自己去解析、按 action 路由。
+    /// </summary>
+    public event EventHandler<string>? WebMessageReceived;
+
+    /// <summary>
+    /// 把 <c>WebView2Loader.dll</c>（已作为 EmbeddedResource 嵌进 exe）解出来并绑定。
+    /// 必须在任何 WebView2 调用之前执行，且与版本查询一样是静态的。
+    /// </summary>
+    public static void InitializeLoader() => WebView2Utilities.Initialize(Assembly.GetEntryAssembly());
+
+    /// <summary>已安装的 WebView2 运行时版本；没装返回 null。</summary>
+    public static string? GetRuntimeVersion()
+        => WebView2Utilities.GetAvailableCoreWebView2BrowserVersionString();
+
+    /// <summary>
+    /// 预热 WebView2 环境。**这一步不需要窗口句柄**（真正要句柄的是后面的
+    /// <c>CreateControllerAsync</c>），所以可以先发出去，让它跟建窗口、Show 并行跑。
+    /// 实测环境创建占整个启动的 45%–50%，重叠掉那段能省 30–40 ms。
+    /// </summary>
+    public static void Prewarm() => _prewarm ??= CreateEnvironmentAsync();
+
+    private static Task<IComObject<ICoreWebView2Environment>>? _prewarm;
+
+    /// <summary>
+    /// WebView2 的用户数据目录。**必须自己指定，不能用默认值**。
+    ///
+    /// 默认行为是 <c>&lt;exe&gt;.WebView2</c>（就在 exe 旁边）—— 装到 <c>Program Files</c> 下
+    /// 没有写权限，环境创建直接失败，程序连窗口都出不来。放在 LocalAppData 才是标准做法。
+    /// </summary>
+    private static string UserDataFolder()
+    {
+        // 跟着数据目录走：两个实例（正式 / 测试）共用一个 WebView2 用户数据目录会抢锁，
+        // 表现是第二个窗口起不来或者缓存互窜。
+        var path = Panz.Core.AppPaths.WebView2;
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
+    private static async Task<IComObject<ICoreWebView2Environment>> CreateEnvironmentAsync()
+        => await WebView2.Functions.CreateCoreWebView2EnvironmentWithOptionsAsync(
+               null, UserDataFolder(), null)
+           ?? throw new InvalidOperationException("CreateCoreWebView2EnvironmentWithOptionsAsync returned null");
+
+    public async Task InitializeAsync(IntPtr parentWindow, int width, int height)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        _env = _prewarm is null ? await CreateEnvironmentAsync() : await _prewarm;
+        _prewarm = null;
+
+        _controller = await _env.CreateCoreWebView2ControllerAsync(parentWindow)
+            ?? throw new InvalidOperationException("CreateCoreWebView2ControllerAsync returned null");
+
+        // 创建出来默认就是可见的（WebView2 这个属性默认 true），而它这一刻还是白底。
+        // 先关掉，等 Bounds 和背景色都设好了再打开 —— 否则窗口已经显示时，白的那一帧就出去了。
+        // 关到打开之间是同步代码，没有消息泵，中间不会有别的帧插进来。
+        _controller.IsVisible = false;
+
+        // 四边各留 ClientBorder 给父窗口：鼠标落在这一圈时的命中测试由宿主回答，
+        // 那四个方向才拖得动。四边等宽 —— 曾经为了主滚动条贴边把右侧收窄到 3px，
+        // 现在滚动条都挪进内容容器里了，没有贴边的需求，边框必须对称。
+        _controller.Bounds = new RECT(
+            ClientBorder, ClientBorder,
+            Math.Max(ClientBorder, width - ClientBorder),
+            Math.Max(ClientBorder, height - ClientBorder));
+
+        // WebView2 的默认背景是**纯白**。
+        //
+        // 窗口是「按还原尺寸建好、Show 的时候直接 SW_MAXIMIZE」，controller 盖住客户区
+        // 到页面首帧之间还有一两百毫秒 —— 那一段露出来的就是这块白。窗口小的时候看不出来，
+        // 最大化启动（开了「记住窗口状态」且上次是最大化）就是整屏白闪一下，很刺眼。
+        // 设成页面底色（跟窗口类刷子、dashboard.html 的 --bg 同一个值 #15171c）。
+        //
+        // **必须排在 IsVisible 之前**：先显示再改颜色，那一帧照样是白的。
+        if (_controller.As<ICoreWebView2Controller2>() is { } controller2)
+        {
+            controller2.Object.DefaultBackgroundColor =
+                new COREWEBVIEW2_COLOR { A = 255, R = 0x15, G = 0x17, B = 0x1c };
+        }
+        else
+        {
+            // 拿不到 Controller2 就没法设背景色，启动那一下会白闪 —— 记一笔，别让它无声退化
+            Core.Diagnostics.ErrorLog.Note("webview", "ICoreWebView2Controller2 unavailable, 启动可能白闪");
+        }
+
+        _controller.IsVisible = true;
+
+        _webView = _controller.CoreWebView2
+            ?? throw new InvalidOperationException("controller.CoreWebView2 is null");
+
+        // 开发期开 DevTools，发布前关掉（Settings 改动走这里统一管）
+        var settings = _webView.Settings;
+        if (settings is not null)
+        {
+            settings.AreDevToolsEnabled = true;
+            settings.AreDefaultContextMenusEnabled = false;
+
+            // 浏览器加速键全关。Ctrl+R / F5 会重载页面 —— 当前快照、展开的行、
+            // 滚动位置、还没保存的编辑全没了，而且重载后要重新拉一遍首屏数据。
+            // 桌面应用不该带这套快捷键。
+            // 代价：F12 也一起失效，临时要看 DevTools 就把这一行注释掉。
+            settings.AreBrowserAcceleratorKeysEnabled = false;
+
+            // 自绘标题栏的关键一条。开了之后，页面里标了 app-region: drag 的元素
+            // 会被 Chromium 当成非客户区，命中测试直接返回 HTCAPTION ——
+            // 拖动、双击最大化/还原、右键系统菜单三样全是系统原生行为。
+            //
+            // 试过在父窗口 WM_NCHITTEST 里自己算坐标，不行：WebView2 是子窗口，
+            // 鼠标落在它上面时命中测试走的是子窗口，父窗口的窗口过程根本收不到。
+            settings.IsNonClientRegionSupportEnabled = true;
+        }
+
+        _events = new CoreWebView2Events(_webView);
+        _navHandler = (_, e) => OnNavigationCompleted(e.IsSuccess);
+        _events.NavigationCompleted += _navHandler;
+        _msgHandler = (_, e) => OnWebMessageReceived(e);
+        _events.WebMessageReceived += _msgHandler;
+    }
+
+    /// <summary>
+    /// 四边统一给父窗口留出的缩放边框宽度（像素）。
+    ///
+    /// 曾经右侧单独收窄成 3px（<c>ClientBorderRight</c>），为的是让页面主滚动条尽量贴窗口右缘。
+    /// 2026-10-31 把滚动收进了内容容器（<c>.view-shell</c>），滚动条不再碰窗口边缘，
+    /// 这个不对称的副作用就成了纯负担 —— 右边那圈只有 3px，肉眼能看出跟其余三边不一样。已并回 6。
+    /// </summary>
+    public const int ClientBorder = 6;
+
+    // 上次设过的 WebView 尺寸。尺寸没变就别再设一遍：
+    // 每次都设 Bounds 会让 WebView 重排并重绘整页，切主题这类高频操作里能直接把 UI 线程压死。
+    private int _lastW = -1;
+    private int _lastH = -1;
+
+    public void Resize(int width, int height)
+    {
+        if (_disposed || _controller is null)
+            return;
+
+        var w = Math.Max(ClientBorder, width - ClientBorder);
+        var h = Math.Max(ClientBorder, height - ClientBorder);
+        if (w == _lastW && h == _lastH)
+            return;
+
+        _lastW = w;
+        _lastH = h;
+        _controller.Bounds = new RECT(ClientBorder, ClientBorder, w, h);
+    }
+
+    /// <summary>直接塞 HTML 字符串。离线可用的关键 —— 不依赖任何外部资源。</summary>
+    public Task<bool> NavigateToStringAsync(string html, TimeSpan timeout)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return WaitForNavigationAsync(
+            () => (_webView ?? throw new InvalidOperationException("not initialized")).NavigateToString(html),
+            timeout);
+    }
+
+    /// <summary>
+    /// 重新加载当前页面 —— 等同于用户按 Ctrl+R。
+    /// 只给冒烟用：验证「刷新后宿主要把机器级数据重推一遍」这条路径。
+    /// </summary>
+    public void ReloadPage()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _webView?.Reload();
+    }
+
+    /// <summary>导航到 URL 并等它结束。失败不抛，返回 false 让调用方决定怎么提示。</summary>
+    public Task<bool> NavigateAsync(string url, TimeSpan timeout)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return WaitForNavigationAsync(
+            () => (_webView ?? throw new InvalidOperationException("not initialized")).Navigate(url),
+            timeout);
+    }
+
+    private async Task<bool> WaitForNavigationAsync(Action startNavigation, TimeSpan timeout)
+    {
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Handler(object? sender, bool success) => tcs.TrySetResult(success);
+
+        // 先订阅再导航：WebView2 对 data:/about: 这类可能在 Navigate 返回前就完成
+        NavigationCompleted += Handler;
+        try
+        {
+            startNavigation();
+            return await tcs.Task.WaitAsync(timeout);
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
+        finally
+        {
+            NavigationCompleted -= Handler;
+        }
+    }
+
+    /// <summary>
+    /// 执行 JS 并取回结果。返回的是 JSON 字面量（字符串带引号），需要自己去壳。
+    /// </summary>
+    public Task<string?> ExecuteScriptAsync(string script)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return (_webView ?? throw new InvalidOperationException("not initialized")).ExecuteScriptAsync(script);
+    }
+
+    /// <summary>
+    /// 截当前页面存成 PNG。用 WebView2 自己的 CapturePreview —— WebView 是 DComp 渲染，
+    /// 拿 PrintWindow 去截基本是白板，这条路才是官方的。
+    ///
+    /// 只截页面内容，不含窗口边框与标题栏。用于自动化冒烟测试与问题取证。
+    /// </summary>
+    public async Task CapturePreviewAsync(string filePath)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var view = _webView ?? throw new InvalidOperationException("not initialized");
+
+        var dir = Path.GetDirectoryName(filePath);
+        if (!string.IsNullOrEmpty(dir))
+            Directory.CreateDirectory(dir);
+
+        using var stream = File.Create(filePath);
+        await view.CapturePreviewAsync(
+            COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT.COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+            stream);
+    }
+
+    private void OnNavigationCompleted(bool success) => NavigationCompleted?.Invoke(this, success);
+
+    private void OnWebMessageReceived(ICoreWebView2WebMessageReceivedEventArgs e)
+    {
+        var json = e.WebMessageAsJson;
+        if (string.IsNullOrEmpty(json))
+            return;
+        WebMessageReceived?.Invoke(this, json);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+
+        if (_events is not null)
+        {
+            if (_navHandler is not null)
+                _events.NavigationCompleted -= _navHandler;
+            if (_msgHandler is not null)
+                _events.WebMessageReceived -= _msgHandler;
+            _events.Dispose();
+            _events = null;
+            _navHandler = null;
+            _msgHandler = null;
+        }
+
+        // 顺序不能换：先关 controller，再放 webView，最后放 environment
+        try
+        {
+            _controller?.Object.Close();
+        }
+        catch (Exception ex)
+        {
+            Core.Diagnostics.ErrorLog.Report("webview-close", ex);
+        }
+
+        _webView?.Dispose();
+        _webView = null;
+        _controller?.Dispose();
+        _controller = null;
+        _env?.Dispose();
+        _env = null;
+    }
+}

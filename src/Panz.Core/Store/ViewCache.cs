@@ -1,0 +1,221 @@
+using System.Security.Cryptography;
+using System.Text;
+
+namespace Panz.Core.Store;
+
+/// <summary>
+/// 派生视图的磁盘缓存（2026-11-15）。
+///
+/// 三样东西都是「快照 + 规则表」算出来的**纯派生结果**，进程一退就该留在盘上：
+///   · <c>boot</c> —— 首屏那一整份 JSON（约 1 MB）。冷启动最大的开销就在这里（实测 1.2 s）；
+///   · <c>snap</c> —— 单份快照 <c>{stamp, latest, apps, cats, diff}</c>（约 0.9 MB）。切快照用；
+///   · <c>dirs</c> —— 全量目录行（约 14 MB）。按主体 / 按类别要的那一份。
+///
+/// **键必须是「全部输入」的指纹，不能只按快照 id**：
+///   · 规则表一动，归属 / 应用名 / 类别全变，而快照 id 不变（重建归属时 id 也不变）；
+///   · 剪掉旧快照之后「同链上一份」换了人，默认基线的 diff 跟着变；
+///   · 首屏那份还带着该卷的快照列表（下拉、趋势），多扫一份就得多一行。
+/// 所以键 = 版本号 + 种类 + 快照 id + 对比 id + **解析出来的基线 id** + 该卷快照指纹 + 规则表指纹。
+///
+/// 校验放在文件头：长度对不上（上次进程写到一半被杀）就当没有 —— 宁可重算一遍，
+/// 也不能让半截 JSON 进页面。
+///
+/// 目录挂在 <see cref="AppPaths.Cache"/> 下（数据根之内），所以 <c>--data-dir</c> 一换，
+/// 缓存跟着换，正式目录一个字节都不碰。
+/// </summary>
+public static class ViewCache
+{
+    /// <summary>
+    /// 结构或口径变了就 +1。目录名带版本号，旧的一整份作废，不用逐个判断内容还对不对。
+    /// </summary>
+    public const int Format = 1;
+
+    public enum Kind
+    {
+        /// <summary>首屏整份（dash + snap）。</summary>
+        Boot,
+
+        /// <summary>单份快照（head + cmp + latest + apps/cats + diff）。</summary>
+        Snap,
+
+        /// <summary>全量目录行（<c>"dirs":[…]</c>，不带外层花括号）。</summary>
+        Dirs,
+    }
+
+    public static string Dir => Path.Combine(AppPaths.Cache, "v" + Format);
+
+    /// <summary>命中 / 未命中次数。只给日志和冒烟打点用，不是线程安全的计数器。</summary>
+    public static int Hits;
+    public static int Misses;
+
+    /// <summary>
+    /// 算出一条缓存的文件路径。**同一份数据必须算出同一个路径，换了任何输入必须换路径**。
+    /// </summary>
+    /// <param name="shellKey">
+    /// 只对 <see cref="Kind.Boot"/> 有意义：该卷快照表的指纹（份数 / 最大 id / 最大完成时间）。
+    /// 首屏那份 JSON 里带着快照下拉和趋势线，扫完一份新的就得整份重算。
+    /// </param>
+    public static string Key(Store store, Kind kind, long snapshotId, long compareId, string shellKey = "")
+    {
+        var baseline = DashboardExport.BaselineIdOf(store, snapshotId, compareId);
+        var raw = $"{Format}|{kind}|{snapshotId}|{compareId}|{baseline}|{shellKey}|{store.CacheRevision()}";
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)))[..16];
+        return Path.Combine(Dir, $"{Prefix(kind)}-{snapshotId}-{hash}.cache");
+    }
+
+    /// <summary>
+    /// 读一段。没有文件 / 版本不对 / 长度对不上（写了一半）都返回 null，调用方照常现算。
+    /// </summary>
+    public static string? TryRead(string path)
+    {
+        try
+        {
+            if (!File.Exists(path))
+                return null;
+
+            using var reader = new StreamReader(path, Encoding.UTF8, detectEncodingFromByteOrderMarks: false,
+                bufferSize: 1 << 16);
+            var head = reader.ReadLine();
+            if (head is null || !head.StartsWith("PANZVIEW " + Format + " ", StringComparison.Ordinal))
+                return null;
+
+            if (!int.TryParse(head[(head.LastIndexOf(' ') + 1)..], out var length) || length <= 0)
+                return null;
+
+            var body = reader.ReadToEnd();
+            return body.Length == length ? body : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 落盘。丢线程池（14 MB 那份在主线程上要几十毫秒），写失败只是下次重算，不影响功能。
+    ///
+    /// **写完顺手 GC**：上限只在写的时候收，不能等「下次启动」—— 一次会话里连着点十份快照，
+    /// 「按主体」那份每份 14 MB，全攒着就是几百 MB（2026-11-15 自查出来的）。
+    /// </summary>
+    public static void Write(string path, string payload)
+    {
+        if (payload.Length == 0)
+            return;
+
+        // 临时名带 Guid：同一份数据有可能同时被两条流程写（启动预热 + 页面来要），
+        // 共用 .tmp 名字会互相删对方的文件。
+        var tmp = path + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                using (var writer = new StreamWriter(tmp, append: false, new UTF8Encoding(false), 1 << 16))
+                {
+                    writer.Write("PANZVIEW ");
+                    writer.Write(Format);
+                    writer.Write(' ');
+                    writer.Write(payload.Length);
+                    writer.Write('\n');
+                    writer.Write(payload);
+                }
+
+                // 同卷 rename 是原子的：读到的一定是完整的一份，不会读到半个文件
+                File.Move(tmp, path, overwrite: true);
+            }
+            catch
+            {
+                try { File.Delete(tmp); } catch { /* 下次 GC 收 */ }
+            }
+
+            // 刚写的那份 mtime 最新，GC 从最旧的开始删，不会误伤
+            Gc();
+        });
+    }
+
+    /// <summary>
+    /// 收空间：每种只留最近写的几份（dirs 2 / 其余 3），外加清掉超过一小时的 .tmp。
+    /// 按写入时间排序而不是按 id —— 用户常看的那几份刚写过，自然排在前面。
+    ///
+    /// 每次 <see cref="Write"/> 之后都跑一遍（在同一个线程池任务里，跟着写顺序），
+    /// 所以磁盘占用从「会话结束后的上限」变成「随时都是上限」：
+    /// 最多 3×1 MB + 3×0.95 MB + 2×14 MB ≈ 34 MB。
+    /// </summary>
+    public static void Gc()
+    {
+        try
+        {
+            if (!Directory.Exists(Dir))
+                return;
+
+            var all = new DirectoryInfo(Dir).GetFiles();
+            foreach (var group in all.Where(f => f.Extension == ".cache").GroupBy(f => PrefixOf(f.Name)))
+            {
+                var keep = group.Key == "dirs" ? 2 : 3;
+                foreach (var stale in group.OrderByDescending(f => f.LastWriteTimeUtc).Skip(keep))
+                {
+                    try { stale.Delete(); } catch { /* 正被读的那份，下次再来 */ }
+                }
+            }
+
+            foreach (var tmp in all.Where(f => f.Extension == ".tmp"
+                                               && f.LastWriteTimeUtc < DateTime.UtcNow.AddHours(-1)))
+            {
+                try { tmp.Delete(); } catch { }
+            }
+        }
+        catch
+        {
+            // 缓存清理失败不算错
+        }
+    }
+
+    /// <summary>
+    /// 整份作废。规则表变了 / 重建了归属之后调用 —— 快照 id 不变而内容全变，
+    /// 靠键区分也能挡住（规则指纹进了键），但旧文件会一直躺着，不如直接删。
+    /// </summary>
+    public static void Clear()
+    {
+        Hits = 0;
+        Misses = 0;
+        try
+        {
+            if (Directory.Exists(AppPaths.Cache))
+                Directory.Delete(AppPaths.Cache, recursive: true);
+        }
+        catch
+        {
+            // 有文件正被读着就留着，下次启动还能用
+        }
+    }
+
+    /// <summary>当前缓存占多少（诊断 / 冒烟用）。</summary>
+    public static (int Files, long Bytes) Stat()
+    {
+        try
+        {
+            if (!Directory.Exists(Dir))
+                return (0, 0);
+
+            var files = new DirectoryInfo(Dir).GetFiles("*.cache");
+            return (files.Length, files.Sum(f => f.Length));
+        }
+        catch
+        {
+            return (0, 0);
+        }
+    }
+
+    private static string Prefix(Kind kind) => kind switch
+    {
+        Kind.Boot => "boot",
+        Kind.Snap => "snap",
+        _ => "dirs",
+    };
+
+    private static string PrefixOf(string fileName)
+    {
+        var dash = fileName.IndexOf('-');
+        return dash > 0 ? fileName[..dash] : fileName;
+    }
+}

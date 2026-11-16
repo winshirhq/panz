@@ -1,0 +1,77 @@
+namespace Panz.Core.Scan;
+
+/// <summary>
+/// 权限级别。对应快照里的 <c>mode</c> 字段。
+/// 注意：这个不是「全量 / 抽样」—— 那个叫 <c>scope</c>，两个词不能混（见 ADR-002）。
+/// </summary>
+public enum ScanMode
+{
+    /// <summary>普通权限。拒访目录记 denied，占用会偏小。</summary>
+    Normal = 0,
+
+    /// <summary>管理员权限。只有它能读 C:\System Volume Information 这类。</summary>
+    Elevated = 1,
+}
+
+/// <summary>
+/// 扫描目标卷。只描述「要扫什么」，不含任何句柄或路径拼接逻辑 ——
+/// 具体怎么打开卷是采集实现的事，上层不许知道 <c>\\.\C:</c> 这种东西。
+/// </summary>
+public sealed record VolumeTarget
+{
+    /// <summary>卷根，形如 <c>C:\</c>。带尾随反斜杠。</summary>
+    public required string Root { get; init; }
+
+    /// <summary>文件系统名，如 NTFS / ReFS / FAT32。未知时 null。</summary>
+    public string? FileSystem { get; init; }
+
+    public override string ToString() => Root;
+}
+
+/// <summary>
+/// 一次扫描请求。
+/// </summary>
+public sealed record ScanRequest
+{
+    public required VolumeTarget Volume { get; init; }
+
+    public ScanMode Mode { get; init; } = ScanMode.Normal;
+
+    /// <summary>
+    /// 小于这个体积（**字节**）的目录不进结果、不进 pending。
+    /// 对应 PS 版的 <c>-MinMB 1</c> 硬门槛 —— 这是口径的一部分，不是性能优化。
+    ///
+    /// 用字节而不是 MB：门槛要能表达 1 KB 这种量级（整数 MB 最小只能到 1 MB）。
+    /// 生产默认就是 <see cref="DefaultMinSizeBytes"/>（1 MB）。
+    /// </summary>
+    public long MinSizeBytes { get; init; } = DefaultMinSizeBytes;
+
+    /// <summary>生产门槛 1 MB。Helper / App 都用它，改这里等于改全产品的口径。</summary>
+    public const long DefaultMinSizeBytes = 1024 * 1024;
+
+    /// <summary>
+    /// 云同步根的路径前缀（OneDrive / CrossDevice 等）。这些目录本身是重解析点，
+    /// 默认会被跳过，但它们是真实数据（云占位文件），必须跟进去 —— 否则逻辑大小漏一截。
+    /// 用 <see cref="CloudRoots.Detect"/> 生成（对齐 PS 的 <c>Get-CloudRootPaths</c>）。
+    /// </summary>
+    public IReadOnlyList<string>? CloudRoots { get; init; }
+}
+
+/// <summary>
+/// 采集层抽象。UI / 规则 / 存储三层**只允许依赖这个接口**，
+/// 代码里不得出现 <c>NtQueryDirectoryFile</c> 或任何 P/Invoke 细节。
+///
+/// 三个设计约束（见 ADR-001 §采集层抽象），一个都不能改：
+///   1. 必须流式。返回 <c>DirRec[]</c> 会直接杀死「边扫边出」的产品要求。
+///   2. 必须有 <c>CanHandle</c>。MFT 实现上线后是**并存**不是替换 —— 它只认 NTFS、
+///      只认管理员，降级路径与其它文件系统都得回退到 NtQuery 实现。
+///   3. 产出必须是目录级，不是文件级。累加放在实现内部，规则层挂在流上就不用改。
+/// </summary>
+public interface IFileSystemScanner
+{
+    /// <summary>该实现能否处理这个卷（文件系统是否支持、当前权限够不够）。</summary>
+    bool CanHandle(VolumeTarget volume, ScanMode mode);
+
+    /// <summary>流式产出目录级聚合结果。调用方可以边收边显示。</summary>
+    IAsyncEnumerable<DirRec> ScanAsync(ScanRequest request, CancellationToken ct);
+}

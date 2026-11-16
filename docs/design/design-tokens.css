@@ -1,0 +1,273 @@
+/* ============================================================
+   Panz 桌面客户端 · Design Tokens
+   生成日期 2026-10-27
+   宿主 .NET 10 NativeAOT Win32 + WebView2，渲染档位跟随系统 DPI
+   规则：
+     1) 除 #fff / #000 与两处显式 rgba（scrim / focus ring）外，UI 层不得出现裸色值
+     2) 主题默认跟随系统；三态模式（深色 / 浅色 / 跟随系统）由宿主写入 data-theme
+     3) 缓动只允许下面两个，时长 80 / 120 / 160 / 200 ms
+   ============================================================ */
+
+/* ---------- 深色（默认，也是 :root 的兜底） ---------- */
+:root {
+  color-scheme: dark;
+
+  /* Surface */
+  --bg: #14161B;
+  --surface: #1C1F26;
+  --surface-2: #23272F;
+  --surface-3: #2B303A;
+
+  /* Foreground */
+  --fg: #E7E9EE;
+  --fg-2: #B9C0CB;
+  --muted: #8A929E;
+  --meta: #767E8A;
+
+  /* Border */
+  --border: #2F343D;
+  --border-soft: #242830;
+
+  /* Accent（单一强调色，每屏可见使用 <= 2 处） */
+  --accent: #59A7E8;
+  --accent-on: #0B1119;   /* 深色主题下 accent 填充上用深色字 */
+  --accent-hover: #6FB4EC;
+  --accent-active: #4A97D9;
+  --accent-soft: #1B2A38;
+
+  /* Semantic */
+  --success: #4FC882;  --success-soft: #14301F;
+  --warn: #E0A53A;     --warn-soft: #33290F;
+  --danger: #F0705F;   --danger-soft: #3A1F1D;
+  --growth: #E0A53A;   --growth-soft: #33290F;
+  --shrink: #4FC882;   --shrink-soft: #14301F;
+
+  /* 图表序列（仅趋势图三条线，不做彩虹色板） */
+  --series-used: #59A7E8;
+  --series-alloc: #44D1A2;
+  --series-hidden: #E0A53A;
+
+  /* 类别色（只用于 16px 图标着色与 1px chip 边框，不做行底色/大色块） */
+  --cat-sys: #8A97AB;
+  --cat-dev: #4FA3C7;
+  --cat-media: #C08552;
+  --cat-net: #3FA08A;
+  --cat-game: #C46A80;
+  --cat-other: #767E8A;
+
+  --skeleton: #23272F;
+  --scrollbar: #343A44;
+  --scrollbar-hover: #48505D;
+  --scrim: rgba(8, 10, 14, 0.60);
+
+  --focus-ring: 0 0 0 2px var(--accent);
+  --shadow-menu: 0 8px 24px rgba(0, 0, 0, 0.32), 0 0 0 1px var(--border);
+  --shadow-modal: 0 16px 48px rgba(0, 0, 0, 0.48), 0 0 0 1px var(--border);
+}
+
+/* ---------- 浅色 ---------- */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #F4F5F7;
+  --surface: #FFFFFF;
+  --surface-2: #F7F8FA;
+  --surface-3: #EFF1F4;
+
+  --fg: #1A1D21;
+  --fg-2: #434A53;
+  --muted: #5F6771;
+  --meta: #858C96;
+
+  --border: #E2E5EA;
+  --border-soft: #EDEFF3;
+
+  --accent: #1A6CB8;
+  --accent-on: #FFFFFF;
+  --accent-hover: #1560A6;
+  --accent-active: #11528F;
+  --accent-soft: #E7F0FA;
+
+  --success: #1E7A46;  --success-soft: #E9F7EF;
+  --warn: #A56B00;     --warn-soft: #FDF3E3;
+  --danger: #C4402F;   --danger-soft: #FDECEA;
+  --growth: #A56B00;   --growth-soft: #FDF3E3;
+  --shrink: #1E7A46;   --shrink-soft: #E9F7EF;
+
+  --series-used: #1A6CB8;
+  --series-alloc: #1D9E75;
+  --series-hidden: #A56B00;
+
+  --cat-sys: #5A687C;
+  --cat-dev: #2C6F8F;
+  --cat-media: #8A6A2A;
+  --cat-net: #1F7566;
+  --cat-game: #95455C;
+  --cat-other: #6B7280;
+
+  --skeleton: #EFF1F4;
+  --scrollbar: #D5D9E0;
+  --scrollbar-hover: #BCC2CC;
+  --scrim: rgba(20, 24, 31, 0.32);
+
+  --shadow-menu: 0 8px 24px rgba(20, 24, 31, 0.16), 0 0 0 1px var(--border);
+  --shadow-modal: 0 16px 48px rgba(20, 24, 31, 0.24), 0 0 0 1px var(--border);
+}
+
+/* 无脚本兜底：宿主还没写 data-theme 时，按系统偏好走（避免首帧闪白） */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) { color-scheme: light; }
+}
+
+/* ---------- 字体 ---------- */
+:root {
+  --font-ui: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-body: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "Cascadia Code", "Consolas", "Sarasa Mono SC", "Microsoft YaHei", monospace;
+}
+
+/* ---------- 字号 / 行高 / 字重 ---------- */
+:root {
+  --text-xs: 11px;  --lh-xs: 16px;
+  --text-sm: 12px;  --lh-sm: 16px;
+  --text-base: 14px; --lh-base: 20px;
+  --text-lg: 16px;  --lh-lg: 24px;
+  --text-xl: 20px;  --lh-xl: 28px;
+  --text-2xl: 24px; --lh-2xl: 32px;
+  --text-3xl: 28px; --lh-3xl: 36px;
+  --text-4xl: 32px; --lh-4xl: 40px;
+
+  --weight-regular: 400;
+  --weight-emphasis: 600;
+  --weight-announce: 600;
+
+  --tracking-body: 0;
+  --tracking-small: 0.01em;
+  --tracking-caps: 0.06em;
+  --tracking-display: -0.01em;
+}
+
+/* ---------- 间距（4px 网格） ---------- */
+:root {
+  --space-1: 4px;  --space-2: 8px;  --space-3: 12px; --space-4: 16px;
+  --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px;
+  --space-12: 48px; --space-16: 64px;
+}
+
+/* ---------- 圆角 ---------- */
+:root {
+  --radius-xs: 2px;
+  --radius-sm: 4px;   /* 按钮 / 输入框 / chip */
+  --radius-md: 6px;   /* 卡片 / 面板 */
+  --radius-lg: 8px;   /* 弹窗 / 窗口（硬上限，不得超过） */
+  --radius-pill: 9999px;
+}
+
+/* ---------- 尺寸 ---------- */
+:root {
+  --titlebar-h: 32px;   /* 系统绘制，不在 WebView 内 */
+  --toolbar-h: 44px;
+  --tab-h: 36px;
+  --row-dense: 26px;    /* 目录树 / 大文件：固定行高，虚拟滚动前提 */
+  --row: 30px;
+  --row-card: 40px;     /* Top 应用榜 */
+  --hit: 32px;
+  --hit-touch: 44px;
+  --icon-16: 16px;
+  --icon-20: 20px;
+  --icon-24: 24px;
+  --content-pad: 16px;  /* 窗口 >= 1280px 时提升到 24px */
+  --progress-h: 3px;
+  --window-min-w: 720px;
+
+  /* ---------- 图表与键帽（2026-10-28 追加 · 全部为已有 token 的别名，不引入新色相） ---------- */
+  --chart-grid: var(--border-soft);      /* 网格线、mode 断点竖线、engine 台阶竖线 */
+  --chart-axis: var(--meta);             /* 轴标签 */
+  --chart-point-hollow: var(--surface);  /* 空心点填充：读作「洞」而不是「浅色点」 */
+  --chart-band: var(--accent-soft);      /* 区间刷选底 */
+  --chart-h: 220px;                      /* 图区高度（面板态） */
+  --chart-h-compact: 140px;              /* 图区高度（420px 抽屉态） */
+
+  --keycap-h: 18px;                      /* 快捷键键帽（命令面板 / 右键菜单 / tooltip 第二行） */
+}
+
+/* ---------- 动效 ---------- */
+:root {
+  --dur-instant: 80ms;
+  --dur-fast: 120ms;
+  --dur-base: 160ms;
+  --dur-slow: 200ms;
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-decelerate: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* ---------- 层级 ---------- */
+:root {
+  --z-sticky: 10;
+  --z-dropdown: 100;
+  --z-drawer: 200;
+  --z-scrim: 290;
+  --z-modal: 300;
+  --z-toast: 400;
+}
+
+/* ---------- 基础应用（前端必须引入，不要另写一套） ---------- */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: var(--text-base);
+  line-height: var(--lh-base);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* 数字一律等宽字形，更新时不跳动 */
+.num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
+
+/* 焦点：键盘可见，鼠标不打扰 */
+:focus { outline: none; }
+:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--radius-sm); }
+
+/* 滚动条随主题 */
+*::-webkit-scrollbar { width: 12px; height: 12px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { background: var(--scrollbar); border-radius: var(--radius-pill); border: 3px solid transparent; background-clip: content-box; }
+*::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-hover); background-clip: content-box; }
+
+/* 长路径：中间省略，完整值放 title 与右键「复制路径」 */
+.path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; }
+
+/* 虚拟滚动行：固定行高 + 严格包含，8 万行也不 jank */
+.vrow { height: var(--row-dense); contain: strict; }
+
+/* ---------- 尊重系统的动效偏好 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---------- 高对比度主题（Windows 系统设置） ---------- */
+@media (forced-colors: active) {
+  :root {
+    --bg: Canvas; --surface: Canvas; --surface-2: Canvas; --surface-3: Canvas;
+    --fg: CanvasText; --fg-2: CanvasText; --muted: CanvasText; --meta: GrayText;
+    --border: CanvasText; --border-soft: CanvasText;
+    --accent: Highlight; --accent-on: HighlightText; --accent-soft: Canvas;
+    --success: CanvasText; --warn: CanvasText; --danger: CanvasText;
+    --growth: CanvasText; --shrink: CanvasText;
+    --focus-ring: 0 0 0 2px Highlight;
+  }
+  .cat-icon { forced-color-adjust: auto; }
+}
+
+/* ---------- 触摸设备（Windows 平板 / 触控屏） ---------- */
+@media (pointer: coarse) {
+  :root { --hit: var(--hit-touch); --row-dense: 32px; --row: 36px; --row-card: 44px; }
+}

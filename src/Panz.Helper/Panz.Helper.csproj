@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 提权子进程。requireAdministrator（manifest 里声明），存储的唯一写者。
+       不用 Exe 而用 WinExe：它靠管道跟父进程通信，不该闪黑框。见 ADR-003。 -->
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Panz.Helper</RootNamespace>
+    <AssemblyName>Panz.Helper</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- 复用 App 的那份图标：任务管理器 / 文件管理器里两个 exe 长得一样，
+         两份 ico 迟早不同步。这个只嵌进 exe 资源，不往发布目录拷。 -->
+    <ApplicationIcon>..\Panz.App\app.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Panz.Core\Panz.Core.csproj" />
+  </ItemGroup>
+
+  <!-- e_sqlite3.dll 的嵌入（Helper 是存储唯一写者，同样需要）。
+       照抄 Panz.App.csproj：EmbeddedResource + 启动时解压 + NativeLibrary.Load（Core/Store/SqliteNative）。
+       版本号写死是刻意的 —— 包一升级这里立刻构建设错。 -->
+  <PropertyGroup>
+    <SqliteNativeSource>$(NuGetPackageRoot)sqlite\3.53.4\runtimes\win-x64\native\e_sqlite3.dll</SqliteNativeSource>
+  </PropertyGroup>
+
+  <Target Name="CheckSqliteNative" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(SqliteNativeSource)')"
+           Text="e_sqlite3.dll not found: $(SqliteNativeSource) — run restore, or update the version in Panz.Helper.csproj." />
+  </Target>
+
+  <Target Name="DropStandaloneSqliteNative" AfterTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)' == 'e_sqlite3'" />
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <EmbeddedResource Include="$(SqliteNativeSource)" LogicalName="native/e_sqlite3.dll" />
+  </ItemGroup>
+
+</Project>

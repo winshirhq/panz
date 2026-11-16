@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 纯逻辑层。硬约束：不引用任何 UI / Win32 窗口类型，
+       可以被 App / Helper / Cli / 测试共同引用。见 ADR-001 §目录结构约束。 -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Panz.Core</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+    <!-- 采集层要按偏移直读 NtQueryDirectoryFile 返回的缓冲区，绕不开指针 -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="System.Runtime.InteropServices" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 别名表与应用名关键词表：客户端独立维护，见 RuleTables 注释 -->
+    <EmbeddedResource Include="Rules\Derive\rule-tables.json" LogicalName="rules/rule-tables.json" />
+    <!-- 出厂指纹库（路径 → 归属的知识）。由 tools/gen_fingerprints.py 一次性生成，之后手工维护 -->
+    <EmbeddedResource Include="Rules\fingerprints.json" LogicalName="rules/fingerprints.json" />
+    <!-- additive 迁移脚本：ADR-002 不变量 2，运行时不读安装目录 -->
+    <EmbeddedResource Include="Store\schema.sql" LogicalName="store/schema.sql" />
+    <EmbeddedResource Include="Store\migrations\**\*.sql" LogicalName="store/migrations/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 版本由 S3 spike 实测锁定，改之前先看 ADR-001 S-28 -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.14" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,178 @@
+# AGENTS.md —— 在这个仓库里干活的纪律
+
+> 使用说明在 `README.md`，设计在 `docs/`。这里只放做法。
+> 人和 agent 都适用；别处说法冲突时以这里为准。
+
+## 1. 测试分级
+
+| 场景 | 用什么 | 耗时 |
+| --- | --- | --- |
+| 改 CSS / 小交互 / 量一个数字 | `Panz.exe --eval "<js>"` | ~3 s |
+| 单个功能点的回归 | 同一段 `--eval`，或临时写个脚本 | ~5 s |
+| **准备交付** | `Panz.exe --smoke <目录>` 整套 | ~40 s |
+
+`--eval` 会正常开窗、加载页面、注入数据，等 1.6 s（首屏数据在页面第一帧后才推），跑完打印 `[eval] <返回值>` 退出。想点按钮就 `.click()`，看样式用 `getComputedStyle`，看数据用 `JSON.stringify`。
+
+不要为了一个小改动跑 `--smoke`。里面有全盘扫描、规则增删、主题重载——那是交付前最后一道。跑完 `report.txt` 末尾有分段耗时表，总时长变长时先看落到哪一段。
+
+新判据要不要并进冒烟，三条标准：用户真实使用中会踩到；**不用固定 `Task.Delay` 等结果**（用 `WaitAsync` 轮询，快机器几十毫秒就走，等待超时会往报告写 `[wait]`）；数据不够时调 `Skip(名字, 原因)`，别让它冒充通过。
+
+## 2. 测试一律用临时数据目录
+
+光把库指到临时位置不够——日志、证据缓存、概述、设置、WebView2 用户数据全跟库放在一起，只换库等于一半写进正式数据。
+
+```bash
+Panz.exe --data-dir %TEMP%\panz-test --eval "<js>"
+set PANZ_DATA_DIR=%TEMP%\panz-test
+```
+
+优先级：`--data-dir` > `PANZ_DATA_DIR` > `%LOCALAPPDATA%\Panz`。
+覆盖 `panz.db` / `logs` / `evidence` / `summaries` / `native` / `cache` / `WebView2` / `settings.json` / `review_prompt.md` / `summary_prompt.md`。路径唯一出口是 `Panz.Core.AppPaths`，代码里不许再拼 `Path.Combine(LocalApplicationData, "Panz", ...)`。
+
+这不是洁癖：2026-11-01 用 `--db` 指向库副本跑 `store prune`，它按副本的快照列表清孤儿概述，而概述目录是写死的全局路径——正式库里当天生成的概述被当成孤儿删了。
+
+`--smoke` 自带这一条：不传 `--data-dir` 时它写 `%TEMP%\panz-smoke\panz.db`，跨轮复用（第二轮能验「已有数据」的路径），每轮裁到 30 份。`~/.panz/model.json` 是例外，放家目录，因此永不进版本库。
+
+## 3. 反斜杠别写字面量
+
+heredoc 会把 `\\` 折成 `/`。C# 里写 Windows 路径：
+
+```csharp
+var p = "C:" + (char)92 + "PanzSmoke" + (char)92 + "PendProbe";
+```
+
+踩过两次，都是判据永远 false。代码注释里偶尔见到 `Dw.*.ps1`，那是更早一版实现的来源说明，文件不在本仓库，不构成依赖。
+
+## 4. 交付 = publish 目录里的 exe
+
+改完桌面端必须跑 `tools\publish_all.bat`。先 Helper 后 App：`Panz.App` 的项目文件会把 `Panz.Helper.exe` 拷进自己的输出目录，单独发 App 不报错，只是包**静默降级成普通权限扫描**。
+
+判据：`src\Panz.App\bin\Release\net10.0\win-x64\publish\Panz.exe` 的时间戳和 md5 变了。`bin\...\Panz.dll` 也是新代码，但那是 apphost 形态、几百个文件，用户不会去点。**build 通过不等于交付完成**——2026-11-02 只 build 没 publish，用户跑的还是旧的。
+
+`publish\` 里只放交付物：`Panz.exe`（13.8 MB）、`Panz.Helper.exe`（7.3 MB）、`app.ico`，共约 21 MB。`*.pdb` 由脚本移到同级的 `symbols\`——`Panz.pdb` 一个就有 50 MB，跟着安装包发出去纯属白胖，还带完整方法名和行号。崩了要看堆栈就把 `symbols\` 喂给调试器。
+
+在 agent 环境里直接 `cmd //c "tools\publish_all.bat"`，别自己拼 `envfix` 的变量：漏 `MSVC` / `WINSDK` 会让 MSBuild 退回查注册表，撞上 `reg.exe` 拦截后中断。
+
+## 5. 一个任务一个提交
+
+改完就 `git commit`。开发时常有多个会话并行改，未提交的改动最容易被 `reset --hard` / `checkout` 连带清掉——2026-11-01 回滚卡顿改动时，整个下午的工作是靠「每批都提交过」才重放回来的。
+
+- 一个任务一个提交，别把「修 bug + 加功能 + 改文案」混成一条
+- **提交前先编译**：`dotnet build src\Panz.App\Panz.App.csproj -c Release`；环境变量残缺的 shell 里改成 `cmd //c "tools\envfix.bat" build src\Panz.App\Panz.App.csproj -c Release`。不提交编译不过的版本
+- 标题写做了什么，正文写为什么，分点，一条一句
+- 不改已提交的历史（`--amend` / `rebase`）。公开仓库改写历史会让别人的 fork 对不上
+- 只提交源码和文档
+
+判据：`git status --short` 为空，`git log -1` 是刚做的那件事。
+
+## 6. 提交前扫一遍：注释、文档、记忆
+
+**改代码会让别处的陈述变成假话。** 注释里写着「顺序是 A→B→C」，代码改成 A→C→B 而注释不动，下一个读代码的人（或 AI）就会照着假话改，改错了再返工。
+
+这条不是洁癖，是踩出来的：`Deriver.cs` 的类注释漏写了最前面的 `RuleDataDir`，`SPEC-derive-layering.md` 里曾写着「顺序由六个 `if` 块表达」——实现早就拆成 9 层了。照着这两处任何一处改，都会漏掉一层。
+
+提交前把这次 diff 涉及的东西过一遍：
+
+| 扫哪里 | 什么最容易失实 |
+|---|---|
+| 代码注释（`///` 摘要、行内「为什么」） | 常量值、调用顺序、被点名的符号、参数语义 |
+| `docs/` 的规格与 ADR | 数据流、等式、字段含义、状态机 |
+| `README.md` / `AGENTS.md` | 命令示例、默认值、目录结构、进度描述 |
+| `.workbuddy/memory/`（不进库，但跨会话生效） | 口径等式、符号名、工具名、`已完成 / 未接` 这类状态 |
+
+具体的失实类型，改完对号入座：
+
+- **常量 / 阈值 / 版本号**变了 → 注释里写死的那个数字
+- **函数改名、挪位、拆分、删除** → 注释和文档里点名的符号、路径
+- **执行顺序**变了 → 注释里的顺序描述（这类最容易漏，因为它不影响编译）
+- **默认值 / 参数名**变了 → README 的示例、`--help` 输出
+- **口径定义**变了 → 记忆里的等式、`docs/README.md` 的约定
+
+做法很简单，`git add` 之后先看清这次动了哪些文件，再全仓搜一遍被改掉的名字：
+
+```bash
+git diff --cached --stat
+grep -rn "<改掉的旧符号或旧数值>" --include=*.cs --include=*.md .
+```
+
+**判据：这次提交里不能出现「代码改了、说它的那段话没改」。** 文档更新和代码改动进同一个提交，不要留到「下次一起整理」——下次不会有人记得。
+
+## 7. 开源仓库的额外约束
+
+仓库以 **Apache-2.0** 发布。下面几条公开之后才成立，也最容易被忽略。
+
+**代码来源**：自己写的不加版权头（Apache-2.0 不要求）。整段抄自别处（论坛、其他项目、生成的成品模块）必须在文件头写明来源和许可证。不收 GPL / AGPL / SSPL 的代码，混进来整个仓库的许可证就说不清了。
+
+**依赖**：加包前确认许可证，MIT / Apache-2.0 / BSD / MS-PL 可以。判据是 `dotnet list package --include-transitive` 里没有 GPL 系。依赖增减写进提交正文——审查者只会逐行看这里。
+
+**不能进仓库**：
+
+| 路径 | 原因 |
+| --- | --- |
+| `/benchmark/` | 对账产物与截图，含真实目录结构 |
+| `data/` `logs/` `*.db` `*.ndjson` | 运行时数据 |
+| `bin/` `obj/` `dist/` `publish/` | 构建产物 |
+| `.workbuddy/` | 本地记忆与交接，含本机绝对路径 |
+| `~/.panz/model.json` 及任何 key | 密钥 |
+
+新增目录前先想一遍：这份东西公开后，陌生人能读出什么。
+
+**提交前脱敏**：文档里写路径用 `C:\Users\me\...` 或 `<user>`。本机路径在本地无害，进了公开历史就删不掉，force push 也追不回 fork 和归档站。
+
+```bash
+git diff --cached | grep -nE "C:\\\\Users\\\\[^<]|@qq\.com|sk-[A-Za-z0-9]{16,}"
+```
+
+**外部贡献**：外部 PR 必须维护者看过再合，不把别人的提交显示成自己的。大功能先开 issue 说清解决什么，再动代码。
+
+**发布与签名**：每个版本打 tag，tag 指向通过编译的提交。构建必须能在 CI 复现——这不只是习惯，代码签名的前提就是「产物由可信构建系统从这份源码构建出来」，本地编的包拿不到签名。签名流程落地后只在 CI 里签。
+
+## 8. 编码与行尾
+
+**默认 UTF-8 无 BOM + LF。** 只有两类文件例外：
+
+| 类型 | BOM | 行尾 | 为什么 |
+| --- | --- | --- | --- |
+| `.ps1` | **要有** | CRLF | Windows PowerShell 5.1 读无 BOM 的 UTF-8 会按 ANSI 解析，中文全变乱码。这一条不能为了"统一"去掉 |
+| `.bat` `.cmd` | 不要 | CRLF | 多行 `if` / `for` 在纯 LF 下偶尔抽风；外加**只能写 ASCII**（`envfix.bat` 头注释里写着 `KEEP ASCII ONLY`，中文注释在 GBK/UTF-8 代码页下会炸） |
+| 其余全部 | 不要 | LF | `.cs` `.csproj` `.sln` `.md` `.js` `.html` `.json` `.sql` `.py` `.txt` |
+
+`.gitattributes` 只管行尾（`* text=auto eol=lf`，`*.bat` / `*.cmd` / `*.ps1` 单独设 `eol=crlf`），**管不了 BOM** —— BOM 是文件内容的一部分。所以 BOM 只能靠这条约定加自查。
+
+提交前跑一遍，应该零输出：
+
+```bash
+git add -A --dry-run | sed "s/^add '//;s/'$//" | while read -r f; do
+  case "$f" in *.ps1) continue;; esac
+  [ "$(head -c3 "$f" 2>/dev/null | od -An -tx1 | tr -d ' \n')" = "efbbbf" ] && echo "多余 BOM: $f"
+done
+```
+
+改 `.bat` 时会踩的坑：**编辑器（含 AI 写文件）常常把 CRLF 折成 LF**。改完必须复核：
+
+```bash
+python -c "import sys,glob;[print(p,'CRLF=',open(p,'rb').read().count(b'\r\n'),'裸LF=',open(p,'rb').read().count(b'\n')-open(p,'rb').read().count(b'\r\n')) for p in glob.glob('tools/*.bat')]"
+```
+
+裸 LF 必须为 0。
+
+### 自动检查（pre-commit）
+
+上面这些规则由 `tools/hooks/pre-commit` 兜底。**每份克隆装一次**：
+
+```bash
+git config core.hooksPath tools/hooks
+```
+
+`core.hooksPath` 存在 `.git/config` 里，不随仓库分发 —— 别人克隆下来不设这条，钩子就不生效。
+
+它检查什么：
+
+| 级别 | 项 |
+| --- | --- |
+| **拒绝** | 非 `.ps1` 带 BOM、`.ps1` 缺 BOM 且有非 ASCII、`.bat` 有裸 LF、`.bat` 有非 ASCII、疑似密钥（qq 邮箱 / `sk-` / `ghp_` / AKIA）、`*.dll/.exe/.pdb/.lib/.zip/.nupkg` |
+| **提示** | 单文件 > 1 MB、疑似本机用户路径、改了 `web/` 提醒重编、改了 `src/` 没改文档 |
+
+设计原则：**只有零误报的规则才允许拒绝提交**。瞎报的钩子活不过一周，然后大家一律 `--no-verify`，等于没有。所以"疑似本机路径"只提示不拦。
+
+确属误报时用 `git commit --no-verify`，但那种情况一般说明钩子该改。

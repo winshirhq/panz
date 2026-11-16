@@ -1,0 +1,10 @@
+[
+  { "tool": "path_facts", "args": { "path": "C:\\Program Files" } },
+  { "tool": "list_dir", "args": { "path": "C:\\Program Files", "limit": 12 } },
+  { "tool": "uninstall_lookup", "args": { "keyword": "nvidia" } },
+  { "tool": "shortcut_info", "args": { "path": "C:\\Program Files" } },
+  { "tool": "name_hints", "args": { "path": "C:\\Program Files" } },
+  { "tool": "exe_meta", "args": { "path": "C:\\Program Files\\NVIDIA Corporation" } },
+  { "tool": "list_dir", "args": { "path": "C:\\Windows" } },
+  { "tool": "decide", "args": { "form": "wide", "note": "自检：容器本身不是应用，子目录各自判" } }
+]

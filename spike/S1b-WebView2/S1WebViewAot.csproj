@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- S1b 门禁：NativeAOT + 纯 Win32 宿主 + WebView2 真实渲染。
+       官方 Microsoft.Web.WebView2 包在 AOT 下不可用（实测：CreateAsync 直接抛
+       NotSupportedException "COM Interop requires ComWrapper instance registered"，
+       堆栈落在 ComWrappers.ComInterfaceForObject）。
+       改用 WebView2Aot 1.7.0（MIT，Simon Mourier），它自带 AOT 兼容的 COM 绑定，
+       不依赖 WinForms / WPF / WinUI。
+       原生 loader 从 Microsoft.Web.WebView2 包取（AOT 包不带它），
+       以 EmbeddedResource 嵌进去，产物只有 1 个 exe。
+       实测 2026-11-16：publish 后 3,386,368 B 单文件。 -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>PanzS1bWebViewAot</AssemblyName>
+    <RootNamespace>Panz.S1b</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <PlatformTarget>x64</PlatformTarget>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WebView2Aot" Version="1.7.0" />
+    <!-- WebView2Aot 只带 C# 绑定，不带原生 loader。从微软官方包取文件，
+         ExcludeAssets="all" 挡掉它自带的 WPF / WinForms 程序集。 -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35"
+                      ExcludeAssets="all" GeneratePathProperty="true" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 190 KB 的微软 bootstrapper，实际逻辑都在已安装的运行时里。
+         不签入仓库：和产品项目同源，都从包取，仓库里零二进制。 -->
+    <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)\runtimes\win-x64\native\WebView2Loader.dll" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="DirectN" />
+    <Using Include="DirectN.Extensions.Com" />
+    <Using Include="WebView2" />
+    <Using Include="WebView2.Utilities" />
+    <Using Include="System.Runtime.InteropServices" />
+  </ItemGroup>
+
+</Project>

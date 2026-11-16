@@ -1,0 +1,372 @@
+namespace Panz.Core.Rules.Derive;
+
+/// <summary>一条推导候选。字段对齐 PS 版 <c>derived/candidates.json</c> 的 approved 条目。</summary>
+public sealed record DeriveCandidate(
+    string Path,
+    string Pattern,
+    string Sample,
+    string Kind,
+    string App,
+    string Category,
+    bool CatInferred,
+    bool NameReview,
+    int Confidence,
+    string Rule,
+    string Evidence,
+    string Note,
+    long Alloc);
+
+/// <summary>一条被跳过的待补，以及为什么。</summary>
+public sealed record DeriveSkip(string Path, string Reason);
+
+public sealed class DeriveResult
+{
+    public required IReadOnlyList<DeriveCandidate> Candidates { get; init; }
+    public required IReadOnlyList<DeriveSkip> Skipped { get; init; }
+
+    /// <summary>被闸门拦下的候选（对应 PS 的 <c>rejected</c>）。</summary>
+    public required IReadOnlyList<DeriveSkip> Blocked { get; init; }
+
+    /// <summary>本轮消耗的 exe 扫描次数。缓存命中不计 —— 跨轮复用的效果就看它。</summary>
+    public int BudgetUsed { get; init; }
+
+    /// <summary>本轮预算上限（按条数算）。<see cref="BudgetUsed"/> 贴近它说明该轮吃紧了。</summary>
+    public int BudgetLimit { get; init; }
+}
+
+/// <summary>
+/// pending 的确定性推导。**移植 <c>tools/derive_rules.ps1</c> 的主循环**。
+///
+/// 按证据强度从强到弱（**顺序不能调换**，先命中的就是结论）：
+///
+///   P1（免 IO）→ 卸载项 → AppX → P2（exe + 递归）→〔跨安装区同构〕→ 路径词 → 快捷方式 → 布局杂项
+///
+/// 跨安装区同构（<see cref="RuleCrossArch"/>）夹在 P2 后面、而且只在 P2「判不出来」时才试：
+/// 它拿一条**子集**卸载项去命名整棵子树，`PF\Tencent`（QQ / Weixin / QQMusic）在同一个路径
+/// 的另一个安装区下也有一份结构完全一致的，早跑就会把整个 Tencent 判成 QQ。
+///
+/// 分层标识写进 <see cref="DeriveCandidate.Rule"/> 的格式是 <c>族/判据</c>
+/// （如 <c>卸载项/精确</c>、<c>容器/多产品</c>），**不带序号** —— 序号会把「这一层是什么」
+/// 和「它排第几」绑在一起，任何一层增删都要重编全部标识，而 note 已经持久化到库里改不掉。
+///
+/// 除 P1 外都依赖证据索引（<see cref="EvidenceIndex"/>）—— 没有索引时一条都不跑，
+/// 全部落进 skipped 报「没有可用证据」。形态公理那类固定路径知识已搬进指纹库的 <c>entries</c>，
+/// 在 <see cref="AppMap.Match"/> 阶段就给出归属，压根进不到这里
+/// （见 <c>docs/SPEC-derive-layering.md</c> §4）。
+///
+/// ⚠️ 关键语义：卸载项 / exe / 快捷方式 / 容器 各自的「拦下原因」（厂商共用根 / exe 证据太弱 /
+/// 容器门禁）**不是硬停** —— 它们只让当前这一层不产候选，后面的层照常跑。只有全部失手，
+/// 才把最靠前的那条原因写进 skipped（没有原因就写「没有可用证据」）。
+/// 例外是 AppX 的「无友好名判为组件」，那是唯一会硬停的。
+/// </summary>
+public static class Deriver
+{
+    /// <summary>不传证据索引：六层全部跳过，每条 pending 都报「没有可用证据」。只给离线工具用。</summary>
+    public static DeriveResult Run(IReadOnlyList<PendingItem> pending, int minSizeMB = 1)
+        => Run(pending, null, null, null, minSizeMB);
+
+    /// <param name="cache">
+    /// 跨轮共享的判定缓存。**同一会话必须传同一个实例** —— 否则每轮新开一份，
+    /// 上一轮扫过的子目录（= 这一轮要判的目录）要重新扫、重新扣预算。
+    /// 规则 / 证据变了要换新实例。见 <see cref="DeriveCache"/>。
+    /// </param>
+    public static DeriveResult Run(
+        IReadOnlyList<PendingItem> pending,
+        AppMap? map,
+        ExistingAppMatcher? matcher,
+        EvidenceIndex? evidence,
+        int minSizeMB = 1,
+        DeriveCache? cache = null,
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? dirTree = null)
+    {
+        var categories = map?.Categories ?? [];
+        var raw = new List<DeriveCandidate>();
+        var skipped = new List<DeriveSkip>();
+        // 预算**每轮新建**，缓存跨轮 —— 两者生命周期不同，别合并（见 DeriveCache 注释）。
+        // 上限跟条数走：固定 200 在 AppData 那种数据目录扎堆的轮次里会不够，
+        // 排在后面的条目会静默拿不到候选。见 ExeScanBudget.PerItem。
+        var budget = ExeScanBudget.ForPending(pending.Count);
+
+        var hasEvidence = evidence is not null && matcher is not null && map is not null;
+
+        // 「这个目录是不是独立产品」的唯一判定入口，一次推导内共享缓存。
+        // 容器判据和 exe 层判同一个子目录时只算一次 —— 尤其是 exe 层要扫盘，
+        // 重复算就是白扫（Tencent\QQMusic 那类目录以前被判两次、结论还相反）。
+        var probe = hasEvidence
+            ? new ProductProbe(evidence!.LocExact, evidence.AppxByLoc, map!, budget, cache)
+            : null;
+
+        // 预热这批目录的 exe 元数据：首次扫一个新卷时 pending 能到 51 条，
+        // 串行扫 exe 实测吃掉 16.4 秒（2026-11-15 日志），并行 6 路压到 3 秒内。
+        //
+        // ⚠️ 只并行这一步。下面六层判定、候选产出顺序、闸门里的 seen 去重全部保持串行 ——
+        // 候选顺序会影响闸门的先到先得，并行化那一层等于换结论，不做。
+        if (probe is not null && pending.Count > 1)
+        {
+            var degree = Math.Min(Environment.ProcessorCount, 6);
+            System.Threading.Tasks.Parallel.ForEach(
+                pending,
+                new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = degree },
+                it =>
+                {
+                    var p = it.Path.ToLowerInvariant().TrimEnd('\\');
+                    if (p.Length > 0)
+                        probe.Prefetch(p);
+                });
+        }
+
+        foreach (var item in pending)
+        {
+            var path = item.Path.ToLowerInvariant().TrimEnd('\\');
+            if (path.Length == 0)
+                continue;
+
+            if (item.Alloc / (1024.0 * 1024.0) < minSizeMB)
+            {
+                skipped.Add(new DeriveSkip(path, $"小于 MinMB（{item.Alloc / 1048576.0:F1} MB）"));
+                continue;
+            }
+
+            var p1Blocked = string.Empty;
+            var uninstallBlocked = string.Empty;
+            var exeBlocked = string.Empty;
+            var shortcutBlocked = string.Empty;
+            var dataDirBlocked = string.Empty;
+
+            // 直接子目录只枚举一次：P2 的容器自查、快捷方式层的门禁共用。
+            // **优先查库里的目录树**（dirTree），没有才扫盘 —— 扫描 / 重算时树是全的，
+            // 这一步就能零 IO；只有 derive 拿不到树时才退化成实时枚举。
+            // 以前无条件 Directory.EnumerateDirectories，等于在自称「免 IO」的 P1 前面
+            // 给每条候选插了一次磁盘枚举。
+            var kids = KidsOf(path, dirTree);
+
+            // ---- 数据目录层：聊天软件的纯数据目录（零 IO，排在最前）----
+            // `xwechat_files` / `Tencent Files` 这类目录可以建在任意盘任意位置，路径指纹覆盖不到，
+            // 而它们动辄几十万文件 —— 走 exe 探测要几十秒（实测 D 盘 23.7 秒全耗在这）。
+            // 名字 + 子树形态一眼能认，命中即结束。
+            if (RuleDataDir.TryResolve(path, item.Alloc, kids, out var dataDirReason) is { } dataDirHit)
+            {
+                raw.Add(dataDirHit);
+                continue;
+            }
+            if (dataDirReason.Length > 0)
+                dataDirBlocked = dataDirReason;
+
+            // ---- P1：免 IO 阶段 ----
+            //
+            // 只做两件现有层没有的事：安装区根精确命中 → wide、子目录汇总。
+            // 自身已经是产品的目录它不碰（命名交给卸载项层），子目录判不出产品它也不碰
+            // （交给 P2 看 exe）。所以放在最前面不会抢走后面几层的活。
+            if (hasEvidence)
+            {
+                var hit = P1Resolver.TryResolve(path, item.Alloc, map!, probe!, dirTree, out var p1Reason);
+                if (hit is not null) { raw.Add(hit); continue; }
+                if (p1Reason.Length > 0) p1Blocked = p1Reason;
+            }
+
+            // ---- 卸载项层 ----
+            if (hasEvidence)
+            {
+                var hit = RuleUninstall.TryResolve(path, item.Alloc, evidence!, matcher!, map!, out var reason);
+                if (hit is not null) { raw.Add(hit); continue; }
+                if (reason.Length > 0) uninstallBlocked = reason;
+            }
+
+            // ---- AppX 层 ----
+            if (hasEvidence)
+            {
+                var hit = RuleAppx.TryResolve(path, item.Alloc, evidence!, matcher!, map!, out var skipReason);
+                if (hit is not null) { raw.Add(hit); continue; }
+                if (skipReason.Length > 0)
+                {
+                    // 「无友好名判为组件」是唯一会硬停的：它明确不是应用，后面几级都不该再试
+                    skipped.Add(new DeriveSkip(path, skipReason));
+                    continue;
+                }
+            }
+
+            // ---- P2：exe 阶段（替代原 exe 层）----
+            //
+            // 只看**本层直接子 exe**，没有才递归子目录；同层多个产品族 → 直接待定，
+            // 不再挑主导产品判应用（那种目录多半是安装缓存/共享目录，猜就是替用户瞎猜）。
+            if (hasEvidence)
+            {
+                var hit = P2Resolver.TryResolve(path, item.Alloc, map!, matcher!, probe!, dirTree,
+                    out var p2Stop, out var p2MultiProduct, out var p2Reason);
+
+                if (hit is not null) { raw.Add(hit); continue; }
+
+                if (p2Stop)
+                {
+                    // P2 说「多产品 / 混装」时到此为止 —— 那是容器结论，不能再让谁去命名它。
+                    // 但 P2 只是「本层和子目录都没有可用 exe 证据」时（multiProduct = false），
+                    // 允许最后一条证据型兜底再试一次：安装位置记在另一个安装区、且两侧子目录
+                    // 结构一致（PF\CCBComponents ↔ PF (x86)\CCBComponents\Detector）。
+                    //
+                    // 顺序很关键：这条兜底拿的是一条**子集**卸载项去命名整棵子树。
+                    // PF\Tencent（QQ / Weixin / QQMusic）在 PF (x86) 下也有一份结构完全一致的，
+                    // 早跑就会把整个 Tencent 判成 QQ。放 P2 之后就碰不到这种目录了。
+                    if (!p2MultiProduct)
+                    {
+                        var arch = RuleCrossArch.TryResolve(
+                            path, item.Alloc, evidence!, matcher!, map!, dirTree, out _);
+                        if (arch is not null) { raw.Add(arch); continue; }
+                    }
+
+                    // 「定了待定」：不能再让兜底层把它猜成别的东西
+                    skipped.Add(new DeriveSkip(path, "P2：" + p2Reason));
+                    continue;
+                }
+
+                if (p2Reason.Length > 0) exeBlocked = p2Reason;
+            }
+
+            // ---- 路径词层：目录名 → 既有应用 ----
+            // 只认**键完全相等**或**别名命中**，不做相似度：
+            // 'c:\programdata\microsoft' 与 "Microsoft Store" 的相似度能到 0.9，一用相似度就把系统目录判成商店。
+            if (hasEvidence)
+            {
+                var segments = path.Split('\\');
+                var resolved = false;
+
+                for (var i = segments.Length - 1; i >= 1; i--)
+                {
+                    var segmentKey = NameKey.Normalize(segments[i]);
+                    if (segmentKey.Length == 0)
+                        continue;
+
+                    if (!matcher!.TryGetByKey(segmentKey, out var app)
+                        && !matcher.TryGetAliasTarget(segmentKey, out app))
+                        continue;
+
+                    var (category, inferred) = CategoryResolver.Resolve(
+                        categories, app, string.Empty, path, map?.CategoryOfApp(app));
+
+                    raw.Add(new DeriveCandidate(
+                        Path: path, Pattern: string.Empty, Sample: string.Empty,
+                        Kind: "app", App: app, Category: category,
+                        CatInferred: inferred, NameReview: false, Confidence: 72,
+                        Rule: "路径词/同名应用",
+                        Evidence: $"路径段「{segments[i]}」= 既有应用「{app}」",
+                        Note: $"自动推导 · 路径词：路径段「{segments[i]}」与既有应用同名，归并到该应用。",
+                        Alloc: item.Alloc));
+
+                    resolved = true;
+                    break;
+                }
+
+                if (resolved)
+                    continue;
+            }
+
+            // ---- 快捷方式层 ----
+            if (hasEvidence)
+            {
+                var hit = RuleShortcut.TryResolve(path, item.Alloc, kids, evidence!, matcher!, map!, probe!, out var reason);
+                if (hit is not null) { raw.Add(hit); continue; }
+                if (reason.Length > 0) shortcutBlocked = reason;
+            }
+
+            // ---- 布局目录：判不成产品就归杂项 ----
+            // 版本号 / 架构名 / bin 类目录是产品内部的排布层（`Windows Kits\10\bin`、
+            // `…\10.0.26100.0\x64`）。它们回答不了「这棵子树属于谁」——
+            // 内容是一堆带不同产品名的工具，判容器会把上一层也一路带成容器。
+            // 所以走到这里（前面所有层都没给出答案）就整棵封闭成杂项，不再问人。
+            // 放在最后一层：能在别的层判出产品的（比如目录里就有主 exe），前面早就 continue 了。
+            if (ContainerCheck.IsLayoutLeaf(LeafOf(path)))
+            {
+                raw.Add(new DeriveCandidate(
+                    Path: path,
+                    Pattern: string.Empty,
+                    Sample: string.Empty,
+                    Kind: "nonapp",
+                    App: string.Empty,
+                    Category: string.Empty,
+                    CatInferred: false,
+                    NameReview: false,
+                    Confidence: 80,
+                    Rule: "非应用/布局目录",
+                    Evidence: "目录名是版本号 / 架构名 / bin 这类排布层，内容不成产品",
+                    Note: "自动推导 · 非应用：版本号 / 架构名 / bin 这类布局目录，内容是工具堆，不成产品。",
+                    Alloc: item.Alloc));
+                continue;
+            }
+
+            // 全部失手：报最靠前的那条原因，没有就「没有可用证据」
+            var why = uninstallBlocked.Length > 0 ? uninstallBlocked
+                : exeBlocked.Length > 0 ? exeBlocked
+                : shortcutBlocked.Length > 0 ? "快捷方式层已拦下：" + shortcutBlocked
+                : p1Blocked.Length > 0 ? "P1：" + p1Blocked
+                : dataDirBlocked.Length > 0 ? "数据目录层：" + dataDirBlocked
+                : "没有可用证据";
+
+            skipped.Add(new DeriveSkip(path, why));
+        }
+
+        // ---- 闸门：候选是"猜"的，落盘前必须过一遍合法性 ----
+        if (map is null)
+            return new DeriveResult { Candidates = raw, Skipped = skipped, Blocked = [], BudgetUsed = budget.Used, BudgetLimit = budget.Max };
+
+        var approved = new List<DeriveCandidate>();
+        var rejected = new List<DeriveSkip>();
+        var seen = new List<string>();
+
+        foreach (var candidate in raw)
+        {
+            var issues = CandidateGate.Check(candidate, map, seen);
+            if (candidate.Path.Length > 0)
+                seen.Add(candidate.Path);
+
+            var errors = issues.Where(i => i.Severity == "error").ToArray();
+            if (errors.Length == 0)
+            {
+                approved.Add(candidate);
+                continue;
+            }
+
+            rejected.Add(new DeriveSkip(candidate.Path, string.Join("；", errors.Select(e => $"{e.Code}: {e.Message}"))));
+        }
+
+        // 一轮推导的收支：候选几条、放行几条、闸门拦下几条。排查「明明推出来了却没落盘」时
+        // 先看这一行 —— 拦下的原因只有这里能看到（Blocked 不进 pending 的 note）。
+        Panz.Core.Diagnostics.ErrorLog.Note("derive",
+            $"pending {pending.Count} → 候选 {raw.Count} / 放行 {approved.Count} / 拦下 {rejected.Count}"
+            + $" / 跳过 {skipped.Count} / 预算 {budget.Used}/{budget.Max}");
+        foreach (var rej in rejected.Take(5))
+            Panz.Core.Diagnostics.ErrorLog.Note("derive-reject", $"{rej.Path}：{rej.Reason}");
+        foreach (var acc in approved.Take(12))
+            Panz.Core.Diagnostics.ErrorLog.Note("derive-accept",
+                $"{acc.Path} → {acc.Kind}/{acc.App}/{acc.Category}（{acc.Rule}）");
+
+        return new DeriveResult { Candidates = approved, Skipped = skipped, Blocked = rejected, BudgetUsed = budget.Used, BudgetLimit = budget.Max };
+    }
+
+    private static string LeafOf(string path)
+    {
+        var i = path.LastIndexOf('\\');
+        return i < 0 ? path : path[(i + 1)..];
+    }
+
+    /// <summary>子目录：优先查目录树（零 IO），树里没有这一层才实时枚举。</summary>
+    private static IReadOnlyList<string> KidsOf(
+        string path,
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? tree)
+    {
+        if (tree is not null && tree.TryGetValue(Panz.Core.Store.Store.TreeKey(path), out var kids))
+            return kids;
+
+        return EnumerateKids(path);
+    }
+
+    private static IReadOnlyList<string> EnumerateKids(string path)
+    {
+        try
+        {
+            return Directory.EnumerateDirectories(path).ToArray();
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            return [];
+        }
+    }
+}

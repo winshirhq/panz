@@ -1,0 +1,168 @@
+using System.Text;
+using System.Text.Json;
+using Panz.Core.Diagnostics;
+using Panz.Core.Scan;
+using Panz.Core.Store;
+
+namespace Panz.App.Platform;
+
+/// <summary>
+/// 首屏总览要的卷清单。两路数据拼起来：
+///
+///   · 容量 / 卷标 / 簇大小 / 型号 / 总线 / 介质 —— 直接问 Windows，实测 4 个卷合计 0.5 ms
+///     （见 <see cref="VolumeInfo.Describe"/>），不需要管理员权限，也不用 WMI。
+///   · 文件数 / 目录数 / 无权限 / 上次扫描耗时 —— 该卷最新一份 done 快照的 totals。
+///     没扫过的卷这几项给 null，页面显示「—」，绝不编数。
+///
+/// 输出直接是页面 <c>__dwVolumes()</c> 的入参（数组字面量）。
+/// </summary>
+internal static class VolumeInventory
+{
+    public static string CollectJson(string? dbPath)
+    {
+        IReadOnlyDictionary<string, (long Id, string StartedAt, int DurationMs, string? Totals)> byRoot;
+        try
+        {
+            var path = dbPath ?? Panz.Core.AppPaths.Db;
+
+            if (File.Exists(path))
+            {
+                using var store = Store.Open(path);
+                byRoot = store.LatestDoneByRoot();
+            }
+            else
+            {
+                byRoot = new Dictionary<string, (long, string, int, string?)>();
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("volumes", ex);
+            byRoot = new Dictionary<string, (long, string, int, string?)>();
+        }
+
+        var sb = new StringBuilder(2048);
+        sb.Append('[');
+        var first = true;
+
+        try
+        {
+            foreach (var drive in DriveInfo.GetDrives())
+            {
+                // 只认固定磁盘：光驱、网络盘、RAM 盘不该出现在总览里
+                if (!drive.IsReady || drive.DriveType != DriveType.Fixed)
+                    continue;
+
+                var root = drive.Name;                          // "C:\"
+                if (root.Length < 2 || root[1] != ':')
+                    continue;
+
+                var letter = root[..1].ToUpperInvariant();      // "C"
+                var (total, free, _) = VolumeInfo.GetSpace(root);
+                if (total <= 0)
+                    continue;
+
+                var (model, bus, isHdd) = VolumeInfo.Describe(root);
+                var cluster = VolumeInfo.ClusterSize(root);
+
+                if (!first) sb.Append(',');
+                first = false;
+
+                sb.Append("{\"letter\":").Append('"').Append(letter).Append('"');
+                sb.Append(",\"root\":").Append(Json(root));
+                sb.Append(",\"label\":").Append(Json(drive.VolumeLabel));
+                sb.Append(",\"total\":").Append(total);
+                sb.Append(",\"free\":").Append(free);
+                sb.Append(",\"model\":").Append(Json(model));
+                sb.Append(",\"bus\":").Append(Json(bus));
+                sb.Append(",\"hdd\":").Append(isHdd ? "true" : "false");
+                sb.Append(",\"cluster\":").Append(cluster);
+
+                if (byRoot.TryGetValue(root, out var snap))
+                {
+                    AppendScan(sb, snap.Totals, snap.StartedAt, snap.DurationMs);
+                }
+                else
+                {
+                    // 明确给 null：页面区分「没扫过」和「扫出来是 0」
+                    sb.Append(",\"files\":null,\"dirs\":null,\"denied\":null,\"scanSec\":null,\"scannedAt\":null");
+                }
+
+                sb.Append('}');
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("volumes-enum", ex);
+        }
+
+        sb.Append(']');
+        return sb.ToString();
+    }
+
+    private static void AppendScan(StringBuilder sb, string? totals, string startedAt, int durationMs)
+    {
+        long? files = null, dirs = null, denied = null;
+        double? scanSec = null;
+
+        if (!string.IsNullOrEmpty(totals))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(totals);
+                var e = doc.RootElement;
+                files = ReadLong(e, "fileCount");
+                dirs = ReadLong(e, "dirCount");
+                denied = ReadLong(e, "deniedCount");
+                // 0 一律当「没记录」：BuildStep 以前把 0 写死进 totals 和 duration_ms，
+                // 直接拿来显示会变成「<1 秒」这种假数。两者都 0 就给 null（页面显示 —），
+                // 宁可显示没测到，也不编一个数（2026-11-15 用户报）。
+                var sec = ReadLong(e, "scanSec");
+                scanSec = sec is > 0
+                    ? sec
+                    : durationMs > 0 ? durationMs / 1000.0 : null;
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Report("volumes-totals", ex);
+            }
+        }
+
+        sb.Append(",\"files\":").Append(files?.ToString() ?? "null");
+        sb.Append(",\"dirs\":").Append(dirs?.ToString() ?? "null");
+        sb.Append(",\"denied\":").Append(denied?.ToString() ?? "null");
+        sb.Append(",\"scanSec\":").Append(scanSec is null ? "null" : scanSec.Value.ToString("F1",
+            System.Globalization.CultureInfo.InvariantCulture));
+        sb.Append(",\"scannedAt\":").Append(Json(startedAt));
+    }
+
+    private static long? ReadLong(JsonElement obj, string name)
+        => obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number
+            ? (long)v.GetDouble()
+            : null;
+
+    private static string Json(string? s)
+    {
+        if (string.IsNullOrEmpty(s))
+            return "\"\"";
+
+        var sb = new StringBuilder(s.Length + 8);
+        sb.Append('"');
+        foreach (var c in s)
+        {
+            switch (c)
+            {
+                case '"': sb.Append("\\\""); break;
+                case '\\': sb.Append("\\\\"); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\t': sb.Append("\\t"); break;
+                default:
+                    if (c < ' ') sb.Append("\\u").Append(((int)c).ToString("x4"));
+                    else sb.Append(c);
+                    break;
+            }
+        }
+        return sb.Append('"').ToString();
+    }
+}

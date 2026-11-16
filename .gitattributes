@@ -1,0 +1,20 @@
+# 换行统一：仓库里存 LF，检出也是 LF。
+# 原来 .cs/.md/.html/.bat 基本都是 LF，只有个别 .bat 是 CRLF —— 让它统一，
+# 别因为某人开着 core.autocrlf 就悄悄改掉整个文件。
+* text=auto eol=lf
+
+# Windows 批处理要 CRLF：多行 if/for 里纯 LF 偶尔会抽风
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# PowerShell 也要 CRLF。BOM 在内容里，gitattributes 管不了 —— 靠 AGENTS.md §8
+*.ps1 text eol=crlf
+
+# 二进制，禁用换行转换与文本 diff
+*.ico  binary
+*.png  binary
+*.jpg  binary
+*.dll  binary
+*.exe  binary
+*.db   binary
+*.zip  binary
