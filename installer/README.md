@@ -4,10 +4,17 @@
 
 ## 编译
 
-先出发布产物，再打安装包：
+`tools\publish_all.bat` 已经串好三步：Helper → App → 安装包，平时不用单独碰这个脚本。
 
 ```bash
-cmd //c "tools\envfix.bat" publish "src/Panz.App/Panz.App.csproj" -c Release -r win-x64
+cmd //c "tools\publish_all.bat"
+```
+
+产物在 `dist/`。找不到 Inno Setup 时脚本会提示并 `exit /b 3`——不会静默跳过，跳过的包等于没交付。
+
+产物已经就绪、只想重打安装包时：
+
+```bash
 "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" installer\Panz.iss
 ```
 
@@ -16,12 +23,13 @@ cmd //c "tools\envfix.bat" publish "src/Panz.App/Panz.App.csproj" -c Release -r 
 版本号从命令行传，不用手改脚本：
 
 ```bash
-"%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" /DAppVersion=0.2.0 installer\Panz.iss
+set PANZ_VERSION=0.2.0
+cmd //c "tools\publish_all.bat"
 ```
 
-不传就是脚本里 `#define AppVersion` 的默认值。
+不设就用脚本里 `#define AppVersion` 的默认值。
 
-**在 Git Bash 里跑 setup.exe 要过一层 cmd。** 直接调会把 `/VERYSILENT` 当成 Unix 路径转成 `C:/.../PortableGit/VERYSILENT`，安装器解析不了参数直接中止：
+**在 Git Bash 里跑 setup.exe 要过一层 cmd。** 直接调会把 `/VERYSILENT` 当成 Unix 路径转成 `C:/.../PortableGit/VERYSILENT`，安装器解析不了参数直接中止——而且静默参数失效后会**弹出图形安装界面**：
 
 ```bash
 cmd //c "dist\Panz-0.1.0-x64-setup.exe /VERYSILENT /DIR=%TEMP%\panz-test"
@@ -41,8 +49,12 @@ AOT 下 `LoadIcon` 读不到 exe 内嵌资源，窗口和任务栏图标靠这�
 **`AppMutex=Local\Panz.SingleInstance`**
 和 `Program.cs` 的 `ClaimSingleInstance()` 用同一个互斥量名。升级时程序开着，Inno 据此认出「它在运行」并请用户关掉，否则覆盖 `Panz.exe` 会失败。
 
-**卸载不碰用户数据。**
-扫描库、设置、日志都在 `%LOCALAPPDATA%\Panz`，不在安装目录下，卸载器不会删。要彻底清干净得手动删那个目录。
+**卸载默认不动用户数据，但留一次机会。**
+扫描库、设置、日志都在 `%LOCALAPPDATA%\Panz`，不在安装目录下。卸载完成时会问一句「要不要连数据一起删」，默认按钮是「否」——手滑回车不该把几年的扫描历史清掉。
+
+静默卸载（`/VERYSILENT`）一律不删。无人值守时不能替用户做破坏性决定，留着最多多占点盘，删错了找不回来。
+
+删不掉一般是 WebView2 的子进程还占着 `Panz\WebView2`，此时会弹一条提示让用户手动删。
 
 ## ChineseSimplified.isl
 

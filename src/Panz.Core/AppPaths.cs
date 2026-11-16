@@ -20,7 +20,10 @@ public static class AppPaths
     /// <summary>环境变量名。测试脚本用它可以完全不碰正式目录，不必每次传参。</summary>
     public const string EnvVar = "PANZ_DATA_DIR";
 
-    /// <summary>正式的默认位置。<see cref="Root"/> 被覆盖后仍然返回它，用于改名迁移之类的判断。</summary>
+    /// <summary>
+    /// 正式的默认位置。<see cref="Root"/> 被覆盖后仍然返回它 ——
+    /// 安装包的卸载器要拿这个路径问用户「要不要连数据一起删」。
+    /// </summary>
     public static string DefaultRoot => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Panz");
 

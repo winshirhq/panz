@@ -71,3 +71,42 @@ Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+
+[CustomMessages]
+en.DeleteDataPrompt=It holds your scan history, snapshots, rules and settings.%n%n%1%n%nThis cannot be undone.
+en.DeleteDataFailed=Could not remove the folder - some files are probably still in use.%n%nDelete it manually:%n%n%1
+zh.DeleteDataPrompt=里面是扫描历史、快照、规则和设置。%n%n%1%n%n删了就找不回来。
+zh.DeleteDataFailed=删不掉，可能有文件还被占用。%n%n请手动删除：%n%n%1
+
+[Code]
+
+// 卸载后问一句要不要连数据一起删。
+//
+// 数据和程序不在同一个目录（%LOCALAPPDATA%\Panz vs %LOCALAPPDATA%\Programs\Panz），
+// 卸载器默认只删后者 —— 这是对的，扫描历史不该因为重装就没了。
+// 但用户想彻底清干净时也得有个入口，不然只能自己翻 AppData。
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  DataDir: String;
+begin
+  if CurUninstallStep <> usPostUninstall then
+    Exit;
+
+  DataDir := ExpandConstant('{localappdata}\Panz');
+  if not DirExists(DataDir) then
+    Exit;
+
+  // 静默卸载不弹框。无人值守的时候不能替用户做破坏性决定 ——
+  // 留着数据最多多占点盘，删错了找不回来。
+  if UninstallSilent then
+    Exit;
+
+  // 默认按钮是「否」：手滑回车不该把几年的扫描历史清掉。
+  if MsgBox(FmtMessage(CustomMessage('DeleteDataPrompt'), [DataDir]),
+      mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+  begin
+    // 删不掉通常是 WebView2 的子进程还占着 user data 目录
+    if not DelTree(DataDir, True, True, True) then
+      MsgBox(FmtMessage(CustomMessage('DeleteDataFailed'), [DataDir]), mbError, MB_OK);
+  end;
+end;

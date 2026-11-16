@@ -51,13 +51,13 @@ var p = "C:" + (char)92 + "PanzSmoke" + (char)92 + "PendProbe";
 
 `publish\` 里只放交付物：`Panz.exe`（13.8 MB）、`Panz.Helper.exe`（7.3 MB）、`app.ico`，共约 21 MB。`*.pdb` 由脚本移到同级的 `symbols\`——`Panz.pdb` 一个就有 50 MB，跟着安装包发出去纯属白胖，还带完整方法名和行号。崩了要看堆栈就把 `symbols\` 喂给调试器。
 
-要发版再打安装包（Inno Setup，脚本在 `installer/`）：
+`publish_all.bat` 是三步：Helper → App → 安装包。第三步找不到 Inno Setup 会打印提示并 `exit /b 3`，不会静默跳过（skip 掉的包等于没交付）。
 
-```bash
-"%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" installer\Panz.iss
+```
+dist\Panz-<版本>-x64-setup.exe    ← dist/ 已 gitignore
 ```
 
-产物 `dist\Panz-<版本>-x64-setup.exe`（`dist/` 已 gitignore）。为什么装到 `%LOCALAPPDATA%\Programs` 而不是 `Program Files`、为什么两个 exe 必须一起装 —— 见 `installer/README.md`。
+版本号默认取 `installer\Panz.iss` 里的 `#define AppVersion`，要覆盖就 `set PANZ_VERSION=0.2.0` 再跑。为什么装到 `%LOCALAPPDATA%\Programs` 而不是 `Program Files`、为什么两个 exe 必须一起装 —— 见 `installer/README.md`。
 
 在 agent 环境里直接 `cmd //c "tools\publish_all.bat"`，别自己拼 `envfix` 的变量：漏 `MSVC` / `WINSDK` 会让 MSBuild 退回查注册表，撞上 `reg.exe` 拦截后中断。
 

@@ -1,6 +1,6 @@
 @echo off
 rem ============================================================
-rem  publish_all.bat - publish Helper first, then App.
+rem  publish_all.bat - publish Helper, then App, then the installer.
 rem
 rem  ORDER MATTERS: the App csproj copies Panz.Helper.exe
 rem  into its own publish folder. If you publish the App alone,
@@ -16,14 +16,14 @@ set "CFG=Release"
 set "RID=win-x64"
 set "OUT=src\Panz.App\bin\%CFG%\net10.0\%RID%\publish"
 
-echo [1/2] publish Panz.Helper
+echo [1/3] publish Panz.Helper
 call "tools\envfix.bat" publish "src\Panz.Helper\Panz.Helper.csproj" -c %CFG% -r %RID%
 if errorlevel 1 (
     echo [!] helper publish failed
     exit /b 1
 )
 
-echo [2/2] publish Panz.App
+echo [2/3] publish Panz.App
 call "tools\envfix.bat" publish "src\Panz.App\Panz.App.csproj" -c %CFG% -r %RID%
 if errorlevel 1 (
     echo [!] app publish failed
@@ -50,4 +50,33 @@ echo published:
 dir /b "%OUT%"
 echo.
 for %%I in ("%SYM%") do echo symbols: %%~fI
+
+rem ---- installer -------------------------------------------------
+rem Inno Setup lands in one of three places depending on how it was installed.
+rem winget puts it under LOCALAPPDATA (per-user, no UAC); the official
+rem installer uses Program Files. Check all of them before giving up.
+set "ISCC="
+if exist "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" set "ISCC=%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe"
+if not defined ISCC if exist "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
+if not defined ISCC if exist "%ProgramFiles%\Inno Setup 6\ISCC.exe" set "ISCC=%ProgramFiles%\Inno Setup 6\ISCC.exe"
+
+if not defined ISCC (
+    echo.
+    echo [!] Inno Setup 6 not found - installer skipped.
+    echo     winget install JRSoftware.InnoSetup
+    exit /b 3
+)
+
+echo.
+echo [3/3] build installer
+rem Version defaults to the #define in the .iss; PANZ_VERSION overrides it.
+if defined PANZ_VERSION (
+    "%ISCC%" /DAppVersion=%PANZ_VERSION% "installer\Panz.iss"
+) else (
+    "%ISCC%" "installer\Panz.iss"
+)
+if errorlevel 1 (
+    echo [!] installer build failed
+    exit /b 4
+)
 exit /b 0
