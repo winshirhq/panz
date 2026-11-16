@@ -7,7 +7,7 @@
 | 文件 | 内容 | 前端/宿主是否必读 |
 |---|---|---|
 | `design-tokens.json` | 全部 token 的机器可读定义（`$shared` 与 `$themes.dark/light`） | 前端必读，构建期可校验 |
-| `design-tokens.css` | CSS 变量 + 基础应用（焦点、滚动条、reduced-motion、forced-colors、pointer:coarse） | 前端必读，直接引入 |
+| `design-tokens.css` | CSS 变量 + 基础应用（焦点、滚动条、reduced-motion、forced-colors、pointer:coarse） | 前端必读。**变量名与 `dashboard.html` 一致**（2026-11-16 对齐）；实现是抄进页面的 `<style>`，不是 `@import` —— 页面要嵌进 exe，多一个外部文件就多一条加载路径 |
 | `DESIGN.md` | 9 节设计契约（主题 / 色彩 / 排版 / 组件 / 布局 / 层级 / 守则 / 无障碍 / 实现指南） | 全员必读 |
 | `shell/windows-shell.md` | 标题栏、DPI、托盘、右键菜单、文本缩放、键盘落点（宿主层） | 宿主（Panz.App）必读 |
 | `states/interaction-states.md` | 扫描流式刷新 / UAC 被拒 / 空状态 状态机 + 五态矩阵 + **目录树懒加载交互解法** | 前端必读 |

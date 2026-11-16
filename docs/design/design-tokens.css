@@ -1,6 +1,10 @@
 /* ============================================================
    Panz 桌面客户端 · Design Tokens
    生成日期 2026-10-27
+   2026-11-16：变量名与取值已和 dashboard.html 对齐（此前页面自己用了一套
+   短路名 --tx / --blue / --card，且强调色取了 #6f9dff，与本文件的 #59A7E8
+   不是同一个色相）。实现里出现但本文件没定义的那批层次（表头底、实心块、
+   标题栏选中块、tooltip、输入框、8 色序列）已按同样的命名风格补进来。
    宿主 .NET 10 NativeAOT Win32 + WebView2，渲染档位跟随系统 DPI
    规则：
      1) 除 #fff / #000 与两处显式 rgba（scrim / focus ring）外，UI 层不得出现裸色值
@@ -18,15 +22,25 @@
   --surface-2: #23272F;
   --surface-3: #2B303A;
 
+  /* 实现的层次比设计稿多两档：表头那种「比卡片略沉」的底，
+     和标题栏选中块那种「比悬停更实」的底。名字沿用 surface 家族。 */
+  --surface-raised: #23272f;   /* 实心块：chip / tag / 表头按钮 */
+  --surface-hover: #262b34;    /* 行悬停 */
+  --surface-page: #1d2027;     /* 整屏表格页的底（比 --bg 亮一档，行才不飘） */
+  --surface-active: #1a1d23;   /* 标题栏选中/按下（比悬停更暗一档才看得出） */
+
   /* Foreground */
   --fg: #E7E9EE;
   --fg-2: #B9C0CB;
   --muted: #8A929E;
   --meta: #767E8A;
+  --fg-gone: #6d7480;      /* 已删除的行：灰字 + 删除线 */
 
   /* Border */
   --border: #2F343D;
   --border-soft: #242830;
+  --border-hover: #48505d; /* 边框悬停 */
+  --icon-muted: #3d444f;   /* 折叠箭头这类只起指示作用的小图标 */
 
   /* Accent（单一强调色，每屏可见使用 <= 2 处） */
   --accent: #59A7E8;
@@ -47,6 +61,16 @@
   --series-alloc: #44D1A2;
   --series-hidden: #E0A53A;
 
+  /* 排行图 / 分布条的色序（不是趋势图那三条线，也不做彩虹色板）。
+     第 1 色与 --accent 同值：图里最大的那条和按钮是同一个蓝。 */
+  --chart-1: #59A7E8; --chart-2: #57a8e8; --chart-3: #44d1a2; --chart-4: #E0A53A;
+  --chart-5: #a898f3; --chart-6: #F0705F; --chart-7: #7fc0f5; --chart-8: #6fd6bd;
+
+  /* 中性色：既不是 success 也不是 warn 的「灰色标签」 */
+  --neutral: #9aa1ac;      --neutral-soft: #272b33;
+  --violet: #a898f3;       --violet-soft: #26203e;   /* 待复核标记 */
+  --series-alloc-soft: #0f2e26;
+
   /* 类别色（只用于 16px 图标着色与 1px chip 边框，不做行底色/大色块） */
   --cat-sys: #8A97AB;
   --cat-dev: #4FA3C7;
@@ -58,11 +82,22 @@
   --skeleton: #23272F;
   --scrollbar: #343A44;
   --scrollbar-hover: #48505D;
+
+  /* 输入框：深色下比卡片略亮（像凹进去的槽），边框要看得见 */
+  --input-bg: #272b33; --input-border: #3a404b;
   --scrim: rgba(8, 10, 14, 0.60);
 
   --focus-ring: 0 0 0 2px var(--accent);
   --shadow-menu: 0 8px 24px rgba(0, 0, 0, 0.32), 0 0 0 1px var(--border);
   --shadow-modal: 0 16px 48px rgba(0, 0, 0, 0.48), 0 0 0 1px var(--border);
+  /* 面板 / 浮层投影：不带 1px 描边 —— 元素自己的 border 已经在做这件事，
+     两个都加会看出双层边。模态框用上面的 --shadow-modal。 */
+  --shadow-panel: 0 10px 26px rgba(0, 0, 0, 0.52), 0 2px 6px rgba(0, 0, 0, 0.32);
+
+  /* 悬停提示：比卡片亮一档，边框压很淡 —— 原生提示那道白边太抢眼 */
+  --tooltip-bg: #2a2f38; --tooltip-fg: #e7e9ee;
+  --tooltip-border: #3a404b;
+  --tooltip-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
 }
 
 /* ---------- 浅色 ---------- */
@@ -73,14 +108,21 @@
   --surface: #FFFFFF;
   --surface-2: #F7F8FA;
   --surface-3: #EFF1F4;
+  --surface-raised: #ffffff;
+  --surface-hover: #f7f8fa;
+  --surface-page: #ffffff;
+  --surface-active: #e9ecf1;
 
   --fg: #1A1D21;
   --fg-2: #434A53;
   --muted: #5F6771;
   --meta: #858C96;
+  --fg-gone: #9aa0b4;
 
   --border: #E2E5EA;
   --border-soft: #EDEFF3;
+  --border-hover: #c8ccd4;
+  --icon-muted: #cfd4dc;
 
   --accent: #1A6CB8;
   --accent-on: #FFFFFF;
@@ -97,6 +139,11 @@
   --series-used: #1A6CB8;
   --series-alloc: #1D9E75;
   --series-hidden: #A56B00;
+  --chart-1: #1A6CB8; --chart-2: #378ADD; --chart-3: #1D9E75; --chart-4: #A56B00;
+  --chart-5: #6f5bd6; --chart-6: #C4402F; --chart-7: #85B7EB; --chart-8: #5DCAA5;
+  --neutral: #6b7280;      --neutral-soft: #f0f1f3;
+  --violet: #6f5bd6;       --violet-soft: #efedfc;
+  --series-alloc-soft: #e1f5ee;
 
   --cat-sys: #5A687C;
   --cat-dev: #2C6F8F;
@@ -108,10 +155,15 @@
   --skeleton: #EFF1F4;
   --scrollbar: #D5D9E0;
   --scrollbar-hover: #BCC2CC;
+  --input-bg: #ffffff; --input-border: #c6ccd7;
   --scrim: rgba(20, 24, 31, 0.32);
 
   --shadow-menu: 0 8px 24px rgba(20, 24, 31, 0.16), 0 0 0 1px var(--border);
   --shadow-modal: 0 16px 48px rgba(20, 24, 31, 0.24), 0 0 0 1px var(--border);
+  --shadow-panel: 0 10px 26px rgba(20, 24, 31, 0.14), 0 2px 6px rgba(20, 24, 31, 0.06);
+  --tooltip-bg: #ffffff; --tooltip-fg: #1c2024;
+  --tooltip-border: #dfe3ea;
+  --tooltip-shadow: 0 6px 18px rgba(20, 24, 31, 0.12);
 }
 
 /* 无脚本兜底：宿主还没写 data-theme 时，按系统偏好走（避免首帧闪白） */
