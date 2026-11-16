@@ -52,7 +52,9 @@ internal static class SettingsStore
     /// 主界面哪些区块是折叠的（<c>data-sec</c> 那些键：trend / overview / summary / diff / explore）。
     /// 键不在白名单里的一律丢弃 —— 页面改过名之后残留的旧键不该一直躺在配置里。
     /// </summary>
-    private static readonly List<string> _collapsedSections = new();
+    // 趋势和快照概述默认折叠：这两块最占首屏高度（趋势图一打开就铺满一屏，
+    // 概述是几行快照摘要），不折叠的话「概览」和「占用明细」全被推到下面。
+    private static readonly List<string> _collapsedSections = ["trend", "summary"];
 
     /// <summary>采集门槛默认值：1 KB。低于这个体积的目录不进结果、也不进目录树。</summary>
     public const int DefaultScanMinSizeKB = 1;
@@ -319,6 +321,9 @@ internal static class SettingsStore
 
             if (root["collapsedSections"] is JsonArray collapsed)
             {
+                // 文件里写了就用文件的，哪怕是个空数组 —— 用户手动展开过，
+                // 不能被上面那两个默认值顶回去。
+                _collapsedSections.Clear();
                 foreach (var item in collapsed)
                 {
                     if (item is JsonValue cv && cv.TryGetValue<string>(out var key)

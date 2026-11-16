@@ -1526,7 +1526,8 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   <!-- 分隔线以下是滚动区：快照列表钉在上面不滚，其余内容在这里面滚 -->
   <div class="vol-scroll">
 
-  <!-- 每一栏都是 section.sec：点标题栏折叠 / 展开，趋势默认折叠（历史快照多，图一打开就占满屏） -->
+  <!-- 每一栏都是 section.sec：点标题栏折叠 / 展开。趋势和快照概述默认折叠
+       （这两块最占首屏高度），class 上先写死是为了脚本执行前就收起来，避免闪一下 -->
   <section class="sec collapsed" data-sec="trend">
     <h2 class="sec-head" role="button" tabindex="0" aria-expanded="false" aria-controls="secBodyTrend">趋势 <span class="tag" id="trendTag">—</span></h2>
     <div class="sec-body" id="secBodyTrend">
@@ -1573,7 +1574,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     </div>
   </section>
 
-  <section class="sec" data-sec="summary">
+  <section class="sec collapsed" data-sec="summary">
     <h2 class="sec-head" role="button" tabindex="0" aria-expanded="true">快照概述 <span class="tag" id="sumTag">—</span></h2>
     <div class="sec-body">
       <div class="panel">
@@ -1609,6 +1610,24 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
       </div>
     </div>
   </section>
+
+  <script>
+  /* 折叠状态在区块 HTML 之后立刻摆一次，不等主脚本。
+     主脚本里 bindSections() 挂在 boot() 上，而首屏渲染不走 boot ——
+     结果就是 settings.json 里记的折叠要等用户点第一次快照才生效
+     （2026-11-16 修的：默认折叠「趋势 + 快照概述」在首屏根本不出现）。 */
+  (function () {
+    var raw = window.__dwSectionsInit;
+    if (!raw || Object.prototype.toString.call(raw) !== '[object Array]') { return }
+    Array.prototype.forEach.call(document.querySelectorAll('.sec[data-sec]'), function (sec) {
+      sec.classList.toggle('collapsed', raw.indexOf(sec.getAttribute('data-sec')) >= 0);
+      var head = sec.querySelector('.sec-head');
+      if (head) {
+        head.setAttribute('aria-expanded', sec.classList.contains('collapsed') ? 'false' : 'true');
+      }
+    });
+  })();
+  </script>
 
   </div><!-- /.vol-scroll -->
 
@@ -8120,6 +8139,11 @@ function __dwMain(bootSnap) {
       syncAria();
     });
   }
+
+  // 首屏走的是 renderOverview，不经过 applySnapshot —— 折叠状态要在这里主动摆一次，
+  // 否则 settings.json 里记的折叠要等用户点第一次快照才生效。
+  // 重复调用是安全的：class 操作幂等，事件绑定有 __dwBindOnce 守着。
+  bindSections();
 
   // 只给 smoke.js 用的调试出口。三种视图的构建结果要能被脚本拿到，
   // 才能断言「同一批目录在按主体 / 按类别下都看得见」—— 这条不变量出过两次问题
