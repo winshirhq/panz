@@ -3721,10 +3721,12 @@ function __dwMain(bootSnap) {
 
   // ---------- 明细：目录树 / 主体 / 类别 ----------
 
+  // 顺序 = 从聚合到明细：主体 → 类别 → 目录树。目录树排最后是有意的 ——
+  // 它是最细的一层，前两个视图用来定位「谁占的」，树用来下钻到具体路径。
   var MODES = [
-    { key: 'tree', label: '目录树' },
     { key: 'apps', label: '按主体' },
-    { key: 'cats', label: '按类别' }
+    { key: 'cats', label: '按类别' },
+    { key: 'tree', label: '目录树' }
   ];
   // 明细三种模式的排序都由标题栏点击驱动（工具栏不再放排序按钮）：
   //   点新的一列 → 用该列的默认方向；再点同一列 → 升降序翻转
@@ -3735,10 +3737,12 @@ function __dwMain(bootSnap) {
   // 叫「未归类目录」会被理解成「没分类」，实际含义是「没归入某个应用」。
   var UNCLASSIFIED_LABEL = '未归入主体的目录';
 
-  // 切回一个看过的卷时沿用上次的样子（模式 tab + 排序），不要每次都回到「目录树 + 按占用降序」。
+  // 切回一个看过的卷时沿用上次的样子（模式 tab + 排序），不要每次都回到「按主体 + 按占用降序」。
   // 只认已知的取值：状态是内存里的，但白名单能挡住旧版本残留的脏值。
   var keptUi = (window.__dwVolState || {})[String(window.__dwVol || 'C').toUpperCase()] || null;
-  var currentMode = (keptUi && (keptUi.mode === 'apps' || keptUi.mode === 'cats')) ? keptUi.mode : 'tree';
+  // 默认进「按主体」：这一屏是最先想知道的东西（哪个主体占了多少），
+  // 比目录树少了逐层下钻的步骤。切回看过的卷时仍沿用上次选的模式。
+  var currentMode = (keptUi && (keptUi.mode === 'apps' || keptUi.mode === 'cats')) ? keptUi.mode : 'apps';
   var currentSort = (keptUi && SORT_DEFAULT_DIR[keptUi.sort] !== undefined) ? keptUi.sort : 'alloc';
   var sortDir = (keptUi && (keptUi.dir === 'asc' || keptUi.dir === 'desc'))
     ? keptUi.dir
