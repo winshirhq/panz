@@ -319,9 +319,15 @@ internal static class Program
             using var host = new WebViewHost();
             T("窗口创建完成");
 
-            // 页面默认深色。先把标题栏定成深色，避免启动那几百毫秒里白条 + 黑内容；
-            // 页面加载完后会按真实档位（可能是浅色 / 跟随系统）再发一次 message 纠正。
-            AppWindow.SetDarkTitleBar(true);
+            // 标题栏在页面上报真实档位之前（约 1 秒）就得先有个颜色。
+            // 直接写死深色的话，浅色系统上会先闪一条黑边再变白 —— 默认档改成
+            // auto 之后这条路径天天有人走，所以按设置算一次。
+            AppWindow.SetDarkTitleBar(SettingsStore.ThemeMode switch
+            {
+                "light" => false,
+                "dark" => true,
+                _ => SystemPrefersDark(),
+            });
 
             window.ClientResized += host.Resize;
 
@@ -5053,6 +5059,29 @@ internal static class Program
 
         if (answer == Win32Native.IDYES)
             Win32Native.ShellExecuteW(IntPtr.Zero, "open", url, null, null, Win32Native.SW_SHOWNORMAL);
+    }
+
+    /// <summary>
+    /// 系统的「应用主题」（不是任务栏那个）。
+    ///
+    /// 只服务于启动瞬间：页面要到加载完成后才上报真实档位，在那之前标题栏得先有个颜色。
+    /// 读不到就按深色 —— 深色是界面本来的设计观感，猜错也就是一条边的颜色。
+    /// </summary>
+    private static bool SystemPrefersDark()
+    {
+        var bs = (char)92;
+        var path = "Software" + bs + "Microsoft" + bs + "Windows" + bs
+                 + "CurrentVersion" + bs + "Themes" + bs + "Personalize";
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(path);
+            // AppsUseLightTheme：0 = 深色，1 = 浅色。键不存在（从没手动切过主题）时按深色。
+            return key?.GetValue("AppsUseLightTheme") is not int v || v == 0;
+        }
+        catch
+        {
+            return true;
+        }
     }
 
     private static void WriteSelfTest(bool selfTest, string message)

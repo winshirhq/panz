@@ -33,7 +33,8 @@ window.__dwStartPage = (function () {
 window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 
 /* 主题引导：在 <style> 之前执行，避免深色页面闪一下白。
-   三态模式存在 localStorage['dw-theme'] ∈ {dark, light, auto}，默认 dark。 */
+   三态模式存在 localStorage['dw-theme'] ∈ {dark, light, auto}，默认 auto（跟随系统）。
+   宿主随后会按 settings.json 再下发一次 setMode，覆盖这里的初值。 */
 (function () {
   var MODE_KEY = 'dw-theme';
   function readStored() {
@@ -53,7 +54,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 
   /* 当前档位以**内存为准**，存储只是尽力而为的持久化 ——
      file:// 下 localStorage 可能不可用，若按键状态回读存储，会永远停在默认值。 */
-  var currentMode = readStored() || 'dark';
+  var currentMode = readStored() || 'auto';
 
   function apply(mode) {
     var html = document.documentElement;

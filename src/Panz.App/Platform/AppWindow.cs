@@ -9,7 +9,7 @@ namespace Panz.App.Platform;
 ///
 /// 用法（都在 UI 线程上）：
 /// <code>
-/// using var window = AppWindow.Create("panz", 1360, 860);   // 客户区；启动时按工作区居中
+/// using var window = AppWindow.Create("panz", 1360, 860);   // 设计尺寸；实际按工作区比例放大
 /// window.Show();
 /// _ = RunAsync(window);        // 启动异步流程，别 await
 /// window.RunMessageLoop();    // 阻塞到 WM_QUIT
@@ -89,8 +89,6 @@ internal sealed unsafe class AppWindow : IDisposable
         // 不再需要 AdjustWindowRectEx 去补边框与标题栏。
         // 样式仍保留 WS_OVERLAPPEDWINDOW：WS_THICKFRAME 让 DWM 继续给阴影和圆角，
         // WS_MAXIMIZEBOX / WS_SYSMENU 让 Win+方向键、Aero Snap、系统菜单仍然可用。
-        var w = clientWidth;
-        var h = clientHeight;
 
         // 工作区（已排除任务栏）。PerMonitorV2 进程下这里和 CreateWindowExW 是同一套物理像素坐标。
         var work = new Win32Native.Rect();
@@ -99,6 +97,13 @@ internal sealed unsafe class AppWindow : IDisposable
 
         var workW = Math.Max(1, work.right - work.left);
         var workH = Math.Max(1, work.bottom - work.top);
+
+        // clientWidth / clientHeight 是按 1080p 估的设计值。这里是物理像素 ——
+        // 4K + 250% 缩放的工作区有 3800+ 宽，同样两个数字只占三成，窗口一开就显得小
+        // （2026-11-16 用户反馈）。所以按工作区比例兜底：至少占宽 72% / 高 78%，
+        // 但不小于设计值 —— 小屏上仍然是原来那个尺寸。
+        var w = Math.Max(clientWidth, (int)(workW * 0.72));
+        var h = Math.Max(clientHeight, (int)(workH * 0.78));
 
         // 小屏兜底：超过工作区 90% 就等比缩，别让窗口一开就出界。
         if (w > workW * 0.9 || h > workH * 0.9)

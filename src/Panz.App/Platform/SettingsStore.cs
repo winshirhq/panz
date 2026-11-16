@@ -21,13 +21,15 @@ namespace Panz.App.Platform;
 /// localStorage 不保留；窗口矩形也只有宿主知道。
 ///
 /// 「记住窗口状态」默认关闭，关着时位置字段一律写 0 —— 关了就该真的不记。
-/// 文件不存在时全用默认值（theme=dark、窗口记忆关），第一次改设置才会创建。
+/// 文件不存在时全用默认值（theme=auto、窗口记忆关），第一次改设置才会创建。
 /// </summary>
 internal static class SettingsStore
 {
     private static bool _loaded;
 
-    private static string _theme = "dark";
+    // 默认跟随系统。以前写死 dark —— 白天用浅色系统的用户一开就撞一脸黑，
+    // 而「跟随系统」本来就是主题按钮三态里的默认档。
+    private static string _theme = "auto";
 
     private static bool _windowEnabled;
     private static int _x;
@@ -286,7 +288,7 @@ internal static class SettingsStore
             var path = FilePath();
 
             // 文件不存在是**正常状态**（全新安装、或用户删了配置），不是错误：
-            // 全用字段默认值（theme=dark、窗口记忆关），第一次改设置才会创建文件。
+            // 全用字段默认值（theme=auto、窗口记忆关），第一次改设置才会创建文件。
             // 别指望 ReadAllText 抛异常来兜这一支 —— 那样每次首启都会往日志里落一条
             // FileNotFoundException，看着像配置读坏了。
             if (!File.Exists(path))
