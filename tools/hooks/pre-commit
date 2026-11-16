@@ -41,9 +41,23 @@ while IFS= read -r f; do
             red "$f is non-ASCII UTF-8 without BOM - PS 5.1 will mangle it"
         fi
         ;;
+    *.isl)
+        # Inno 语言文件：编译器靠 BOM 判 UTF-8，没有 BOM 整个安装界面就是乱码
+        if [ "$(head -c3 "$f" | od -An -tx1 | tr -d ' \n')" != "efbbbf" ]; then
+            red "$f must start with a UTF-8 BOM - Inno reads it as ANSI otherwise"
+        fi
+        ;;
+    *.iss)
+        # Inno 脚本没有"必须带 BOM"的硬要求，但含中文注释时不带会按 ANSI
+        # 解析成乱码。带不带都放行，只提醒一句。
+        if [ "$(head -c3 "$f" | od -An -tx1 | tr -d ' \n')" != "efbbbf" ] &&
+            [ "$(LC_ALL=C tr -dc '\200-\377' <"$f" | wc -c)" -gt 0 ]; then
+            warn "$f has non-ASCII text without a BOM - Inno reads comments as ANSI"
+        fi
+        ;;
     *)
         if [ "$(head -c3 "$f" | od -An -tx1 | tr -d ' \n')" = "efbbbf" ]; then
-            red "BOM in $f - only .ps1 may carry one (AGENTS.md 8)"
+            red "BOM in $f - only .ps1 / .isl may carry one (AGENTS.md 8)"
         fi
         ;;
     esac
@@ -69,9 +83,20 @@ while IFS= read -r f; do
     esac
 
     # ---- 3. secrets ---------------------------------------------------
-    if grep -qE '@qq\.com|sk-[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}' "$f" 2>/dev/null; then
-        red "looks like a secret in $f (mail / API token / AWS key)"
-    fi
+    # 第三方语言文件里有译者署名的 QQ 邮箱，是随上游一起发布的公开信息。
+    # 邮箱这一条跳过，token / key 照样查。
+    case "$f" in
+    *.isl)
+        if grep -qE 'sk-[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}' "$f" 2>/dev/null; then
+            red "looks like a secret in $f (API token / AWS key)"
+        fi
+        ;;
+    *)
+        if grep -qE '@qq\.com|sk-[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}' "$f" 2>/dev/null; then
+            red "looks like a secret in $f (mail / API token / AWS key)"
+        fi
+        ;;
+    esac
 
     # ---- 4. binaries --------------------------------------------------
     case "$f" in

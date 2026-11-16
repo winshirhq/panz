@@ -51,6 +51,14 @@ var p = "C:" + (char)92 + "PanzSmoke" + (char)92 + "PendProbe";
 
 `publish\` 里只放交付物：`Panz.exe`（13.8 MB）、`Panz.Helper.exe`（7.3 MB）、`app.ico`，共约 21 MB。`*.pdb` 由脚本移到同级的 `symbols\`——`Panz.pdb` 一个就有 50 MB，跟着安装包发出去纯属白胖，还带完整方法名和行号。崩了要看堆栈就把 `symbols\` 喂给调试器。
 
+要发版再打安装包（Inno Setup，脚本在 `installer/`）：
+
+```bash
+"%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" installer\Panz.iss
+```
+
+产物 `dist\Panz-<版本>-x64-setup.exe`（`dist/` 已 gitignore）。为什么装到 `%LOCALAPPDATA%\Programs` 而不是 `Program Files`、为什么两个 exe 必须一起装 —— 见 `installer/README.md`。
+
 在 agent 环境里直接 `cmd //c "tools\publish_all.bat"`，别自己拼 `envfix` 的变量：漏 `MSVC` / `WINSDK` 会让 MSBuild 退回查注册表，撞上 `reg.exe` 拦截后中断。
 
 ## 5. 一个任务一个提交
@@ -134,8 +142,9 @@ git diff --cached | grep -nE "C:\\\\Users\\\\[^<]|@qq\.com|sk-[A-Za-z0-9]{16,}"
 | 类型 | BOM | 行尾 | 为什么 |
 | --- | --- | --- | --- |
 | `.ps1` | **要有** | CRLF | Windows PowerShell 5.1 读无 BOM 的 UTF-8 会按 ANSI 解析，中文全变乱码。这一条不能为了"统一"去掉 |
+| `.isl` | **要有** | LF | Inno Setup 的语言文件，编译器同样靠 BOM 判 UTF-8，没有就是整个安装界面乱码 |
 | `.bat` `.cmd` | 不要 | CRLF | 多行 `if` / `for` 在纯 LF 下偶尔抽风；外加**只能写 ASCII**（`envfix.bat` 头注释里写着 `KEEP ASCII ONLY`，中文注释在 GBK/UTF-8 代码页下会炸） |
-| 其余全部 | 不要 | LF | `.cs` `.csproj` `.sln` `.md` `.js` `.html` `.json` `.sql` `.py` `.txt` |
+| 其余全部 | 不要 | LF | `.cs` `.csproj` `.sln` `.md` `.js` `.html` `.json` `.sql` `.py` `.txt` `.iss` |
 
 `.gitattributes` 只管行尾（`* text=auto eol=lf`，`*.bat` / `*.cmd` / `*.ps1` 单独设 `eol=crlf`），**管不了 BOM** —— BOM 是文件内容的一部分。所以 BOM 只能靠这条约定加自查。
 

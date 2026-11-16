@@ -10,6 +10,10 @@
 # PowerShell 也要 CRLF。BOM 在内容里，gitattributes 管不了 —— 靠 AGENTS.md §8
 *.ps1 text eol=crlf
 
+# Inno Setup 是 Windows 工具链，跟批处理一个道理
+*.iss text eol=crlf
+*.isl text eol=crlf
+
 # 二进制，禁用换行转换与文本 diff
 *.ico  binary
 *.png  binary
