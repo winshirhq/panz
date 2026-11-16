@@ -46,6 +46,10 @@ cmd //c "dist\Panz-0.1.0-x64-setup.exe /VERYSILENT /DIR=%TEMP%\panz-test"
 **`app.ico` 单独带一份。**
 AOT 下 `LoadIcon` 读不到 exe 内嵌资源，窗口和任务栏图标靠这个文件，不是装饰。
 
+**开始菜单给两个入口**：主程序 + 卸载。文件夹里只放一个快捷方式的话，用户要点两下才启动，没意义；补上卸载入口，也省得他跑去「应用和功能」里翻。
+
+卸载快捷方式指向 `{uninstallexe}`，**不能写 `{app}\unins000.exe`** —— 那个文件在安装阶段还不存在，`[Icons]` 解析路径时会失败。
+
 **`AppMutex=Local\Panz.SingleInstance`**
 和 `Program.cs` 的 `ClaimSingleInstance()` 用同一个互斥量名。升级时程序开着，Inno 据此认出「它在运行」并请用户关掉，否则覆盖 `Panz.exe` 会失败。
 

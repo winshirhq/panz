@@ -67,6 +67,9 @@ Source: "..\src\Panz.App\app.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"
+; {uninstallexe} 是 Inno 的内置常量，指向生成的卸载器 —— 写 {app}\unins000.exe
+; 会在安装阶段解析失败，那时卸载器还没生成。
+Name: "{group}\{cm:UninstallProgram,{#AppName}}"; Filename: "{uninstallexe}"
 Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Run]
@@ -133,7 +136,8 @@ begin
   Result := False;
   DataDir := ExpandConstant('{localappdata}\Panz');
 
-  Form := CreateCustomForm(ScaleX(520), ScaleY(340), False, True);
+  // 440x250：内容到 190，按钮在 212。之前给 340 高，下面空一大片。
+  Form := CreateCustomForm(ScaleX(440), ScaleY(250), False, True);
   try
     Form.Caption := ExpandConstant('{cm:UninstallDataCaption}');
     Form.Position := poScreenCenter;
@@ -141,57 +145,57 @@ begin
 
     LblIntro := TNewStaticText.Create(Form);
     LblIntro.Parent := Form;
-    LayoutHint(LblIntro, ScaleX(16), ScaleY(16), Form.ClientWidth - ScaleX(32), ScaleY(44));
+    LayoutHint(LblIntro, ScaleX(14), ScaleY(14), Form.ClientWidth - ScaleX(28), ScaleY(40));
     LblIntro.Caption := ExpandConstant('{cm:UninstallDataIntro}');
 
     LblPath := TNewStaticText.Create(Form);
     LblPath.Parent := Form;
-    LayoutHint(LblPath, ScaleX(16), LblIntro.Top + LblIntro.Height + ScaleY(8),
-               Form.ClientWidth - ScaleX(32), ScaleY(20));
+    LayoutHint(LblPath, ScaleX(14), LblIntro.Top + LblIntro.Height + ScaleY(6),
+               Form.ClientWidth - ScaleX(28), ScaleY(18));
     LblPath.Caption := DataDir;
 
     RbKeep := TNewRadioButton.Create(Form);
     RbKeep.Parent := Form;
-    RbKeep.Left := ScaleX(16);
-    RbKeep.Top := LblPath.Top + LblPath.Height + ScaleY(16);
-    RbKeep.Width := Form.ClientWidth - ScaleX(32);
+    RbKeep.Left := ScaleX(14);
+    RbKeep.Top := LblPath.Top + LblPath.Height + ScaleY(14);
+    RbKeep.Width := Form.ClientWidth - ScaleX(28);
     RbKeep.Caption := ExpandConstant('{cm:UninstallKeep}');
     RbKeep.Checked := True;
 
     LblKeepHint := TNewStaticText.Create(Form);
     LblKeepHint.Parent := Form;
-    LayoutHint(LblKeepHint, ScaleX(34), RbKeep.Top + RbKeep.Height + ScaleY(2),
-               Form.ClientWidth - ScaleX(50), ScaleY(30));
+    LayoutHint(LblKeepHint, ScaleX(32), RbKeep.Top + RbKeep.Height + ScaleY(1),
+               Form.ClientWidth - ScaleX(46), ScaleY(26));
     LblKeepHint.Caption := ExpandConstant('{cm:UninstallKeepHint}');
 
     RbDelete := TNewRadioButton.Create(Form);
     RbDelete.Parent := Form;
-    RbDelete.Left := ScaleX(16);
-    RbDelete.Top := LblKeepHint.Top + LblKeepHint.Height + ScaleY(12);
-    RbDelete.Width := Form.ClientWidth - ScaleX(32);
+    RbDelete.Left := ScaleX(14);
+    RbDelete.Top := LblKeepHint.Top + LblKeepHint.Height + ScaleY(8);
+    RbDelete.Width := Form.ClientWidth - ScaleX(28);
     RbDelete.Caption := ExpandConstant('{cm:UninstallDelete}');
 
     LblDeleteHint := TNewStaticText.Create(Form);
     LblDeleteHint.Parent := Form;
-    LayoutHint(LblDeleteHint, ScaleX(34), RbDelete.Top + RbDelete.Height + ScaleY(2),
-               Form.ClientWidth - ScaleX(50), ScaleY(30));
+    LayoutHint(LblDeleteHint, ScaleX(32), RbDelete.Top + RbDelete.Height + ScaleY(1),
+               Form.ClientWidth - ScaleX(46), ScaleY(26));
     LblDeleteHint.Caption := ExpandConstant('{cm:UninstallDeleteHint}');
 
     BtnGo := TNewButton.Create(Form);
     BtnGo.Parent := Form;
-    BtnGo.Width := ScaleX(96);
-    BtnGo.Height := ScaleY(28);
-    BtnGo.Top := Form.ClientHeight - ScaleY(16) - BtnGo.Height;
-    BtnGo.Left := Form.ClientWidth - ScaleX(16) - BtnGo.Width * 2 - ScaleX(10);
+    BtnGo.Width := ScaleX(84);
+    BtnGo.Height := ScaleY(26);
+    BtnGo.Top := Form.ClientHeight - ScaleY(12) - BtnGo.Height;
+    BtnGo.Left := Form.ClientWidth - ScaleX(14) - BtnGo.Width * 2 - ScaleX(8);
     BtnGo.Caption := ExpandConstant('{cm:UninstallGo}');
     BtnGo.ModalResult := mrOk;
 
     BtnCancel := TNewButton.Create(Form);
     BtnCancel.Parent := Form;
-    BtnCancel.Width := ScaleX(96);
-    BtnCancel.Height := ScaleY(28);
+    BtnCancel.Width := ScaleX(84);
+    BtnCancel.Height := ScaleY(26);
     BtnCancel.Top := BtnGo.Top;
-    BtnCancel.Left := Form.ClientWidth - ScaleX(16) - BtnCancel.Width;
+    BtnCancel.Left := Form.ClientWidth - ScaleX(14) - BtnCancel.Width;
     BtnCancel.Caption := ExpandConstant('{cm:UninstallCancel}');
     BtnCancel.ModalResult := mrCancel;
     BtnCancel.Cancel := True;
