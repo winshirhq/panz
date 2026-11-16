@@ -98,12 +98,23 @@ internal sealed unsafe class AppWindow : IDisposable
         var workW = Math.Max(1, work.right - work.left);
         var workH = Math.Max(1, work.bottom - work.top);
 
-        // clientWidth / clientHeight 是按 1080p 估的设计值。这里是物理像素 ——
-        // 4K + 250% 缩放的工作区有 3800+ 宽，同样两个数字只占三成，窗口一开就显得小
-        // （2026-11-16 用户反馈）。所以按工作区比例兜底：至少占宽 72% / 高 78%，
-        // 但不小于设计值 —— 小屏上仍然是原来那个尺寸。
-        var w = Math.Max(clientWidth, (int)(workW * 0.72));
-        var h = Math.Max(clientHeight, (int)(workH * 0.78));
+        // clientWidth / clientHeight 传的是「内容的 CSS 尺寸参考值」（1080p 下的设计值）。
+        // 这里必须按 DPI 换成物理像素：页面里的 1360 是 CSS 像素，150% 缩放下
+        // 1440 物理只有 960 CSS，页面反而被压窄 —— 2026-11-16 踩过这个。
+        //
+        // 宽度有上限：页面 `.wrap` 是 1360 CSS，两侧各留 40。再宽只是加留白
+        // （用户原话「设太宽了也没啥用」）。高度没这个问题 —— 内容纵向长，
+        // 多出来的高度直接变成可见行数，所以仍按工作区比例。
+        const int PageMaxWidth = 1360;
+        const int Gutter = 40;
+
+        var dpiScale = Win32Native.GetDpiForSystem() / 96.0;
+        if (dpiScale <= 0) { dpiScale = 1; }
+
+        var w = (int)Math.Ceiling((Math.Min(clientWidth, PageMaxWidth) + Gutter * 2) * dpiScale);
+        if (w > workW) { w = workW; }   // 工作区放不下就先贴着，下面的 90% 兜底再缩
+
+        var h = Math.Max((int)Math.Ceiling(clientHeight * dpiScale), (int)(workH * 0.78));
 
         // 小屏兜底：超过工作区 90% 就等比缩，别让窗口一开就出界。
         if (w > workW * 0.9 || h > workH * 0.9)

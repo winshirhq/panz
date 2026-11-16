@@ -359,6 +359,13 @@ internal static class Win32Native
     [DllImport("user32.dll")]
     public static extern uint GetDpiForWindow(IntPtr hwnd);
 
+    /// <summary>
+    /// 主显示器的 DPI（96 = 100%）。窗口还没建的时候要靠它算初始尺寸 ——
+    /// 页面里的 px 是 CSS 像素，而 <see cref="CreateWindowExW"/> 收的是物理像素。
+    /// </summary>
+    [DllImport("user32.dll")]
+    public static extern uint GetDpiForSystem();
+
     // RedrawWindow 标志
     public const uint RDW_INVALIDATE = 0x0001;
     public const uint RDW_ERASE = 0x0004;
