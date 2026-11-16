@@ -203,7 +203,7 @@ v1.0 **不承诺穿透**，但**必须明确识别并说明**，否则用户会�
 
 ## 8. Responsive & Accessibility（响应式与无障碍）
 
-- **主题**：默认跟随系统（宿主读 `AppsUseLightTheme` 注册表值 → 写 `data-theme`）。设置提供三态：跟随系统 / 浅色 / 深色。切换不重绘整页，只换 CSS 变量。
+- **主题**：默认跟随系统。宿主下发 `setMode('auto' | 'light' | 'dark')`，前端用 `prefers-color-scheme` 解析 auto 并监听系统切换；宿主自己只在启动瞬间读 `AppsUseLightTheme` 来定标题栏颜色，不参与页面配色。设置提供三态，切换不重绘整页，只换 CSS 变量。
 - **DPI**：宿主声明 Per-Monitor DPI Awareness v2；WebView2 自动按缩放比渲染，前端**不得**按 DPI 手动改 px。位图/托盘图标按 `1x/1.25x/1.5x/2x` 出多档。
 - **文本缩放**：Win11 的系统文本缩放（100–225%）**不传给 WebView2**（未定：宿主能否读到 `UISettings.TextScaleFactor` 并注入，需架构确认）。UI 侧提供自己的三档密度：紧凑（正文 13px）/ 标准（14px）/ 宽松（16px + 行高 34px），写在设置里。
 - **对比度**：正文对底色 ≥ 4.5:1，图标与 UI 组件 ≥ 3:1。深色主题下 `--muted #8A929E` 对 `--bg #14161B` 约 6.4:1，`--accent #59A7E8` 约 6.9:1。
