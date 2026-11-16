@@ -124,6 +124,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     --surface-active:#1a1d23;
     --violet:#a898f3; --violet-soft:#26203e;
     --series-alloc:#44d1a2; --series-alloc-soft:#0f2e26;
+    /* 类别 6 族色相：只着类别行名字前那个方块，不做行底色、不做大色块。 */
+    --cat-sys:#8a97ab; --cat-dev:#4fa3c7; --cat-media:#c08552;
+    --cat-net:#3fa08a; --cat-game:#c46a80; --cat-other:#767e8a;
     --shadow-panel:0 10px 26px rgba(0,0,0,.52),0 2px 6px rgba(0,0,0,.32);
     /* 悬停提示：比卡片亮一档，边框压很淡 —— 原生提示那道白边太抢眼 */
     --tooltip-bg:#2a2f38; --tooltip-fg:#e7e9ee; --tooltip-border:#3a404b;
@@ -153,6 +156,8 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     --surface-active:#e9ecf1;
     --violet:#6f5bd6; --violet-soft:#efedfc;
     --series-alloc:#1d9e75; --series-alloc-soft:#e1f5ee;
+    --cat-sys:#5a687c; --cat-dev:#2c6f8f; --cat-media:#8a6a2a;
+    --cat-net:#1f7566; --cat-game:#95455c; --cat-other:#6b7280;
     --shadow-panel:0 10px 26px rgba(20,24,31,.14),0 2px 6px rgba(20,24,31,.06);
     /* 浅色下必须是白底 —— 原生提示在这里还是黑的，跟整页反差太大 */
     --tooltip-bg:#ffffff; --tooltip-fg:#1c2024; --tooltip-border:#dfe3ea;
@@ -260,10 +265,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   @media (prefers-reduced-motion:reduce){ .scan-btn[data-busy="1"]::before{animation-duration:2.4s} }
 
   /* 动态着色的通用类（替代 JS 里的内联色值，才能跟着主题走） */
-  .bg-blue{background:var(--accent)} .bg-teal{background:var(--series-alloc)} .bg-amber{background:var(--warn)}
-  .bg-purple{background:var(--violet)}
-  .bg-k0{background:var(--chart-1)} .bg-k1{background:var(--chart-2)} .bg-k2{background:var(--chart-3)} .bg-k3{background:var(--chart-4)}
-  .bg-k4{background:var(--chart-5)} .bg-k5{background:var(--chart-6)} .bg-k6{background:var(--chart-7)} .bg-k7{background:var(--chart-8)}
+  .bg-accent{background:var(--accent)} .bg-series-alloc{background:var(--series-alloc)} .bg-warn{background:var(--warn)}
+  .bg-violet{background:var(--violet)}
+  .bg-chart-1{background:var(--chart-1)} .bg-chart-2{background:var(--chart-2)} .bg-chart-3{background:var(--chart-3)} .bg-chart-4{background:var(--chart-4)}
+  .bg-chart-5{background:var(--chart-5)} .bg-chart-6{background:var(--chart-6)} .bg-chart-7{background:var(--chart-7)} .bg-chart-8{background:var(--chart-8)}
   /* 折线图配色也放进 CSS，切主题时无需重绘 */
   #chart .ln-u{stroke:var(--accent)} #chart .ln-a{stroke:var(--series-alloc)}
   /* 隐藏占用：琥珀 —— 和「看不到 / 不是真占用」的警告语义同一套色，
@@ -689,7 +694,16 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .tree-row .tnm.hit>.tnm-t{font-weight:700}
   .tree-row.gone .tnm>.tnm-t{color:var(--fg-gone);text-decoration:line-through}  /* 已删除目录：浅灰 + 删除线 */
   .tree-row .tbar{display:block;height:4px;background:var(--border-soft);border-radius:3px;margin-top:3px;overflow:hidden}
-  .tree-row .tbar i{display:block;height:100%;border-radius:3px}  /* 颜色由 JS 挂的 bg-blue / bg-amber 决定 */
+  .tree-row .tbar i{display:block;height:100%;border-radius:3px}  /* 颜色由 JS 挂的 bg-accent / bg-warn / bg-chart-N 决定 */
+  /* 类别行的 6 族色相标识。设计口径：色相只上「图标位」，不做行底色、不做大色块
+     （DESIGN.md「The Icon Carries Category Rule」）。这里先用 8px 方块占住图标位，
+     以后换 Lucide 图标只改 .cat-dot 的形状，JS 那边的族映射不用动。 */
+  .tree-row .tnm>.cat-dot{
+    flex:0 0 auto;width:8px;height:8px;border-radius:2px;margin-right:7px;
+  }
+  .cat-sys{background:var(--cat-sys)}   .cat-dev{background:var(--cat-dev)}
+  .cat-media{background:var(--cat-media)} .cat-net{background:var(--cat-net)}
+  .cat-game{background:var(--cat-game)} .cat-other{background:var(--cat-other)}
   .tree-row .tn{text-align:right;font-variant-numeric:tabular-nums;color:var(--fg-2);font-weight:600;font-size:12.5px}
   /* 容器行（主体 / 类别下）的占用 = 自身 + 子容器散文件，跟「容器」标记同色，一眼能认出来 */
   .tree-row .tn.tn-cont{color:var(--violet)}
@@ -1574,9 +1588,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
             </div>
           </div>
           <div class="legend">
-            <span><i class="dot bg-blue"></i>已用</span>
-            <span><i class="dot bg-teal"></i>可用</span>
-            <span><i class="dot bg-amber"></i>隐藏（右轴）</span>
+            <span><i class="dot bg-accent"></i>已用</span>
+            <span><i class="dot bg-series-alloc"></i>可用</span>
+            <span><i class="dot bg-warn"></i>隐藏（右轴）</span>
             <span class="note">圆点 = 全量快照，折线由高频探针填充</span>
           </div>
           <div id="chart"></div>
@@ -3294,11 +3308,11 @@ function __dwMain(bootSnap) {
 
       col1.push(cardOf('剩余可用', (top.avail / G).toFixed(2),
         '占 ' + availPct.toFixed(1) + '% · 簇大小 ' + meta.clusterSize + ' B',
-        { u: 'GB', bar: 'bg-teal', pct: availPct.toFixed(1) }));
+        { u: 'GB', bar: 'bg-series-alloc', pct: availPct.toFixed(1) }));
 
       col1.push(cardOf('已使用', (top.used / G).toFixed(2),
         '占 ' + usedPct.toFixed(1) + '% · 总容量 ' + (top.total / G).toFixed(2) + ' GB',
-        { u: 'GB', bar: 'bg-blue', pct: usedPct.toFixed(1) }));
+        { u: 'GB', bar: 'bg-accent', pct: usedPct.toFixed(1) }));
 
       // 目录树合计 = 各目录「自身文件占用」之和（= 去重后的真实占用，等于树里 C:\ 的占用）。
       // 2026-10-17 起 alloc 本身就是去重值，所以这里直接相加就是答案；
@@ -3323,8 +3337,8 @@ function __dwMain(bootSnap) {
         col1.push(cardOf('目录树合计', fmt(treeUniq),
           '已去重 · 按路径 ' + fmt(treeUniq + treeLink) + '，其中硬链接 ' + fmt(treeLink),
           {
-            bar: 'bg-purple', pct: treePct.toFixed(1),
-            bar2: gapPct > 0 ? 'bg-amber' : '', pct2: gapPct.toFixed(1)
+            bar: 'bg-violet', pct: treePct.toFixed(1),
+            bar2: gapPct > 0 ? 'bg-warn' : '', pct2: gapPct.toFixed(1)
           }));
       }
 
@@ -3787,6 +3801,20 @@ function __dwMain(bootSnap) {
 
   // 顺序 = 从聚合到明细：主体 → 类别 → 目录树。目录树排最后是有意的 ——
   // 它是最细的一层，前两个视图用来定位「谁占的」，树用来下钻到具体路径。
+  // 类别 → 6 族色相。**按名字判断，不按 cat:N 的数字** —— 那个 N 是快照里 cats
+  // 数组的下标（按占用降序排），同一类别在不同快照里会变，也不能拿去查 appmap_categories
+  // 的 id（两边根本没有对应关系，2026-11-16 踩过）。
+  // 设计口径：色相只上图标位，不做行底色、不做大色块（DESIGN.md「The Icon Carries Category Rule」）。
+  function catFamilyOf(name) {
+    var n = String(name || '');
+    if (/系统|回收站|驱动|安全/.test(n)) { return 'sys' }
+    if (/开发|虚拟化|AI/i.test(n)) { return 'dev' }
+    if (/浏览器|通讯|网络|云盘/.test(n)) { return 'net' }
+    if (/媒体|资讯/.test(n)) { return 'media' }
+    if (/游戏/.test(n)) { return 'game' }
+    return 'other';
+  }
+
   var MODES = [
     { key: 'apps', label: '按主体' },
     { key: 'cats', label: '按类别' },
@@ -5671,7 +5699,7 @@ function __dwMain(bootSnap) {
       var ownChanged = isAggregate ? (subDelta !== 0) : (ownDelta !== 0);
 
       // 有变化的行用琥珀色条，无变化用蓝色
-      var barCls = deltaValue !== 0 ? 'bg-amber' : 'bg-blue';
+      var barCls = deltaValue !== 0 ? 'bg-warn' : 'bg-accent';
 
       /* 目录树里标出「这一行归哪个主体」。
          只在归属跟父目录不一样的行出现 —— 每行都标的话，展开 C:\Windows 会连出上百个
@@ -5866,6 +5894,13 @@ function __dwMain(bootSnap) {
         ? (isVolRoot ? ' rule-ctl-wide' : (rowRuleSt ? ' rule-ctl-pen2' : ' rule-ctl-pen'))
         : '';
 
+      // 类别行（第一层）在名字前挂一个 6 族色块。目录树 / 按主体的行不挂 ——
+      // 那里的「类别」只是标签，不该抢名称的注意力。
+      var catDot = '';
+      if (currentMode === 'cats' && depth === 0) {
+        catDot = '<i class="cat-dot cat-' + catFamilyOf(displayName) + '"></i>';
+      }
+
       lines.push(
         '<div class="tree-row' + ((node.gone || deadAgg) ? ' gone' : '') + tailCls +
           (rowRuleSt ? ' rule-edit' : '') +
@@ -5874,7 +5909,7 @@ function __dwMain(bootSnap) {
           '<span class="tw' + (hasChildren ? '' : ' leaf') + '" data-toggle="1">' + caret + '</span>' +
           '<span class="tl">' +
             '<span class="tnm' + formCls + (query && hits[node.path] ? ' hit' : '') + '" title="' + esc(node.path) + '">' +
-              '<span class="tnm-t">' + esc(displayName) + '</span>' + badges +
+              catDot + '<span class="tnm-t">' + esc(displayName) + '</span>' + badges +
             '</span>' +
             '<span class="tbar"><i class="' + barCls + '" style="width:' + barWidth.toFixed(1) + '%"></i></span>' +
             tail +
@@ -6181,7 +6216,7 @@ function __dwMain(bootSnap) {
     var maxValue = items[0].b;
     if (maxValue <= 0) { maxValue = 1 }
 
-    var palette = ['bg-k0', 'bg-k1', 'bg-k2', 'bg-k3', 'bg-k4', 'bg-k5', 'bg-k6', 'bg-k7'];
+    var palette = ['bg-chart-1', 'bg-chart-2', 'bg-chart-3', 'bg-chart-4', 'bg-chart-5', 'bg-chart-6', 'bg-chart-7', 'bg-chart-8'];
 
     var rows = items.slice(0, 24).map(function (item, index) {
       var width = Math.max(1.5, (item.b / maxValue) * 100);
