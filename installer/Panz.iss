@@ -73,18 +73,142 @@ Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
 
 [CustomMessages]
-en.DeleteDataPrompt=It holds your scan history, snapshots, rules and settings.%n%n%1%n%nThis cannot be undone.
+; 卸载器的 UI 只有「确认框 → 进度窗 → 完成框」，不是向导，没有页面能插控件。
+; 所以这里用一个自定义确认窗体替掉 Inno 默认那个 —— 「数据怎么处置」和
+; 「确认卸载」合成一次交互，不用卸完再弹一个框问。
+en.UninstallDataCaption=Remove Panz
+en.UninstallDataIntro=Panz's program files will be removed. Your scan data lives in a separate folder - what should happen to it?
+en.UninstallKeep=Keep the data (recommended)
+en.UninstallKeepHint=Scan history, snapshots, rules and settings stay where they are. Reinstalling picks them up.
+en.UninstallDelete=Delete the data
+en.UninstallDeleteHint=The folder shown above is removed permanently. This cannot be undone.
+en.UninstallGo=Uninstall
+en.UninstallCancel=Cancel
 en.DeleteDataFailed=Could not remove the folder - some files are probably still in use.%n%nDelete it manually:%n%n%1
-zh.DeleteDataPrompt=里面是扫描历史、快照、规则和设置。%n%n%1%n%n删了就找不回来。
+
+zh.UninstallDataCaption=卸载 Panz
+zh.UninstallDataIntro=Panz 的程序文件会被移除。扫描数据单独存放，要怎么处理？
+zh.UninstallKeep=保留数据（推荐）
+zh.UninstallKeepHint=扫描历史、快照、规则和设置都留着，重新装回来直接能用。
+zh.UninstallDelete=删除数据
+zh.UninstallDeleteHint=上面那个目录会被永久删除，不可恢复。
+zh.UninstallGo=卸载
+zh.UninstallCancel=取消
 zh.DeleteDataFailed=删不掉，可能有文件还被占用。%n%n请手动删除：%n%n%1
 
 [Code]
 
-// 卸载后问一句要不要连数据一起删。
-//
-// 数据和程序不在同一个目录（%LOCALAPPDATA%\Panz vs %LOCALAPPDATA%\Programs\Panz），
-// 卸载器默认只删后者 —— 这是对的，扫描历史不该因为重装就没了。
-// 但用户想彻底清干净时也得有个入口，不然只能自己翻 AppData。
+var
+  DeleteDataChosen: Boolean;
+
+// AutoSize=False + WordWrap=True 才能让长句自动折行；Height 要手动给够，
+// 不然第二行会被裁掉。
+procedure LayoutHint(Lbl: TNewStaticText; ALeft, ATop, AWidth, AHeight: Integer);
+begin
+  Lbl.Left := ALeft;
+  Lbl.Top := ATop;
+  Lbl.Width := AWidth;
+  Lbl.Height := AHeight;
+  Lbl.AutoSize := False;
+  Lbl.WordWrap := True;
+end;
+
+function InitializeUninstall(): Boolean;
+var
+  Form: TSetupForm;
+  LblIntro, LblPath, LblKeepHint, LblDeleteHint: TNewStaticText;
+  RbKeep, RbDelete: TNewRadioButton;
+  BtnGo, BtnCancel: TNewButton;
+  DataDir: String;
+begin
+  DeleteDataChosen := False;
+
+  // 静默卸载不弹窗，按「保留数据」处理 —— 无人值守时不能替用户做破坏性决定
+  if UninstallSilent then
+  begin
+    Result := True;
+    Exit;
+  end;
+
+  Result := False;
+  DataDir := ExpandConstant('{localappdata}\Panz');
+
+  Form := CreateCustomForm(ScaleX(520), ScaleY(340), False, True);
+  try
+    Form.Caption := ExpandConstant('{cm:UninstallDataCaption}');
+    Form.Position := poScreenCenter;
+    Form.BorderStyle := bsDialog;
+
+    LblIntro := TNewStaticText.Create(Form);
+    LblIntro.Parent := Form;
+    LayoutHint(LblIntro, ScaleX(16), ScaleY(16), Form.ClientWidth - ScaleX(32), ScaleY(44));
+    LblIntro.Caption := ExpandConstant('{cm:UninstallDataIntro}');
+
+    LblPath := TNewStaticText.Create(Form);
+    LblPath.Parent := Form;
+    LayoutHint(LblPath, ScaleX(16), LblIntro.Top + LblIntro.Height + ScaleY(8),
+               Form.ClientWidth - ScaleX(32), ScaleY(20));
+    LblPath.Caption := DataDir;
+
+    RbKeep := TNewRadioButton.Create(Form);
+    RbKeep.Parent := Form;
+    RbKeep.Left := ScaleX(16);
+    RbKeep.Top := LblPath.Top + LblPath.Height + ScaleY(16);
+    RbKeep.Width := Form.ClientWidth - ScaleX(32);
+    RbKeep.Caption := ExpandConstant('{cm:UninstallKeep}');
+    RbKeep.Checked := True;
+
+    LblKeepHint := TNewStaticText.Create(Form);
+    LblKeepHint.Parent := Form;
+    LayoutHint(LblKeepHint, ScaleX(34), RbKeep.Top + RbKeep.Height + ScaleY(2),
+               Form.ClientWidth - ScaleX(50), ScaleY(30));
+    LblKeepHint.Caption := ExpandConstant('{cm:UninstallKeepHint}');
+
+    RbDelete := TNewRadioButton.Create(Form);
+    RbDelete.Parent := Form;
+    RbDelete.Left := ScaleX(16);
+    RbDelete.Top := LblKeepHint.Top + LblKeepHint.Height + ScaleY(12);
+    RbDelete.Width := Form.ClientWidth - ScaleX(32);
+    RbDelete.Caption := ExpandConstant('{cm:UninstallDelete}');
+
+    LblDeleteHint := TNewStaticText.Create(Form);
+    LblDeleteHint.Parent := Form;
+    LayoutHint(LblDeleteHint, ScaleX(34), RbDelete.Top + RbDelete.Height + ScaleY(2),
+               Form.ClientWidth - ScaleX(50), ScaleY(30));
+    LblDeleteHint.Caption := ExpandConstant('{cm:UninstallDeleteHint}');
+
+    BtnGo := TNewButton.Create(Form);
+    BtnGo.Parent := Form;
+    BtnGo.Width := ScaleX(96);
+    BtnGo.Height := ScaleY(28);
+    BtnGo.Top := Form.ClientHeight - ScaleY(16) - BtnGo.Height;
+    BtnGo.Left := Form.ClientWidth - ScaleX(16) - BtnGo.Width * 2 - ScaleX(10);
+    BtnGo.Caption := ExpandConstant('{cm:UninstallGo}');
+    BtnGo.ModalResult := mrOk;
+
+    BtnCancel := TNewButton.Create(Form);
+    BtnCancel.Parent := Form;
+    BtnCancel.Width := ScaleX(96);
+    BtnCancel.Height := ScaleY(28);
+    BtnCancel.Top := BtnGo.Top;
+    BtnCancel.Left := Form.ClientWidth - ScaleX(16) - BtnCancel.Width;
+    BtnCancel.Caption := ExpandConstant('{cm:UninstallCancel}');
+    BtnCancel.ModalResult := mrCancel;
+    BtnCancel.Cancel := True;
+
+    // 默认焦点给「取消」：直接回车不该把卸载推进下去
+    Form.ActiveControl := BtnCancel;
+
+    if Form.ShowModal = mrOk then
+    begin
+      DeleteDataChosen := RbDelete.Checked;
+      Result := True;
+    end;
+  finally
+    Form.Free;
+  end;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   DataDir: String;
@@ -92,21 +216,14 @@ begin
   if CurUninstallStep <> usPostUninstall then
     Exit;
 
+  if not DeleteDataChosen then
+    Exit;
+
   DataDir := ExpandConstant('{localappdata}\Panz');
   if not DirExists(DataDir) then
     Exit;
 
-  // 静默卸载不弹框。无人值守的时候不能替用户做破坏性决定 ——
-  // 留着数据最多多占点盘，删错了找不回来。
-  if UninstallSilent then
-    Exit;
-
-  // 默认按钮是「否」：手滑回车不该把几年的扫描历史清掉。
-  if MsgBox(FmtMessage(CustomMessage('DeleteDataPrompt'), [DataDir]),
-      mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
-  begin
-    // 删不掉通常是 WebView2 的子进程还占着 user data 目录
-    if not DelTree(DataDir, True, True, True) then
-      MsgBox(FmtMessage(CustomMessage('DeleteDataFailed'), [DataDir]), mbError, MB_OK);
-  end;
+  // 删不掉通常是 WebView2 的子进程还占着 Panz\WebView2
+  if not DelTree(DataDir, True, True, True) then
+    MsgBox(FmtMessage(CustomMessage('DeleteDataFailed'), [DataDir]), mbError, MB_OK);
 end;
