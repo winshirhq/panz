@@ -294,7 +294,13 @@ internal static class Program
             var runtime = WebViewHost.GetRuntimeVersion();
             if (runtime is null)
             {
+                // 窗口还没建、界面画不出来，WinExe 又没有控制台 —— 不弹框的话
+                // 用户看到的就是「双击没反应」。2026-11-16 分发前补的。
+                // 自动化路径一律不弹：无人值守的 MessageBox 会把回归卡死。
                 WriteSelfTest(selfTest, "FAIL: WebView2 Runtime not installed");
+                ErrorLog.Note("startup", "WebView2 Runtime 未安装，退出（loader 就绪，缺的是运行时本体）");
+                if (!selfTest && evalScript is null && smokeDir is null)
+                    PromptWebView2Missing();
                 return 2;
             }
             Console.WriteLine($"webview2 runtime = {runtime}");
@@ -5023,6 +5029,32 @@ internal static class Program
     /// <summary>
     /// WinExe 没有控制台，self-test 的结论必须落到文件里，否则自动化跑完什么都看不到。
     /// </summary>
+    /// <summary>
+    /// WebView2 Runtime 缺失时的唯一可见反馈。
+    ///
+    /// 这条路上窗口还没建、界面画不出来，<c>Panz.exe</c> 是 WinExe 没有控制台，
+    /// 日志一般也没人主动去翻。改之前这条分支只是 <c>return 2</c> 静默退出 ——
+    /// 用户会以为程序坏了，或者被杀软拦了。
+    ///
+    /// 「是」直接把用户送到微软的下载页：WebView2 的 Evergreen 安装器要选 x64，
+    /// 页面上的说明比我们转述可靠，所以给页面而不是直链。
+    /// </summary>
+    private static void PromptWebView2Missing()
+    {
+        const string url = "https://developer.microsoft.com/microsoft-edge/webview2/";
+
+        var answer = Win32Native.MessageBoxW(
+            IntPtr.Zero,
+            "Panz 用 WebView2 显示界面，这台机器上没有检测到它。\r\n\r\n"
+            + "点「是」打开微软的下载页，下 Evergreen Standalone Installer（x64），装完重新打开 Panz。\r\n\r\n"
+            + "点「否」退出。",
+            "Panz 缺少 WebView2 Runtime",
+            Win32Native.MB_YESNO | Win32Native.MB_ICONERROR | Win32Native.MB_SETFOREGROUND);
+
+        if (answer == Win32Native.IDYES)
+            Win32Native.ShellExecuteW(IntPtr.Zero, "open", url, null, null, Win32Native.SW_SHOWNORMAL);
+    }
+
     private static void WriteSelfTest(bool selfTest, string message)
     {
         if (!selfTest)

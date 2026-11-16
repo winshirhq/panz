@@ -376,4 +376,21 @@ internal static class Win32Native
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern IntPtr LoadCursorW(IntPtr instance, IntPtr cursorName);
+
+    // ---------------- 启动期的致命提示 ----------------
+    // WebView2 Runtime 缺失时窗口还没建、界面画不出来，Panz.exe 又是 WinExe 没有控制台。
+    // MessageBox 是这条路上唯一能让用户看见的反馈，别的都是黑箱。
+    public const int SW_SHOWNORMAL = 1;
+    public const uint MB_YESNO = 0x00000004;
+    public const uint MB_ICONERROR = 0x00000010;
+    public const uint MB_SETFOREGROUND = 0x00010000;
+    public const int IDYES = 6;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int MessageBoxW(IntPtr hwnd, string text, string caption, uint type);
+
+    /// <summary>打开 URL 或外部程序。<paramref name="operation"/> 传 <c>"open"</c>。</summary>
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr ShellExecuteW(
+        IntPtr hwnd, string? operation, string file, string? parameters, string? directory, int showCmd);
 }

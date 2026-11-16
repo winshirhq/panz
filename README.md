@@ -4,6 +4,8 @@ Windows 磁盘占用分析工具。扫描卷上的每个目录，算出真实占
 
 .NET 10 + NativeAOT 编译成单个 exe，不依赖运行时。界面是嵌进 exe 的离线 HTML，不联网也能用。
 
+唯一的运行期依赖是 **Microsoft Edge WebView2 Runtime**。Win11 自带；Win10 要看有没有装过 Edge。缺了程序会弹框说明并给出下载页，不会静默退出。
+
 **状态**：能扫描、能归类、能比快照。安装包尚无代码签名。进度台账在 `docs/PLAN-rule-layer.md` §0。
 
 ---
