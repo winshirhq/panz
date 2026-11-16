@@ -1339,6 +1339,25 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     padding:1px 5px; font-size:11px; color:var(--tx2); overflow-wrap:anywhere;
   }
   .set-ai-foot .rl-btn{flex:0 0 auto}
+
+  /* ---------- 关于 ---------- */
+  /* 内容比设置面板窄，套 520 会显得空。 */
+  #aboutMask .modal{width:min(420px, calc(100vw - 48px))}
+  .about-brand{display:flex; align-items:center; gap:12px; padding:2px 0 14px}
+  .about-logo{width:34px; height:34px; flex:0 0 auto; color:var(--accent, #6aa6ff)}
+  .about-name{font-size:16px; font-weight:700; color:var(--tx); line-height:1.25}
+  .about-ver{font-size:11.5px; color:var(--tx3); margin-top:2px}
+  .about-desc{font-size:12.5px; line-height:1.75; color:var(--tx2)}
+  .about-license{
+    margin-top:10px; font-size:11px; color:var(--tx3);
+    display:inline-block; padding:2px 8px; border-radius:5px;
+    background:var(--gray-bg); border:0.5px solid var(--line);
+  }
+  /* 检查更新的结果写在这里，替换掉默认那句说明 */
+  #aboutHint.ok{color:var(--tx2)}
+  #aboutHint.err{color:var(--tx3)}
+  .about-foot{margin-top:18px; padding-top:14px; border-top:0.5px solid var(--line)}
+  .about-foot .rl-btn{min-width:88px; justify-content:center}
   /* 开关（记住窗口状态）。视觉直接由 aria-checked 推导，不额外挂 class ——
      读屏和眼睛看到的是同一个来源，不会出现「看着开、读屏说关」。 */
   .switch{
@@ -1415,7 +1434,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 <body>
 
 <!-- 自绘标题栏。窗口没有系统标题栏，这一条就是它：
-     左起品牌 → 菜单（眼下只有「设置」）→ 可拖空白 → 最小化/最大化/关闭。
+     左起品牌 → 菜单（规则 / 设置 / 关于）→ 可拖空白 → 最小化/最大化/关闭。
      按钮全部 postMessage 到宿主，拖拽也走消息（见页面底部脚本）。 -->
 <div class="titlebar" id="titlebar">
   <div class="tb-brand" title="Panz">
@@ -1429,6 +1448,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     <button type="button" class="tb-item" id="menuRules" role="menuitem">规则<span
               class="tb-badge" id="tbPending" hidden></span></button>
     <button type="button" class="tb-item" id="menuSettings" role="menuitem">设置</button>
+    <button type="button" class="tb-item" id="menuAbout" role="menuitem">关于</button>
   </nav>
   <div class="tb-drag" id="tbDrag" aria-hidden="true"></div>
   <div class="tb-winctl">
@@ -2047,6 +2067,46 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   </div>
 </div>
 
+<!-- 关于。版本号由宿主在导航前替换 "__DW_APP_VERSION__" 下发（见 WithUiState）——
+     页面自己拿不到程序集版本，写死一份在 HTML 里必然和 exe 对不上。 -->
+<div class="modal-mask" id="aboutMask" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
+    <div class="modal-head">
+      <h2 id="aboutTitle">关于 Panz</h2>
+      <button type="button" class="modal-x" id="aboutClose" title="关闭" aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" aria-hidden="true">
+          <path d="M6 6l12 12M18 6L6 18"/>
+        </svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="about-brand">
+        <svg class="about-logo" viewBox="16 20.2 66.8 62.3" role="img" aria-label="Panz">
+          <path fill="currentColor"
+                d="M78.31 57.55A31.5 31.5 0 1 1 54.05 20.19L48.50 46.31A4.8 4.8 0 1 0 52.20 52.00Z"/>
+          <path fill="currentColor" d="M51.27 48.55L65.08 20.24A31.5 31.5 0 0 1 82.75 47.45Z"/>
+        </svg>
+        <div>
+          <div class="about-name">Panz</div>
+          <div class="about-ver">版本 <span id="aboutVersion">—</span></div>
+        </div>
+      </div>
+      <div class="about-desc">
+        按主体归类的磁盘占用分析。扫描数据只存在本机，不联网、不上传 ——
+        除了你主动配的模型接口，程序不会往外发任何东西。
+      </div>
+      <div class="about-license">Apache-2.0</div>
+      <div class="set-ai-foot about-foot">
+        <div class="set-hint" id="aboutHint">
+          更新包还没做代码签名，检查更新只告诉你有没有新版，不会自己装。
+        </div>
+        <button type="button" class="rl-btn" id="aboutCheck">检查更新</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <script>
 /* ---------- 桌面端引导 ----------
    原版从 data/vol_<盘符>/dashboard-data.js + snapshots/<stamp>.js 按需加载。
@@ -2062,6 +2122,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 
    由 C# 的 DashboardExport 产出，字段与老 build.ps1 完全同构。 */
 window.__dwVol = 'C';
+
+/* 程序版本，宿主在导航前替换（WithUiState）。留成占位串而不是写死版本号 ——
+   HTML 是嵌进 exe 的常量资源，写死的数字每发一版就过期。 */
+window.__dwAppVer = "__DW_APP_VERSION__";
 
 window.__dwBoot = function (payload) {
   /* 扫描完成后的那次注入：数据只进缓存，不上屏。
@@ -8463,6 +8527,90 @@ function __dwMain(bootSnap) {
     // 只有点遮罩本身才关，点卡片内部不关
     mask.addEventListener('mousedown', function (e) {
       if (e.target === mask) { openSettings(false) }
+    });
+  }
+
+  /* ---------- 关于 ----------
+     版本号由宿主在导航前替换进来（WithUiState）。页面里写死一份必然和 exe 对不上 ——
+     版本号每发一版都变，而 HTML 是嵌进 exe 的常量资源。
+
+     检查更新只发一条消息，结果由宿主回 __dwUpdate。**页面不碰 URL**：
+     下载地址在宿主那边校验过白名单，前端只发「打开」这条指令。 */
+  var aboutMask = document.getElementById('aboutMask');
+  var aboutClose = document.getElementById('aboutClose');
+  var aboutCheck = document.getElementById('aboutCheck');
+  var aboutHint = document.getElementById('aboutHint');
+  var aboutVer = document.getElementById('aboutVersion');
+  var menuAbout = document.getElementById('menuAbout');
+  var aboutHintDefault = aboutHint ? aboutHint.textContent : '';
+  var updateState = null;   // 上一次检查结果；有新版时「检查更新」变成「打开下载页」
+
+  if (aboutVer && window.__dwAppVer) { aboutVer.textContent = window.__dwAppVer }
+
+  function openAbout(on) {
+    if (!aboutMask) { return }
+    aboutMask.hidden = !on;
+    if (on && aboutClose) { aboutClose.focus() }
+  }
+
+  function setHint(text, cls) {
+    if (!aboutHint) { return }
+    aboutHint.textContent = text;
+    aboutHint.className = 'set-hint' + (cls ? ' ' + cls : '');
+  }
+
+  window.__dwUpdate = function (payload) {
+    if (aboutCheck) { aboutCheck.disabled = false }
+    if (!payload) { return }
+    updateState = payload;
+
+    if (payload.state === 'newer') {
+      var notes = payload.notes ? '（' + payload.notes + '）' : '';
+      setHint('发现新版本 ' + payload.latest + notes + '。当前 ' + payload.current + '。', 'ok');
+      if (aboutCheck) { aboutCheck.textContent = '打开下载页' }
+      return;
+    }
+
+    if (aboutCheck) { aboutCheck.textContent = '检查更新' }
+
+    if (payload.state === 'ok') {
+      setHint('已是最新版本（' + payload.current + '）。', 'ok');
+    } else if (payload.state === 'offline') {
+      // 官网还没上线时走的就是这条。不写成「检查失败」—— 用户没错，程序也没错，
+      // 只是更新源还没接上。
+      setHint('暂时连不上更新服务器，稍后再试。', 'err');
+    } else {
+      setHint('更新信息读不出来，稍后再试。', 'err');
+    }
+  };
+
+  if (menuAbout) {
+    menuAbout.addEventListener('click', function () {
+      // 每次打开都回到「还没查过」的样子，不把上次的结果赖在这里
+      if (aboutCheck) { aboutCheck.disabled = false; aboutCheck.textContent = '检查更新' }
+      setHint(aboutHintDefault, '');
+      updateState = null;
+      openAbout(true);
+    });
+  }
+  if (aboutClose) { aboutClose.addEventListener('click', function () { openAbout(false) }) }
+  if (aboutMask) {
+    aboutMask.addEventListener('mousedown', function (e) {
+      if (e.target === aboutMask) { openAbout(false) }
+    });
+  }
+
+  if (aboutCheck) {
+    aboutCheck.addEventListener('click', function () {
+      // 已经查过且有新版：这个按钮的语义变成「去下载」
+      if (updateState && updateState.state === 'newer') {
+        post({ action: 'update-open' });
+        return;
+      }
+      aboutCheck.disabled = true;
+      aboutCheck.textContent = '检查中…';
+      setHint('正在查询…', '');
+      post({ action: 'update-check' });
     });
   }
 

@@ -57,7 +57,7 @@ var p = "C:" + (char)92 + "PanzSmoke" + (char)92 + "PendProbe";
 dist\Panz-<版本>-x64-setup.exe    ← dist/ 已 gitignore
 ```
 
-版本号默认取 `installer\Panz.iss` 里的 `#define AppVersion`，要覆盖就 `set PANZ_VERSION=0.2.0` 再跑。为什么装到 `%LOCALAPPDATA%\Programs` 而不是 `Program Files`、为什么两个 exe 必须一起装 —— 见 `installer/README.md`。
+版本号默认取 `installer\Panz.iss` 里的 `#define AppVersion`，要覆盖就 `set PANZ_VERSION=0.2.0` 再跑。同一个变量会同时传给 `-p:Version=` —— **两处必须一致**：exe 里的版本（「关于」显示的就是它）来自程序集元数据，安装包来自 `.iss`，只改一个就会出现「装的是 0.2.0、程序说自己 0.1.0」，检查更新会一直提示有新版本。为什么装到 `%LOCALAPPDATA%\Programs` 而不是 `Program Files`、为什么两个 exe 必须一起装 —— 见 `installer/README.md`。
 
 在 agent 环境里直接 `cmd //c "tools\publish_all.bat"`，别自己拼 `envfix` 的变量：漏 `MSVC` / `WINSDK` 会让 MSBuild 退回查注册表，撞上 `reg.exe` 拦截后中断。
 

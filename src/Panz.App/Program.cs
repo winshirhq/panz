@@ -4358,6 +4358,33 @@ internal static class Program
                     AppWindow.RememberPlacementNow();
                 ErrorLog.Note("lifecycle", $"window-state {(on ? "on" : "off")}");
             }
+            else if (action == "update-check")
+            {
+                // 「关于 → 检查更新」。只查、不下载 —— 见 UpdateChecker 的类型注释：
+                // 安装包还没签名，静默下载并运行一个未签名的 exe 不该做。
+                // 结果回给页面自己显示，宿主不弹窗：用户就在那个框前面看着。
+                var result = await UpdateChecker.CheckAsync(CancellationToken.None);
+                var payload = new JsonObject
+                {
+                    ["state"] = result.State,
+                    ["current"] = result.Current,
+                    ["latest"] = result.Latest,
+                    ["notes"] = result.Notes,
+                    ["error"] = result.Error,
+                };
+                await host.ExecuteScriptAsync(
+                    $"window.__dwUpdate && window.__dwUpdate({payload.ToJsonString()})");
+                ErrorLog.Note("update", $"check: {result.State} (current {result.Current}"
+                    + (result.Latest is null ? "" : $", latest {result.Latest}") + ")");
+            }
+            else if (action == "update-open")
+            {
+                // 打开下载页。**URL 不从页面来** —— 页面只发这条指令，地址取上一次检查
+                // 校验过的那个（UpdateChecker 里做过白名单）。让页面传任意 URL 进
+                // ShellExecuteW 等于把「打开网页」变成「执行任意程序」的入口。
+                Win32Native.ShellExecuteW(IntPtr.Zero, "open", UpdateChecker.LastDownloadUrl,
+                    null, null, Win32Native.SW_SHOWNORMAL);
+            }
             else if (action == "window")
             {
                 // 自绘标题栏：拖拽 / 最小化 / 最大化 / 关闭都从这里走。
@@ -5002,7 +5029,9 @@ internal static class Program
         return html.Replace("\"__DW_SECTIONS__\"", sb.ToString())
                    .Replace("\"__DW_START_PAGE__\"", JsonText.Quote(SettingsStore.StartPage))
                    // 已看过的引导 id（JSON 数组）。导航前注入，首帧就知道该不该弹。
-                   .Replace("\"__DW_HINTS_SEEN__\"", BuildHintsJson());
+                   .Replace("\"__DW_HINTS_SEEN__\"", BuildHintsJson())
+                   // 「关于」里的版本号。页面拿不到程序集版本，只能宿主喂。
+                   .Replace("\"__DW_APP_VERSION__\"", JsonText.Quote(UpdateChecker.CurrentVersion));
     }
 
     /// <summary>已看过的引导 id → JSON 数组字面量，供页面里的引导表过滤。</summary>

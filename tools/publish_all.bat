@@ -24,7 +24,13 @@ if errorlevel 1 (
 )
 
 echo [2/3] publish Panz.App
-call "tools\envfix.bat" publish "src\Panz.App\Panz.App.csproj" -c %CFG% -r %RID%
+rem The version shown in About comes from the assembly metadata, while the
+rem installer takes it from the .iss define. Feed both from PANZ_VERSION or
+rem they drift: the exe would report 0.1.0 while the package says 0.2.0, and
+rem the update check would keep offering a version the user already has.
+set "VERARG="
+if defined PANZ_VERSION set "VERARG=-p:Version=%PANZ_VERSION%"
+call "tools\envfix.bat" publish "src\Panz.App\Panz.App.csproj" -c %CFG% -r %RID% %VERARG%
 if errorlevel 1 (
     echo [!] app publish failed
     exit /b 1

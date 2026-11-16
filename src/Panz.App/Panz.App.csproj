@@ -13,6 +13,11 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <IsAotCompatible>true</IsAotCompatible>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+
+    <!-- 版本号在这里定义，「关于」对话框和安装包都用它（installer/Panz.iss 的
+         AppVersion 由 publish_all.bat 传同一个值）。sdks 会把它写进 AssemblyVersion，
+         UpdateChecker 读的就是那份元数据 —— 所以这个数字改了，界面上的版本立刻跟着变。 -->
+    <Version>0.1.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
