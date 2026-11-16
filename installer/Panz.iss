@@ -80,9 +80,9 @@ Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags
 ; 所以这里用一个自定义确认窗体替掉 Inno 默认那个 —— 「数据怎么处置」和
 ; 「确认卸载」合成一次交互，不用卸完再弹一个框问。
 en.UninstallDataCaption=Remove Panz
-en.UninstallDataIntro=Panz's program files will be removed. Your scan data lives in a separate folder - what should happen to it?
+en.UninstallDataIntro=Panz's program files will be removed. What about your scan data?
 en.UninstallKeep=Keep the data (recommended)
-en.UninstallKeepHint=Scan history, snapshots, rules and settings stay where they are. Reinstalling picks them up.
+en.UninstallKeepHint=History, snapshots, rules and settings stay. Reinstalling picks them up.
 en.UninstallDelete=Delete the data
 en.UninstallDeleteHint=The folder shown above is removed permanently. This cannot be undone.
 en.UninstallGo=Uninstall
@@ -90,9 +90,9 @@ en.UninstallCancel=Cancel
 en.DeleteDataFailed=Could not remove the folder - some files are probably still in use.%n%nDelete it manually:%n%n%1
 
 zh.UninstallDataCaption=卸载 Panz
-zh.UninstallDataIntro=Panz 的程序文件会被移除。扫描数据单独存放，要怎么处理？
+zh.UninstallDataIntro=Panz 的程序文件会被移除。扫描数据要怎么处理？
 zh.UninstallKeep=保留数据（推荐）
-zh.UninstallKeepHint=扫描历史、快照、规则和设置都留着，重新装回来直接能用。
+zh.UninstallKeepHint=历史、快照、规则和设置都留着，重装后直接能用。
 zh.UninstallDelete=删除数据
 zh.UninstallDeleteHint=上面那个目录会被永久删除，不可恢复。
 zh.UninstallGo=卸载
@@ -137,7 +137,7 @@ begin
   DataDir := ExpandConstant('{localappdata}\Panz');
 
   // 440x250：内容到 190，按钮在 212。之前给 340 高，下面空一大片。
-  Form := CreateCustomForm(ScaleX(440), ScaleY(250), False, True);
+  Form := CreateCustomForm(ScaleX(380), ScaleY(250), False, True);
   try
     Form.Caption := ExpandConstant('{cm:UninstallDataCaption}');
     Form.Position := poScreenCenter;
@@ -145,7 +145,7 @@ begin
 
     LblIntro := TNewStaticText.Create(Form);
     LblIntro.Parent := Form;
-    LayoutHint(LblIntro, ScaleX(14), ScaleY(14), Form.ClientWidth - ScaleX(28), ScaleY(40));
+    LayoutHint(LblIntro, ScaleX(14), ScaleY(14), Form.ClientWidth - ScaleX(28), ScaleY(44));
     LblIntro.Caption := ExpandConstant('{cm:UninstallDataIntro}');
 
     LblPath := TNewStaticText.Create(Form);
@@ -165,7 +165,7 @@ begin
     LblKeepHint := TNewStaticText.Create(Form);
     LblKeepHint.Parent := Form;
     LayoutHint(LblKeepHint, ScaleX(32), RbKeep.Top + RbKeep.Height + ScaleY(1),
-               Form.ClientWidth - ScaleX(46), ScaleY(26));
+               Form.ClientWidth - ScaleX(46), ScaleY(30));
     LblKeepHint.Caption := ExpandConstant('{cm:UninstallKeepHint}');
 
     RbDelete := TNewRadioButton.Create(Form);
@@ -178,7 +178,7 @@ begin
     LblDeleteHint := TNewStaticText.Create(Form);
     LblDeleteHint.Parent := Form;
     LayoutHint(LblDeleteHint, ScaleX(32), RbDelete.Top + RbDelete.Height + ScaleY(1),
-               Form.ClientWidth - ScaleX(46), ScaleY(26));
+               Form.ClientWidth - ScaleX(46), ScaleY(30));
     LblDeleteHint.Caption := ExpandConstant('{cm:UninstallDeleteHint}');
 
     BtnGo := TNewButton.Create(Form);
