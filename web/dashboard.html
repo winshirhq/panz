@@ -2583,12 +2583,14 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     var btn = document.getElementById('scanBtn');
     if (!btn) { return; }
 
-    // 总览页没有「要扫哪个盘」这回事 —— 它是全部卷的视图，右上角挂一个「扫描 C 盘」
-    // 会让人以为扫的就是整个总览。扫描入口只放在单卷页；规则页那颗是「重建」。
-    btn.hidden = (window.__dwView === 'overview');
-    if (btn.hidden) { return; }
+    /* 总览页也显示这颗按钮（2026-11-17 用户要的）。原来藏起来是怕「扫描 C 盘」被看成
+       「扫整个总览」—— 现在文案跟着下面选中的卡片走，写清了扫哪一块盘，这个歧义就没有了。
+       规则页那颗是「重建」，取的是规则页自己的盘（activeVolume），不跟总览联动。 */
+    btn.hidden = false;
 
-    var L = String(letter || window.__dwVol || 'C').toUpperCase();
+    var L = String(window.__dwView === 'rules'
+      ? (activeVolume() || letter || window.__dwVol || 'C')
+      : (letter || window.__dwVol || 'C')).toUpperCase();
     window.__dwScanVol = L;
     if (btn.dataset.busy === '1') { return; }   // 扫描中的文案归扫描流程管
     btn.textContent = idleLabel();
@@ -2687,7 +2689,8 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     if (volBox) { volBox.classList.toggle('is-blank', wantVolume && !hasData); }
 
     renderSwitch();
-    syncScanBtn(window.__dwScanVol || window.__dwVol || 'C');
+    // 传 __dwVol 而不是 __dwScanVol：后者是上一次同步写下的值，切卷之后会落后一格
+    syncScanBtn(window.__dwVol || 'C');
   };
 
   /* 打开某个卷的监控页。顶部卷按钮和总览里的卷卡片都走这一个入口 ——
@@ -2771,6 +2774,7 @@ window.__dwSnapDiff = function (id, cmp, patch) {
        表现就是「从 E / F 回来卡片会跟随，从 C / D 回来不跟随」（2026-11-17 用户报的）。
        顺序不能反：先标 .on，syncTrendConnect 才按它算连接和面板顶角。 */
     markTrendCard();
+    syncScanBtn();            // 从单卷页回来，扫描按钮的盘符也要回到当前卷
     /* 视图刚从 hidden 转成显示，clientWidth 这时候才有值。若上次 renderOverview 是在
        单卷页里跑的（比如扫描完宿主重新推 __dwVolumes），那时量不到宽度，这里补一次。 */
     layoutVolumeCards();
@@ -2905,6 +2909,7 @@ window.__dwSnapDiff = function (id, cmp, patch) {
 
     markTrendCard(letter);
     syncTrendConnect();
+    syncScanBtn(letter);      // 右上角那颗「扫描 X 盘」跟着选中的卡片走
 
     /* 手上已经是这个卷的数据、而且本来就停在这个卷上 → 不用再问宿主要。
        两个条件缺一不可：上一卷没有快照时 __dwBoot 走失败分支，DASH_DATA 还留着
