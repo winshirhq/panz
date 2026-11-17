@@ -2433,7 +2433,7 @@ window.__dwSnapDiff = function (id, cmp, patch) {
         + tierName(tier) + '</span></div>'
         + '<div class="ov-hero"><span class="ov-num">' + fmtSize(free) + '</span>'
         + '<span class="ov-unit">可用</span>'
-        + '<span class="ov-live" title="容量与可用是 Windows 实时读到的，不是上次扫描时的快照">实时</span></div>'
+        + '<span class="ov-live" title="容量与可用是读 Windows 拿的当前值（加载页面 / 切换卷时刷新），不是上次扫描时的快照">实时</span></div>'
         + '<div class="ov-bar"><i class="' + lv + '" style="width:' + p.toFixed(1) + '%"></i></div>'
         + '<div class="ov-cfoot">已用 ' + fmtSize(vu) + ' / ' + fmtSize(v.total)
         + '<span class="pct ' + lv + '">' + p.toFixed(1) + '%</span></div>'
@@ -2492,19 +2492,6 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     if (window.__dwChrome) { window.__dwChrome(); }   // 顶部按钮跟着真实卷重建
   };
 
-  /* 窗口重新拿到焦点时让宿主重推一次卷清单。
-     卡片上的容量 / 可用是当场问 Windows 读的（不是快照），切出去删了几 GB 再切回来，
-     数字应该跟着变 —— 否则要等下一次换卷或扫描。
-
-     节流 1.5 s：alt-tab 来回切会连发，采集虽然只有 0.5 ms，但重画卡片会打断 hover。
-     时间戳初始化成「现在」，把页面刚加载时那次 focus 挡掉（宿主刚推过，不用重复）。 */
-  var __dwVolFocusAt = Date.now();
-  window.addEventListener('focus', function () {
-    var now = Date.now();
-    if (now - __dwVolFocusAt < 1500) { return }
-    __dwVolFocusAt = now;
-    post({ action: 'volumes' });
-  });
 
   // 盘符上的待复核条数：renderSwitch 每次重建 pill 都要把它重新拼进去，
   // 光靠事后改 DOM 的话，切一次卷就被抹掉了

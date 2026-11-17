@@ -4012,14 +4012,6 @@ internal static class Program
                 T($"页面要数据（{vol ?? "当前卷"}）");
                 await InjectDashboardAsync(host, dbPath, vol);
             }
-            else if (action == "volumes")
-            {
-                // 窗口重新拿到焦点时页面来要一次（见 dashboard.html 的 focus 监听）。
-                // 容量 / 可用是实时问 Windows 的，切出去删了几 GB 再切回来应该跟着变；
-                // 只重推卷清单，不动数据、不动视图（几个盘合计 0.5 ms）。
-                T("页面要卷清单（窗口重新获得焦点）");
-                await InjectVolumesAsync(host, dbPath);
-            }
             else if (action == "diag")
             {
                 // 页面自己的慢操作上报。切卷超过 300 ms 会把现场发过来 —— 用户那边
