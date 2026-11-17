@@ -928,6 +928,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   #trendScope .seg-item[aria-checked="true"]{
     background:var(--accent-soft); color:var(--accent); font-weight:600;
   }
+  /* 这一卷一次都没扫过：口径没有对象，两档都停用（连 hover 提亮也一起去掉） */
+  #trendScope .seg-item.off,
+  #trendScope .seg-item.off:hover{opacity:.45; color:var(--meta); cursor:default;
+    background:transparent; font-weight:inherit}
   .dot{width:10px;height:10px;border-radius:2px;display:inline-block}
   .empty{padding:22px 20px;color:var(--muted);font-size:13px}
 
@@ -2744,7 +2748,12 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     var dataVol = window.DASH_DATA && window.DASH_DATA.meta
       ? String(window.DASH_DATA.meta.volume || '').replace(':', '').toUpperCase()
       : '';
-    if (dataVol === letter) { return }
+    /* **必须连 leaving 一起判**。__dwBoot 走失败分支（这一卷没有快照）时不碰 DASH_DATA，
+       它还装着上一个盘的 —— 只看 dataVol 会把「从 E 切回 C」误判成「手上已经有 C 的数据」，
+       直接 return，于是回到 C 的人看到的是 E 的空趋势图，外加在 E 上点过的口径
+       （2026-11-17 报的：C 盘趋势整个不见了）。
+       leaving === letter 才真的是「本来就停在这一卷上」，那才是可以跳过的重复点击。 */
+    if (dataVol === letter && leaving === letter) { return }
 
     // 这个会话里已经来过这个卷 → 直接拿缓存渲染，不走 IPC。
     // 一次 boot 是 0.5~1.5 MB 的查询 + 序列化 + 注入，等 140~250 ms，中间还要闪
@@ -2942,11 +2951,14 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     markTrendCard(letter);
     syncTrendConnect();
 
-    // 手上已经是这个卷的数据 → 不用再问宿主要，趋势图本来就画着它
+    /* 手上已经是这个卷的数据、而且本来就停在这个卷上 → 不用再问宿主要。
+       两个条件缺一不可：上一卷没有快照时 __dwBoot 走失败分支，DASH_DATA 还留着
+       更早那份的 —— 只比 dataVol 会把「从 E 切回 C」当成「已经有了」，直接 return，
+       趋势图就停在 E 的空态回不来（2026-11-17 报的）。 */
     var dataVol = window.DASH_DATA && window.DASH_DATA.meta
       ? String(window.DASH_DATA.meta.volume || '').replace(':', '').toUpperCase()
       : '';
-    if (dataVol === letter) { return }
+    if (dataVol === letter && cur === letter) { return }
 
     openVolume(letter, true);   // 只加载数据，视图停在总览
   }
@@ -3707,11 +3719,24 @@ function __dwMain(bootSnap) {
      不动快照选择、不动当前看的是哪一份。
      「这一卷在另一档下压根没扫过」是常态（一开始都是普通权限扫的），所以空态要说清
      原因，别留一张空图让人以为坏了。 */
+  /* 整卷没数据时口径两档一起停用：没有对象可切。
+     不停用的话，点一下会把 trendScope 写进「上一次 __dwMain」的闭包 ——
+     那份可能是别的盘的，切回去就带着走了（2026-11-17 报的）。 */
+  function setScopeDisabled(off) {
+    var items = document.querySelectorAll('#trendScope .seg-item');
+    for (var i = 0; i < items.length; i++) {
+      items[i].classList.toggle('off', !!off);
+      items[i].setAttribute('aria-disabled', off ? 'true' : 'false');
+      if (off) { items[i].setAttribute('aria-checked', 'false'); }
+    }
+  }
+
   function bindTrendScope() {
     var box = document.getElementById('trendScope');
     if (!box) { return }
 
     function paint() {
+      setScopeDisabled(false);
       var cur = effectiveScope();
       var items = box.querySelectorAll('.seg-item');
       for (var i = 0; i < items.length; i++) {
@@ -3728,6 +3753,8 @@ function __dwMain(bootSnap) {
        series 和 renderChart 都是 __dwMain 的局部变量，绑一次就永远停在第一个闭包里
        （2026-11-17 报的：E 盘空态切口径，冒出 C 的图）。跟 modeTabs / snapPick 同一套写法。 */
     __dwApi.trendScopePick = function (scope) {
+      // 停用状态（整卷没数据）点了不认，见 setScopeDisabled 上那段
+      if (box.querySelector('.seg-item.off')) { return }
       trendScope = scope;
       paint();
       renderChart();
@@ -3767,9 +3794,8 @@ function __dwMain(bootSnap) {
     if (vol && String(vol).toUpperCase() !== cur) { return }
     series = [];
     trendScope = '';
-    // 口径分段一起熄掉：trendScope 清了但 DOM 还亮着「管理员」，看着像选中了却画不出图
-    var segs = document.querySelectorAll('#trendScope .seg-item');
-    for (var i = 0; i < segs.length; i++) { segs[i].setAttribute('aria-checked', 'false'); }
+    // 口径分段一起熄掉并停用：trendScope 清了但 DOM 还亮着「管理员」，看着像选中了却画不出图
+    setScopeDisabled(true);
     renderChart();
   };
 
