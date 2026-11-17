@@ -274,6 +274,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* 隐藏占用：琥珀 —— 和「看不到 / 不是真占用」的警告语义同一套色，
      且它走右轴，量程与已用 / 可用完全不同，颜色区分比靠位置更可靠 */
   #chart .ln-h{stroke:var(--warn)}
+  #chart .ln-r{stroke:var(--chart-5)}
   #chart .dt-u{fill:var(--accent);stroke:var(--surface)}
   #chart .gl{stroke:var(--border)}
   #chart .ax{fill:var(--muted)}
@@ -918,6 +919,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 
   .legend{display:flex;flex-wrap:wrap;gap:16px;margin-bottom:10px;font-size:12px;color:var(--fg-2)}
   .legend span{display:flex;align-items:center;gap:5px}
+  /* 作者样式里的 display:flex 会盖掉 UA 的 [hidden]{display:none}（.vol-switch 踩过同一个坑）。
+     图例按「这一卷到底有没有这条线」逐项显隐，不写这条 hidden 等于没用。 */
+  .legend span[hidden]{display:none}
   /* 趋势顶部一行：图例在左、权限口径切换在右。图例的 margin-bottom 在这里交出去，
      否则上下两行之间多出 10px，跟切换钮对不齐。 */
   .trend-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:10px}
@@ -1603,8 +1607,8 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
             <div class="legend">
               <span><i class="dot bg-accent"></i>已用</span>
               <span><i class="dot bg-series-alloc"></i>可用</span>
-              <span><i class="dot bg-warn"></i>隐藏（右轴）</span>
-              <span class="note">圆点 = 全量快照，折线由高频探针填充</span>
+              <span id="lgHidden"><i class="dot bg-warn"></i>隐藏（右轴）</span>
+              <span id="lgReserved"><i class="dot bg-chart-5"></i>预留（右轴）</span>
             </div>
             <span class="tag" id="trendTag">—</span>
             <div class="seg" id="trendScope" role="radiogroup" aria-label="权限口径">
@@ -3652,7 +3656,9 @@ function __dwMain(bootSnap) {
       return {
         t: parseTime(point.t), a: point.a, u: point.u, k: point.k,
         m: String(point.m || ''),
-        h: (typeof point.h === 'number' && point.h !== -1) ? point.h : null
+        h: (typeof point.h === 'number' && point.h !== -1) ? point.h : null,
+        // 系统更新预留。老载荷没有这个字段 → undefined，跟 -1（没采到）一样当 null
+        r: (typeof point.r === 'number' && point.r !== -1) ? point.r : null
       };
     }).sort(function (x, y) { return x.t - y.t; });
   }
@@ -3823,7 +3829,9 @@ function __dwMain(bootSnap) {
     var width = 1040, height = 300;
     // marginTop 留够「GB」单位标签与最高刻度之间的空隙，两者贴在一起会重叠；
     // marginRight 留出右轴（隐藏占用的量程跟左轴完全不同，只能用第二根轴）。
-    var marginLeft = 56, marginRight = 52, marginTop = 26, marginBottom = 30;
+    // marginRight 是给右轴标题的：「隐藏 / 预留 GB」比原来的「隐藏 GB」宽一截，
+    // 52 会把它切掉一半（2026-11-17 实测）。
+    var marginLeft = 56, marginRight = 92, marginTop = 26, marginBottom = 30;
     var plotWidth = width - marginLeft - marginRight;
     var plotHeight = height - marginTop - marginBottom;
 
@@ -3857,27 +3865,29 @@ function __dwMain(bootSnap) {
     svg += '<text x="' + (marginLeft - 8) + '" y="' + (marginTop - 14) +
            '" text-anchor="end" font-size="11" class="ax">GB</text>';
 
-    // 隐藏占用只有 1~2 GB 量级，画在 0~450 GB 的左轴上会贴死底边、看不出波动，
-    // 所以给它一根独立的右轴：量程按数据自身的 min/max 定，上下各留 25% 余量。
+    /* 隐藏占用和系统更新预留都是 0.x~几 GB 量级，画在几百 GB 的左轴上会贴死底边、
+       看不出波动，所以共用一根右轴：量程取两条线合起来的 min/max，上下各留 25% 余量。 */
     var hiddenPoints = points.filter(function (p) { return p.h !== null; });
-    var hiddenKnown = hiddenPoints.length > 1;
-    var hMin = 0, hMax = 0;
-    if (hiddenKnown) {
-      var hv = hiddenPoints.map(function (p) { return p.h / G; });
-      var lo = Math.min.apply(null, hv);
-      var hi = Math.max.apply(null, hv);
+    var reservedPoints = points.filter(function (p) { return p.r !== null; });
+    var rightVals = hiddenPoints.map(function (p) { return p.h / G; })
+      .concat(reservedPoints.map(function (p) { return p.r / G; }));
+    var rightKnown = rightVals.length > 1;
+    var rMin = 0, rMax = 0;
+    if (rightKnown) {
+      var lo = Math.min.apply(null, rightVals);
+      var hi = Math.max.apply(null, rightVals);
       var pad = Math.max((hi - lo) * 0.25, 0.05);
       // 量程对齐到 0.2、跨度取 0.5 的倍数 —— 五档刻度就能落在 0.1 的整数倍上，
-      // 不会出现 1.52 / 1.76 这种读不出来的数字。
-      hMin = Math.floor((lo - pad) * 5) / 5;
+      // 不会出现 1.52 / 1.76 这种读不出来的数字。下限夹在 0：预留可以是 0，轴上不该出现负数。
+      rMin = Math.max(0, Math.floor((lo - pad) * 5) / 5);
       // 减 0.02 是容差：need 常常比某个 0.5 的倍数只多一点（0.5025 这种），
       // 直接 ceil 会多跳一档、把轴撑到 2.4，图上就白了一半。
-      var need = (hi + pad) - hMin;
+      var need = (hi + pad) - rMin;
       var span = Math.max(0.5, Math.ceil(need * 2 - 0.02) / 2);
-      hMax = hMin + span;
+      rMax = rMin + span;
     }
-    function yOfHidden(bytes) {
-      return marginTop + plotHeight - ((bytes / G - hMin) / (hMax - hMin)) * plotHeight;
+    function yOfRight(bytes) {
+      return marginTop + plotHeight - ((bytes / G - rMin) / (rMax - rMin)) * plotHeight;
     }
 
     function lineOf(list, selector, cls, yFn) {
@@ -3895,19 +3905,27 @@ function __dwMain(bootSnap) {
     svg += lineOf(points, 'a', 'ln-a');
 
     // 右轴刻度（只标数字，不给网格线，免得跟左轴的五条横线打架）
-    if (hiddenKnown) {
+    if (rightKnown) {
       for (var j = 0; j <= gridCount; j++) {
-        var hiddenGiB = hMin + (hMax - hMin) * j / gridCount;
-        var yh = yOfHidden(hiddenGiB * G);
+        var rightGiB = rMin + (rMax - rMin) * j / gridCount;
+        var yh = yOfRight(rightGiB * G);
         svg += '<text x="' + (marginLeft + plotWidth + 8) + '" y="' + (yh + 4).toFixed(1) +
-               '" text-anchor="start" font-size="11" class="ax">' + hiddenGiB.toFixed(1) + '</text>';
+               '" text-anchor="start" font-size="11" class="ax">' + rightGiB.toFixed(1) + '</text>';
       }
       svg += '<text x="' + (marginLeft + plotWidth + 8) + '" y="' + (marginTop - 14) +
-             '" text-anchor="start" font-size="11" class="ax">隐藏 GB</text>';
+             '" text-anchor="start" font-size="11" class="ax">隐藏 / 预留 GB</text>';
     }
 
-    // 隐藏：只有全量扫描才采得到，点比上面两条稀疏
-    if (hiddenKnown) { svg += lineOf(hiddenPoints, 'h', 'ln-h', yOfHidden); }
+    // 两条都只有全量扫描才采得到，点比上面两条稀疏
+    if (hiddenPoints.length > 1) { svg += lineOf(hiddenPoints, 'h', 'ln-h', yOfRight); }
+    if (reservedPoints.length > 1) { svg += lineOf(reservedPoints, 'r', 'ln-r', yOfRight); }
+
+    /* 图例只列真画出来的线。留着一条根本没有数据的图例等于撒谎（设计文档 08 §1.2 第 3 条）。
+       老快照没有 reserved（普通权限没采到），那就不显示「预留」。 */
+    var lgH = document.getElementById('lgHidden');
+    if (lgH) { lgH.hidden = !(hiddenPoints.length > 1); }
+    var lgR = document.getElementById('lgReserved');
+    if (lgR) { lgR.hidden = !(reservedPoints.length > 1); }
 
     for (var k = 0; k < points.length; k++) {
       if (points[k].k !== 'full') { continue }

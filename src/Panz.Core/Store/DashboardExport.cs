@@ -151,6 +151,9 @@ public static class DashboardExport
             sb.Append(",\"a\":").Append(avail);
             sb.Append(",\"u\":").Append(used);
             sb.Append(",\"h\":").Append(Hidden(s.Totals, used, treeAllocById.GetValueOrDefault(s.Id)));
+            // 系统更新预留（NTFS 保留簇）：-1 = 这份没采到（普通权限开不了卷设备），0 = 确实没有。
+            // 跟 hidden 一起画在右轴上 —— 两者都是 0.x~几 GB，左轴是几百 GB，放一起就贴底了。
+            sb.Append(",\"r\":").Append(s.Totals is null ? -1 : Num(s.Totals, "reserved", -1));
             sb.Append(",\"k\":\"full\"");
             sb.Append(",\"m\":").Append(J(modeById.TryGetValue(s.Id, out var mode) ? mode : "normal"));
             sb.Append('}');
