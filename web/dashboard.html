@@ -2410,8 +2410,15 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     // 卡片：盘符方块 + 卷标 + 介质档位 / 可用空间 / 条 / 已用·使用率
     var cards = '';
     vols.forEach(function (v) {
+      /* 卡片走**卷级物理口径**，跟趋势图一致。
+         GetDiskFreeSpaceEx 报的 free 把 NTFS 保留簇算进「可用」了，直接用它当可用，
+         已用就会少掉那块（C 盘实测差 4.7 GB），两张面板对不上。
+         reserved = -1 表示没读到（普通权限开不了卷设备）—— 那时不校正，
+         宁可差一点，也不把「不知道」当 0 去编一个更准的数。 */
       var free = Math.max(0, v.free || 0);
-      var vu = Math.max(0, (v.total || 0) - free);
+      var res = (typeof v.reserved === 'number' && v.reserved > 0) ? v.reserved : 0;
+      var avail = Math.max(0, free - res);
+      var vu = Math.max(0, (v.total || 0) - avail);
       var p = v.total > 0 ? vu / v.total * 100 : 0;
       var lv = volLevel(p);
       var tier = mediaTier(v);
@@ -2422,7 +2429,7 @@ window.__dwSnapDiff = function (id, cmp, patch) {
         + esc(v.label || v.model || '—') + '</span>'
         + '<span class="ov-tier ' + tier + '"><i class="tdot"></i>'
         + tierName(tier) + '</span></div>'
-        + '<div class="ov-hero"><span class="ov-num">' + fmtSize(free) + '</span>'
+        + '<div class="ov-hero"><span class="ov-num">' + fmtSize(avail) + '</span>'
         + '<span class="ov-unit">可用</span></div>'
         + '<div class="ov-bar"><i class="' + lv + '" style="width:' + p.toFixed(1) + '%"></i></div>'
         + '<div class="ov-cfoot">已用 ' + fmtSize(vu) + ' / ' + fmtSize(v.total)
