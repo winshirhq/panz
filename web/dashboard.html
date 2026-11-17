@@ -2434,7 +2434,9 @@ window.__dwSnapDiff = function (id, cmp, patch) {
      读数前后有临时文件在（SQLite 的 WAL / 临时表），没人能在这个时间里写入又删掉 57 MB。
      按 100 MB 挡掉：一闪而过的假变化不显示，真变化（换成 GB 级）照常。 */
   var CARD_DEAD_BAND = 100 * 1024 * 1024;
+  var CARD_SPIKE_WINDOW = 1000;              // 1 秒内多次读数，只认「已用最小」的那次
   var cardShownFree = Object.create(null);   // 每个盘「屏幕上正显示的那个可用字节数」
+  var cardLastFree = Object.create(null);    // 每个盘上一次采信的值 + 时刻（用于压掉瞬时尖峰）
 
   /* 只改数字和宽度，不换卡片节点。找不到对应卡片就返回 false，让调用方重建。
      阈值档位同时决定 条 / 百分比 / 盘符方块 三处 class —— 必须一起改，
@@ -2458,6 +2460,18 @@ window.__dwSnapDiff = function (id, cmp, patch) {
       var vu = Math.max(0, (v.total || 0) - free);
       var p = v.total > 0 ? vu / v.total * 100 : 0;
       var lv = volLevel(p);
+
+      /* 瞬时文件只会让「已用」变大（可用变小）。1 秒内如果有过更小的已用，就用那一次 ——
+         实测尖峰 60~75 ms 就回落，量级 57 MB ~ 140 MB 不固定，找不到具体文件
+         （WAL 是 0 字节、%TEMP% 最大的几个加起来也不够，pagefile 也没扩）。
+         超过 1 秒没新读数就不再压制，真变化照常显示，最多晚一秒。 */
+      var prev = cardLastFree[letter];
+      var nowMs = Date.now();
+      if (prev && (nowMs - prev.t) < CARD_SPIKE_WINDOW && prev.v > free) {
+        free = prev.v;
+      } else {
+        cardLastFree[letter] = { v: free, t: nowMs };
+      }
 
       var chip = card.querySelector('.ov-letter');
       var lvShown = chip ? chip.className.replace('ov-letter', '').trim() : '';
@@ -2507,7 +2521,9 @@ window.__dwSnapDiff = function (id, cmp, patch) {
       var cards = '';
       vols.forEach(function (v) {
         cards += cardHtml(v);
-        cardShownFree[String(v.letter || '').toUpperCase()] = Math.max(0, v.free || 0);
+        var key = String(v.letter || '').toUpperCase();
+        cardShownFree[key] = Math.max(0, v.free || 0);
+        cardLastFree[key] = { v: cardShownFree[key], t: Date.now() };
       });
       grid.innerHTML = cards;
       grid.dataset.cards = sig;
