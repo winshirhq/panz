@@ -314,14 +314,16 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .view-shell{
     flex:1 1 auto; min-height:0; margin-bottom:18px;
     border-top:1px solid var(--border);
+    /* 圆角是给那条顶线的：没有它的话线是直直一根顶到两头，比下面圆角的卡片长出一截，
+       看着像戳出去了（规则页早就有圆角，另两页漏了）。 */
+    border-radius:6px;
   }
   .view-shell:not([hidden]){display:flex; flex-direction:column}
   /* 规则页例外：整屏表格没有卡片托底，光一个框会显得表格飘在页面上，所以给它铺回灰底。
      另两页保持「一层底 + 一圈框」。 */
   /* 规则页是一整块灰底（另两页是散落的卡片，各自有 6px 圆角）。
-     外圈那圈框 2026-11-17 去掉之后，这块灰底的直角就直接顶在顶线下面，
-     跟满页圆角的卡片不搭 —— 圆角给它自己。overflow:hidden 在下面那条规则里，会裁到圆角。 */
-  #viewRules{background:var(--surface-page); border-radius:6px}
+     圆角在 .view-shell 上统一给了，这里只要底色。 */
+  #viewRules{background:var(--surface-page)}
 
   /* 总览：整块滚 */
   #viewOverview:not([hidden]){overflow-y:auto; padding-top:14px}
