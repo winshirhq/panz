@@ -2765,6 +2765,12 @@ window.__dwSnapDiff = function (id, cmp, patch) {
   function showOverview() {
     window.__dwView = 'overview';
     window.__dwChrome();   // 复位由 chrome 统一做（这里再写一次会把 holdScrollOnce 抵消掉）
+    /* 每次显示总览都按当前卷重标一次卡片。
+       不能指望切卷时顺手标好：切到 C / D（数据已经在手）走的是 openVolume 的早退，
+       __dwMain 根本不跑，没人重画卡片；切到 E / F 要加载数据，才会把总览整块重建一遍。
+       表现就是「从 E / F 回来卡片会跟随，从 C / D 回来不跟随」（2026-11-17 用户报的）。
+       顺序不能反：先标 .on，syncTrendConnect 才按它算连接和面板顶角。 */
+    markTrendCard();
     /* 视图刚从 hidden 转成显示，clientWidth 这时候才有值。若上次 renderOverview 是在
        单卷页里跑的（比如扫描完宿主重新推 __dwVolumes），那时量不到宽度，这里补一次。 */
     layoutVolumeCards();
