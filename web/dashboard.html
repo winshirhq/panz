@@ -2428,6 +2428,14 @@ window.__dwSnapDiff = function (id, cmp, patch) {
       + '</article>';
   }
 
+  /* 卡片数字的抖动门槛：100 MB。
+     实测（2026-11-17 21:58 日志）：卡片上的「已用」会瞬间 +59,969,536 B（57.2 MiB）
+     再立刻回落，误差精确到这个数、74 ms 就消失 —— 那不是用户写盘，是我们自己那次
+     读数前后有临时文件在（SQLite 的 WAL / 临时表），没人能在这个时间里写入又删掉 57 MB。
+     按 100 MB 挡掉：一闪而过的假变化不显示，真变化（换成 GB 级）照常。 */
+  var CARD_DEAD_BAND = 100 * 1024 * 1024;
+  var cardShownFree = Object.create(null);   // 每个盘「屏幕上正显示的那个可用字节数」
+
   /* 只改数字和宽度，不换卡片节点。找不到对应卡片就返回 false，让调用方重建。
      阈值档位同时决定 条 / 百分比 / 盘符方块 三处 class —— 必须一起改，
      漏一处就是「方块红了、条还是灰」。 */
@@ -2451,9 +2459,18 @@ window.__dwSnapDiff = function (id, cmp, patch) {
       var p = v.total > 0 ? vu / v.total * 100 : 0;
       var lv = volLevel(p);
 
+      var chip = card.querySelector('.ov-letter');
+      var lvShown = chip ? chip.className.replace('ov-letter', '').trim() : '';
+      // 门槛内的变化不动它，除非阈值档位换了（那时必须重画条和颜色）
+      if (cardShownFree[letter] !== undefined
+          && Math.abs(free - cardShownFree[letter]) < CARD_DEAD_BAND
+          && lvShown === lv) {
+        continue;
+      }
+      cardShownFree[letter] = free;
+
       var num = card.querySelector('.ov-num');
       if (num) { num.textContent = fmtSize(free); }
-      var chip = card.querySelector('.ov-letter');
       if (chip) { chip.className = 'ov-letter ' + lv; }
       var bar = card.querySelector('.ov-bar i');
       if (bar) { bar.className = lv; bar.style.width = p.toFixed(1) + '%'; }
@@ -2488,7 +2505,10 @@ window.__dwSnapDiff = function (id, cmp, patch) {
 
     if (sig !== grid.dataset.cards || !patchCards(vols)) {
       var cards = '';
-      vols.forEach(function (v) { cards += cardHtml(v); });
+      vols.forEach(function (v) {
+        cards += cardHtml(v);
+        cardShownFree[String(v.letter || '').toUpperCase()] = Math.max(0, v.free || 0);
+      });
       grid.innerHTML = cards;
       grid.dataset.cards = sig;
       layoutVolumeCards();
