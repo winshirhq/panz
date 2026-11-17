@@ -292,7 +292,14 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     height:calc(100vh - 28px); margin-top:28px; overflow:hidden;
     font-size:14px; line-height:1.65; padding:26px 20px 0;
     -webkit-font-smoothing:antialiased;
+    /* 拖一下就把整片数字刷成蓝色 —— 桌面应用不该有这种网页行为（2026-11-18）。
+       目录树里的路径不用靠选中复制：每行右边有 ⧉ 按钮，见 data-copy。 */
+    user-select:none; -webkit-user-select:none;
   }
+  /* 例外：输入框要能选（不然没法编辑），概述正文是给人看的一整段话，会想复制出去 */
+  input, textarea, #sumBox{user-select:text; -webkit-user-select:text}
+  /* 但概述底部的出处说明和「重新生成」那一块不算正文：那是说明和操作，不该被拖选 */
+  #sumBox .sum-meta, #sumBox .sum-act{user-select:none; -webkit-user-select:none}
   /* 滚动条：全局一条规则，所有滚动容器同一个样式。
      body 早就不滚了（overflow:hidden），现在滚的是 .view-shell 和它里面的面板 ——
      只写 body:: 的话，盘详情页那条会退回 Chromium 默认（宽条 + 上下箭头按钮），
