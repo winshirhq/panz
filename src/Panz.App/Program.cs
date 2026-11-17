@@ -3355,8 +3355,12 @@ internal static class Program
     {
         var name = Panz.Core.Store.SummaryStore.NameOf(id, compareId);
         var json = Panz.Core.Store.SummaryStore.Load(volume, name);
-        // 概述不显示时先看这条：hit=no 说明文件不存在（路径见 SummaryStore.DirOf）
-        ErrorLog.Note("summary", $"get {volume} #{name} hit={(json is null ? "no" : "yes")}");
+        /* 只记「真读到了」。以前连「没有这份概述」也记，切一次卷一条，一天 600 多行
+           （2026-11-17 清日志）。概述不显示时先看路径，见 SummaryStore.DirOf。 */
+        if (json is not null)
+        {
+            ErrorLog.Note("summary", $"get {volume} #{name} hit=yes");
+        }
         return host.ExecuteScriptAsync($"window.__dwSummary({id}, {compareId}, {json ?? "null"})");
     }
 
@@ -4009,16 +4013,29 @@ internal static class Program
                 // 点某个盘要它自己的数据。必须带上卷 —— 不能拿「全库最新那份」凑数，
                 // 那不是这个盘的数据。该卷没扫过就返回 null，页面走空态。
                 var vol = msg?["vol"]?.GetValue<string>();
-                T($"页面要数据（{vol ?? "当前卷"}）");
+                /* 这里原来打的 T() 是「距上一条打点过了多久」，用户点一下隔了 2 秒，
+                   就被记成「本步 2000 ms」—— 明明这次只花了 14 ms（2026-11-17 清日志时发现的）。
+                   改成量这一段自己花了多久，只记真慢的。 */
+                var tBoot = Clock.ElapsedMilliseconds;
                 await InjectDashboardAsync(host, dbPath, vol);
+                var dtBoot = Clock.ElapsedMilliseconds - tBoot;
+                if (dtBoot >= 200)
+                {
+                    ErrorLog.Note("timing", $"页面要数据（{vol ?? "当前卷"}）{dtBoot} ms");
+                }
             }
             else if (action == "volumes")
             {
                 // 页面要一次卷清单：窗口重新获得焦点、或者点了某块盘的卡片。
                 // 容量 / 可用是实时问 Windows 读的，这两条路上都该是当前值。
                 // 只重推卷清单，不动数据、不动视图（几个盘合计 0.5 ms）。
-                T("页面要卷清单");
+                var tVol = Clock.ElapsedMilliseconds;
                 await InjectVolumesAsync(host, dbPath);
+                var dtVol = Clock.ElapsedMilliseconds - tVol;
+                if (dtVol >= 200)
+                {
+                    ErrorLog.Note("timing", $"页面要卷清单 {dtVol} ms");
+                }
             }
             else if (action == "diag")
             {

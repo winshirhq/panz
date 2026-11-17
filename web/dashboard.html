@@ -8259,6 +8259,14 @@ function __dwMain(bootSnap) {
       paintSummary(S.cache[key]);
       return;
     }
+    /* 负缓存：已经问过、宿主说这一份没有（null），就别再问了。
+       以前 null 不落缓存，切一次卷问一次，来回切就是一次 IPC + 一次文件 stat，
+       日志里一天 600 多条（2026-11-17）。生成概述走同一条 __dwSummary 回灌，
+       会把这里的 null 覆盖成正文，所以不会卡在空态。 */
+    if (S.cache[key] === null) {
+      box.innerHTML = missingSummary(currentStamp || ('#' + snapId));
+      return;
+    }
     if (S.pending[key]) {
       box.innerHTML = '<div class="sum-loading">正在加载 ' + esc(currentStamp || ('快照 #' + snapId)) + ' 的概述…</div>';
       return;
@@ -8281,6 +8289,7 @@ function __dwMain(bootSnap) {
     var key = sumPendingKey(S, snapId, cmp);
     delete S.pending[key];
     if (payload) { S.cache[key] = payload; S.busy = false; }
+    else { S.cache[key] = null; }   // 负缓存：这一份确实没有，别下次再问
     if (key !== sumKey(S.vol, S.snapId, S.cmp)) { return }
 
     var box = document.getElementById('sumBox');
