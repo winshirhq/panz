@@ -575,8 +575,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .trend-block.edge-last{border-top-right-radius:0}
 
   h2{font-size:16px;font-weight:700;margin:30px 0 12px;display:flex;align-items:center;gap:8px}
-  /* 没有标题栏的区块（概览 / 增减 / 占用明细）：间距改由这里给，原来这段距离是 h2 的 margin */
-  .sec-bare{margin-top:26px}
+  /* 没有标题栏的区块（概览 / 增减 / 占用明细）：间距改由这里给，原来这段距离是 h2 的 margin。
+     26px 在整屏看太松（2026-11-17 用户觉得两块之间空太多），收到 14px，
+     跟卡片之间的 14px 归成一档。 */
+  .sec-bare{margin-top:14px}
   /* 标题搬进卡片的那一块（快照概述）：h2 不再是页面级标题，而是卡头 ——
      去掉它的外边距，垫 14/20 的内边距，下面一条 separator 跟正文分开。 */
   .sec-card .panel{margin:0}
@@ -686,6 +688,17 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .p-cloud{background:none;color:var(--muted);font-weight:500;padding:2px 2px}
 
   .cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  /* 合到一张卡里的两栏：不要 gap，中间改一条竖线，两侧各自留内边距。
+     窄屏塌成一列时竖线换成横线，否则会变成一条挂在天花板上的竖条。 */
+  .cols-split{gap:0;padding:0}
+  .cols-split > :first-child{padding:14px 16px 14px 18px}
+  .cols-split > :nth-child(2){padding:14px 18px 14px 16px;
+    border-left:1px solid var(--border-soft)}
+  @media (max-width:860px){
+    .cols-split > :nth-child(2){border-left:0;border-top:1px solid var(--border-soft);
+      padding:14px 18px}
+    .cols-split > :first-child{padding:14px 18px}
+  }
   @media (max-width:860px){
     .cols{grid-template-columns:1fr}
     .cards{grid-template-columns:repeat(2,1fr)}
@@ -1687,11 +1700,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 
   <section class="sec sec-bare">
     <div class="sec-body">
-      <div class="cols">
-        <div class="panel">
+      <!-- 涨 / 减原来各占一张卡，两张并排。现在合成一张，中间一条竖线分开（2026-11-17）：
+           同一批数据、同一对基线，拆成两张卡反而像两块不相干的东西。 -->
+      <div class="panel">
+        <div class="cols cols-split">
           <div class="diff-body" id="grownBox"></div>
-        </div>
-        <div class="panel">
           <div class="diff-body" id="shrunkBox"></div>
         </div>
       </div>
