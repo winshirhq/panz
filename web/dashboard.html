@@ -318,7 +318,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .view-shell:not([hidden]){display:flex; flex-direction:column}
   /* 规则页例外：整屏表格没有卡片托底，光一个框会显得表格飘在页面上，所以给它铺回灰底。
      另两页保持「一层底 + 一圈框」。 */
-  #viewRules{background:var(--surface-page)}
+  /* 规则页是一整块灰底（另两页是散落的卡片，各自有 6px 圆角）。
+     外圈那圈框 2026-11-17 去掉之后，这块灰底的直角就直接顶在顶线下面，
+     跟满页圆角的卡片不搭 —— 圆角给它自己。overflow:hidden 在下面那条规则里，会裁到圆角。 */
+  #viewRules{background:var(--surface-page); border-radius:6px}
 
   /* 总览：整块滚 */
   #viewOverview:not([hidden]){overflow-y:auto; padding-top:14px}
