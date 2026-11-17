@@ -4661,7 +4661,7 @@ function __dwMain(bootSnap) {
     node.expanded = true;
     recomputeDeltaUpward(node);      // 同一套口径：从这一行走到的顶层往下重算
     // 展开一行不该把列表顶回顶部 —— 用户点的往往在中段（2026-11-10 报的）
-    renderExplore(true);
+    repaintAfterMount();
   }
 
   function findOwnerNode(ownerKey) {
@@ -4735,7 +4735,7 @@ function __dwMain(bootSnap) {
     node.hasKids = children.length > 0;
     node.expanded = true;
     recomputeDeltaUpward(node);
-    renderExplore(true);
+    repaintAfterMount();
   }
 
   /* 只有「类别行」还留着退全量的路：它第二层是「类别 × 应用」交叉表，本地算不了，
@@ -6400,7 +6400,21 @@ function __dwMain(bootSnap) {
     __dwVolStateSet(String(window.__dwVol || '').toUpperCase(), { sort: currentSort, dir: sortDir });
     sortRoots(modeRoots);
     sortRoots(viewRoots);
+    /* 排完把结果按当前键记进缓存。不记的话下一次 modeRootsFor(currentMode) 是新键、
+       缓存未命中，会**重建一棵全新的树**（新节点对象）—— 刚展开的 children 挂在旧对象上，
+       跟着一起丢掉，屏幕上什么都看不到（2026-11-17 用户报的「点一次不展开、点两次才行」）。 */
+    modeCache[currentMode + '|' + currentSort + '|' + sortDir] =
+      { latest: latest, diff: diff, roots: modeRoots };
     renderTree(true);
+  }
+
+  /* 展开 / 收起一行之后的重画：只重画列表，**不走 renderExplore**。
+     renderExplore 会重新 modeRootsFor(currentMode) 并把 viewRoots 换成结果 ——
+     排序键变过就会重建整棵树，节点对象全换，刚挂上的子项白挂。
+     只有连树都没有的时候才退回整块重绘。 */
+  function repaintAfterMount() {
+    if (viewRoots && viewRoots.length) { renderTree(true); return }
+    renderExplore(true);
   }
 
   function deltaOwnRecord(node) {
