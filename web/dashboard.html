@@ -642,6 +642,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .card.sm .v small{font-size:11.5px}
   .card.sm .n{font-size:11.5px;margin-top:3px;line-height:1.5}
   .up{color:var(--danger)} .down{color:var(--success)}
+  /* 卡片数值后面的变化徽标：比主数值小一档，颜色沿用 .up/.down（增长红、减少绿） */
+  .v .dl{font-size:14px;font-weight:700;margin-left:8px;vertical-align:2px;letter-spacing:0}
+  /* 三角按正文字号画会跟数字一样大，压一档；跟数字基线上抬 1px 免得看着偏下 */
+  .v .dl i{font-size:9.5px;font-style:normal;margin-right:2px;vertical-align:1px}
   .card .v.warn{color:var(--warn)}   /* 提醒「这块看不到 / 不是真占用」的数字用琥珀，别跟涨跌的红绿混在一起 */
   .card .v.dim{color:var(--fg-2)}      /* 云端 / 手机占位这类「不算本地占用」的数字压暗一档 */
 
@@ -3523,15 +3527,26 @@ function __dwMain(bootSnap) {
       (onLatest ? '最新全量快照 ' : '历史快照 ') + fmtTime(top.t);
   }
 
+  /* 变化徽标：跟在数值后面，箭头代替 +/-（+ 在「占用」语境里容易被读成加号）。
+     0 不画 —— 「↑0 B」比不画更吵。 */
+  function deltaSpan(delta) {
+    if (typeof delta !== 'number' || !isFinite(delta) || delta === 0) { return '' }
+    return '<span class="dl ' + (delta > 0 ? 'up' : 'down') + '">'
+      + '<i>' + (delta > 0 ? '\u25B2' : '\u25BC') + '</i>'
+      + esc(fmt(Math.abs(delta))) + '</span>';
+  }
+
   function cardHtml(item, small) {
     var noteClass = item.bad ? ' class="n bad"' : (item.warn ? ' class="n warn"' : ' class="n"');
     return '<div class="card' + (small ? ' sm' : '') + '">' +
            '<div class="k">' + esc(item.k) + '</div>' +
            '<div class="v ' + (item.cls || '') + '">' + esc(item.v) +
              (item.u ? '<small>' + esc(item.u) + '</small>' : '') +
+             deltaSpan(item.delta) +
            '</div>' +
            (item.bar
-             ? '<div class="cbar"><i class="' + esc(item.bar) + '" style="width:' + esc(item.pct) + '%"></i>' +
+             ? '<div class="cbar"' + (item.barTip ? ' title="' + esc(item.barTip) + '"' : '') + '>' +
+               '<i class="' + esc(item.bar) + '" style="width:' + esc(item.pct) + '%"></i>' +
                (item.bar2
                  ? '<i class="' + esc(item.bar2) + '" style="width:' + esc(item.pct2) + '%"></i>'
                  : '') +
@@ -3560,13 +3575,15 @@ function __dwMain(bootSnap) {
     var hasDelta = !!diff && usedDelta !== null;
     var cards = [];
     var note = '';
+    var treeDelta = null;   // 交给调用方（挂到「目录树合计」后面当徽标）
 
     if (hasDelta) {
       // 目录树口径 = 所有目录「自身变化」之和，后端按全量算好放在 diff.treeDelta。
       // 只有老载荷（没有 treeDelta）才退回求和；求和必须用 nodes（完整列表）——
       // 宿主的 diff 里早已没有 all 那个「按 |变化| 截断到 250 条」的列表了（2026-11-13 删掉），
       // 这里的 `|| diff.all` 只是给更早的快照留个兜底。
-      var treeDelta = 0;
+      // 2026-11-17：这张卡不再单独存在，数值挂到「目录树合计」后面当变化徽标。
+      treeDelta = 0;
       if (typeof diff.treeDelta === 'number') {
         treeDelta = diff.treeDelta;
       }
@@ -3574,9 +3591,6 @@ function __dwMain(bootSnap) {
         (diff.nodes || diff.all).forEach(function (item) { treeDelta += Number(item[1]) || 0; });
       }
       var diffMinText = diff.minKB ? (diff.minKB + ' KB') : '阈值';
-      var clsOf = function (v) { return v > 0 ? 'up' : (v < 0 ? 'down' : ''); };
-
-      cards.push(cardOf('目录树变化', signed(treeDelta), '已记录目录自身变化之和（全量，含已删除）', { cls: clsOf(treeDelta) }));
 
       // 「扫描看不到的部分」= 卷级 used − 已记录目录的磁盘占用总和 − 系统更新预留，由 build 算好写进 diff。
       // 它含：无权限目录 + NTFS 元数据。**卷影副本不在里面** —— 管理员扫描时 collect 会把
@@ -3627,21 +3641,24 @@ function __dwMain(bootSnap) {
              ' 以下，含已删除目录的释放。卷级变化 − 目录树变化 = 「系统更新预留」+「隐藏的目录 / 大小」两卡的变化之和。' +
              hiddenText;
     }
-    else {
-      // 第一份快照：这张要跟上一份比，没得比就出占位卡，位置不空
-      cards.push(cardOf('目录树变化', '—', '第一份快照没有对比基线'));
-    }
+    // 第一份快照（没有基线）：不出占位卡 —— 「目录树变化」已经并进合计卡当徽标，
+    // 没有基线就是不画徽标，不需要一张写着「—」的卡片占位（2026-11-17 用户报）。
+
 
     // 系统更新预留（Windows Reserved Storage / NTFS 卷保留簇）：被从「可用空间」里划走，
     // 不对应任何目录或文件。**单独列一张卡**，因为它是 hidden 的主要来源之一 ——
     // 摆出来才能让 used = 目录树 + 系统更新预留 + hidden 这笔账肉眼对上。
     // -1 = 这份快照没采到（普通权限开不了卷设备），显示「—」而不是 0。
     var reservedCur = (latest && typeof latest.reserved === 'number') ? latest.reserved : -1;
+    var reservedPrev = (diff && typeof diff.reservedPrev === 'number') ? diff.reservedPrev : null;
     cards.push(cardOf(
       '系统更新预留',
       reservedCur >= 0 ? fmt(reservedCur) : '—',
       '普通权限扫描读不到，会算到隐藏占用中',
-      { cls: 'warn' }
+      {
+        cls: 'warn',
+        delta: (reservedCur >= 0 && reservedPrev !== null) ? (reservedCur - reservedPrev) : null
+      }
     ));
 
     // 隐藏卡跟基线无关，任何时候都能算：used − 目录树合计 − 系统更新预留（和卡片口径一致）。
@@ -3655,15 +3672,21 @@ function __dwMain(bootSnap) {
     if (hiddenCur !== null && hiddenCur < 0) { hiddenCur = 0 }
 
     if (hiddenCur !== null) {
+      /* 变化用后端那一对（hiddenCur / hiddenPrev）—— 同一次计算出的两个数，
+         跟页面上这个 hiddenCur 可能是不同来源，混着减会多出几十万字节的假差。 */
+      var hiddenDelta = null;
+      if (diff && typeof diff.hiddenCur === 'number' && typeof diff.hiddenPrev === 'number') {
+        hiddenDelta = diff.hiddenCur - diff.hiddenPrev;
+      }
       cards.push(cardOf(
         '隐藏的目录 / 大小',
         (denied === null ? '' : denied + ' / ') + fmt(hiddenCur),
         '无权限目录和 NTFS 元数据等',
-        { cls: 'warn' }
+        { cls: 'warn', delta: hiddenDelta }
       ));
     }
 
-    return { cards: cards, note: note };
+    return { cards: cards, note: note, treeDelta: treeDelta };
   }
 
   function renderCards() {
@@ -3688,6 +3711,9 @@ function __dwMain(bootSnap) {
           treeLink += top.dirs[di][11] || 0;   // 自身口径的硬链接量
         }
       }
+      // 对账先算：目录树合计那张卡要借用它的 treeDelta 当变化徽标
+      var recon = computeRecon(treeUniq);
+
       if (treeUniq > 0) {
         // 进度条两段：紫 = 目录树扫到的占用，琥珀 = 扫描看不到的那截（两者相加正好是「已使用」）。
         // 颜色跟趋势图里那两条线一致，横竖对得上。
@@ -3698,13 +3724,22 @@ function __dwMain(bootSnap) {
           '已去重 · 按路径 ' + fmt(treeUniq + treeLink) + '，其中硬链接 ' + fmt(treeLink),
           {
             bar: 'bg-violet', pct: treePct.toFixed(1),
-            bar2: gapPct > 0 ? 'bg-warn' : '', pct2: gapPct.toFixed(1)
+            bar2: gapPct > 0 ? 'bg-warn' : '', pct2: gapPct.toFixed(1),
+            // 黄段是「卷级已用 − 目录树合计」，也就是 系统更新预留 + 隐藏的目录/大小 两块之和。
+            // 光看一条细黄线看不出来，title 里写明白。
+            barTip: '紫：目录树合计　黄：系统更新预留 + 隐藏的目录 / 大小',
+            delta: recon ? recon.treeDelta : null
           }));
       }
 
-      // 对账三张：目录树变化 / 系统更新预留 / 隐藏的目录·大小
-      var recon = computeRecon(treeUniq);
+      // 系统更新预留 / 隐藏的目录·大小（各自带变化徽标）
       if (recon) { cards = cards.concat(recon.cards); }
+
+      // 云端 / 手机占位：放最后。它只计入「大小」、本地一个簇都不占，跟上面几张不同类
+      if (typeof top.cloudBytes === 'number') {
+        cards.push(cardOf('云端 / 手机占位', fmt(top.cloudBytes), '只计入「大小」，本地一个簇都不占',
+          { cls: 'dim' }));
+      }
     }
 
     document.getElementById('cards').innerHTML = cards.map(function (item) {

@@ -1266,6 +1266,13 @@ public static class DashboardExport
         else
             sb.Append(",\"hiddenPrev\":null");
         sb.Append(",\"hiddenCur\":").Append(Hidden(totals, curUsed, store.RootDirAlloc(snapshotId)));
+        // 系统更新预留的上一份：卡片上要显示它的变化（跟目录树合计同一套写法）。
+        // 任一份没采到（-1）就给 null —— 拿 -1 做减法会得出一个离谱的数。
+        var reservedPrev = (hasPrev && prevTotals is not null) ? Num(prevTotals, "reserved", -1) : -1;
+        if (reservedPrev >= 0)
+            sb.Append(",\"reservedPrev\":").Append(reservedPrev);
+        else
+            sb.Append(",\"reservedPrev\":null");
         if (hasPrev && prevTotals is not null)
             sb.Append(",\"deniedPrev\":").Append(Num(prevTotals, "deniedCount"));
         else
