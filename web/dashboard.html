@@ -4053,9 +4053,13 @@ function __dwMain(bootSnap) {
        reserved），用户至少能看见那个点，而不是什么都没有。 */
     if (hiddenPoints.length > 1) { svg += lineOf(hiddenPoints, 'h', 'ln-h', yOfRight); }
     if (reservedPoints.length > 1) { svg += lineOf(reservedPoints, 'r', 'ln-r', yOfRight); }
+    /* 只有「一个点」的那条才补圆点：折线要两个点才画得出来，单点不给点就什么都没有了。
+       两个点以上的线不画点（2026-11-18 用户要求）—— 这两条线本来就稀疏，
+       一串圆点比线本身还显眼。 */
     var rightDots = [[hiddenPoints, 'h', 'dt-h'], [reservedPoints, 'r', 'dt-r']];
     for (var rd = 0; rd < rightDots.length; rd++) {
       var list = rightDots[rd][0];
+      if (list.length > 1) { continue }
       for (var ri = 0; ri < list.length; ri++) {
         svg += '<circle cx="' + xOf(list[ri].t.getTime()).toFixed(1) +
                '" cy="' + yOfRight(list[ri][rightDots[rd][1]]).toFixed(1) +
