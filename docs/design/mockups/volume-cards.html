@@ -387,7 +387,7 @@ body {
      空轨道会被折叠（3 张卡就铺满 3 列，不会留一格空）。A 组再由脚本按盘数与可用宽度微调。 */
   .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
   .panel-stub{background:var(--surface);border:1px solid var(--border-soft);
-    border-radius:12px;margin-top:14px;height:96px;padding:16px 20px;
+    border-radius:6px;margin-top:14px;height:96px;padding:16px 20px;
     display:flex;align-items:center;gap:12px;color:var(--meta);font-size:11.5px}
   .panel-stub .line{height:2px;flex:1;border-radius:2px;
     background:linear-gradient(90deg,var(--border),transparent)}
@@ -396,7 +396,7 @@ body {
   .grid.no-panel{margin-bottom:14px}   /* 面板收起来后补一点底距，别让卡片贴着下一段 */
 
   /* 现状：原样 */
-  .cur-card{background:var(--surface);border:1px solid var(--border-soft);border-radius:12px;
+  .cur-card{background:var(--surface);border:1px solid var(--border-soft);border-radius:6px;
     padding:15px 14px 13px;cursor:pointer;transition:border-color .12s,background .12s}
   .cur-card:hover{border-color:var(--border-hover);background:var(--surface-hover)}
   .cur-h{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
@@ -425,7 +425,7 @@ body {
      ============================================================ */
   .a-card{
     position:relative;background:var(--surface);border:1px solid var(--border-soft);
-    border-radius:12px;padding:16px 16px 15px;cursor:pointer;
+    border-radius:6px;padding:16px 16px 15px;cursor:pointer;
     /* border-color 不进过渡：切选中时底边框颜色会从「隐形」渐变回 --border-soft，
        那 120ms 里就是一道会闪的线。宁可边框瞬间变，也不要渐变。 */
     transition:background .12s,transform .12s;
@@ -533,7 +533,7 @@ body {
      ============================================================ */
   .b-card{
     position:relative;background:var(--surface);border:1px solid var(--border-soft);
-    border-radius:12px;padding:15px 16px 14px;cursor:pointer;
+    border-radius:6px;padding:15px 16px 14px;cursor:pointer;
     transition:background .12s,border-color .12s,transform .12s;
   }
   .b-card:hover{background:var(--surface-hover);border-color:var(--border-hover);
@@ -577,7 +577,7 @@ body {
      ============================================================ */
   .c-card{
     position:relative;background:var(--surface);border:1px solid var(--border-soft);
-    border-radius:12px;padding:15px 16px 14px;cursor:pointer;
+    border-radius:6px;padding:15px 16px 14px;cursor:pointer;
     transition:background .12s,border-color .12s;
   }
   .c-card:hover{border-color:var(--border-hover);background:var(--surface-hover)}

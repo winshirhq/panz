@@ -310,7 +310,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      反而更闷。现在是一层底 + 一圈框，卡片自己浮起来就够。 */
   .view-shell{
     flex:1 1 auto; min-height:0; margin-bottom:18px;
-    border:1px solid var(--border); border-radius:12px;
+    border:1px solid var(--border); border-radius:6px;
   }
   .view-shell:not([hidden]){display:flex; flex-direction:column}
   /* 规则页例外：整屏表格没有卡片托底，光一个框会显得表格飘在页面上，所以给它铺回灰底。
@@ -396,7 +396,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 
   /* ---------- 总览页（版式先做出来，数字是占位，接数据时整段换） ---------- */
   .ov-stack{display:flex;flex-direction:column;gap:14px}
-  .ov-panel{background:var(--surface);border:1px solid var(--border-soft);border-radius:12px;padding:18px 20px}
+  .ov-panel{background:var(--surface);border:1px solid var(--border-soft);border-radius:6px;padding:18px 20px}
   .ov-panel-h{display:flex;align-items:center;gap:9px;margin-bottom:16px}
   .ov-panel-h h2{margin:0;font-size:15px}
   .ov-panel-h .tag{font-size:11px;font-weight:600;color:var(--fg-2);
@@ -419,17 +419,17 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .trend-block{
     background:var(--surface);
     border:1px solid var(--border-soft);
-    border-radius:12px;
+    border-radius:6px;
     padding:16px 20px 12px;
     position:relative;
     z-index:0;
   }
   .ov-empty{padding:26px 16px;text-align:center;color:var(--muted);font-size:13px;
-    border:1px dashed var(--border-soft);border-radius:12px;grid-column:1 / -1}
+    border:1px dashed var(--border-soft);border-radius:6px;grid-column:1 / -1}
   /* 卷卡片：三行 —— 盘符 + 卷标 + 介质 / 可用空间 / 条 + 已用·使用率。
      主数字是「可用」而不是「已用」：「已用 / 总容量」要在脑子里减一次才知道剩多少。 */
   .ov-card{
-    background:var(--surface);border:1px solid var(--border-soft);border-radius:12px;
+    background:var(--surface);border:1px solid var(--border-soft);border-radius:6px;
     padding:16px 16px 15px;cursor:pointer;
     /* border-color 不进过渡：切选中时底边框颜色从「隐形」渐变回 --border-soft，
        那 120ms 里就是一道会闪的线。宁可瞬间变，也不要渐变。 */
@@ -516,7 +516,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 
   /* 详情页的加载提示：数据是点盘才拉的，空窗期别让人对着空白等 */
   .vol-loading{display:flex;align-items:center;gap:10px;margin:0 0 14px;
-    padding:12px 16px;border-radius:10px;background:var(--surface);
+    padding:12px 16px;border-radius:6px;background:var(--surface);
     border:1px solid var(--border-soft);color:var(--fg-2);font-size:13px}
   .vol-loading b{color:var(--fg)}
   .vol-loading[hidden]{display:none}
@@ -530,7 +530,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      （C）的内容，看起来就是「点了 F 闪出 C 的数据」。 */
   #viewVolume.is-blank > *:not(#volEmpty):not(#volLoading){display:none}
   .vol-empty{padding:46px 24px;text-align:center;background:var(--surface);
-    border:1px dashed var(--border-soft);border-radius:12px}
+    border:1px dashed var(--border-soft);border-radius:6px}
   .vol-empty[hidden]{display:none}
   .ve-title{font-size:15px;font-weight:700;color:var(--fg)}
   .ve-desc{margin-top:9px;font-size:12.5px;color:var(--muted);line-height:1.7}
@@ -587,7 +587,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   h3{font-size:13px;font-weight:700;color:var(--fg-2);margin:0 0 10px;letter-spacing:.2px}
 
   .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
-  .card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:16px 18px}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:16px 18px}
   .card .k{font-size:12px;color:var(--muted);letter-spacing:.3px}
   .card .v{font-size:26px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
   .card .v small{font-size:13px;font-weight:600;color:var(--fg-2);margin-left:3px}
@@ -616,7 +616,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .recon-note{font-size:12px;color:var(--fg-2);line-height:1.8}
   .recon-note .warn{color:var(--warn)}
 
-  .panel{background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:hidden}
+  .panel{background:var(--surface);border:1px solid var(--border);border-radius:6px;overflow:hidden}
   .panel + .panel{margin-top:14px}
   .cols .panel + .panel{margin-top:0}    /* 差异双栏：纵向堆叠的 14px 间距不能套到横排右栏，否则右栏比左栏低一截 */
   .pad{padding:18px 20px}
@@ -1053,7 +1053,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     position:sticky; top:0; z-index:1; background:var(--surface-page);
   }
   .rl-panel{
-    background:var(--surface); border:0.5px solid var(--border); border-radius:12px;
+    background:var(--surface); border:0.5px solid var(--border); border-radius:6px;
     padding:16px 18px 14px; margin-top:14px;
   }
   .rl-head{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
