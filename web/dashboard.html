@@ -312,29 +312,42 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      看着像整块缩进了一圈。现在左右从 body 的 20px 内边距起步、跟顶栏齐平，
      顶线留着把顶栏和正文分开，下面垫 14px。 */
   .view-shell{
-    flex:1 1 auto; min-height:0; margin-bottom:18px;
-    border-top:1px solid var(--border);
-    /* 圆角是给那条顶线的：没有它的话线是直直一根顶到两头，比下面圆角的卡片长出一截，
-       看着像戳出去了（规则页早就有圆角，另两页漏了）。 */
-    border-radius:6px;
+    flex:1 1 auto; min-height:0;
+    /* 左右各探出 10px（整块比顶栏宽 20px），再让内部 padding 把内容拉回原位 ——
+       内容一个像素都不动，多出来的这 10px 正好给滚动条，滑块就不用贴着卡片边框。 */
+    margin:0 -10px 18px;
+    border-radius:6px;   /* 规则页那块底色要用 */
+  }
+  /* 顶栏和正文之间那条分隔线：单独画（外壳比顶栏宽 20px，边框线跟着外壳走就长出一截）。
+     左右各缩 10px，正好落回顶栏的宽度 20..1230。 */
+  .view-shell::before{
+    content:''; display:block; flex:0 0 auto; height:1px;
+    background:var(--border); margin:0 10px;
   }
   .view-shell:not([hidden]){display:flex; flex-direction:column}
-  /* 规则页例外：整屏表格没有卡片托底，光一个框会显得表格飘在页面上，所以给它铺回灰底。
-     另两页保持「一层底 + 一圈框」。 */
-  /* 规则页是一整块灰底（另两页是散落的卡片，各自有 6px 圆角）。
-     圆角在 .view-shell 上统一给了，这里只要底色。 */
-  #viewRules{background:var(--surface-page)}
-
   /* 总览：整块滚 */
-  #viewOverview:not([hidden]){overflow-y:auto; padding-top:14px}
+  /* 总览页的滚动区就是外壳自己，::before 在里面 —— 顶部的 14px 间距得由它自己带，
+     不能再给容器加 padding-top，否则线被推下去 14px、而卡片还贴着线。
+     另两页的间距由下面第一块内容（快照条 / 规则面板）的 margin 或 padding 给。 */
+  #viewOverview:not([hidden]){overflow-y:auto; padding:0 10px}
+  /* 左右不能再缩 10px：这一页的 padding 已经在容器自己身上（外壳=滚动区），
+     ::before 只在外壳的 padding 盒里排，再给 margin 就比别的页窄 20px。 */
+  #viewOverview::before{margin:0 0 14px}
   /* 单卷详情：快照列表钉在上面，下面另开一个滚动区 */
   #viewVolume:not([hidden]){overflow:hidden}
   /* 快照条和下面的正文都跟顶栏齐平：横向内边距一律 0，纵向留出顶线到内容的距离 */
-  #viewVolume > .snap-panel{flex:0 0 auto; margin:0; padding:14px 0 12px;
-    border-bottom:1px solid var(--border)}
-  #viewVolume > .vol-scroll{flex:1 1 auto; min-height:0; overflow-y:auto; padding-top:14px}
+  /* 快照条下面那条线也是同一个问题：外壳比顶栏宽 20px，用 border-bottom 会跟着宽出去。
+     改成绝对定位的 1px，左右各缩 10px，落回顶栏宽度。 */
+  #viewVolume > .snap-panel{flex:0 0 auto; margin:0; padding:14px 10px 12px; position:relative}
+  #viewVolume > .snap-panel::after{
+    content:''; position:absolute; left:10px; right:10px; bottom:0; height:1px;
+    background:var(--border);
+  }
+  #viewVolume > .vol-scroll{flex:1 1 auto; min-height:0; overflow-y:auto; padding:14px 10px 0}
+  /* 跟规则页那块面板一个做法：顶线下面留 14px 再放盒子。
+     原来这儿是 margin-top:0，空态那块灰底直接贴住分隔线，看着像线长在盒子上。 */
   #viewVolume > .vol-loading,
-  #viewVolume > .vol-empty{margin:0 0 14px}
+  #viewVolume > .vol-empty{margin:14px 10px}
   /* 规则：面板头 / 页签固定，表格区自己滚 */
   #viewRules:not([hidden]){overflow:hidden}
   #viewRules > .rl-panel{flex:1 1 auto; min-height:0}
@@ -1068,10 +1081,13 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* ---------- 规则页 ---------- */
   /* 规则页：面板直接坐在内容容器上，不再套一层卡片（壳已经是灰底，再套就是卡中卡）。
      面板头 / 页签固定，表格区自己滚 —— 跟另两个视图同一套骨架。 */
+  /* 原来这里把 .rl-panel 的灰底/边框/圆角全抹掉，靠外壳铺一层 --surface-page。
+     现在反过来：外壳只留那条顶线，规则内容自己放进一块灰底卡片里 ——
+     跟快照页的空态（.vol-empty）是同一个做法，两页的 body 也就统一了。
+     左右各缩 10px：外壳比顶栏宽 20px，缩回来才跟顶栏对齐。 */
   #viewRules > .rl-panel{
     flex:1 1 auto; min-height:0; display:flex; flex-direction:column;
-    background:transparent; border:0; border-radius:0;
-    padding:14px 16px 10px; margin:0;
+    margin:14px 10px 0;
   }
   #viewRules .rl-head,
   #viewRules .rl-tabs{flex:0 0 auto}
@@ -1088,7 +1104,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      collapse 下 Chromium 不把 th 当粘性元素，写了 sticky 也纹丝不动（判据 theadFixed=false 暴露的）。 */
   #viewRules .rl-table{border-collapse:separate; border-spacing:0}
   #viewRules .rl-table thead th{
-    position:sticky; top:0; z-index:1; background:var(--surface-page);
+    position:sticky; top:0; z-index:1; background:var(--surface);
   }
   .rl-panel{
     background:var(--surface); border:0.5px solid var(--border); border-radius:6px;
