@@ -411,6 +411,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     font-size:12px;color:var(--muted)}
 
   .ov-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+  /* 卷卡片和趋势是同一件事的两半，裹成一张卡。下沿留 12 而不是 18 ——
+     图表自己的坐标轴文字已经在底部撑出空间了，再按 18 会空一大截。 */
+  .ov-trend-wrap{padding:18px 20px 12px}
+  .trend-block{margin-top:16px;padding-top:14px;border-top:1px solid var(--border-soft)}
   .ov-empty{padding:26px 16px;text-align:center;color:var(--muted);font-size:13px;
     border:1px dashed var(--border-soft);border-radius:12px;grid-column:1 / -1}
   .ov-card{background:var(--surface);border:1px solid var(--border-soft);border-radius:12px;padding:15px 14px 13px}
@@ -489,7 +493,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .ov-card.on:hover{border-color:var(--accent)}
 
   h2{font-size:16px;font-weight:700;margin:30px 0 12px;display:flex;align-items:center;gap:8px}
-  h2 .tag{font-size:11px;font-weight:600;color:var(--fg-2);background:var(--neutral-soft);border-radius:20px;padding:2px 9px}
+  .tag{font-size:11px;font-weight:600;color:var(--fg-2);background:var(--neutral-soft);border-radius:20px;padding:2px 9px;white-space:nowrap}
   /* 可折叠区块：点标题栏切换，右侧箭头指示开合 */
   .sec-head{cursor:pointer;user-select:none}
   .sec-head:hover{color:var(--accent)}
@@ -1503,33 +1507,26 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
         <div class="ov-bar-foot"><span id="ovPct">—</span><span id="ovFootRight"></span></div>
       </section>
 
-      <!-- 每个卷一张卡：右上角是卷标（也就是磁盘名，如 970EVOPLUS） -->
-      <div class="ov-grid" id="ovGrid"><div class="ov-empty">正在读取磁盘…</div></div>
+      <!-- 四张卷卡片 + 趋势，裹在同一张卡片里：上面选看哪个盘、下面就是它的走势，
+           拆成两块反而要用户自己去建立这层关系。所以没有标题行，也不需要折叠。 -->
+      <section class="ov-panel ov-trend-wrap">
+        <div class="ov-grid" id="ovGrid"><div class="ov-empty">正在读取磁盘…</div></div>
 
-      <!-- 趋势：跟着下面选中的卷卡片走。**默认展开** —— 它在总览页是主要内容，
-           不是卷页里的附属面板，收起来等于白搬。
-           区间固定「全部」：原来那个起点/终点下拉已删，趋势只用来看长期走势，
-           要比较两个时刻有快照对比和「变化」列，不需要在这里再开一个选区间的口子。 -->
-      <section class="sec" data-sec="trend">
-        <h2 class="sec-head" role="button" tabindex="0" aria-expanded="true" aria-controls="secBodyTrend">趋势 <span class="tag" id="trendTag">—</span></h2>
-        <div class="sec-body" id="secBodyTrend">
-          <div class="panel trend-panel">
-            <div class="pad">
-              <div class="trend-top">
-                <div class="legend">
-                  <span><i class="dot bg-accent"></i>已用</span>
-                  <span><i class="dot bg-series-alloc"></i>可用</span>
-                  <span><i class="dot bg-warn"></i>隐藏（右轴）</span>
-                  <span class="note">圆点 = 全量快照，折线由高频探针填充</span>
-                </div>
-                <div class="seg" id="trendScope" role="radiogroup" aria-label="权限口径">
-                  <div class="seg-item" data-scope="elevated" role="radio" aria-checked="false">管理员</div>
-                  <div class="seg-item" data-scope="normal" role="radio" aria-checked="false">普通</div>
-                </div>
-              </div>
-              <div id="chart"></div>
+        <div class="trend-block">
+          <div class="trend-top">
+            <div class="legend">
+              <span><i class="dot bg-accent"></i>已用</span>
+              <span><i class="dot bg-series-alloc"></i>可用</span>
+              <span><i class="dot bg-warn"></i>隐藏（右轴）</span>
+              <span class="note">圆点 = 全量快照，折线由高频探针填充</span>
+            </div>
+            <span class="tag" id="trendTag">—</span>
+            <div class="seg" id="trendScope" role="radiogroup" aria-label="权限口径">
+              <div class="seg-item" data-scope="elevated" role="radio" aria-checked="false">管理员</div>
+              <div class="seg-item" data-scope="normal" role="radio" aria-checked="false">普通</div>
             </div>
           </div>
+          <div id="chart"></div>
         </div>
       </section>
 
