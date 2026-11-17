@@ -411,10 +411,18 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     font-size:12px;color:var(--muted)}
 
   .ov-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
-  /* 卷卡片和趋势是同一件事的两半，裹成一张卡。下沿留 12 而不是 18 ——
-     图表自己的坐标轴文字已经在底部撑出空间了，再按 18 会空一大截。 */
-  .ov-trend-wrap{padding:18px 20px 12px}
-  .trend-block{margin-top:16px;padding-top:14px;border-top:1px solid var(--border-soft)}
+  /* 卡片组 + 趋势面板。分组本身不画边框 —— 只有趋势面板有框，
+     选中的那张卡片坐进来（见下面 .ov-card.on），其余三张是独立卡片。 */
+  .ov-trend-group{display:flex;flex-direction:column}
+  .trend-block{
+    margin-top:-1px;   /* 让选中卡片的下沿能压住这条上边框 */
+    background:var(--surface);
+    border:1px solid var(--border-soft);
+    /* 上沿直角：四张卡片就坐在这一条边上，圆角会在卡片底下漏出两个弧 */
+    border-radius:0 0 12px 12px;
+    padding:16px 20px 12px;
+    position:relative;
+  }
   .ov-empty{padding:26px 16px;text-align:center;color:var(--muted);font-size:13px;
     border:1px dashed var(--border-soft);border-radius:12px;grid-column:1 / -1}
   .ov-card{background:var(--surface);border:1px solid var(--border-soft);border-radius:12px;padding:15px 14px 13px}
@@ -488,8 +496,20 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .ov-card:hover{border-color:var(--border-hover);background:var(--surface-hover)}
   .ov-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   /* 当前趋势画的是哪一块。只加左侧一道竖线、不整圈描边 ——
-     四张卡并排时四圈彩色边框比什么都抢眼。 */
-  .ov-card.on{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+     四张卡并排时四圈彩色边框比什么都抢眼。
+     底边开口、底部圆角抹平、下沿多探 1px：看起来就是这张卡片「长」进了下面的
+     趋势面板。卡片的 background-clip 默认覆盖到 border-box，所以那 1px 是卡片
+     自己的底色，正好把面板的上边框盖掉，接缝处不会留一条线。 */
+  .ov-card.on{
+    border-color:var(--accent);
+    border-bottom-color:transparent;
+    border-bottom-left-radius:0;
+    border-bottom-right-radius:0;
+    margin-bottom:-1px;
+    position:relative;
+    z-index:1;
+    box-shadow:inset 3px 0 0 var(--accent);
+  }
   .ov-card.on:hover{border-color:var(--accent)}
 
   h2{font-size:16px;font-weight:700;margin:30px 0 12px;display:flex;align-items:center;gap:8px}
@@ -1507,9 +1527,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
         <div class="ov-bar-foot"><span id="ovPct">—</span><span id="ovFootRight"></span></div>
       </section>
 
-      <!-- 四张卷卡片 + 趋势，裹在同一张卡片里：上面选看哪个盘、下面就是它的走势，
-           拆成两块反而要用户自己去建立这层关系。所以没有标题行，也不需要折叠。 -->
-      <section class="ov-panel ov-trend-wrap">
+      <!-- 四张卷卡片 + 趋势。**只有选中的那张卡片和趋势焊在一起**：它底边开口，
+           坐进趋势面板的上边框里，看起来是「这张卡片的内容在下面」。
+           其余三张保持完整边框，是待选项，不是同一块内容。 -->
+      <div class="ov-trend-group">
         <div class="ov-grid" id="ovGrid"><div class="ov-empty">正在读取磁盘…</div></div>
 
         <div class="trend-block">
@@ -1528,7 +1549,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
           </div>
           <div id="chart"></div>
         </div>
-      </section>
+      </div>
 
 
       <!-- 各卷的物理属性：这几列只有卷级快照才有，不随「按主体/按类别」变 -->
