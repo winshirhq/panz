@@ -276,6 +276,8 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   #chart .ln-h{stroke:var(--warn)}
   #chart .ln-r{stroke:var(--chart-5)}
   #chart .dt-u{fill:var(--accent);stroke:var(--surface)}
+  #chart .dt-h{fill:var(--warn);stroke:var(--surface)}
+  #chart .dt-r{fill:var(--chart-5);stroke:var(--surface)}
   #chart .gl{stroke:var(--border)}
   #chart .ax{fill:var(--muted)}
   *{box-sizing:border-box;margin:0;padding:0}
@@ -3829,9 +3831,9 @@ function __dwMain(bootSnap) {
     var width = 1040, height = 300;
     // marginTop 留够「GB」单位标签与最高刻度之间的空隙，两者贴在一起会重叠；
     // marginRight 留出右轴（隐藏占用的量程跟左轴完全不同，只能用第二根轴）。
-    // marginRight 是给右轴标题的：「隐藏 / 预留 GB」比原来的「隐藏 GB」宽一截，
-    // 52 会把它切掉一半（2026-11-17 实测）。
-    var marginLeft = 56, marginRight = 92, marginTop = 26, marginBottom = 30;
+    /* marginRight 只放右轴的数字和标题，标题左边缘直接顶到绘图区（不再留 8px 缩进）。
+       「隐藏 / 预留 GB」在 11px 下约 72px 宽，76 = 72 + 4 的内缩 —— 原来 92 右边空一大块。 */
+    var marginLeft = 56, marginRight = 76, marginTop = 26, marginBottom = 30;
     var plotWidth = width - marginLeft - marginRight;
     var plotHeight = height - marginTop - marginBottom;
 
@@ -3871,7 +3873,9 @@ function __dwMain(bootSnap) {
     var reservedPoints = points.filter(function (p) { return p.r !== null; });
     var rightVals = hiddenPoints.map(function (p) { return p.h / G; })
       .concat(reservedPoints.map(function (p) { return p.r / G; }));
-    var rightKnown = rightVals.length > 1;
+    // 有一个点就要能立轴：老快照的 totals 里没有 reserved 时，最新那份可能是唯一的点，
+    // 按 > 1 判就整条线连图例一起消失（2026-11-17 用户报的「有数字但折线没显示」）。
+    var rightKnown = rightVals.length >= 1;
     var rMin = 0, rMax = 0;
     if (rightKnown) {
       var lo = Math.min.apply(null, rightVals);
@@ -3909,23 +3913,34 @@ function __dwMain(bootSnap) {
       for (var j = 0; j <= gridCount; j++) {
         var rightGiB = rMin + (rMax - rMin) * j / gridCount;
         var yh = yOfRight(rightGiB * G);
-        svg += '<text x="' + (marginLeft + plotWidth + 8) + '" y="' + (yh + 4).toFixed(1) +
+        svg += '<text x="' + (marginLeft + plotWidth + 4) + '" y="' + (yh + 4).toFixed(1) +
                '" text-anchor="start" font-size="11" class="ax">' + rightGiB.toFixed(1) + '</text>';
       }
-      svg += '<text x="' + (marginLeft + plotWidth + 8) + '" y="' + (marginTop - 14) +
+      svg += '<text x="' + (marginLeft + plotWidth + 4) + '" y="' + (marginTop - 14) +
              '" text-anchor="start" font-size="11" class="ax">隐藏 / 预留 GB</text>';
     }
 
-    // 两条都只有全量扫描才采得到，点比上面两条稀疏
+    /* 两条都只有全量扫描才采得到，点比上面两条稀疏。
+       折线要两个点才画得出来，所以每条都补点 —— 只有一个点的时候（比如只有最新那份采到了
+       reserved），用户至少能看见那个点，而不是什么都没有。 */
     if (hiddenPoints.length > 1) { svg += lineOf(hiddenPoints, 'h', 'ln-h', yOfRight); }
     if (reservedPoints.length > 1) { svg += lineOf(reservedPoints, 'r', 'ln-r', yOfRight); }
+    var rightDots = [[hiddenPoints, 'h', 'dt-h'], [reservedPoints, 'r', 'dt-r']];
+    for (var rd = 0; rd < rightDots.length; rd++) {
+      var list = rightDots[rd][0];
+      for (var ri = 0; ri < list.length; ri++) {
+        svg += '<circle cx="' + xOf(list[ri].t.getTime()).toFixed(1) +
+               '" cy="' + yOfRight(list[ri][rightDots[rd][1]]).toFixed(1) +
+               '" r="2.5" class="' + rightDots[rd][2] + '" stroke-width="1"/>';
+      }
+    }
 
     /* 图例只列真画出来的线。留着一条根本没有数据的图例等于撒谎（设计文档 08 §1.2 第 3 条）。
        老快照没有 reserved（普通权限没采到），那就不显示「预留」。 */
     var lgH = document.getElementById('lgHidden');
-    if (lgH) { lgH.hidden = !(hiddenPoints.length > 1); }
+    if (lgH) { lgH.hidden = !(hiddenPoints.length > 0); }
     var lgR = document.getElementById('lgReserved');
-    if (lgR) { lgR.hidden = !(reservedPoints.length > 1); }
+    if (lgR) { lgR.hidden = !(reservedPoints.length > 0); }
 
     for (var k = 0; k < points.length; k++) {
       if (points[k].k !== 'full') { continue }
