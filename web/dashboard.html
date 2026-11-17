@@ -571,17 +571,32 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   h2{font-size:16px;font-weight:700;margin:30px 0 12px;display:flex;align-items:center;gap:8px}
   /* 没有标题栏的区块（概览 / 增减 / 占用明细）：间距改由这里给，原来这段距离是 h2 的 margin */
   .sec-bare{margin-top:26px}
+  /* 标题搬进卡片的那一块（快照概述）：h2 不再是页面级标题，而是卡头 ——
+     去掉它的外边距，垫 14/20 的内边距，下面一条 separator 跟正文分开。 */
+  .sec-card .panel{margin:0}
+  .sec-card .sec-head{margin:0;padding:13px 20px;font-size:14px;
+    border-bottom:1px solid var(--border-soft);border-radius:6px 6px 0 0}
+  .sec-card .sec-head:hover{background:var(--surface-2)}
+  .sec-card .sec-body > .pad{padding:16px 20px}
+  /* 收起时那条分隔线不该还挂着，否则卡片看起来被切成两半 */
+  .sec-card.collapsed .sec-head{border-bottom-color:transparent;border-radius:6px}
   .tag{font-size:11px;font-weight:600;color:var(--fg-2);background:var(--neutral-soft);border-radius:20px;padding:2px 9px;white-space:nowrap}
   /* 可折叠区块：点标题栏切换，右侧箭头指示开合 */
   .sec-head{cursor:pointer;user-select:none}
   .sec-head:hover{color:var(--accent)}
   .sec-head:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
+  /* 折叠开关：原来只有一个 ▾，小到看不出能点。改成带边框的小胶囊 + 文字，
+     一眼就知道这一块能收起来。文字跟着状态走，纯 CSS 就够了。 */
   .sec-head::after{
-    content:'\25BE';margin-left:auto;font-size:11px;line-height:1;color:var(--muted);
-    transition:transform .15s;
+    content:'收起 \25B4';margin-left:auto;
+    font-size:11px;font-weight:600;color:var(--fg-2);line-height:1.6;white-space:nowrap;
+    border:1px solid var(--border-soft);border-radius:4px;padding:0 8px;
+    background:var(--surface-2);transition:color .12s,border-color .12s;
   }
-  .sec.collapsed > .sec-head::after{transform:rotate(-90deg)}
-  .sec.collapsed > .sec-body{display:none}
+  .sec-head:hover::after{color:var(--accent);border-color:var(--accent)}
+  .sec.collapsed .sec-head::after{content:'展开 \25BE'}
+  /* 后代选择器（原来是 >）：标题现在在 .panel 里面，卡头只包着正文那一层 */
+  .sec.collapsed .sec-body{display:none}
   h3{font-size:13px;font-weight:700;color:var(--fg-2);margin:0 0 10px;letter-spacing:.2px}
 
   .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
@@ -1647,10 +1662,12 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   <!-- 快照概述排最前（2026-11-17 用户要求）：先看结论，再看数字。
        只有它还带标题栏 —— 下面三块（概览 / 增减 / 占用明细）的标题删掉了，
        内容和上一块之间靠 .sec-bare 的 margin 撑开（原来这段间距是 h2 的 margin）。 -->
-  <section class="sec collapsed" data-sec="summary">
-    <h2 class="sec-head" role="button" tabindex="0" aria-expanded="true">快照概述 <span class="tag" id="sumTag">—</span></h2>
-    <div class="sec-body">
-      <div class="panel">
+  <!-- 标题是这张卡片的卡头（2026-11-17）：一条分隔线以下是正文，点卡头收起。
+       折叠 CSS 因此从「.sec 的子元素」放宽成后代 —— 见 .sec.collapsed 那几条。 -->
+  <section class="sec sec-card collapsed" data-sec="summary">
+    <div class="panel">
+      <h2 class="sec-head" role="button" tabindex="0" aria-expanded="false">快照概述 <span class="tag" id="sumTag">—</span></h2>
+      <div class="sec-body">
         <div class="pad" id="sumBox"></div>
       </div>
     </div>
