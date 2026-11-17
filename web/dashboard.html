@@ -3831,9 +3831,9 @@ function __dwMain(bootSnap) {
     var width = 1040, height = 300;
     // marginTop 留够「GB」单位标签与最高刻度之间的空隙，两者贴在一起会重叠；
     // marginRight 留出右轴（隐藏占用的量程跟左轴完全不同，只能用第二根轴）。
-    /* marginRight 只放右轴的数字和标题，标题左边缘直接顶到绘图区（不再留 8px 缩进）。
-       「隐藏 / 预留 GB」在 11px 下约 72px 宽，76 = 72 + 4 的内缩 —— 原来 92 右边空一大块。 */
-    var marginLeft = 56, marginRight = 76, marginTop = 26, marginBottom = 30;
+    /* marginRight 只放右轴的数字。标题不再单独占一条 —— 它跟数字同一个右边缘、往左
+       压到绘图区上方（y 在绘图区之上，不会压到折线），所以右边只剩数字那二十来像素。 */
+    var marginLeft = 56, marginRight = 30, marginTop = 26, marginBottom = 30;
     var plotWidth = width - marginLeft - marginRight;
     var plotHeight = height - marginTop - marginBottom;
 
@@ -3908,16 +3908,21 @@ function __dwMain(bootSnap) {
     svg += lineOf(points, 'u', 'ln-u');
     svg += lineOf(points, 'a', 'ln-a');
 
+    // 右轴数字与标题共用的右边缘：贴住 SVG 右边界往里 8px
+    var rightEdge = marginLeft + plotWidth + marginRight - 8;
+
     // 右轴刻度（只标数字，不给网格线，免得跟左轴的五条横线打架）
     if (rightKnown) {
       for (var j = 0; j <= gridCount; j++) {
         var rightGiB = rMin + (rMax - rMin) * j / gridCount;
         var yh = yOfRight(rightGiB * G);
-        svg += '<text x="' + (marginLeft + plotWidth + 4) + '" y="' + (yh + 4).toFixed(1) +
-               '" text-anchor="start" font-size="11" class="ax">' + rightGiB.toFixed(1) + '</text>';
+        svg += '<text x="' + rightEdge + '" y="' + (yh + 4).toFixed(1) +
+               '" text-anchor="end" font-size="11" class="ax">' + rightGiB.toFixed(1) + '</text>';
       }
-      svg += '<text x="' + (marginLeft + plotWidth + 4) + '" y="' + (marginTop - 14) +
-             '" text-anchor="start" font-size="11" class="ax">隐藏 / 预留 GB</text>';
+      /* 标题和数字共用一个右边缘（rightEdge），往左铺到绘图区上方。
+         「隐藏 / 预留 GB」约 72px，左端落在绘图区里 —— 右边就不用再留一条给它。 */
+      svg += '<text x="' + rightEdge + '" y="' + (marginTop - 14) +
+             '" text-anchor="end" font-size="11" class="ax">隐藏 / 预留 GB</text>';
     }
 
     /* 两条都只有全量扫描才采得到，点比上面两条稀疏。

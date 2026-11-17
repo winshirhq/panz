@@ -27,8 +27,12 @@ public static class ViewCache
 {
     /// <summary>
     /// 结构或口径变了就 +1。目录名带版本号，旧的一整份作废，不用逐个判断内容还对不对。
+    /// <para>
+    /// v2（2026-11-17）：趋势点加了 <c>r</c>（系统更新预留）。没升版本时页面一直读旧缓存 ——
+    /// 卡片上有预留数字（<c>latest.reserved</c> 是老字段）、图上却没有那条线，看着像「数据没传到」。
+    /// </para>
     /// </summary>
-    public const int Format = 1;
+    public const int Format = 2;
 
     public enum Kind
     {
