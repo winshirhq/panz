@@ -3081,6 +3081,11 @@ window.__dwSnapDiff = function (id, cmp, patch) {
    handler 里**只做转发**（window.__dwApi.xxx），真正干活的那份每次进来重新挂 ——
    不然第一次绑下的 handler 会一直读第一次那个闭包里的 currentStamp / snapItems。 */
 var __dwBound = new WeakMap();
+/* 预取的 document 级监听只挂一次。这个标志**必须在 __dwMain 外面** ——
+   写在里面每次 boot 都重置成 false，监听会一层层叠上去，而且每一层都攥着当时那份
+   latest / currentMode：切到另一块盘之后一滚动，旧层会替已经切走的卷发一次 dirs 请求
+   （一次 13.4 MB，宿主 stall 700 ms）。 */
+var __dwPrefetchBound = false;
 function __dwBindOnce(el, key, type, fn) {
   if (!el) { return }
   var hit = __dwBound.get(el);
@@ -4957,8 +4962,6 @@ function __dwMain(bootSnap) {
      13.5 MB 传输 + 8.3 万节点整棵树重建（宿主 stall 700 ms）。
      2026-11-10 用户实测：切快照「走了缓存不用加载」，但主体那一屏仍要等一秒 —— 就是
      每切一份都跟着一条 snap-dirs（日志里 13.4 MB / 600~1000 ms，每次都触发）。 */
-  var prefetchBound = false;
-
   /* 调试开关：localStorage.dwNoPrefetch = '1' 时完全不预取全量 dirs。
      用来复现「全量还没到」的界面（否则预取 0.5 s 就完成，那条路径根本看不到）。
      缓存一下 —— scroll 触发很频繁，不能每次都读 localStorage。 */
@@ -4988,12 +4991,18 @@ function __dwMain(bootSnap) {
     if (prefetchKicked === currentSnapId) { return }
     prefetchKicked = currentSnapId;
     var kick = window.requestIdleCallback || function (fn) { return setTimeout(fn, 200) };
-    kick(prefetchDirs, { timeout: 1500 });
+    // 排进空闲队列后还要跳一次转发：回调跑起来时可能已经切过卷了
+    kick(function () { __dwApi.prefetchDirs(); }, { timeout: 1500 });
   }
 
   function bindPrefetch() {
-    if (prefetchBound) { return }
-    prefetchBound = true;
+    // 转发目标每次 __dwMain 都刷新：prefetchDirs 读的是本次闭包里的
+    // latest / currentMode / currentSnapId，绑死第一次那份就会替旧卷取数据。
+    __dwApi.prefetchDirs = prefetchDirs;
+    __dwApi.noteInput = function () { lastInputAt = Date.now(); };
+
+    if (__dwPrefetchBound) { return }
+    __dwPrefetchBound = true;
 
     // 滚动触发：挂在 document 捕获阶段，不再只盯 exploreBox。
     // 只挂 exploreBox 有两个洞（2026-11-10 用户实测踩到）：
@@ -5001,11 +5010,11 @@ function __dwMain(bootSnap) {
     //      scroll 事件永远不会来 —— 预取一次都没发出去，点开目录还是得等 kids。
     //   2) 真正在滚的可能是外层 .vol-scroll（max-height 只限制单个树面板），
     //      它的 scroll 不经过 exploreBox。
-    document.addEventListener('scroll', prefetchDirs, true);
+    document.addEventListener('scroll', function () { __dwApi.prefetchDirs(); }, true);
 
     // 记录用户最近有没有在动 —— 预建要靠它避让（见 schedulePrebuild）
     ['pointerdown', 'wheel', 'keydown', 'scroll'].forEach(function (ev) {
-      document.addEventListener(ev, function () { lastInputAt = Date.now(); },
+      document.addEventListener(ev, function () { __dwApi.noteInput(); },
                                 { capture: true, passive: true });
     });
 
@@ -8146,9 +8155,13 @@ function __dwMain(bootSnap) {
   // 按钮是 innerHTML 重建出来的，只能委托。
   // 绑定走 __dwBindOnce：__dwMain 每次进都跑这段，不守卫就会在同一个 #sumBox 上叠监听，
   // 一次点击发 N 条生成（2026-11-02 就是这么把同一份概述写了三次）。
+  // 转发而不是直接调：generateSummary 是本次 __dwMain 的局部函数，里面还读着
+  // diff（每次 boot 都换）。绑一次就永远停在第一次那个闭包 —— 请求参数靠 sumState
+  // 单例还能对上，但对话框副标题里的基线时间会是旧卷的。
+  __dwApi.generateSummary = generateSummary;
   __dwBindOnce(document.getElementById('sumBox'), 'sumGen', 'click', function (e) {
     var btn = e.target.closest ? e.target.closest('#sumGen') : null;
-    if (btn) { generateSummary() }
+    if (btn) { __dwApi.generateSummary() }
   });
 
   function missingSummary(stamp) {
