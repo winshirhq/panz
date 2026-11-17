@@ -146,10 +146,49 @@ internal static class VolumeInventory
                 if (Math.Abs(delta) > 1024 * 1024)
                 {
                     ErrorLog.Note("volumes", $"{letter} 已用 {before:N0} → {usedNow:N0} B（{delta:+#,0;-#,0}）");
+                    ErrorLog.Note("volumes", "  可疑: " + Suspects());
                 }
             }
             LastUsed[letter] = usedNow;
         }
+    }
+
+    /// <summary>
+    /// 读数一跳就抓一次现场：WAL / shm 有没有、多大，%TEMP% 里最大的几个文件是谁。
+    /// 只在变化超过 1 MB 时跑，平时不碰文件系统（2026-11-17 追那个 57 MB 的幽灵）。
+    /// </summary>
+    private static string Suspects()
+    {
+        var parts = new List<string>();
+        try
+        {
+            var db = Panz.Core.AppPaths.Db;
+            foreach (var suffix in new[] { "-wal", "-shm", "-journal" })
+            {
+                var f = db + suffix;
+                if (File.Exists(f))
+                {
+                    parts.Add(Path.GetFileName(f) + "=" + new FileInfo(f).Length.ToString("N0"));
+                }
+            }
+        }
+        catch { }
+
+        try
+        {
+            var tmp = Path.GetTempPath();
+            var big = new DirectoryInfo(tmp).GetFiles()
+                .Where(f => f.Length > 5L * 1024 * 1024)
+                .OrderByDescending(f => f.Length)
+                .Take(5);
+            foreach (var f in big)
+            {
+                parts.Add("tmp:" + f.Name + "=" + f.Length.ToString("N0"));
+            }
+        }
+        catch { }
+
+        return parts.Count > 0 ? string.Join(" | ", parts) : "（没有可疑文件）";
     }
 
     private static void AppendScan(StringBuilder sb, string? totals, string startedAt, int durationMs)
