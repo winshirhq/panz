@@ -2399,6 +2399,73 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     });
   }
 
+  /* 单张卡片的 HTML。只有结构真的变了（盘符 / 卷标 / 介质档位）才用它重建；
+     只换数字走 patchCards —— 切一次盘宿主就会重推卷清单，整排重建正好落在点击路径上，
+     会把那一次点击吞掉（2026-11-17「点 D 跳回 C」）。 */
+  function cardHtml(v) {
+    /* GetDiskFreeSpaceEx 报的 free **已经扣掉 NTFS 保留簇**（保留簇不是空闲簇，
+       fsutil 的「可用群集」也不含它），所以 total − free 就是物理已用，
+       跟趋势图那份快照口径一致，不用再补一刀。
+       卡片和折线末端的数字会差几 GB，那是「现在」和「上次扫描」的时间差，不是口径差。 */
+    var free = Math.max(0, v.free || 0);
+    var vu = Math.max(0, (v.total || 0) - free);
+    var p = v.total > 0 ? vu / v.total * 100 : 0;
+    var lv = volLevel(p);
+    var tier = mediaTier(v);
+    return '<article class="ov-card" role="button" tabindex="0" aria-pressed="false" data-vol="'
+      + esc(v.letter) + '" title="点击查看 ' + esc(v.letter) + ': 盘的趋势">'
+      + '<div class="ov-card-h"><span class="ov-letter ' + lv + '">' + esc(v.letter) + '</span>'
+      + '<span class="ov-role" title="' + esc(v.model || '') + '">'
+      + esc(v.label || v.model || '—') + '</span>'
+      + '<span class="ov-tier ' + tier + '"><i class="tdot"></i>'
+      + tierName(tier) + '</span></div>'
+      + '<div class="ov-hero"><span class="ov-num">' + fmtSize(free) + '</span>'
+      + '<span class="ov-unit">可用</span>'
+      + '<span class="ov-live" title="容量与可用是读 Windows 拿的当前值（加载页面 / 切换卷时刷新），不是上次扫描时的快照">实时</span></div>'
+      + '<div class="ov-bar"><i class="' + lv + '" style="width:' + p.toFixed(1) + '%"></i></div>'
+      + '<div class="ov-cfoot">已用 ' + fmtSize(vu) + ' / ' + fmtSize(v.total)
+      + '<span class="pct ' + lv + '">' + p.toFixed(1) + '%</span></div>'
+      + '</article>';
+  }
+
+  /* 只改数字和宽度，不换卡片节点。找不到对应卡片就返回 false，让调用方重建。
+     阈值档位同时决定 条 / 百分比 / 盘符方块 三处 class —— 必须一起改，
+     漏一处就是「方块红了、条还是灰」。 */
+  function patchCards(vols) {
+    var grid = document.getElementById('ovGrid');
+    if (!grid) { return false }
+    var nodes = grid.querySelectorAll('.ov-card');
+    if (nodes.length !== vols.length) { return false }
+
+    for (var i = 0; i < vols.length; i++) {
+      var v = vols[i];
+      var letter = String(v.letter || '').toUpperCase();
+      var card = null;
+      for (var j = 0; j < nodes.length; j++) {
+        if (String(nodes[j].dataset.vol || '').toUpperCase() === letter) { card = nodes[j]; break }
+      }
+      if (!card) { return false }
+
+      var free = Math.max(0, v.free || 0);
+      var vu = Math.max(0, (v.total || 0) - free);
+      var p = v.total > 0 ? vu / v.total * 100 : 0;
+      var lv = volLevel(p);
+
+      var num = card.querySelector('.ov-num');
+      if (num) { num.textContent = fmtSize(free); }
+      var chip = card.querySelector('.ov-letter');
+      if (chip) { chip.className = 'ov-letter ' + lv; }
+      var bar = card.querySelector('.ov-bar i');
+      if (bar) { bar.className = lv; bar.style.width = p.toFixed(1) + '%'; }
+      var foot = card.querySelector('.ov-cfoot');
+      if (foot) {
+        foot.innerHTML = '已用 ' + fmtSize(vu) + ' / ' + fmtSize(v.total)
+          + '<span class="pct ' + lv + '">' + p.toFixed(1) + '%</span>';
+      }
+    }
+    return true;
+  }
+
   function renderOverview() {
     var vols = window.DW_VOLUMES || [];
     var grid = document.getElementById('ovGrid');
@@ -2406,41 +2473,26 @@ window.__dwSnapDiff = function (id, cmp, patch) {
 
     if (!vols.length) {
       grid.innerHTML = '<div class="ov-empty">没有读到本地磁盘</div>';
+      grid.dataset.cards = '';
       return;
     }
 
     // 顶部那块「总容量 / 已用 / 可用 + 合计进度条」2026-11-17 删掉了：
     // 四个数字和下面每张卡片重复一遍，占着首屏最贵的一条横带。
 
-    // 卡片：盘符方块 + 卷标 + 介质档位 / 可用空间 / 条 / 已用·使用率
-    var cards = '';
-    vols.forEach(function (v) {
-      /* GetDiskFreeSpaceEx 报的 free **已经扣掉 NTFS 保留簇**（保留簇不是空闲簇，
-         fsutil 的「可用群集」也不含它），所以 total − free 就是物理已用，
-         跟趋势图那份快照口径一致，不用再补一刀。
-         卡片和折线末端的数字会差几 GB，那是「现在」和「上次扫描」的时间差，不是口径差。 */
-      var free = Math.max(0, v.free || 0);
-      var vu = Math.max(0, (v.total || 0) - free);
-      var p = v.total > 0 ? vu / v.total * 100 : 0;
-      var lv = volLevel(p);
-      var tier = mediaTier(v);
-      cards += '<article class="ov-card" role="button" tabindex="0" aria-pressed="false" data-vol="'
-        + esc(v.letter) + '" title="点击查看 ' + esc(v.letter) + ': 盘的趋势">'
-        + '<div class="ov-card-h"><span class="ov-letter ' + lv + '">' + esc(v.letter) + '</span>'
-        + '<span class="ov-role" title="' + esc(v.model || '') + '">'
-        + esc(v.label || v.model || '—') + '</span>'
-        + '<span class="ov-tier ' + tier + '"><i class="tdot"></i>'
-        + tierName(tier) + '</span></div>'
-        + '<div class="ov-hero"><span class="ov-num">' + fmtSize(free) + '</span>'
-        + '<span class="ov-unit">可用</span>'
-        + '<span class="ov-live" title="容量与可用是读 Windows 拿的当前值（加载页面 / 切换卷时刷新），不是上次扫描时的快照">实时</span></div>'
-        + '<div class="ov-bar"><i class="' + lv + '" style="width:' + p.toFixed(1) + '%"></i></div>'
-        + '<div class="ov-cfoot">已用 ' + fmtSize(vu) + ' / ' + fmtSize(v.total)
-        + '<span class="pct ' + lv + '">' + p.toFixed(1) + '%</span></div>'
-        + '</article>';
-    });
-    grid.innerHTML = cards;
-    layoutVolumeCards();
+    /* 结构签名：盘符 + 卷标 + 介质档位。这三样没变就只改数字，一个节点都不换；
+       变了才整排重建（列的分布可能跟着变，重建后要重新算列数）。 */
+    var sig = vols.map(function (v) {
+      return String(v.letter || '').toUpperCase() + '~' + (v.label || '') + '~' + mediaTier(v);
+    }).join('|');
+
+    if (sig !== grid.dataset.cards || !patchCards(vols)) {
+      var cards = '';
+      vols.forEach(function (v) { cards += cardHtml(v); });
+      grid.innerHTML = cards;
+      grid.dataset.cards = sig;
+      layoutVolumeCards();
+    }
 
     var rows = '';
     vols.forEach(function (v) {
