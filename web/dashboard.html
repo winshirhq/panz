@@ -400,18 +400,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* ---------- 总览页（版式先做出来，数字是占位，接数据时整段换） ---------- */
   .ov-stack{display:flex;flex-direction:column;gap:14px}
   .ov-panel{background:var(--surface);border:1px solid var(--border-soft);border-radius:6px;padding:18px 20px}
-  .ov-panel-h{display:flex;align-items:center;gap:9px;margin-bottom:16px}
-  .ov-panel-h h2{margin:0;font-size:15px}
-  .ov-panel-h .tag{font-size:11px;font-weight:600;color:var(--fg-2);
-    background:var(--neutral-soft);border-radius:20px;padding:2px 9px}
-  .ov-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
-  .ov-lab{font-size:12px;color:var(--muted);letter-spacing:.3px}
-  .ov-val{font-size:27px;font-weight:700;letter-spacing:-.6px;margin-top:5px;
-    font-variant-numeric:tabular-nums}
+  /* 卡片里的占比条吃的是这条的底色 / 圆角 / overflow，高度和间距由 .ov-card .ov-bar 覆盖 */
   .ov-bar{height:8px;border-radius:5px;background:var(--border);overflow:hidden;margin-top:18px}
   .ov-bar i{display:block;height:100%;background:var(--accent);border-radius:5px}
-  .ov-bar-foot{display:flex;justify-content:space-between;gap:12px;margin-top:9px;
-    font-size:12px;color:var(--muted)}
 
   /* 列数不写死：auto-fit 兜底，实际由 layoutVolumeCards() 按「盘数 + 可用宽度」写行内样式。
      写死 4 列时，3 块盘会留一格空，窗口一窄又整排塌成 2 列 —— 两种都不看盘数。 */
@@ -571,9 +562,6 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      露出一个 12px 的弧。按实际边缘判断，不按 index。 */
   .trend-block.edge-first{border-top-left-radius:0}
   .trend-block.edge-last{border-top-right-radius:0}
-  /* 没选中任何卷：趋势图画的是「某一块盘」的趋势，没有对象就没内容可画，整块收起 */
-  .trend-block.collapsed{display:none}
-  .ov-grid.no-panel{margin-bottom:14px}
 
   h2{font-size:16px;font-weight:700;margin:30px 0 12px;display:flex;align-items:center;gap:8px}
   .tag{font-size:11px;font-weight:600;color:var(--fg-2);background:var(--neutral-soft);border-radius:20px;padding:2px 9px;white-space:nowrap}
@@ -1586,21 +1574,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   <div id="viewOverview" class="view-shell">
 
     <div class="ov-stack">
-      <!-- 四个卷加总。不标题 —— 这一屏就是总览页本身，再写一次「总览」是重复的 -->
-      <section class="ov-panel">
-        <div class="ov-stats">
-          <div><div class="ov-lab">总容量</div><div class="ov-val" id="ovTotal">—</div></div>
-          <div><div class="ov-lab">已用</div><div class="ov-val" id="ovUsed">—</div></div>
-          <div><div class="ov-lab">可用</div><div class="ov-val" id="ovFree">—</div></div>
-        </div>
-        <div class="ov-bar"><i id="ovFill" style="width:0"></i></div>
-        <div class="ov-bar-foot"><span id="ovPct">—</span><span id="ovFootRight"></span></div>
-      </section>
-
       <!-- 卷卡片 + 趋势面板。**选中的那张与面板同底色、底角削平、往下长 15px 坐进面板**，
            看起来是「这张卡片的内容在下面」；其余几张保持完整边框，是待选项。
            连接态由 .on.connect 表达，只有最后一行的选中卡才挂（见 syncTrendConnect）。
-           没选中任何卷时整块趋势收起（见 setTrendCollapsed）。 -->
+           趋势面板常驻：2026-11-17 起不允许收起（再点已选中的卡不再取消选中）。 -->
       <div class="ov-trend-group">
         <div class="ov-grid" id="ovGrid"><div class="ov-empty">正在读取磁盘…</div></div>
 
@@ -1625,7 +1602,6 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 
       <!-- 各卷的物理属性：这几列只有卷级快照才有，不随「按主体/按类别」变 -->
       <section class="ov-panel ov-table">
-        <div class="ov-panel-h"><h2>卷列表</h2></div>
         <table>
           <thead>
             <tr>
@@ -2418,11 +2394,6 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     });
   }
 
-  function put(id, text) {
-    var el = document.getElementById(id);
-    if (el) { el.textContent = text; }
-  }
-
   function renderOverview() {
     var vols = window.DW_VOLUMES || [];
     var grid = document.getElementById('ovGrid');
@@ -2433,18 +2404,8 @@ window.__dwSnapDiff = function (id, cmp, patch) {
       return;
     }
 
-    var total = 0, free = 0;
-    vols.forEach(function (v) { total += v.total || 0; free += v.free || 0; });
-    var used = Math.max(0, total - free);
-    var pct = total > 0 ? used / total * 100 : 0;
-
-    put('ovTotal', fmtSize(total));
-    put('ovUsed', fmtSize(used));
-    put('ovFree', fmtSize(free));
-    put('ovPct', '已用 ' + pct.toFixed(1) + '%');
-    put('ovFootRight', '已用 ' + fmtSize(used) + '　可用 ' + fmtSize(free));
-    var fill = document.getElementById('ovFill');
-    if (fill) { fill.style.width = pct.toFixed(1) + '%'; }
+    // 顶部那块「总容量 / 已用 / 可用 + 合计进度条」2026-11-17 删掉了：
+    // 四个数字和下面每张卡片重复一遍，占着首屏最贵的一条横带。
 
     // 卡片：盘符方块 + 卷标 + 介质档位 / 可用空间 / 条 / 已用·使用率
     var cards = '';
@@ -2455,7 +2416,7 @@ window.__dwSnapDiff = function (id, cmp, patch) {
       var lv = volLevel(p);
       var tier = mediaTier(v);
       cards += '<article class="ov-card" role="button" tabindex="0" aria-pressed="false" data-vol="'
-        + esc(v.letter) + '" title="点击切换下方趋势看哪个卷，再点一次收起">'
+        + esc(v.letter) + '" title="点击查看 ' + esc(v.letter) + ': 盘的趋势">'
         + '<div class="ov-card-h"><span class="ov-letter ' + lv + '">' + esc(v.letter) + '</span>'
         + '<span class="ov-role" title="' + esc(v.model || '') + '">'
         + esc(v.label || v.model || '—') + '</span>'
@@ -2915,24 +2876,13 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     panel.classList.toggle('edge-last', connects && Math.abs(cr.right - pr.right) < 1.5);
   }
 
-  /* 收起趋势面板。没选中任何卷时用它 —— 面板画的是「某一块盘」的趋势，
-     没有选中对象就没有内容可画，留着一条空面板不如收掉。 */
-  function setTrendCollapsed(yes) {
-    window.__dwTrendCollapsed = !!yes;
-    var grid = document.getElementById('ovGrid');
-    var panel = document.querySelector('#viewOverview .trend-block');
-    if (panel) { panel.classList.toggle('collapsed', window.__dwTrendCollapsed); }
-    if (grid) { grid.classList.toggle('no-panel', window.__dwTrendCollapsed); }
-  }
-
   // 总览里的卷卡片：**点一下是切换下方趋势图看哪个盘，进单卷页要点上面那排盘符**。
   // 监听挂在容器上 —— 卡片是 renderOverview() 反复重建的，绑在卡片上会跟着丢。
   function markTrendCard(letter) {
     var cur = String(letter || window.__dwVol || '').toUpperCase();
-    var collapsed = !!window.__dwTrendCollapsed;
     var cards = document.querySelectorAll('#ovGrid .ov-card');
     for (var i = 0; i < cards.length; i++) {
-      var on = !collapsed && String(cards[i].dataset.vol || '').toUpperCase() === cur;
+      var on = String(cards[i].dataset.vol || '').toUpperCase() === cur;
       cards[i].classList.toggle('on', on);
       cards[i].setAttribute('aria-pressed', on ? 'true' : 'false');
     }
@@ -2942,18 +2892,11 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     letter = String(letter || '').toUpperCase();
     if (!letter || !isVolumeLetter(letter)) { return }
 
-    // 再点一次已选中的那张 = 取消选中，趋势面板一起收起。
-    // __dwVol 不动 —— 它仍然是「当前盘」，单卷页和顶部盘符都按它走；
-    // 收起的只是总览页这条趋势和卡片的高亮。
+    /* 再点一次已选中的那张：什么都不做（2026-11-17 起不取消选中、不收起面板）。
+       卡片只有「切看哪个卷」一个动作，没有第二个状态；趋势面板常驻。 */
     var cur = String(window.__dwVol || '').toUpperCase();
-    if (!window.__dwTrendCollapsed && letter === cur) {
-      setTrendCollapsed(true);
-      markTrendCard();
-      syncTrendConnect();
-      return;
-    }
+    if (letter === cur) { return }
 
-    setTrendCollapsed(false);
     markTrendCard(letter);
     syncTrendConnect();
 
@@ -3833,7 +3776,9 @@ function __dwMain(bootSnap) {
     // marginRight 留出右轴（隐藏占用的量程跟左轴完全不同，只能用第二根轴）。
     /* marginRight 只放右轴的数字。标题不再单独占一条 —— 它跟数字同一个右边缘、往左
        压到绘图区上方（y 在绘图区之上，不会压到折线），所以右边只剩数字那二十来像素。 */
-    var marginLeft = 56, marginRight = 30, marginTop = 26, marginBottom = 30;
+    /* marginLeft 只留给左轴数字：按 4 位数的宽度（1000+ GB 的盘）算，44 够用。
+       原来 56，数字离绘图区 8px、离卡片左内边 28px，看着空一条。 */
+    var marginLeft = 44, marginRight = 30, marginTop = 26, marginBottom = 30;
     var plotWidth = width - marginLeft - marginRight;
     var plotHeight = height - marginTop - marginBottom;
 
