@@ -3707,13 +3707,20 @@ function __dwMain(bootSnap) {
       // 用户至少知道是自己没扫过，而不是功能坏了。
     }
 
+    /* 真正干活的那份每次 __dwMain 都重新挂到 __dwApi 上，绑定只做转发。
+       直接绑闭包的话，切卷之后点「管理员 / 普通」画出来的是**第一次加载那个盘**的点 ——
+       series 和 renderChart 都是 __dwMain 的局部变量，绑一次就永远停在第一个闭包里
+       （2026-11-17 报的：E 盘空态切口径，冒出 C 的图）。跟 modeTabs / snapPick 同一套写法。 */
+    __dwApi.trendScopePick = function (scope) {
+      trendScope = scope;
+      paint();
+      renderChart();
+    };
     __dwBindOnce(box, 'trendScope', 'click', function (event) {
       var el = event.target;
       while (el && el !== box && !el.getAttribute('data-scope')) { el = el.parentNode; }
       if (!el || !el.getAttribute('data-scope')) { return }
-      trendScope = el.getAttribute('data-scope');
-      paint();
-      renderChart();
+      __dwApi.trendScopePick(el.getAttribute('data-scope'));
     });
 
     // 键盘：跟主题那组一致，方向键在组内移动并立刻选中
@@ -3744,6 +3751,9 @@ function __dwMain(bootSnap) {
     if (vol && String(vol).toUpperCase() !== cur) { return }
     series = [];
     trendScope = '';
+    // 口径分段一起熄掉：trendScope 清了但 DOM 还亮着「管理员」，看着像选中了却画不出图
+    var segs = document.querySelectorAll('#trendScope .seg-item');
+    for (var i = 0; i < segs.length; i++) { segs[i].setAttribute('aria-checked', 'false'); }
     renderChart();
   };
 
@@ -3755,7 +3765,10 @@ function __dwMain(bootSnap) {
     var points = series.filter(inTrendMode);
 
     if (points.length === 0) {
-      var sc = effectiveScope();
+      /* 整卷没有数据（一次都没扫过）优先说这句。按口径解释会骗人 ——
+         「这一卷没有普通权限下采集的快照」听起来像切到管理员就有了。 */
+      var noVol = String(window.__dwBootFailedVol || '') === String(window.__dwVol || '').toUpperCase();
+      var sc = noVol ? '' : effectiveScope();
       var msg = sc
         ? ('这一卷没有' + (sc === 'normal' ? '普通' : '管理员') + '权限下采集的快照。'
            + (sc === 'normal' ? '管理员扫描能看到更多目录，切回左边看。' : ''))
