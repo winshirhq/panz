@@ -307,13 +307,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .wrap{max-width:1360px;margin:0 auto;height:100%;display:flex;flex-direction:column;min-height:0}
 
   /* ============ 内容容器 ============
-     三个视图共用：Header 下面那一整块圆角区，只有它内部滚。
-     **只给它一圈细边框，不另铺底色** —— 底色沿用页面的 --bg，卡片回到自己原来的 --surface。
-     之前试过「页面 / 容器 / 卡片」三层各亮一档，层次是清楚了，但一眼看过去三层灰叠在一起，
-     反而更闷。现在是一层底 + 一圈框，卡片自己浮起来就够。 */
+     三个视图共用：Header 下面那一整块。**没有外圈边框、没有内边距**（2026-11-17）——
+     原来那一圈 1px 框 + 14px 内边距让正文比顶栏（卷切换 + 扫描）左右各窄 15px，
+     看着像整块缩进了一圈。现在正文从 body 的 20px 内边距起步，跟顶栏左右齐平。 */
   .view-shell{
     flex:1 1 auto; min-height:0; margin-bottom:18px;
-    border:1px solid var(--border); border-radius:6px;
   }
   .view-shell:not([hidden]){display:flex; flex-direction:column}
   /* 规则页例外：整屏表格没有卡片托底，光一个框会显得表格飘在页面上，所以给它铺回灰底。
@@ -321,14 +319,15 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   #viewRules{background:var(--surface-page)}
 
   /* 总览：整块滚 */
-  #viewOverview:not([hidden]){overflow-y:auto; padding:14px}
+  #viewOverview:not([hidden]){overflow-y:auto}
   /* 单卷详情：快照列表钉在上面，下面另开一个滚动区 */
   #viewVolume:not([hidden]){overflow:hidden}
-  #viewVolume > .snap-panel{flex:0 0 auto; margin:0; padding:14px 14px 12px;
+  /* 快照条和下面的正文都跟顶栏齐平：横向内边距一律 0 */
+  #viewVolume > .snap-panel{flex:0 0 auto; margin:0; padding:0 0 12px;
     border-bottom:1px solid var(--border)}
-  #viewVolume > .vol-scroll{flex:1 1 auto; min-height:0; overflow-y:auto; padding:14px}
+  #viewVolume > .vol-scroll{flex:1 1 auto; min-height:0; overflow-y:auto}
   #viewVolume > .vol-loading,
-  #viewVolume > .vol-empty{margin:14px}
+  #viewVolume > .vol-empty{margin:0 0 14px}
   /* 规则：面板头 / 页签固定，表格区自己滚 */
   #viewRules:not([hidden]){overflow:hidden}
   #viewRules > .rl-panel{flex:1 1 auto; min-height:0}
