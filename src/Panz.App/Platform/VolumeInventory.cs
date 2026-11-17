@@ -58,7 +58,7 @@ internal static class VolumeInventory
                     continue;
 
                 var letter = root[..1].ToUpperInvariant();      // "C"
-                var (total, free, reserved) = VolumeInfo.GetSpace(root);
+                var (total, free, _) = VolumeInfo.GetSpace(root);
                 if (total <= 0)
                     continue;
 
@@ -73,10 +73,6 @@ internal static class VolumeInventory
                 sb.Append(",\"label\":").Append(Json(drive.VolumeLabel));
                 sb.Append(",\"total\":").Append(total);
                 sb.Append(",\"free\":").Append(free);
-                // NTFS 保留簇：-1 = 没读到（普通权限开不了卷设备）。它在 GetDiskFreeSpaceEx
-                // 报的 free 里，页面要减掉它才是「真的能写多少」—— 否则卡片比趋势图少算一块
-                // （C 盘实测差 4.7 GB），两块面板对不上。
-                sb.Append(",\"reserved\":").Append(reserved);
                 sb.Append(",\"model\":").Append(Json(model));
                 sb.Append(",\"bus\":").Append(Json(bus));
                 sb.Append(",\"hdd\":").Append(isHdd ? "true" : "false");
