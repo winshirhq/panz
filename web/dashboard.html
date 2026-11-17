@@ -2544,21 +2544,33 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     if (window.__dwChrome) { window.__dwChrome(); }   // 顶部按钮跟着真实卷重建
   };
 
-  /* 窗口重新拿到焦点时让宿主重推一次卷清单：卡片上的容量 / 可用是读 Windows 的当前值，
-     切出去删了几 GB 再切回来，数字应该跟着变。
+  /* 让宿主重推一次卷清单：卡片上的容量 / 可用是读 Windows 的当前值，
+     切出去删了几 GB 再切回来、或者换一块盘看，数字都该跟着变。
 
      2026-11-17 加过一次又撤了 —— 那时 renderOverview 是整排 innerHTML 重建，而 focus
      在 mousedown 就触发、早于 click，重建把点击目标换掉，表现成「点 D 跳回 C」。
      现在有 patchCards：结构没变就只改数字，节点一个都不换，不会再吞点击。
 
-     节流 1.5 s：alt-tab 来回切会连发；时间戳初始化成加载时刻，挡掉刚加载那次 focus。 */
-  var __dwVolFocusAt = Date.now();
-  window.addEventListener('focus', function () {
+     **两个触发点共用同一个节流窗口**（1.5 s）。窗口本来没焦点时点一次卡片会连着触发
+     mousedown→focus 和 mouseup→click 两次：不共用的话就在你按住的那一瞬读第二次，
+     数字当着人的面跳一格（2026-11-17 用户注意到 C 盘已用 117.30 → 117.24）。
+     时间戳初始化成加载时刻，顺带挡掉刚加载那次 focus。 */
+  var __dwVolReqAt = Date.now();
+  /* 鼠标按着的时候不更新数字：那一次读数会落在 mousedown→mouseup 之间，
+     当着人的面把已用从 117.30 跳到 117.24，看起来像点出了 bug（2026-11-17 用户报的）。
+     松手那次 click 也会调这个函数，那时再读 —— 一次点击只变一次，且变在松开之后。 */
+  var __dwPtrDown = false;
+  document.addEventListener('mousedown', function () { __dwPtrDown = true }, true);
+  document.addEventListener('mouseup', function () { __dwPtrDown = false }, true);
+
+  function requestVolumeRefresh() {
+    if (__dwPtrDown) { return }
     var now = Date.now();
-    if (now - __dwVolFocusAt < 1500) { return }
-    __dwVolFocusAt = now;
+    if (now - __dwVolReqAt < 1500) { return }
+    __dwVolReqAt = now;
     post({ action: 'volumes' });
-  });
+  }
+  window.addEventListener('focus', requestVolumeRefresh);
 
 
   // 盘符上的待复核条数：renderSwitch 每次重建 pill 都要把它重新拼进去，
@@ -2990,9 +3002,9 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     syncTrendConnect();
     syncScanBtn(letter);      // 右上角那颗「扫描 X 盘」跟着选中的卡片走
     /* 顺带让宿主重推一次卷清单：已经聚焦时点卡片不会触发 focus，光靠焦点那条盖不住。
-       走 patchCards，节点不换，不影响这次点击。缓存命中的卷本来 U 盘也不发消息给宿主，
-       所以这是它唯一能拿到当前值的时机。 */
-    post({ action: 'volumes' });
+       走 patchCards，节点不换，不影响这次点击；跟 focus 共用节流窗口，所以窗口本来
+       没焦点时这一下不会跟着再读一次（见 requestVolumeRefresh）。 */
+    requestVolumeRefresh();
 
     /* 手上已经是这个卷的数据、而且本来就停在这个卷上 → 不用再问宿主要。
        两个条件缺一不可：上一卷没有快照时 __dwBoot 走失败分支，DASH_DATA 还留着
