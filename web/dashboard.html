@@ -411,17 +411,16 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     font-size:12px;color:var(--muted)}
 
   .ov-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
-  /* 卡片组 + 趋势面板。分组本身不画边框 —— 只有趋势面板有框，
-     选中的那张卡片坐进来（见下面 .ov-card.on），其余三张是独立卡片。 */
-  .ov-trend-group{display:flex;flex-direction:column}
+  /* 卡片组 + 趋势面板。分组本身不画边框 —— 只有趋势面板有框。
+     两者之间留 14px：未选中的卡片是「待选项」，跟面板贴死了边框会叠成一条粗线。 */
+  .ov-trend-group{display:flex;flex-direction:column;gap:14px}
   .trend-block{
-    margin-top:-1px;   /* 让选中卡片的下沿能压住这条上边框 */
     background:var(--surface);
     border:1px solid var(--border-soft);
-    /* 上沿直角：四张卡片就坐在这一条边上，圆角会在卡片底下漏出两个弧 */
-    border-radius:0 0 12px 12px;
+    border-radius:12px;
     padding:16px 20px 12px;
     position:relative;
+    z-index:0;
   }
   .ov-empty{padding:26px 16px;text-align:center;color:var(--muted);font-size:13px;
     border:1px dashed var(--border-soft);border-radius:12px;grid-column:1 / -1}
@@ -495,22 +494,33 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .ov-card{cursor:pointer;transition:border-color .12s,background .12s}
   .ov-card:hover{border-color:var(--border-hover);background:var(--surface-hover)}
   .ov-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-  /* 当前趋势画的是哪一块。只加左侧一道竖线、不整圈描边 ——
-     四张卡并排时四圈彩色边框比什么都抢眼。
-     底边开口、底部圆角抹平、下沿多探 1px：看起来就是这张卡片「长」进了下面的
-     趋势面板。卡片的 background-clip 默认覆盖到 border-box，所以那 1px 是卡片
-     自己的底色，正好把面板的上边框盖掉，接缝处不会留一条线。 */
+  /* 当前趋势画的是哪一块。**不画整圈边框** —— 四张卡并排，一圈彩框比什么都吵；
+     选中靠「左边一道 3px 竖线 + 底边开口接进下面面板」来表达，够认了。
+     卡片本体位置不动（动了会让它比其他三张低一截），改由 ::after 铺一块底色
+     跨过 14px 间隙、盖掉面板的上边框，看起来像卡片自己长下去。
+     卡片的 background-clip 默认到 border-box，所以那 1px 底边用的是卡片底色。 */
   .ov-card.on{
-    border-color:var(--accent);
     border-bottom-color:transparent;
     border-bottom-left-radius:0;
     border-bottom-right-radius:0;
-    margin-bottom:-1px;
     position:relative;
     z-index:1;
     box-shadow:inset 3px 0 0 var(--accent);
   }
-  .ov-card.on:hover{border-color:var(--accent)}
+  .ov-card.on::after{
+    content:'';
+    position:absolute;
+    /* 16 = 14px 间隙 + 卡片自己 1px 底边 + 面板 1px 上边框。
+       少算 1px 面板那条线就会露出来，实测过：填 15 时 elementFromPoint 在边框上
+       命中的还是 .trend-block。 */
+    left:-1px; right:-1px; bottom:-16px;
+    height:16px;
+    background:var(--surface);
+    /* 左右竖线要接上来，不然卡片两边的框在间隙处断掉 */
+    border-left:1px solid var(--border-soft);
+    border-right:1px solid var(--border-soft);
+  }
+  .ov-card.on:hover::after{background:var(--surface-hover)}
 
   h2{font-size:16px;font-weight:700;margin:30px 0 12px;display:flex;align-items:center;gap:8px}
   .tag{font-size:11px;font-weight:600;color:var(--fg-2);background:var(--neutral-soft);border-radius:20px;padding:2px 9px;white-space:nowrap}
