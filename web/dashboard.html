@@ -569,6 +569,8 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .trend-block.edge-last{border-top-right-radius:0}
 
   h2{font-size:16px;font-weight:700;margin:30px 0 12px;display:flex;align-items:center;gap:8px}
+  /* 没有标题栏的区块（概览 / 增减 / 占用明细）：间距改由这里给，原来这段距离是 h2 的 margin */
+  .sec-bare{margin-top:26px}
   .tag{font-size:11px;font-weight:600;color:var(--fg-2);background:var(--neutral-soft);border-radius:20px;padding:2px 9px;white-space:nowrap}
   /* 可折叠区块：点标题栏切换，右侧箭头指示开合 */
   .sec-head{cursor:pointer;user-select:none}
@@ -598,7 +600,6 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .cards.sub{grid-template-columns:repeat(5,1fr);margin-top:10px}
   /* 概览两行：第一行 4 张（容量现状），第二行 6 张（变化与口径），卡片统一用小号 */
   .cards.ov-row4{grid-template-columns:repeat(4,1fr)}
-  .cards.ov-row5{grid-template-columns:repeat(5,1fr);margin-top:10px}
   .card.sm{padding:12px 14px}
   .card.sm .k{font-size:11.5px}
   .card.sm .v{font-size:18px;margin-top:2px}
@@ -1643,15 +1644,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
        class 上先写死是为了脚本执行前就收起来，避免闪一下 -->
   
 
-  <section class="sec" data-sec="overview">
-    <h2 class="sec-head" role="button" tabindex="0" aria-expanded="true">概览 <span class="tag" id="cardsTag">—</span></h2>
-    <div class="sec-body">
-      <!-- 第一行 = 容量现状（4 张），第二行 = 变化与口径（6 张） -->
-      <div class="cards ov-row4" id="cards"></div>
-      <div class="cards ov-row5" id="cardsSub"></div>
-    </div>
-  </section>
-
+  <!-- 快照概述排最前（2026-11-17 用户要求）：先看结论，再看数字。
+       只有它还带标题栏 —— 下面三块（概览 / 增减 / 占用明细）的标题删掉了，
+       内容和上一块之间靠 .sec-bare 的 margin 撑开（原来这段间距是 h2 的 margin）。 -->
   <section class="sec collapsed" data-sec="summary">
     <h2 class="sec-head" role="button" tabindex="0" aria-expanded="true">快照概述 <span class="tag" id="sumTag">—</span></h2>
     <div class="sec-body">
@@ -1661,8 +1656,13 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     </div>
   </section>
 
-  <section class="sec" data-sec="diff">
-    <h2 class="sec-head" role="button" tabindex="0" aria-expanded="true">增减 Top5 <span class="tag" id="diffTag">—</span></h2>
+  <section class="sec sec-bare">
+    <div class="sec-body">
+      <div class="cards ov-row4" id="cards"></div>
+    </div>
+  </section>
+
+  <section class="sec sec-bare">
     <div class="sec-body">
       <div class="cols">
         <div class="panel">
@@ -1675,8 +1675,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     </div>
   </section>
 
-  <section class="sec" data-sec="explore">
-    <h2 class="sec-head" role="button" tabindex="0" aria-expanded="true">占用明细 <span class="tag" id="exploreTag">—</span></h2>
+  <section class="sec sec-bare">
     <div class="sec-body">
       <div class="panel">
         <div class="pad">
@@ -3616,26 +3615,14 @@ function __dwMain(bootSnap) {
   }
 
   function renderCards() {
-    // 概览跟随当前选中的快照：latest / diff 由 applySnapshot 换掉，这个函数在切换后重跑。
-    // 两行：第一行 = 容量现状（4 张），第二行 = 变化与口径（5 张）。
-    // 卡片统一用小号，大小混排会显得参差。
+    /* 一行四张：目录树合计 / 目录树变化 / 系统更新预留 / 隐藏的目录·大小。
+       2026-11-17 用户要求砍掉的：剩余可用、已使用（顶栏已经有了）、云端手机占位、
+       卷级变化、目录·文件 —— 一行放得下，也不用再把眼睛从左边挪到右边第二行。 */
     var top = latest;
-    var col1 = [];
-    var col2 = [];
+    var cards = [];
 
     if (top) {
-      var usedPct = top.total ? (top.used / top.total * 100) : 0;
-      var availPct = top.total ? (top.avail / top.total * 100) : 0;
-
-      col1.push(cardOf('剩余可用', (top.avail / G).toFixed(2),
-        '占 ' + availPct.toFixed(1) + '% · 簇大小 ' + meta.clusterSize + ' B',
-        { u: 'GB', bar: 'bg-series-alloc', pct: availPct.toFixed(1) }));
-
-      col1.push(cardOf('已使用', (top.used / G).toFixed(2),
-        '占 ' + usedPct.toFixed(1) + '% · 总容量 ' + (top.total / G).toFixed(2) + ' GB',
-        { u: 'GB', bar: 'bg-accent', pct: usedPct.toFixed(1) }));
-
-      // 目录树合计 = 各目录「自身文件占用」之和（= 去重后的真实占用，等于树里 C:\ 的占用）。
+      // 目录树合计 = 各目录「自身文件占用」之和（= 去重后的真实占用，等于树里 C:// 的占用）。
       // 2026-10-17 起 alloc 本身就是去重值，所以这里直接相加就是答案；
       // 再减一次 link 会把硬链接扣两遍（踩过一次）。按路径口径 = 合计 + 硬链接合计。
       // 合计优先用宿主给的（跟 dirs 在不在无关）。以前这两个数是逐行累加 dirs 算的，
@@ -3655,7 +3642,7 @@ function __dwMain(bootSnap) {
         var gapUsed = top.used - treeUniq;
         var treePct = top.total ? (treeUniq / top.total * 100) : 0;
         var gapPct = (top.total && gapUsed > 0) ? (gapUsed / top.total * 100) : 0;
-        col1.push(cardOf('目录树合计', fmt(treeUniq),
+        cards.push(cardOf('目录树合计', fmt(treeUniq),
           '已去重 · 按路径 ' + fmt(treeUniq + treeLink) + '，其中硬链接 ' + fmt(treeLink),
           {
             bar: 'bg-violet', pct: treePct.toFixed(1),
@@ -3663,66 +3650,14 @@ function __dwMain(bootSnap) {
           }));
       }
 
-      if (typeof top.cloudBytes === 'number') {
-        col1.push(cardOf('云端 / 手机占位', fmt(top.cloudBytes), '只计入「大小」，本地一个簇都不占',
-          { cls: 'dim' }));
-      }
-
-      // 第二行：卷级变化 → 对账两卡 → 无权限目录 → 目录 / 文件
-      if (usedDelta !== null && usedDelta !== undefined) {
-        var span = '';
-        if (diff && diff.fromT && diff.toT) {
-          var from = parseTime(diff.fromT);
-          var to = parseTime(diff.toT);
-          if (from && to) {
-            span = fmtTime(diff.fromT) + ' → ' + fmtTime(diff.toT) + '（' + fmtSpan(to - from) + '）';
-          }
-        }
-        col2.push(cardOf('卷级变化', signed(usedDelta), span || '卷级 used 之差',
-          { cls: usedDelta > 0 ? 'up' : (usedDelta < 0 ? 'down' : '') }));
-      }
-      else {
-        // 首份快照没有对比基线：占位卡，采到第二份后自动换成真实差值
-        col2.push(cardOf('卷级变化', '—', '这是第一份快照，还没有对比基线；再扫一次后这里显示卷级变化'));
-      }
-
+      // 对账三张：目录树变化 / 系统更新预留 / 隐藏的目录·大小
       var recon = computeRecon(treeUniq);
-      if (recon) { col2 = col2.concat(recon.cards); }
-
-      // 采集自检（Σ各目录自身文件数 == 文件总数）平时永远是「通过」，对看盘没意义，
-      // 所以正常情况只显示扫描耗时；只有对不上时才把原因摆出来并标红。
-      // 这里不能用外壳脚本里的 fmtSec —— 它定义在 __dwBoot 那层的 IIFE 里，
-      // __dwMain 里根本看不见，直接调会让 __dwBoot 抛 ReferenceError、整页半渲染
-      // （2026-11-15 踩过：概览停在旧快照、总览页按钮也没藏起来）。
-      var secTxt = (typeof top.scanSec === 'number' && top.scanSec > 0)
-        ? (top.scanSec < 60
-            ? Math.round(top.scanSec) + ' 秒'
-            : (top.scanSec / 60).toFixed(1) + ' 分')
-        : '—';
-      var scanNote = '扫描耗时 ' + secTxt;
-      if (top.checksumOk === false) { scanNote += ' · 采集自检未通过（文件数对不上）'; }
-
-      col2.push(cardOf('目录 / 文件',
-        top.dirCount.toLocaleString() + ' / ' + top.fileCount.toLocaleString(),
-        scanNote,
-        { bad: top.checksumOk === false }));
+      if (recon) { cards = cards.concat(recon.cards); }
     }
 
-    document.getElementById('cards').innerHTML = col1.map(function (item) {
+    document.getElementById('cards').innerHTML = cards.map(function (item) {
       return cardHtml(item, true);
     }).join('');
-
-    document.getElementById('cardsSub').innerHTML = col2.map(function (item) {
-      return cardHtml(item, true);
-    }).join('');
-
-    // 概览标题右边的 tag 要跟着选中的快照走：切到历史还写「最新」会误导（2026-10-18 修）
-    var tag = document.getElementById('cardsTag');
-    if (tag) {
-      tag.textContent = top
-        ? fmtTime(top.t) + (isLatestSnap(currentSnapId) ? ' · 最新' : ' · 历史')
-        : '—';
-    }
   }
 
   /* 「这份是不是该卷最新的一份」比的是 id，不是 stamp。 */
@@ -4080,9 +4015,11 @@ function __dwMain(bootSnap) {
      Windows\System32\DriverStore…），看不出「谁在长」，按主体看才有意义（2026-11-13 用户要求）。 */
   function renderTopApps(elementId, positive, topN) {
     var box = document.getElementById(elementId);
-    // 左栏涨、右栏减：列头跟标题（增减 Top5）对得上，别两边都写「变化」。
-    // 右侧用「缩减」—— 这个说法在别处已经用了很久，别为新列头另造一个词。
-    var word = positive ? '增长' : '缩减';
+    /* 左栏涨、右栏减：列头跟标题（增减 Top5）对得上，别两边都写「变化」。
+       区块标题删掉之后，Top N 这件事只能靠列头说清楚，所以列头带「Top5」
+       （2026-11-17 用户要求）。右侧沿用「缩减」—— 这个说法在别处用了很久，
+       不跟在用户口头的「减少」另造一个词。 */
+    var word = positive ? '增长Top5' : '缩减Top5';
     var apps = (latest && latest.apps) || [];
     var all = [];
 
@@ -4128,19 +4065,16 @@ function __dwMain(bootSnap) {
     // 有基线才画区间。第一份快照**也有** diff 对象，只是 fromT 是空串（后端只在有上一份时
     // 才写开始时间）—— 无条件进 if 的话，区间会渲染成「 → 2026-11-01 21:14」，前面空一截。
     if (diff && diff.fromT) {
-      document.getElementById('diffTag').textContent =
-        fmtTime(diff.fromT) + ' → ' + fmtTime(diff.toT);
       renderTopApps('grownBox', true, 5);
       renderTopApps('shrunkBox', false, 5);
     }
     // 没有基线（第一份快照，或压根没有 diff）：是同一个状态、同一套文案 ——
     // 「需要两次全量快照 / 该快照之前没有更早的全量快照」。这套 PS 版就有，别另写新的。
     else {
-      document.getElementById('diffTag').textContent = '需要两次全量快照';
       // 两侧都走同一个表壳：即便没有基线，表头「主体 / 增长 / 占用」也该在。
-      document.getElementById('grownBox').innerHTML = diffTableHtml('增长',
+      document.getElementById('grownBox').innerHTML = diffTableHtml('增长Top5',
         diffEmptyRowHtml('该快照之前没有更早的全量快照，无法计算差异。'));
-      document.getElementById('shrunkBox').innerHTML = diffTableHtml('缩减',
+      document.getElementById('shrunkBox').innerHTML = diffTableHtml('缩减Top5',
         diffEmptyRowHtml('同上'));
     }
   }
@@ -7239,8 +7173,10 @@ function __dwMain(bootSnap) {
       ? (Number(latest.dirCount) || (latest.dirs ? latest.dirs.length : 0))
       : modeRoots.length;
 
-    tag.textContent = total.toLocaleString() +
-                      (currentMode === 'tree' ? ' 条记录' : ' 项');
+    // 「占用明细」标题删掉之后这个 tag 也不在了（2026-11-17），判空留着是为了别处复用这块
+    if (tag) {
+      tag.textContent = total.toLocaleString() + (currentMode === 'tree' ? ' 条记录' : ' 项');
+    }
 
     renderTools();
     renderCrumbs();
