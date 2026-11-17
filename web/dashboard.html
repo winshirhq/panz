@@ -483,6 +483,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .ov-card{cursor:pointer;transition:border-color .12s,background .12s}
   .ov-card:hover{border-color:var(--border-hover);background:var(--surface-hover)}
   .ov-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  /* 当前趋势画的是哪一块。只加左侧一道竖线、不整圈描边 ——
+     四张卡并排时四圈彩色边框比什么都抢眼。 */
+  .ov-card.on{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+  .ov-card.on:hover{border-color:var(--accent)}
 
   h2{font-size:16px;font-weight:700;margin:30px 0 12px;display:flex;align-items:center;gap:8px}
   h2 .tag{font-size:11px;font-weight:600;color:var(--fg-2);background:var(--neutral-soft);border-radius:20px;padding:2px 9px}
@@ -828,41 +832,18 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   #grownBox .tree-more,#shrunkBox .tree-more{padding-left:8px;border-top:1px solid var(--border-soft);text-align:center}
   .tree-empty-row{padding:6px 8px 6px 34px;font-size:12px;color:var(--muted)}
 
-  /* 趋势区间：一个下拉按钮，展开后左右两列（起点 / 终点）各一张快照列表 */
-  .panel.trend-panel{overflow:visible}   /* 默认 .panel 是 hidden，会把下拉菜单裁掉 */
-  .range-pick{position:relative;margin-bottom:12px}
-  .range-btn{
-    display:flex;align-items:center;gap:8px;width:100%;padding:8px 12px;font:inherit;font-size:12.5px;
-    color:var(--fg);background:var(--input-bg);border:1px solid var(--input-border);border-radius:8px;
-    cursor:pointer;text-align:left;
-  }
-  .range-btn:hover{border-color:var(--muted)}
-  .range-btn.on,.range-btn:focus-visible{border-color:var(--accent);outline:none}
-  .range-btn .r-lab{font-weight:600;color:var(--fg-2);flex:none}
-  .range-btn .r-txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .range-btn .r-car{flex:none;color:var(--muted);font-size:10px;transition:transform .15s}
-  .range-btn.on .r-car{transform:rotate(180deg)}
-  .range-menu{
-    position:absolute;z-index:40;left:0;right:0;margin-top:6px;
-    background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:hidden;
-    box-shadow:0 14px 34px rgba(0,0,0,.35);
-  }
-  .range-cols{display:grid;grid-template-columns:1fr 1fr}
-  .range-col{min-width:0}
-  .range-col + .range-col{border-left:1px solid var(--border)}
-  .range-col-h{
-    padding:8px 12px;font-size:11.5px;font-weight:600;color:var(--fg-2);
-    background:var(--neutral-soft);border-bottom:1px solid var(--border);
-  }
-  .range-list{max-height:250px;overflow:auto;padding:4px}
-  .range-item{
-    display:block;width:100%;padding:6px 10px;border:0;border-radius:6px;background:none;
-    color:var(--fg-2);font:inherit;font-size:12.5px;text-align:left;cursor:pointer;
-  }
-  .range-item:hover{background:var(--neutral-soft);color:var(--fg)}
-  .range-item.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
   .legend{display:flex;flex-wrap:wrap;gap:16px;margin-bottom:10px;font-size:12px;color:var(--fg-2)}
   .legend span{display:flex;align-items:center;gap:5px}
+  /* 趋势顶部一行：图例在左、权限口径切换在右。图例的 margin-bottom 在这里交出去，
+     否则上下两行之间多出 10px，跟切换钮对不齐。 */
+  .trend-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:10px}
+  .trend-top .legend{margin-bottom:0;flex:1 1 auto}
+  /* 口径切换走 aria-checked（跟启动页那组一个写法）。
+     不能学主题那组按 html[data-theme-mode] 推导 —— 那套是为换肤路径省样式失效的，
+     口径跟主题无关。 */
+  #trendScope .seg-item[aria-checked="true"]{
+    background:var(--accent-soft); color:var(--accent); font-weight:600;
+  }
   .dot{width:10px;height:10px;border-radius:2px;display:inline-block}
   .empty{padding:22px 20px;color:var(--muted);font-size:13px}
 
@@ -874,7 +855,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .snap-panel{margin:16px 0 0;overflow:visible}
   .snap-wrap{position:relative}
   .snap-bar{display:flex;align-items:stretch;gap:10px}
-  /* 当前快照 / 区间范围是同一类东西：一个下拉选择条。用输入框那套色（--input-bg /
+  /* 当前快照那个下拉选择条。用输入框那套色（--input-bg /
      --input-border），两边在深浅两个主题下就都对得上 —— 原来一个 var(--surface-raised)、
      一个 var(--neutral-soft)：深色下 #23272f 与 #272b33 差 4 个色阶看不出来，
      浅色下 #ffffff 与 #f0f1f3 一眼就是两种底。 */
@@ -1525,6 +1506,34 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
       <!-- 每个卷一张卡：右上角是卷标（也就是磁盘名，如 970EVOPLUS） -->
       <div class="ov-grid" id="ovGrid"><div class="ov-empty">正在读取磁盘…</div></div>
 
+      <!-- 趋势：跟着下面选中的卷卡片走。**默认展开** —— 它在总览页是主要内容，
+           不是卷页里的附属面板，收起来等于白搬。
+           区间固定「全部」：原来那个起点/终点下拉已删，趋势只用来看长期走势，
+           要比较两个时刻有快照对比和「变化」列，不需要在这里再开一个选区间的口子。 -->
+      <section class="sec" data-sec="trend">
+        <h2 class="sec-head" role="button" tabindex="0" aria-expanded="true" aria-controls="secBodyTrend">趋势 <span class="tag" id="trendTag">—</span></h2>
+        <div class="sec-body" id="secBodyTrend">
+          <div class="panel trend-panel">
+            <div class="pad">
+              <div class="trend-top">
+                <div class="legend">
+                  <span><i class="dot bg-accent"></i>已用</span>
+                  <span><i class="dot bg-series-alloc"></i>可用</span>
+                  <span><i class="dot bg-warn"></i>隐藏（右轴）</span>
+                  <span class="note">圆点 = 全量快照，折线由高频探针填充</span>
+                </div>
+                <div class="seg" id="trendScope" role="radiogroup" aria-label="权限口径">
+                  <div class="seg-item" data-scope="elevated" role="radio" aria-checked="false">管理员</div>
+                  <div class="seg-item" data-scope="normal" role="radio" aria-checked="false">普通</div>
+                </div>
+              </div>
+              <div id="chart"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+
       <!-- 各卷的物理属性：这几列只有卷级快照才有，不随「按主体/按类别」变 -->
       <section class="ov-panel ov-table">
         <div class="ov-panel-h"><h2>卷列表</h2></div>
@@ -1560,44 +1569,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   <!-- 分隔线以下是滚动区：快照列表钉在上面不滚，其余内容在这里面滚 -->
   <div class="vol-scroll">
 
-  <!-- 每一栏都是 section.sec：点标题栏折叠 / 展开。趋势和快照概述默认折叠
-       （这两块最占首屏高度），class 上先写死是为了脚本执行前就收起来，避免闪一下 -->
-  <section class="sec collapsed" data-sec="trend">
-    <h2 class="sec-head" role="button" tabindex="0" aria-expanded="false" aria-controls="secBodyTrend">趋势 <span class="tag" id="trendTag">—</span></h2>
-    <div class="sec-body" id="secBodyTrend">
-      <div class="panel trend-panel">
-        <div class="pad">
-          <div class="range-pick">
-            <button type="button" class="range-btn" id="rangeBtn" aria-expanded="false" aria-controls="rangeMenu"
-                    title="只列跟当前快照同权限口径的快照：普通扫描少看见几百个目录，混在一条折线上区间差值就是假的">
-              <span class="r-lab">区间范围</span>
-              <span class="r-txt" id="rangeTxt">—</span>
-              <span class="r-car" aria-hidden="true">&#9662;</span>
-            </button>
-            <div class="range-menu" id="rangeMenu" hidden>
-              <div class="range-cols">
-                <div class="range-col">
-                  <div class="range-col-h">起点</div>
-                  <div class="range-list" id="rangeFromList" role="listbox" aria-label="起点快照"></div>
-                </div>
-                <div class="range-col">
-                  <div class="range-col-h">终点</div>
-                  <div class="range-list" id="rangeToList" role="listbox" aria-label="终点快照"></div>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div class="legend">
-            <span><i class="dot bg-accent"></i>已用</span>
-            <span><i class="dot bg-series-alloc"></i>可用</span>
-            <span><i class="dot bg-warn"></i>隐藏（右轴）</span>
-            <span class="note">圆点 = 全量快照，折线由高频探针填充</span>
-          </div>
-          <div id="chart"></div>
-        </div>
-      </div>
-    </div>
-  </section>
+  <!-- 每一栏都是 section.sec：点标题栏折叠 / 展开。快照概述默认折叠，
+       class 上先写死是为了脚本执行前就收起来，避免闪一下 -->
+  
 
   <section class="sec" data-sec="overview">
     <h2 class="sec-head" role="button" tabindex="0" aria-expanded="true">概览 <span class="tag" id="cardsTag">—</span></h2>
@@ -2356,7 +2330,7 @@ window.__dwSnapDiff = function (id, cmp, patch) {
       var vu = Math.max(0, (v.total || 0) - (v.free || 0));
       var p = v.total > 0 ? vu / v.total * 100 : 0;
       cards += '<article class="ov-card" role="button" tabindex="0" data-vol="'
-        + esc(v.letter) + '" title="查看 ' + esc(v.letter) + ': 盘详情">'
+        + esc(v.letter) + '" title="点击查看 ' + esc(v.letter) + ': 盘的趋势，双击进入详情">'
         + '<div class="ov-card-h"><span class="ov-letter">' + esc(v.letter) + ':</span>'
         + '<span class="ov-role" title="' + esc(v.model || '') + '">'
         + esc(v.label || v.model || '—') + '</span></div>'
@@ -2387,6 +2361,9 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     });
     var tbody = document.getElementById('ovRows');
     if (tbody) { tbody.innerHTML = rows; }
+
+    // 卡片重建后高亮会丢，按当前卷重新标一次
+    markTrendCard();
   }
 
   // 宿主注入：卷清单（容量/型号走内核，扫描统计走库）
@@ -2571,13 +2548,12 @@ window.__dwSnapDiff = function (id, cmp, patch) {
       holdScrollOnce = false;
       var back = scrollBoxOfView();
       if (back) { back.scrollTop = returnScroll; }
-    } else if (moved) {
-      // 换成「这个卷上次看到哪」（__dwVolState 里记着）；没记录就是顶部
+    } else if (moved && wantVolume) {
+      // 只有单卷页才按「这个卷上次看到哪」恢复。总览页切趋势卷时卷也变了，
+      // 但用户还在同一屏上看着同一块趋势图 —— 把它拽回顶部等于打断他。
       var target = scrollBoxOfView();
       if (target) {
-        var keep = wantVolume
-          ? ((window.__dwVolState || {})[String(window.__dwVol || 'C').toUpperCase()] || {}).scroll
-          : 0;
+        var keep = ((window.__dwVolState || {})[String(window.__dwVol || 'C').toUpperCase()] || {}).scroll;
         target.scrollTop = keep || 0;
       }
     }
@@ -2624,7 +2600,9 @@ window.__dwSnapDiff = function (id, cmp, patch) {
 
   /* 打开某个卷的监控页。顶部卷按钮和总览里的卷卡片都走这一个入口 ——
      两处行为必须完全一致，各写一遍迟早走味。 */
-  function openVolume(letter) {
+  /* keepView：只加载这个卷的数据、不切到单卷页。
+     总览页点卷卡片切换趋势图走这条 —— 趋势要的是 data.series，不需要换视图。 */
+  function openVolume(letter, keepView) {
     letter = String(letter || '').toUpperCase();
     if (!letter || !isVolumeLetter(letter)) { return; }
 
@@ -2636,7 +2614,7 @@ window.__dwSnapDiff = function (id, cmp, patch) {
       if (leavingBox) { __dwVolStateSet(leaving, { scroll: leavingBox.scrollTop }); }
     }
 
-    window.__dwView = 'volume';
+    if (!keepView) { window.__dwView = 'volume'; }
     window.__dwVol = letter;
     window.__dwScanVol = letter;
     window.__dwChrome();   // 里面已经复位了滚动位置
@@ -2750,8 +2728,31 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     });
   }
 
-  // 总览里的卷卡片：点一下等于点顶部那个卷按钮。监听挂在容器上，
-  // 卡片是 renderOverview() 反复重建的，绑在卡片上会跟着丢。
+  // 总览里的卷卡片：**点一下是切换下方趋势图看哪个盘，进单卷页要点上面那排盘符**。
+  // 监听挂在容器上 —— 卡片是 renderOverview() 反复重建的，绑在卡片上会跟着丢。
+  function markTrendCard(letter) {
+    var cur = String(letter || window.__dwVol || '').toUpperCase();
+    var cards = document.querySelectorAll('#ovGrid .ov-card');
+    for (var i = 0; i < cards.length; i++) {
+      cards[i].classList.toggle('on', String(cards[i].dataset.vol || '').toUpperCase() === cur);
+    }
+  }
+
+  function selectTrendVolume(letter) {
+    letter = String(letter || '').toUpperCase();
+    if (!letter || !isVolumeLetter(letter)) { return }
+
+    markTrendCard(letter);
+
+    // 手上已经是这个卷的数据 → 不用再问宿主要，趋势图本来就画着它
+    var dataVol = window.DASH_DATA && window.DASH_DATA.meta
+      ? String(window.DASH_DATA.meta.volume || '').replace(':', '').toUpperCase()
+      : '';
+    if (dataVol === letter) { return }
+
+    openVolume(letter, true);   // 只加载数据，视图停在总览
+  }
+
   function bindCards() {
     var grid = document.getElementById('ovGrid');
     if (!grid || grid.dataset.bound === '1') { return; }
@@ -2759,16 +2760,26 @@ window.__dwSnapDiff = function (id, cmp, patch) {
 
     grid.addEventListener('click', function (event) {
       var card = event.target && event.target.closest ? event.target.closest('.ov-card') : null;
+      if (!card || !card.dataset.vol) { return; }
+      // 双击的第一次 click 也会走到这儿（detail=1），别让它把双击吞成两次单选
+      if (event.detail > 1) { return; }
+      selectTrendVolume(card.dataset.vol);
+    });
+
+    // 双击进单卷页 —— 卡片上不再有「点一下就跳走」的行为，进详情走这里或顶部盘符
+    grid.addEventListener('dblclick', function (event) {
+      var card = event.target && event.target.closest ? event.target.closest('.ov-card') : null;
       if (card && card.dataset.vol) { openVolume(card.dataset.vol); }
     });
 
     grid.addEventListener('keydown', function (event) {
       if (event.key !== 'Enter' && event.key !== ' ') { return; }
       var card = event.target && event.target.closest ? event.target.closest('.ov-card') : null;
-      if (card && card.dataset.vol) {
-        event.preventDefault();
-        openVolume(card.dataset.vol);
-      }
+      if (!card || !card.dataset.vol) { return; }
+      event.preventDefault();
+      // 空格切趋势、回车进详情：跟鼠标的「单击 / 双击」对应
+      if (event.key === ' ') { selectTrendVolume(card.dataset.vol); }
+      else { openVolume(card.dataset.vol); }
     });
   }
 
@@ -3429,10 +3440,10 @@ function __dwMain(bootSnap) {
 
   var series = makeSeries(data.series);
 
-  // 趋势区间：一个下拉按钮，展开后左右两列选起点 / 终点，默认最旧一份到最新一份。
-  // 边界用 stamp（yyyy-MM-dd_HHmm）比较即可，字典序与时间序一致，不必反复解析时间。
-  var trendFrom = '';
-  var trendTo = '';
+  // 趋势口径：管理员 / 普通。两边看到的目录数差几百个，混在一条线上「变化」就是假的，
+  // 所以一次只画一档。默认跟当前选中快照的采集权限走（见 trendScopeOf）。
+  // 区间已固定「全部」：原来的起点/终点下拉删掉了，长期走势用不着选区段。
+  var trendScope = '';
 
   // 当前选中快照的权限口径。趋势只在这个口径里取点 —— 普通扫描比管理员少看见
   // 几百个目录，一份 normal 夹在两份 elevated 之间，「区间内已用」就是两个口径相减的假数。
@@ -3447,11 +3458,19 @@ function __dwMain(bootSnap) {
     return '';
   }
 
+  // 当前该画哪一档。用户手动切过就用他的选择，否则跟选中快照的采集权限走 ——
+  // 快照是普通扫的，趋势默认也停在普通，两边对得上才不会觉得数字变了。
+  function effectiveScope() {
+    if (trendScope) { return trendScope }
+    var m = currentSnapMode();
+    return (m === 'normal' || m === 'elevated') ? m : '';
+  }
+
   function inTrendMode(point) {
-    var mode = currentSnapMode();
-    if (!mode) { return true; }             // 老载荷没有口径信息，不过滤
-    if (point.k !== 'full') { return true; } // 探针点没有权限口径，跟着区间走
-    return !point.m || point.m === mode;
+    var scope = effectiveScope();
+    if (!scope) { return true }              // 老载荷没有口径信息，不过滤
+    if (point.k !== 'full') { return true }  // 探针点没有权限口径，跟着一起画
+    return !point.m || point.m === scope;
   }
 
   function trendFulls() {
@@ -3460,140 +3479,69 @@ function __dwMain(bootSnap) {
     });
   }
 
-  function initTrendRange() {
-    var fulls = trendFulls();
-    trendFrom = fulls.length ? stampOf(fulls[0].t) : '';
-    trendTo = fulls.length ? stampOf(fulls[fulls.length - 1].t) : '';
-  }
+  /* 权限口径切换。两档是同一批快照的不同视角，不是两套数据 —— 切它只重画图，
+     不动快照选择、不动当前看的是哪一份。
+     「这一卷在另一档下压根没扫过」是常态（一开始都是普通权限扫的），所以空态要说清
+     原因，别留一张空图让人以为坏了。 */
+  function bindTrendScope() {
+    var box = document.getElementById('trendScope');
+    if (!box) { return }
 
-  // 快照切换时趋势跟着走：区间固定从「最旧一份」拉到「当前选中的这份」。
-  // 手动改过的区间在下次切换快照时会被重置 —— 这是有意的，避免上一个快照的区间带过来。
-  function setTrendRangeTo(stamp) {
-    var fulls = trendFulls();
-    if (fulls.length === 0) { return; }
-
-    var oldest = stampOf(fulls[0].t);
-    var target = stamp || stampOf(fulls[fulls.length - 1].t);
-    if (target < oldest) { target = oldest; }
-
-    trendFrom = oldest;
-    trendTo = target;
-
-    renderTrendPicker();
-    renderChart();
-  }
-
-  function renderTrendPicker() {
-    var btnTxt   = document.getElementById('rangeTxt');
-    var fromList = document.getElementById('rangeFromList');
-    var toList   = document.getElementById('rangeToList');
-    if (!fromList || !toList) { return; }
-
-    // 列表降序：最新的排最上面（找刚扫完的那份最顺手）
-    var fulls = trendFulls().slice().reverse();
-
-    function row(point, selected) {
-      var stamp = stampOf(point.t);
-      var on = stamp === selected;
-      return '<button type="button" class="range-item' + (on ? ' on' : '') +
-             '" data-stamp="' + esc(stamp) + '" role="option" aria-selected="' +
-             (on ? 'true' : 'false') + '">' + esc(timeText(point.t)) + '</button>';
+    function paint() {
+      var cur = effectiveScope();
+      var items = box.querySelectorAll('.seg-item');
+      for (var i = 0; i < items.length; i++) {
+        var on = items[i].getAttribute('data-scope') === cur;
+        items[i].setAttribute('aria-checked', on ? 'true' : 'false');
+      }
+      // 不按「这一档有没有数据」禁用。本机全是管理员快照时，普通那档按下去就是一张空图 ——
+      // 但那比一个点不动的按钮好：空图上写着「这一卷没有普通权限下采集的快照」，
+      // 用户至少知道是自己没扫过，而不是功能坏了。
     }
 
-    fromList.innerHTML = fulls.map(function (p) { return row(p, trendFrom); }).join('');
-    toList.innerHTML   = fulls.map(function (p) { return row(p, trendTo); }).join('');
-
-    // 列表只含当前快照那一档权限，标签上直接写出来 —— 否则用户会问「21:57 那份哪去了」
-    var lab = document.querySelector('#rangeBtn .r-lab');
-    if (lab) {
-      var mode = currentSnapMode();
-      lab.textContent = mode ? ('区间范围 · ' + (mode === 'elevated' ? '管理员' : '普通')) : '区间范围';
-    }
-
-    if (btnTxt) {
-      var fromPoint = fulls.filter(function (p) { return stampOf(p.t) === trendFrom; })[0];
-      var toPoint   = fulls.filter(function (p) { return stampOf(p.t) === trendTo; })[0];
-      btnTxt.textContent = (fromPoint && toPoint)
-        ? (timeText(fromPoint.t) + ' → ' + timeText(toPoint.t))
-        : '—';
-    }
-  }
-
-  function bindTrendPicker() {
-    var btn  = document.getElementById('rangeBtn');
-    var menu = document.getElementById('rangeMenu');
-    if (!btn || !menu) { return; }
-
-    function setOpen(state) {
-      menu.hidden = !state;
-      btn.className = state ? 'range-btn on' : 'range-btn';
-      btn.setAttribute('aria-expanded', state ? 'true' : 'false');
-    }
-
-    // 开关只碰 DOM，第一次绑下的那份也永远是对的 —— 但绑定本身必须幂等。
-    __dwBindOnce(btn, 'trendBtn', 'click', function (event) {
-      event.stopPropagation();
-      setOpen(menu.hidden);
-    });
-
-    // 两列共用一套事件：点哪一列的行就改哪一端。选完不自动收起 —— 通常要连着调两头。
-    // 这个 handler 读写 trendFrom / trendTo 并重画，必须走 __dwApi 拿最新闭包那份。
-    __dwApi.trendPick = function (event) {
-      // 必须拦住冒泡：下面 document 的关闭逻辑用 menu.contains(target) 判断，
-      // 而这里的 renderTrendPicker() 会把列表节点整块换掉，target 脱了文档就判成「点在外面」。
-      event.stopPropagation();
-
+    __dwBindOnce(box, 'trendScope', 'click', function (event) {
       var el = event.target;
-      while (el && el !== menu && el.tagName !== 'BUTTON') { el = el.parentNode; }
-      if (!el || el.tagName !== 'BUTTON') { return; }
-
-      var stamp = el.getAttribute('data-stamp');
-      if (!stamp) { return; }
-
-      if (el.parentNode && el.parentNode.id === 'rangeFromList') {
-        trendFrom = stamp;
-        // 起点越过终点就把终点一起推过去，避免出现空区间
-        if (trendTo && trendFrom > trendTo) { trendTo = trendFrom; }
-      }
-      else {
-        trendTo = stamp;
-        if (trendFrom && trendTo < trendFrom) { trendFrom = trendTo; }
-      }
-
-      renderTrendPicker();
+      while (el && el !== box && !el.getAttribute('data-scope')) { el = el.parentNode; }
+      if (!el || !el.getAttribute('data-scope')) { return }
+      trendScope = el.getAttribute('data-scope');
+      paint();
       renderChart();
-    };
-    __dwBindOnce(menu, 'trendMenu', 'click', function (event) {
-      __dwApi.trendPick(event);
     });
 
-    // 点面板外或按 Esc 收起
-    __dwBindOnce(document, 'trendDocClose', 'click', function (event) {
-      if (menu.hidden) { return; }
-      if (menu.contains(event.target) || btn.contains(event.target)) { return; }
-      setOpen(false);
+    // 键盘：跟主题那组一致，方向键在组内移动并立刻选中
+    __dwBindOnce(box, 'trendScopeKeys', 'keydown', function (event) {
+      var k = event.key || '';
+      var isPrev = k === 'ArrowLeft' || k === 'ArrowUp';
+      var isNext = k === 'ArrowRight' || k === 'ArrowDown';
+      if (!isPrev && !isNext) { return }
+      event.preventDefault();
+      var items = box.querySelectorAll('.seg-item');
+      if (!items.length) { return }
+      var cur = 0;
+      for (var i = 0; i < items.length; i++) {
+        if (items[i].getAttribute('aria-checked') === 'true') { cur = i; }
+      }
+      var next = items[(cur + (isNext ? 1 : -1) + items.length) % items.length];
+      if (!next.classList.contains('off')) { next.click() }
     });
 
-    __dwBindOnce(document, 'trendDocEsc', 'keydown', function (event) {
-      if (event.key === 'Escape' && !menu.hidden) { setOpen(false); }
-    });
+    paint();
   }
 
   function renderChart() {
     var container = document.getElementById('chart');
 
-    // 只取落在 [起点, 终点] 之间、且跟当前快照同口径的点。
-    // 区间选择器已经把非同口径的排除了，这里再筛一遍 —— 边界是 stamp，
-    // 中间夹着的点不走选择器，不筛就会混进来。
-    var points = series.filter(function (point) {
-      if (!inTrendMode(point)) { return false; }
-      if (!trendFrom || !trendTo) { return true; }
-      var stamp = stampOf(point.t);
-      return stamp >= trendFrom && stamp <= trendTo;
-    });
+    // 全部范围，只按口径筛。非同口径的全量点必须剔掉 —— 一份普通扫描夹在两份
+    // 管理员之间，折线上那一下凹陷是权限缺口，不是磁盘真的空了几百 GB。
+    var points = series.filter(inTrendMode);
 
     if (points.length === 0) {
-      container.innerHTML = '<div class="empty">所选区间里没有数据点。</div>';
+      var sc = effectiveScope();
+      var msg = sc
+        ? ('这一卷没有' + (sc === 'normal' ? '普通' : '管理员') + '权限下采集的快照。'
+           + (sc === 'normal' ? '管理员扫描能看到更多目录，切回左边看。' : ''))
+        : '这一卷还没有趋势数据。';
+      container.innerHTML = '<div class="empty">' + msg + '</div>';
       document.getElementById('trendTag').textContent = '—';
       return;
     }
@@ -3718,9 +3666,10 @@ function __dwMain(bootSnap) {
     var head = points[0];
     var tail = points[points.length - 1];
     var spanDelta = (head && tail) ? (tail.u - head.u) : 0;
+    var scopeTxt = effectiveScope() === 'normal' ? '普通权限' : '管理员权限';
     document.getElementById('trendTag').textContent =
       timeText(head.t) + ' → ' + timeText(tail.t) + ' · ' + points.length +
-      ' 个点 · 区间内已用 ' + signed(spanDelta);
+      ' 个点 · ' + scopeTxt + '已用 ' + signed(spanDelta);
   }
 
   // ---------- 差异列表 ----------
@@ -7665,9 +7614,7 @@ function __dwMain(bootSnap) {
       currentStamp = (nd.meta.latestStamp) || '';
       currentSnapId = Number(nd.meta.latestId) || 0;
 
-      // 先重建依赖「卷」的 UI（下拉选项、趋势选项、tab 高亮）
-      initTrendRange();
-      renderTrendPicker();
+      // 先重建依赖「卷」的 UI（下拉选项、tab 高亮）
       renderSnapshots();
       if (window.__dwChrome) { window.__dwChrome(); }
 
@@ -8099,10 +8046,9 @@ function __dwMain(bootSnap) {
     initTotalAlloc();
     buildDeltaMap(diff);
 
-    // 头部、概览、趋势都跟随所选快照：趋势区间的终点直接落到这一份
+    // 头部、概览跟随所选快照；趋势固定画全部范围，只受权限口径影响
     renderHead();
     renderCards();
-    setTrendRangeTo(payload.stamp);
     renderDiffBlock();
     // 「目录树口径」改用 diff.all 的自身变化之和（含已删除目录的释放），不再依赖
     // treeRoot.subDelta（那只统计当前还存在的目录，会漏掉被删目录的负变化）。
@@ -8151,9 +8097,7 @@ function __dwMain(bootSnap) {
 
   bindSections();
   renderHead();
-  initTrendRange();
-  renderTrendPicker();
-  bindTrendPicker();
+  bindTrendScope();
   renderChart();
   renderSnapshots();
   bindSnapshotPicker();
