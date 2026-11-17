@@ -175,6 +175,44 @@ public static class ViewCache
     }
 
     /// <summary>
+    /// 删掉**旧版本**的缓存目录（<c>v1</c> 这种）。进程内只跑一次，启动时调。
+    ///
+    /// <para>
+    /// <see cref="Format"/> 一升，键就换了、旧目录再也不会被读 —— 但 <see cref="Gc"/> 只在
+    /// 当前版本目录里收，它永远躺着：每升一次版最多多留 34 MB（2026-11-17 实测 v1 留了 29 MB）。
+    /// 删的是纯派生数据，删了只是下次多花一秒重算。
+    /// </para>
+    /// </summary>
+    public static void PruneOldVersions()
+    {
+        if (Interlocked.Exchange(ref _pruned, 1) == 1)
+            return;
+
+        try
+        {
+            var root = AppPaths.Cache;
+            if (!Directory.Exists(root))
+                return;
+
+            var current = "v" + Format;
+            foreach (var dir in Directory.GetDirectories(root))
+            {
+                if (string.Equals(Path.GetFileName(dir), current, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                try { Directory.Delete(dir, recursive: true); }
+                catch { /* 有文件正被读着就留着，下次启动还能再试 */ }
+            }
+        }
+        catch
+        {
+            // 清理失败不算错
+        }
+    }
+
+    private static int _pruned;
+
+    /// <summary>
     /// 整份作废。规则表变了 / 重建了归属之后调用 —— 快照 id 不变而内容全变，
     /// 靠键区分也能挡住（规则指纹进了键），但旧文件会一直躺着，不如直接删。
     /// </summary>

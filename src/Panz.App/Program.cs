@@ -206,6 +206,10 @@ internal static class Program
 
         AppPaths.Use(dataDirArg);
 
+        // 升过 Format 之后旧版本目录不会再被读，但 Gc 只收当前目录 —— 不清就一直占着。
+        // 每升一次版最多多留 34 MB（2026-11-17 实测 v1 留了 29 MB）。
+        Panz.Core.Store.ViewCache.PruneOldVersions();
+
         // 排查开关：怀疑首屏跟真实数据对不上时先清一遍再看。缓存本来就是可丢的派生数据，
         // 删了只是下次启动多花一秒重算。
         if (args.Contains("--clear-cache", StringComparer.OrdinalIgnoreCase))
