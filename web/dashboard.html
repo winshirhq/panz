@@ -2445,8 +2445,7 @@ window.__dwSnapDiff = function (id, cmp, patch) {
       var lv = volLevel(p);
       var tier = mediaTier(v);
       cards += '<article class="ov-card" role="button" tabindex="0" aria-pressed="false" data-vol="'
-        + esc(v.letter) + '" title="点击切换下方趋势看哪个卷，再点一次收起；双击进入 '
-        + esc(v.letter) + ': 盘详情">'
+        + esc(v.letter) + '" title="点击切换下方趋势看哪个卷，再点一次收起">'
         + '<div class="ov-card-h"><span class="ov-letter ' + lv + '">' + esc(v.letter) + '</span>'
         + '<span class="ov-role" title="' + esc(v.model || '') + '">'
         + esc(v.label || v.model || '—') + '</span>'
@@ -2969,15 +2968,11 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     grid.addEventListener('click', function (event) {
       var card = event.target && event.target.closest ? event.target.closest('.ov-card') : null;
       if (!card || !card.dataset.vol) { return; }
-      // 双击的第一次 click 也会走到这儿（detail=1），别让它把双击吞成两次单选
+      /* 双击的第二次 click（detail=2）必须丢掉。卡片只有「切趋势 / 取消」这一个动作，
+         连点两下就是「选中又立刻取消」—— 看着像点了没反应，实际已经把趋势收起来了。
+         2026-11-17 去掉了双击进单卷页，这条守卫反而更要留着。 */
       if (event.detail > 1) { return; }
       selectTrendVolume(card.dataset.vol);
-    });
-
-    // 双击进单卷页 —— 卡片上不再有「点一下就跳走」的行为，进详情走这里或顶部盘符
-    grid.addEventListener('dblclick', function (event) {
-      var card = event.target && event.target.closest ? event.target.closest('.ov-card') : null;
-      if (card && card.dataset.vol) { openVolume(card.dataset.vol); }
     });
 
     grid.addEventListener('keydown', function (event) {
@@ -2985,9 +2980,8 @@ window.__dwSnapDiff = function (id, cmp, patch) {
       var card = event.target && event.target.closest ? event.target.closest('.ov-card') : null;
       if (!card || !card.dataset.vol) { return; }
       event.preventDefault();
-      // 空格切趋势、回车进详情：跟鼠标的「单击 / 双击」对应
-      if (event.key === ' ') { selectTrendVolume(card.dataset.vol); }
-      else { openVolume(card.dataset.vol); }
+      // 回车和空格同义：切趋势。卡片不再有「进单卷页」这个动作，进详情走顶部那排盘符。
+      selectTrendVolume(card.dataset.vol);
     });
   }
 
