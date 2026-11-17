@@ -1,0 +1,1042 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>卷卡片 · 样式与选中态设计稿</title>
+<!-- 设计 token 内联：预览面板只 serve 单个文件，外链 ../design-tokens.css 取不到。
+     值抄自 ../design-tokens.css，改 token 时这一块要跟着同步。 -->
+<style>
+/* ============================================================
+   Panz 桌面客户端 · Design Tokens
+   生成日期 2026-10-27
+   2026-11-16：变量名与取值已和 dashboard.html 对齐（此前页面自己用了一套
+   短路名 --tx / --blue / --card，且强调色取了 #6f9dff，与本文件的 #59A7E8
+   不是同一个色相）。实现里出现但本文件没定义的那批层次（表头底、实心块、
+   标题栏选中块、tooltip、输入框、8 色序列）已按同样的命名风格补进来。
+   宿主 .NET 10 NativeAOT Win32 + WebView2，渲染档位跟随系统 DPI
+   规则：
+     1) 除 #fff / #000 与两处显式 rgba（scrim / focus ring）外，UI 层不得出现裸色值
+     2) 主题默认跟随系统；三态模式（深色 / 浅色 / 跟随系统）由宿主写入 data-theme
+     3) 缓动只允许下面两个，时长 80 / 120 / 160 / 200 ms
+   ============================================================ */
+
+/* ---------- 深色（默认，也是 :root 的兜底） ---------- */
+:root {
+  color-scheme: dark;
+
+  /* Surface */
+  --bg: #14161B;
+  --surface: #1C1F26;
+  --surface-2: #23272F;
+  --surface-3: #2B303A;
+
+  /* 实现的层次比设计稿多两档：表头那种「比卡片略沉」的底，
+     和标题栏选中块那种「比悬停更实」的底。名字沿用 surface 家族。 */
+  --surface-raised: #23272f;   /* 实心块：chip / tag / 表头按钮 */
+  --surface-hover: #262b34;    /* 行悬停 */
+  --surface-page: #1d2027;     /* 整屏表格页的底（比 --bg 亮一档，行才不飘） */
+  --surface-active: #1a1d23;   /* 标题栏选中/按下（比悬停更暗一档才看得出） */
+
+  /* Foreground */
+  --fg: #E7E9EE;
+  --fg-2: #B9C0CB;
+  --muted: #8A929E;
+  --meta: #767E8A;
+  --fg-gone: #6d7480;      /* 已删除的行：灰字 + 删除线 */
+
+  /* Border */
+  --border: #2F343D;
+  --border-soft: #242830;
+  --border-hover: #48505d; /* 边框悬停 */
+  --icon-muted: #3d444f;   /* 折叠箭头这类只起指示作用的小图标 */
+
+  /* Accent（单一强调色，每屏可见使用 <= 2 处） */
+  --accent: #59A7E8;
+  --accent-on: #0B1119;   /* 深色主题下 accent 填充上用深色字 */
+  --accent-hover: #6FB4EC;
+  --accent-active: #4A97D9;
+  --accent-soft: #1B2A38;
+
+  /* Semantic */
+  --success: #4FC882;  --success-soft: #14301F;
+  --warn: #E0A53A;     --warn-soft: #33290F;
+  --danger: #F0705F;   --danger-soft: #3A1F1D;
+  --growth: #E0A53A;   --growth-soft: #33290F;
+  --shrink: #4FC882;   --shrink-soft: #14301F;
+
+  /* 图表序列（仅趋势图三条线，不做彩虹色板） */
+  --series-used: #59A7E8;
+  --series-alloc: #44D1A2;
+  --series-hidden: #E0A53A;
+
+  /* 排行图 / 分布条的色序（不是趋势图那三条线，也不做彩虹色板）。
+     第 1 色与 --accent 同值：图里最大的那条和按钮是同一个蓝。 */
+  --chart-1: #59A7E8; --chart-2: #57a8e8; --chart-3: #44d1a2; --chart-4: #E0A53A;
+  --chart-5: #a898f3; --chart-6: #F0705F; --chart-7: #7fc0f5; --chart-8: #6fd6bd;
+
+  /* 中性色：既不是 success 也不是 warn 的「灰色标签」 */
+  --neutral: #9aa1ac;      --neutral-soft: #272b33;
+  --violet: #a898f3;       --violet-soft: #26203e;   /* 待复核标记 */
+  --series-alloc-soft: #0f2e26;
+
+  /* 类别色（只用于 16px 图标着色与 1px chip 边框，不做行底色/大色块） */
+  --cat-sys: #8A97AB;
+  --cat-dev: #4FA3C7;
+  --cat-media: #C08552;
+  --cat-net: #3FA08A;
+  --cat-game: #C46A80;
+  --cat-other: #767E8A;
+
+  --skeleton: #23272F;
+  --scrollbar: #343A44;
+  --scrollbar-hover: #48505D;
+
+  /* 输入框：深色下比卡片略亮（像凹进去的槽），边框要看得见 */
+  --input-bg: #272b33; --input-border: #3a404b;
+  --scrim: rgba(8, 10, 14, 0.60);
+
+  --focus-ring: 0 0 0 2px var(--accent);
+  --shadow-menu: 0 8px 24px rgba(0, 0, 0, 0.32), 0 0 0 1px var(--border);
+  --shadow-modal: 0 16px 48px rgba(0, 0, 0, 0.48), 0 0 0 1px var(--border);
+  /* 面板 / 浮层投影：不带 1px 描边 —— 元素自己的 border 已经在做这件事，
+     两个都加会看出双层边。模态框用上面的 --shadow-modal。 */
+  --shadow-panel: 0 10px 26px rgba(0, 0, 0, 0.52), 0 2px 6px rgba(0, 0, 0, 0.32);
+
+  /* 悬停提示：比卡片亮一档，边框压很淡 —— 原生提示那道白边太抢眼 */
+  --tooltip-bg: #2a2f38; --tooltip-fg: #e7e9ee;
+  --tooltip-border: #3a404b;
+  --tooltip-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+/* ---------- 浅色 ---------- */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #F4F5F7;
+  --surface: #FFFFFF;
+  --surface-2: #F7F8FA;
+  --surface-3: #EFF1F4;
+  --surface-raised: #ffffff;
+  --surface-hover: #f7f8fa;
+  --surface-page: #ffffff;
+  --surface-active: #e9ecf1;
+
+  --fg: #1A1D21;
+  --fg-2: #434A53;
+  --muted: #5F6771;
+  --meta: #858C96;
+  --fg-gone: #9aa0b4;
+
+  --border: #E2E5EA;
+  --border-soft: #EDEFF3;
+  --border-hover: #c8ccd4;
+  --icon-muted: #cfd4dc;
+
+  --accent: #1A6CB8;
+  --accent-on: #FFFFFF;
+  --accent-hover: #1560A6;
+  --accent-active: #11528F;
+  --accent-soft: #E7F0FA;
+
+  --success: #1E7A46;  --success-soft: #E9F7EF;
+  --warn: #A56B00;     --warn-soft: #FDF3E3;
+  --danger: #C4402F;   --danger-soft: #FDECEA;
+  --growth: #A56B00;   --growth-soft: #FDF3E3;
+  --shrink: #1E7A46;   --shrink-soft: #E9F7EF;
+
+  --series-used: #1A6CB8;
+  --series-alloc: #1D9E75;
+  --series-hidden: #A56B00;
+  --chart-1: #1A6CB8; --chart-2: #378ADD; --chart-3: #1D9E75; --chart-4: #A56B00;
+  --chart-5: #6f5bd6; --chart-6: #C4402F; --chart-7: #85B7EB; --chart-8: #5DCAA5;
+  --neutral: #6b7280;      --neutral-soft: #f0f1f3;
+  --violet: #6f5bd6;       --violet-soft: #efedfc;
+  --series-alloc-soft: #e1f5ee;
+
+  --cat-sys: #5A687C;
+  --cat-dev: #2C6F8F;
+  --cat-media: #8A6A2A;
+  --cat-net: #1F7566;
+  --cat-game: #95455C;
+  --cat-other: #6B7280;
+
+  --skeleton: #EFF1F4;
+  --scrollbar: #D5D9E0;
+  --scrollbar-hover: #BCC2CC;
+  --input-bg: #ffffff; --input-border: #c6ccd7;
+  --scrim: rgba(20, 24, 31, 0.32);
+
+  --shadow-menu: 0 8px 24px rgba(20, 24, 31, 0.16), 0 0 0 1px var(--border);
+  --shadow-modal: 0 16px 48px rgba(20, 24, 31, 0.24), 0 0 0 1px var(--border);
+  --shadow-panel: 0 10px 26px rgba(20, 24, 31, 0.14), 0 2px 6px rgba(20, 24, 31, 0.06);
+  --tooltip-bg: #ffffff; --tooltip-fg: #1c2024;
+  --tooltip-border: #dfe3ea;
+  --tooltip-shadow: 0 6px 18px rgba(20, 24, 31, 0.12);
+}
+
+/* 无脚本兜底：宿主还没写 data-theme 时，按系统偏好走（避免首帧闪白） */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) { color-scheme: light; }
+}
+
+/* ---------- 字体 ---------- */
+:root {
+  --font-ui: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-body: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "Cascadia Code", "Consolas", "Sarasa Mono SC", "Microsoft YaHei", monospace;
+}
+
+/* ---------- 字号 / 行高 / 字重 ---------- */
+:root {
+  --text-xs: 11px;  --lh-xs: 16px;
+  --text-sm: 12px;  --lh-sm: 16px;
+  --text-base: 14px; --lh-base: 20px;
+  --text-lg: 16px;  --lh-lg: 24px;
+  --text-xl: 20px;  --lh-xl: 28px;
+  --text-2xl: 24px; --lh-2xl: 32px;
+  --text-3xl: 28px; --lh-3xl: 36px;
+  --text-4xl: 32px; --lh-4xl: 40px;
+
+  --weight-regular: 400;
+  --weight-emphasis: 600;
+  --weight-announce: 600;
+
+  --tracking-body: 0;
+  --tracking-small: 0.01em;
+  --tracking-caps: 0.06em;
+  --tracking-display: -0.01em;
+}
+
+/* ---------- 间距（4px 网格） ---------- */
+:root {
+  --space-1: 4px;  --space-2: 8px;  --space-3: 12px; --space-4: 16px;
+  --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px;
+  --space-12: 48px; --space-16: 64px;
+}
+
+/* ---------- 圆角 ---------- */
+:root {
+  --radius-xs: 2px;
+  --radius-sm: 4px;   /* 按钮 / 输入框 / chip */
+  --radius-md: 6px;   /* 卡片 / 面板 */
+  --radius-lg: 8px;   /* 弹窗 / 窗口（硬上限，不得超过） */
+  --radius-pill: 9999px;
+}
+
+/* ---------- 尺寸 ---------- */
+:root {
+  --titlebar-h: 32px;   /* 系统绘制，不在 WebView 内 */
+  --toolbar-h: 44px;
+  --tab-h: 36px;
+  --row-dense: 26px;    /* 目录树 / 大文件：固定行高，虚拟滚动前提 */
+  --row: 30px;
+  --row-card: 40px;     /* Top 应用榜 */
+  --hit: 32px;
+  --hit-touch: 44px;
+  --icon-16: 16px;
+  --icon-20: 20px;
+  --icon-24: 24px;
+  --content-pad: 16px;  /* 窗口 >= 1280px 时提升到 24px */
+  --progress-h: 3px;
+  --window-min-w: 720px;
+
+  /* ---------- 图表与键帽（2026-10-28 追加 · 全部为已有 token 的别名，不引入新色相） ---------- */
+  --chart-grid: var(--border-soft);      /* 网格线、mode 断点竖线、engine 台阶竖线 */
+  --chart-axis: var(--meta);             /* 轴标签 */
+  --chart-point-hollow: var(--surface);  /* 空心点填充：读作「洞」而不是「浅色点」 */
+  --chart-band: var(--accent-soft);      /* 区间刷选底 */
+  --chart-h: 220px;                      /* 图区高度（面板态） */
+  --chart-h-compact: 140px;              /* 图区高度（420px 抽屉态） */
+
+  --keycap-h: 18px;                      /* 快捷键键帽（命令面板 / 右键菜单 / tooltip 第二行） */
+}
+
+/* ---------- 动效 ---------- */
+:root {
+  --dur-instant: 80ms;
+  --dur-fast: 120ms;
+  --dur-base: 160ms;
+  --dur-slow: 200ms;
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-decelerate: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* ---------- 层级 ---------- */
+:root {
+  --z-sticky: 10;
+  --z-dropdown: 100;
+  --z-drawer: 200;
+  --z-scrim: 290;
+  --z-modal: 300;
+  --z-toast: 400;
+}
+
+/* ---------- 基础应用（前端必须引入，不要另写一套） ---------- */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: var(--text-base);
+  line-height: var(--lh-base);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* 数字一律等宽字形，更新时不跳动 */
+.num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
+
+/* 焦点：键盘可见，鼠标不打扰 */
+:focus { outline: none; }
+:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--radius-sm); }
+
+/* 滚动条随主题 */
+*::-webkit-scrollbar { width: 12px; height: 12px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { background: var(--scrollbar); border-radius: var(--radius-pill); border: 3px solid transparent; background-clip: content-box; }
+*::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-hover); background-clip: content-box; }
+
+/* 长路径：中间省略，完整值放 title 与右键「复制路径」 */
+.path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; }
+
+/* 虚拟滚动行：固定行高 + 严格包含，8 万行也不 jank */
+.vrow { height: var(--row-dense); contain: strict; }
+
+/* ---------- 尊重系统的动效偏好 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---------- 高对比度主题（Windows 系统设置） ---------- */
+@media (forced-colors: active) {
+  :root {
+    --bg: Canvas; --surface: Canvas; --surface-2: Canvas; --surface-3: Canvas;
+    --fg: CanvasText; --fg-2: CanvasText; --muted: CanvasText; --meta: GrayText;
+    --border: CanvasText; --border-soft: CanvasText;
+    --accent: Highlight; --accent-on: HighlightText; --accent-soft: Canvas;
+    --success: CanvasText; --warn: CanvasText; --danger: CanvasText;
+    --growth: CanvasText; --shrink: CanvasText;
+    --focus-ring: 0 0 0 2px Highlight;
+  }
+  .cat-icon { forced-color-adjust: auto; }
+}
+
+/* ---------- 触摸设备（Windows 平板 / 触控屏） ---------- */
+@media (pointer: coarse) {
+  :root { --hit: var(--hit-touch); --row-dense: 32px; --row: 36px; --row-card: 44px; }
+}
+
+</style>
+<style>
+  /* ============================================================
+     卷卡片区域（总览页顶部一排 4 张）· 设计稿
+     目标：把「哪张是当前生效的」做成一眼可见，并且不靠加色块来解决。
+     稿子里的数字和百分比由 JS 算，不手写 —— 免得稿子和真实数据对不上。
+     ============================================================ */
+
+  *{box-sizing:border-box}
+  body{
+    margin:0;background:var(--bg);color:var(--fg);
+    font-family:var(--font-ui);font-size:var(--text-sm);
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1180px;margin:0 auto;padding:32px 28px 80px}
+
+  /* ---------- 稿子自己的外壳（不是产品 UI） ---------- */
+  .hdr{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;
+    padding-bottom:18px;border-bottom:1px solid var(--border-soft);margin-bottom:30px}
+  .hdr h1{margin:0;font-size:20px;font-weight:700;letter-spacing:-.2px}
+  .hdr p{margin:7px 0 0;font-size:12.5px;color:var(--muted);line-height:1.7;max-width:640px}
+  .theme-btn{flex:none;height:30px;padding:0 14px;border-radius:var(--radius-sm);
+    border:1px solid var(--border);background:var(--surface-2);color:var(--fg-2);
+    font:inherit;font-size:12px;cursor:pointer}
+  .theme-btn:hover{border-color:var(--border-hover);color:var(--fg)}
+
+  .sec{margin-bottom:44px}
+  .sec-h{display:flex;align-items:baseline;gap:10px;margin:0 0 4px}
+  .sec-h h2{margin:0;font-size:15px;font-weight:700;letter-spacing:-.1px}
+  .sec-h .badge{font-size:10.5px;font-weight:600;letter-spacing:.04em;
+    color:var(--muted);background:var(--neutral-soft);border-radius:20px;padding:2px 9px}
+  .sec-h .badge.rec{color:var(--accent-on);background:var(--accent)}
+  .sec-desc{margin:0 0 18px;font-size:12px;color:var(--muted);line-height:1.75;max-width:760px}
+
+  /* 稿子的注释块 */
+  .notes{margin:16px 0 0;padding:0;list-style:none;display:grid;gap:6px;
+    font-size:12px;color:var(--fg-2);line-height:1.7;max-width:820px}
+  .notes li{display:flex;gap:8px}
+  .notes li::before{content:'';flex:none;width:3px;height:3px;border-radius:50%;
+    background:var(--muted);margin-top:9px}
+  .notes b{font-weight:600;color:var(--fg)}
+  .notes .x{color:var(--danger);font-weight:600}
+  .notes .v{color:var(--success);font-weight:600}
+
+  .kbd{font-family:var(--font-mono);font-size:11px;background:var(--surface-3);
+    border-radius:3px;padding:1px 5px;color:var(--fg-2)}
+
+  /* ============================================================
+     现状复刻（像素与 dashboard.html 当前实现一致）
+     ============================================================ */
+  .row-wrap{position:relative}
+  /* 列数不写死：auto-fit + minmax 让浏览器按容器宽度自己决定放几列，
+     空轨道会被折叠（3 张卡就铺满 3 列，不会留一格空）。A 组再由脚本按盘数与可用宽度微调。 */
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+  .panel-stub{background:var(--surface);border:1px solid var(--border-soft);
+    border-radius:12px;margin-top:14px;height:96px;padding:16px 20px;
+    display:flex;align-items:center;gap:12px;color:var(--meta);font-size:11.5px}
+  .panel-stub .line{height:2px;flex:1;border-radius:2px;
+    background:linear-gradient(90deg,var(--border),transparent)}
+  /* 没选中任何卷 → 趋势面板整个收起（它画的是某一块盘的趋势，没有「谁的」就没内容可画） */
+  .panel-stub.collapsed{display:none}
+  .grid.no-panel{margin-bottom:14px}   /* 面板收起来后补一点底距，别让卡片贴着下一段 */
+
+  /* 现状：原样 */
+  .cur-card{background:var(--surface);border:1px solid var(--border-soft);border-radius:12px;
+    padding:15px 14px 13px;cursor:pointer;transition:border-color .12s,background .12s}
+  .cur-card:hover{border-color:var(--border-hover);background:var(--surface-hover)}
+  .cur-h{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+  .cur-letter{font-size:14px;font-weight:700;letter-spacing:-.2px}
+  .cur-role{font-size:11.5px;color:var(--muted);min-width:0;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .cur-bar{height:6px;border-radius:5px;background:var(--border);overflow:hidden;margin-top:14px}
+  .cur-bar i{display:block;height:100%;background:var(--accent);border-radius:5px}
+  .cur-nums{margin-top:11px;display:flex;align-items:baseline;justify-content:space-between;
+    gap:6px;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .cur-nums b{font-size:14px;font-weight:700;color:var(--fg);letter-spacing:-.3px}
+  .cur-card.on{border-bottom-color:transparent;border-bottom-left-radius:0;
+    border-bottom-right-radius:0;position:relative;z-index:1;
+    box-shadow:inset 3px 0 0 var(--accent)}
+  .cur-card.on::after{content:'';position:absolute;left:-1px;right:-1px;bottom:-16px;
+    height:16px;background:var(--surface);
+    border-left:1px solid var(--border-soft);border-right:1px solid var(--border-soft)}
+
+  /* ============================================================
+     方案 A · 克制强化
+     2026-11-17 三次调整（这一版是被反复改的，看注释就知道）：
+       · 卡片内容用方案 B 那套（可用空间当前置主数字）
+       · 头部保留卷名称 + 介质档位，卷标取 B 的字号字距
+       · 悬停抬起 1px
+       · 选中卡与趋势面板同底色，靠「顶边 2px 蓝条 + 底角削平」连成一块
+     ============================================================ */
+  .a-card{
+    position:relative;background:var(--surface);border:1px solid var(--border-soft);
+    border-radius:12px;padding:16px 16px 15px;cursor:pointer;
+    /* border-color 不进过渡：切选中时底边框颜色会从「隐形」渐变回 --border-soft，
+       那 120ms 里就是一道会闪的线。宁可边框瞬间变，也不要渐变。 */
+    transition:background .12s,transform .12s;
+  }
+  /* hover 只给两样：抬起 1px + 边框提亮。不动底色 —— 底色一变，
+     选中的那张就会在 hover 时离开「和面板同底」的状态。 */
+  .a-card:hover{border-color:var(--border-hover);transform:translateY(-1px)}
+  .a-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  /* 头部：盘符用 B 的 20px 方块 chip + 卷名称 + 介质档位 */
+  .a-h{display:flex;align-items:center;gap:8px}
+  .a-letter{width:20px;height:20px;border-radius:5px;flex:none;
+    display:flex;align-items:center;justify-content:center;
+    background:var(--surface-3);color:var(--fg);
+    font-size:11px;font-weight:700;letter-spacing:-.2px;
+    transition:background .12s,color .12s}
+  .a-card.on .a-letter{background:var(--accent);color:var(--accent-on)}
+  /* 阈值态：方块跟着变色。用 soft 底 + 实色字，不跟进度条、百分比抢饱和度。 */
+  .a-letter.warn{background:var(--warn-soft);color:var(--warn)}
+  .a-letter.danger{background:var(--danger-soft);color:var(--danger)}
+  /* 选中 = 实色填充（跟正常的方块一样：选中的蓝底 → 阈值态换成橙底 / 红底）。
+     未选中用 soft 打底，选中才满色 —— 这层递进跟进度条「灰 → 蓝」是同一套语言。 */
+  .a-card.on .a-letter.warn{background:var(--warn);color:var(--accent-on)}
+  .a-card.on .a-letter.danger{background:var(--danger);color:var(--accent-on)}
+  /* 卷标：跟 B 一样 10.5/600 + 0.06em 字距，全大写才不会糊成一个词块 */
+  .a-role{font-size:10.5px;font-weight:600;letter-spacing:.06em;color:var(--meta);
+    min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .a-tier{margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:5px;
+    font-size:10px;font-weight:600;letter-spacing:.04em;border-radius:3px;padding:2px 6px;
+    color:var(--muted);background:var(--neutral-soft)}
+  .a-tier .tdot{width:5px;height:5px;border-radius:50%;background:var(--neutral)}
+  .a-tier.nvme .tdot{background:var(--success)}
+  .a-tier.ssd .tdot{background:var(--accent)}
+  .a-tier.hdd .tdot{background:var(--warn)}
+  /* 主数字：可用空间。「可用」紧跟数字，不 margin-left:auto 吊到右边 */
+  .a-hero{margin-top:13px;display:flex;align-items:baseline;gap:6px}
+  .a-num{font-size:24px;font-weight:700;letter-spacing:-.8px;line-height:1.1;
+    color:var(--fg);font-variant-numeric:tabular-nums}
+  .a-unit{font-size:11.5px;font-weight:600;color:var(--muted)}
+  /* 条：4px。未选中是钢灰，选中才上强调蓝 */
+  .a-bar{margin-top:12px;height:4px;border-radius:2px;background:var(--border);
+    overflow:hidden}
+  .a-bar i{display:block;height:100%;border-radius:2px;background:var(--neutral);
+    transition:background .12s}
+  .a-bar i.warn{background:var(--warn)}
+  .a-bar i.danger{background:var(--danger)}
+  /* 阈值色优先：选中只在「正常」这一档才把条染蓝。97% 的盘被选中时仍然是红的 */
+  .a-card.on .a-bar i:not(.warn):not(.danger){background:var(--accent)}
+  /* 脚注：已用 / 总量，使用率右对齐 */
+  .a-foot{margin-top:9px;display:flex;align-items:baseline;gap:6px;font-size:11px;
+    color:var(--meta);font-variant-numeric:tabular-nums}
+  .a-foot .pct{margin-left:auto;font-size:11.5px;font-weight:600;color:var(--fg-2);
+    transition:color .12s}
+  .a-foot .pct.warn{color:var(--warn)}
+  .a-foot .pct.danger{color:var(--danger)}
+  .a-card.on .a-foot .pct:not(.warn):not(.danger){color:var(--accent)}
+
+  /* ---- 选中：跟面板同底，卡片「长」进面板里 ----
+     拆成两段：
+       .on           只负责顶边 2px 蓝条 —— 任何情况都成立
+       .on.connect   「长进面板」那套几何 —— 只有**最后一行的**选中卡才挂
+     为什么不挂两段：超过 4 块盘会换行，第一行那张一长出去，就压到第二行卡片的顶边上了。
+     连接关系由 syncConnect() 在渲染后按实际 offsetTop / 边缘算出来，不写死 index。 */
+  .a-card.on{
+    /* 顶边蓝条直接加粗边框：叠 inset 阴影会在圆角处出现双线，铺直的 ::before 会切直角。
+       多出的 1px 用 padding-top 抵掉，卡片总高和内容位置都不变。 */
+    border-top:2px solid var(--accent);
+    padding-top:15px;
+    /* 不含 transform：hover 抬起那 1px 要瞬间归位，走 120ms 的话下滑途中底边会露出面板边框 */
+    transition:background .12s;
+  }
+  .a-card.on.connect{
+    /* 底边留 1px 但染成卡片底色 —— 去掉会让高度/基线跳 1px，染同色既看不见又盖得住面板上边框 */
+    border-bottom-color:var(--surface);
+    border-bottom-left-radius:0;
+    border-bottom-right-radius:0;
+    margin-bottom:-15px;   /* 14 间隙 + 面板 1px 上边框；负边距不进布局，行高不变 */
+    z-index:1;
+  }
+  /* 选中卡不跟 hover 走：变底会跟面板断开，抬起会在底边露出 1px 缝 */
+  .a-card.on:hover{
+    transform:none;
+    border-color:var(--border-soft);
+    border-top:2px solid var(--accent);   /* 简写会连顶边一起改掉，这里补回来 */
+  }
+  .a-card.on.connect:hover{border-bottom-color:var(--surface)}
+
+  /* 卷数切换：只为验证 2 / 3 / 4 / 6 块盘时的排布，不属于产品 UI */
+  .vol-count{display:flex;align-items:center;gap:6px;margin:0 0 12px;
+    font-size:11px;color:var(--muted)}
+  .vol-count button{font:inherit;font-size:11px;height:24px;min-width:32px;padding:0 8px;
+    border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--surface-2);
+    color:var(--fg-2);cursor:pointer}
+  .vol-count button:hover{border-color:var(--border-hover);color:var(--fg)}
+  .vol-count button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);
+    color:var(--accent-on)}
+  .vol-count .hint{margin-left:6px;color:var(--meta)}
+  .panel-stub.edge-first{border-top-left-radius:0}
+  .panel-stub.edge-last{border-top-right-radius:0}
+  /* 选中卡不跟 hover 变底 —— 一变就跟下面面板断开 */
+  .a-card.on:hover{background:var(--surface)}
+
+  /* ============================================================
+     方案 B · 可用空间前置
+     现在整张卡没有「还能用多少」—— 把这件事做成主角，使用率退成角标。
+     ============================================================ */
+  .b-card{
+    position:relative;background:var(--surface);border:1px solid var(--border-soft);
+    border-radius:12px;padding:15px 16px 14px;cursor:pointer;
+    transition:background .12s,border-color .12s,transform .12s;
+  }
+  .b-card:hover{background:var(--surface-hover);border-color:var(--border-hover);
+    transform:translateY(-1px)}
+  .b-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .b-h{display:flex;align-items:center;gap:8px}
+  /* 盘符做成 20px 的方块 chip：一眼定位，也给整排一个节奏锚点 */
+  .b-letter{width:20px;height:20px;border-radius:5px;flex:none;
+    display:flex;align-items:center;justify-content:center;
+    background:var(--surface-3);color:var(--fg);font-size:11px;font-weight:700;
+    letter-spacing:-.2px;transition:background .12s,color .12s}
+  .b-card.on .b-letter{background:var(--accent);color:var(--accent-on)}
+  .b-role{margin-left:auto;font-size:10.5px;font-weight:600;letter-spacing:.06em;
+    color:var(--meta);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .b-hero{margin-top:13px;display:flex;align-items:baseline;gap:6px}
+  .b-num{font-size:24px;font-weight:700;letter-spacing:-.8px;line-height:1.1;
+    color:var(--fg);font-variant-numeric:tabular-nums;transition:color .12s}
+  /* 「可用」紧跟数字，不 margin-left:auto 吊到右边 —— 吊过去中间会空一大段 */
+  .b-unit{font-size:11.5px;font-weight:600;color:var(--muted)}
+  .b-bar{height:4px;border-radius:2px;background:var(--border);overflow:hidden;margin-top:12px}
+  .b-bar i{display:block;height:100%;border-radius:2px;background:var(--neutral)}
+  .b-bar i.warn{background:var(--warn)}
+  .b-bar i.danger{background:var(--danger)}
+  .b-card.on .b-bar i:not(.warn):not(.danger){background:var(--accent)}
+  /* 使用率并进脚注，不再单独做角标 —— 一屏四个标签比四个数更吵 */
+  .b-foot{margin-top:9px;display:flex;align-items:baseline;gap:6px;
+    font-size:11px;color:var(--meta);font-variant-numeric:tabular-nums}
+  .b-foot .pct{margin-left:auto;font-size:11.5px;font-weight:600;
+    color:var(--fg-2);transition:color .12s}
+  .b-foot .pct.warn{color:var(--warn)}
+  .b-foot .pct.danger{color:var(--danger)}
+  .b-card.on .b-foot .pct:not(.warn):not(.danger){color:var(--accent-hover)}
+  /* 选中：整条顶边 2px 通栏 + 底色提亮。横线跟下面面板的标题栏同向，不打架 */
+  .b-card.on{background:var(--surface-2)}
+  .b-card.on::before{content:'';position:absolute;left:-1px;right:-1px;top:-1px;
+    height:2px;border-radius:2px 2px 0 0;background:var(--accent)}
+
+  /* ============================================================
+     方案 C · 双段容量条
+     把条当主角：已用 / 可用一次读完，数字跟着条的左右端对齐。
+     ============================================================ */
+  .c-card{
+    position:relative;background:var(--surface);border:1px solid var(--border-soft);
+    border-radius:12px;padding:15px 16px 14px;cursor:pointer;
+    transition:background .12s,border-color .12s;
+  }
+  .c-card:hover{border-color:var(--border-hover);background:var(--surface-hover)}
+  .c-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .c-h{display:flex;align-items:baseline;gap:8px}
+  .c-letter{font-size:15px;font-weight:700;letter-spacing:-.2px}
+  .c-role{font-size:11px;color:var(--meta);min-width:0;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  /* 介质标签：只有那个 5px 圆点上色，chip 本身是中性灰。
+     整块上色会跟「选中」抢强调色 —— 一屏里同一个蓝不能同时表示两件事。 */
+  .c-tier{margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:5px;
+    font-size:10px;font-weight:600;letter-spacing:.04em;
+    border-radius:3px;padding:2px 6px;color:var(--muted);background:var(--neutral-soft)}
+  .c-tier .tdot{width:5px;height:5px;border-radius:50%;background:var(--neutral)}
+  .c-tier.nvme .tdot{background:var(--success)}
+  .c-tier.ssd .tdot{background:var(--accent)}
+  .c-tier.hdd .tdot{background:var(--warn)}
+  /* 条上面的两个数字，左右贴齐条的两端 */
+  .c-ends{margin-top:15px;display:flex;align-items:baseline;gap:10px;font-size:11.5px;
+    font-variant-numeric:tabular-nums}
+  .c-ends .used b{font-size:14px;font-weight:700;color:var(--fg);letter-spacing:-.2px}
+  .c-ends .used{color:var(--muted)}
+  .c-ends .free{margin-left:auto;color:var(--meta);text-align:right}
+  .c-track{margin-top:7px;height:10px;border-radius:5px;overflow:hidden;
+    background:var(--surface-3);display:flex}
+  .c-track .u{background:var(--neutral);transition:background .12s}
+  .c-track .u.warn{background:var(--warn)}
+  .c-track .u.danger{background:var(--danger)}
+  .c-card.on .c-track .u:not(.warn):not(.danger){background:var(--accent)}
+  .c-foot{margin-top:9px;display:flex;align-items:center;gap:6px;
+    font-size:11px;color:var(--meta);font-variant-numeric:tabular-nums}
+  .c-foot b{font-weight:600;color:var(--fg-2);font-size:11.5px}
+  /* 选中：整卡淡蓝底 + 1px 强调描边 —— 最明确的一套，代价是最响 */
+  .c-card.on{background:var(--accent-soft);border-color:var(--accent)}
+  .c-card.on .c-letter{color:var(--accent-hover)}
+  .c-card.on .c-foot b{color:var(--accent-hover)}
+
+  /* 浅色主题下「底色提亮」方向是反的：卡片本来就是纯白，提亮成 #F7F8FA 看起来像被压下去。
+     换成一层极淡的蓝（--accent-soft），方向才跟深色主题一致。
+     这一条是实现时必须跟着改的 —— 只改背景变量不够。 */
+  :root[data-theme="light"] .b-card.on{background:var(--accent-soft)}
+
+  /* 原来这里有一条 @media(max-width:1000px) 强制切成 2 列 —— 它只看窗口宽度，
+     不看「有几块盘 / 还剩多少空」。3 块盘时明明放得下还是被挤成 2+1，删掉，
+     交给上面的 auto-fit 和脚本里的列数计算。 */
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="hdr">
+    <div>
+      <h1>卷卡片 · 样式与选中态</h1>
+      <p>总览页顶部那排 C: / D: / E: / F:。C / D 是 <code>2026-11-16 20:10</code> 那份快照的真实值；
+        E、F 的使用量人为抬到 91% 和 97%，好让<b>正常 / 预警 / 告急</b>三种阈值态在同一排里看全。
+        点卡片切选中，可以直接看 hover。</p>
+    </div>
+    <button class="theme-btn" id="themeBtn" type="button">切到浅色</button>
+  </div>
+
+  <!-- ================= 现状 ================= -->
+  <section class="sec">
+    <div class="sec-h"><h2>现状</h2><span class="badge">dashboard.html 第 427–523 行</span></div>
+    <p class="sec-desc">原样复刻，编号对应下面的问题清单。</p>
+
+    <div class="row-wrap">
+      <div class="grid" id="curGrid"></div>
+      <div class="panel-stub">
+        趋势面板 · 折线 + 图例
+        <span class="line"></span>
+        <span>14px 间隙里那张卡靠 ::after 长下来接住</span>
+      </div>
+    </div>
+
+    <ul class="notes">
+      <li><span><span class="x">①</span> <b>数字行右半边是死的。</b><span class="kbd">.ov-nums</span> 用
+        <span class="kbd">space-between</span> 撑开，但卡片里只有一个子元素 —— 右边那个
+        <span class="kbd">.ov-chg</span> 早就不产出了。结果是整行左重右轻。</span></li>
+      <li><span><span class="x">②</span> <b>选中只靠一条 3px 内阴影竖线。</b>四张卡底色、边框、圆角全一样，
+        没有图形/背景之分。右下那张是「当前」，但你要找一下才能确认。</span></li>
+      <li><span><span class="x">③</span> <b>卷标抢戏。</b>11.5px 灰字和 14px 盘符同一基线并列，
+        眼睛先落在灰字上；<span class="kbd">970EVOPLUS</span> 全大写、零字距，读起来是一串噪声。</span></li>
+      <li><span><span class="x">④</span> <b>四根条全用强调蓝。</b>整屏的强调色预算（token 规则：≤2 处）一次用完，
+        而真正需要报警的盘（85% 以上）反而看不出来。</span></li>
+      <li><span><span class="x">⑤</span> <b>垂直节奏是三个互不相干的数。</b>条上 14px、条下 11px、底部 13px，
+        84px 高的卡片只有三行，重心偏上、下半截空。</span></li>
+      <li><span><span class="x">⑥</span> <b>被选中的那张底角被削平</b>，靠 <span class="kbd">::after</span>
+        长出去接面板 —— 四张卡不再落在同一条基线上，看起来像「一张 tab + 三张卡」。</span></li>
+    </ul>
+  </section>
+
+  <!-- ================= 方案 A ================= -->
+  <section class="sec">
+    <div class="sec-h"><h2>方案 A · 克制强化</h2><span class="badge rec">推荐</span></div>
+    <p class="sec-desc">内容换成方案 B 那套：<b>可用空间做 24px 主数字</b>，条压到 4px，
+      使用率并进脚注；头部保留卷名称和介质档位，<b>盘符和卷标都取 B 的样式</b>
+      （20px 方块 chip + 10.5px/0.06em 卷标）。悬停抬起 1px。
+      选中态是<b>与趋势面板同底色 + 顶部 2px 蓝条 + 底角削平</b>，卡片直接长进面板里。</p>
+    <div class="vol-count" role="group" aria-label="卷数压力测试">
+      <span>卷数</span>
+      <button type="button" data-n="2">2</button>
+      <button type="button" data-n="3">3</button>
+      <button type="button" data-n="4" aria-pressed="true">4</button>
+      <button type="button" data-n="6">6</button>
+      <span class="hint">列数 = min(盘数, 4, 放得下几列)；换行后只有最后一行的选中卡接面板</span>
+    </div>
+    <div class="row-wrap">
+      <div class="grid" id="aGrid"></div>
+      <div class="panel-stub">趋势面板 · 折线 + 图例<span class="line"></span></div>
+    </div>
+    <ul class="notes">
+      <li><span><span class="v">+</span> <b>「还剩多少」成了主数字。</b>不在这张卡上做减法 ——
+        现在要自己拿「已用 / 总容量」减一次才知道剩多少。</span></li>
+      <li><span><span class="v">+</span> <b>三种阈值态都在这排里：</b>C / D 正常（条是 <span class="kbd">--neutral</span>），
+        E 91% 转 <span class="kbd">--warn</span>、F 97% 转 <span class="kbd">--danger</span>，使用率数字跟着同色。
+        <b>阈值色优先：</b>选中只在「正常」这一档才把条和数字染蓝，点中快满的盘时它仍然是橙 / 红 ——
+        选中状态由顶边蓝条和盘符 chip 负责，不让它盖掉告急信号。</span></li>
+      <li><span><span class="v">+</span> <b>盘符用 B 的方块 chip。</b>20px 圆角方块，选中时填强调色 ——
+        比「C:」多一个能上色的载体。它同时兼任阈值指示：<b>未选中用 soft 打底</b>
+        （<span class="kbd">--warn-soft</span> / <span class="kbd">--danger-soft</span> + 实色字母），
+        <b>选中换成实色</b>（橙底 / 红底 + 深色字母）—— 跟进度条「灰 → 蓝」是同一层递进。</span></li>
+      <li><span><span class="v">+</span> <b>切换选中不闪线。</b>两个原因分开治：①底边框不从 1px 变 0
+        （变 0 会让高度和基线跳 1px），改成「保留 1px 但染成卡片底色」；
+        ②<span class="kbd">.on</span> 上把 <span class="kbd">transform</span> 从过渡列表里去掉，
+        hover 抬起的那 1px 瞬间归位 —— 走 120ms 的话，下滑途中底边会露出 1px 面板边框。</span></li>
+      <li><span><span class="v">+</span> <b>悬停只给两样：抬起 1px + 边框提亮。</b>
+        <span class="kbd">transform</span> 不动布局，也不带动旁边的卡重排。
+        <b>不动底色</b> —— 底色一变，选中那张 hover 时就会离开「与面板同底」的状态，接缝当场断开。</span></li>
+      <li><span><span class="v">+</span> <b>卷标用 B 的样式：10.5px / 600 / 0.06em 字距。</b>
+        全大写的型号名不加字距会糊成一个词块；缩到 10.5 之后盘符才站得住。</span></li>
+      <li><span><span class="v">+</span> <b>选中标记在顶边，不在左边。</b>2px 直接加粗顶边框
+        （不是叠一层 inset 阴影 —— 两条弧在圆角处差半像素，看起来是双线），
+        跟着 12px 圆角走，不会在两个角上切出直角。</span></li>
+      <li><span><span class="v">+</span> <b>接缝改成「卡片自己长过去」，不再用伪元素补。</b>
+        选中卡 <span class="kbd">margin-bottom:-15px</span> 往下撑 15px（14 间隙 + 面板 1px 上边框），
+        只占视觉不占布局；左右边框跟着一起长，两侧竖线不用另画，
+        也不会再出现 1px 错位和左边那个缺口。</span></li>
+      <li><span><span class="v">+</span> <b>底边整条去掉，不是设透明。</b>
+        <span class="kbd">inset</span> 阴影只铺到 padding box，留 1px 透明底边的话左侧蓝轨会差 1px
+        够不到面板；去掉的 1px 用 <span class="kbd">padding-bottom</span> 补回，总高不变。</span></li>
+      <li><span><span class="v">+</span> <b>面板顶角跟着选中列拉平。</b>选中第一列时面板左上角、
+        最后一列时右上角，<span class="kbd">border-top-*-radius</span> 归零 —— 不然卡片的直边框接在
+        面板圆角上，露出一个 12px 的弧。判断依据是「卡片边缘和面板边缘是否重合」，不是 index。</span></li>
+      <li><span><span class="v">+</span> <b>列数不写死：</b><span class="kbd">min(盘数, 4, 按可用宽度能放几列)</span>。
+        3 块盘就铺满 3 列（每张约 1/3 宽），不再留一格空位；窗口窄了先减列，不会直接塌成 2 列。
+        <b>宽度 = 列数铺满 → 没换行封顶 365px → 换行后取消封顶。</b>
+        这两条不冲突：3 块盘要换行，说明容器窄于 718，铺满宽度 <span class="kbd">(容器−14)/2</span>
+        已经小于 352，本来够不着 365。所以任何宽度下都是「少盘更宽或等宽」，不会颠倒。
+        下限 <span class="kbd">230px</span>，再窄脚注那行排不下。用上面那条切换自己看 2 / 3 / 4 / 6。</span></li>
+      <li><span><span class="v">+</span> <b>再点一次已选中的卡 = 取消选中 + 收起趋势面板。</b>
+        面板画的是「某一块盘」的趋势，没有选中对象就没有内容，留着一条空面板不如收掉；
+        点任意一张卡就恢复。</span></li>
+      <li><span><span class="v">+</span> <b>换行之后只有最后一行的选中卡接面板</b>（<span class="kbd">≥5</span> 块盘，
+        或窗口窄到列数不够时）：第一行那张如果照样往下长 15px，会压到第二行卡片的顶边上。
+        所以连接态拆成 <span class="kbd">.on</span> / <span class="kbd">.on.connect</span> 两段，
+        <span class="kbd">connect</span> 按 <span class="kbd">offsetTop</span> 现算。</span></li>
+      <li><span><span class="x">−</span> 代价：跟面板同底之后，选中只剩两个信号 ——
+        顶边蓝条和变蓝的使用率。底色不再帮忙，比原来那版更弱一点。</span></li>
+      <li><span><span class="x">−</span> 代价：选中卡不参与 hover —— 一抬起底边就露出 1px 缝，
+        接缝会断。它本来也点不出新状态。</span></li>
+      <li><span><span class="x">−</span> 代价：选中卡比旁边三张低 14px、底部空一截，
+        它本来就是要「长」进面板，这个高度差消不掉。</span></li>
+    </ul>
+  </section>
+
+  <!-- ================= 方案 B ================= -->
+  <section class="sec">
+    <div class="sec-h"><h2>方案 B · 可用空间前置</h2><span class="badge">改动最大</span></div>
+    <p class="sec-desc">换主角：现在卡上全是「已用」，没有「还能用多少」。把可用空间做成 24px 的主数字，
+      使用率退成角标，条压到 4px。选中语言：<b>顶边 2px 通栏 + 底色提亮</b>，横线跟下面面板同向。</p>
+    <div class="row-wrap">
+      <div class="grid" id="bGrid"></div>
+    </div>
+    <ul class="notes">
+      <li><span><span class="v">+</span> <b>一条主信息。</b>扫一眼是「C 盘还剩 300 GB」，不是「用了 117 / 418」——
+        后者要在脑子里做一次减法。</span></li>
+      <li><span><span class="v">+</span> <b>盘符做成 20px 方块 chip。</b>选中时 chip 变成实心蓝，
+        定位更快；也给整排一个统一锚点，四张卡不至于各排各的。</span></li>
+      <li><span><span class="v">+</span> <b>使用率角标带阈值点。</b>≥85% 变 <span class="kbd">--warn</span>、
+        ≥95% 变 <span class="kbd">--danger</span>，颜色挂在 5px 圆点上而不是整行字 —— 一眼能扫。</span></li>
+      <li><span><span class="v">+</span> <b>hover 抬 1px。</b>四张卡并排时唯一能表达「这是可以点的」的物理反馈，
+        不影响布局（transform 不重排）。</span></li>
+      <li><span><span class="x">−</span> 代价：主数字从「已用」换成「可用」，跟下面的趋势图（画的是已用）
+        口径反过来了，需要习惯；老用户会先找不到已用量。</span></li>
+      <li><span><span class="x">−</span> 代价：24px 数字让卡片长到 118px，比现在高 40%。</span></li>
+    </ul>
+  </section>
+
+  <!-- ================= 方案 C ================= -->
+  <section class="sec">
+    <div class="sec-h"><h2>方案 C · 双段容量条</h2><span class="badge">信息最满</span></div>
+    <p class="sec-desc">把条当主角：10px 双段（已用 / 剩余），两个数字左右贴着条的两端。
+      选中语言：<b>整卡淡蓝底 + 1px 强调描边</b> —— 最明确的一套，也最响。</p>
+    <div class="row-wrap">
+      <div class="grid" id="cGrid"></div>
+    </div>
+    <ul class="notes">
+      <li><span><span class="v">+</span> <b>已用和可用同时在场，且各自贴着条的一端。</b>
+        不用读数字就知道条左边那段是谁、右边那段是谁。</span></li>
+      <li><span><span class="v">+</span> <b>介质档位上了卡面（NVMe / SSD / HDD）。</b>现在这个信息只在下面
+        那张表里，看卡片时得往下滚。</span></li>
+      <li><span><span class="v">+</span> <b>选中不会认错。</b>淡蓝底 + 蓝描边，两米外都能指出来。</span></li>
+      <li><span><span class="x">−</span> 代价：整卡着色破坏「四张卡是一个集合」的观感，
+        选中那张会跳出来。四张并排时这种跳是好事，但它确实比 A/B 响。</span></li>
+      <li><span><span class="x">−</span> 代价：<span class="kbd">--accent-soft</span> 在浅色主题下是
+        <span class="kbd">#E7F0FA</span>，跟白底只差一点点，选中会明显变弱 —— 要么接受，
+        要么给浅色单独换一档（等于破 token 规则）。稿子里切浅色可以看到这个问题。</span></li>
+    </ul>
+  </section>
+
+  <!-- ================= 交互 ================= -->
+  <section class="sec">
+    <div class="sec-h"><h2>交互细则（三个方案共用）</h2></div>
+    <ul class="notes" style="max-width:860px">
+      <li><span><b>单击</b>切下面趋势图看哪个盘；<b>再点一次已选中的</b>取消选中，趋势面板一起收起
+        （没有选中对象就没有内容可画）；<b>双击</b>进单卷页；<b>空格</b>切趋势、<b>回车</b>进详情。</span></li>
+      <li><span><b>选中态必须能被辅助技术读到：</b>加 <span class="kbd">aria-pressed</span>（真/假）或
+        <span class="kbd">aria-current="true"</span>，现在只有 <span class="kbd">role="button"</span>，
+        读屏用户完全不知道哪张在生效。</span></li>
+      <li><span><b>切卷不重建节点</b>：沿用现在 <span class="kbd">markTrendCard()</span> 只切 class 的做法，
+        不要因为改了样式就回到 <span class="kbd">innerHTML</span> 重建（那条注释里记着 2600ms 的后遗症）。</span></li>
+      <li><span><b>键盘焦点环</b>保持 <span class="kbd">outline:2px var(--accent);offset:2px</span>，
+        跟选中态是两套信号，不要合并。</span></li>
+      <li><span><b>浅色主题要单独一条覆盖：</b>深色下选中靠「底色提亮一档」（
+        <span class="kbd">--surface-2</span>），浅色下卡片本来就是纯白，提亮成
+        <span class="kbd">#F7F8FA</span> 看起来像被压下去。这一档在浅色下换成
+        <span class="kbd">--accent-soft</span>，方向才一致 —— 稿子里已经写好，切浅色能看到。</span></li>
+      <li><span><b>过渡时长</b>只给 120ms（token 允许的 80/120/160/200 里取中间），
+        属性限定 background / border-color / transform，别写 <span class="kbd">all</span>。</span></li>
+    </ul>
+  </section>
+
+</div>
+
+<script>
+/* ---------- 真实数据（2026-11-16 20:10 那份快照，单位 GB） ---------- */
+var VOLS = [
+  { letter:'C', label:'970EVOPLUS', total:418.04,  used:117.18,  tier:'nvme' },
+  { letter:'D', label:'950PRO',     total:214.63,  used:69.57,   tier:'nvme' },
+  { letter:'E', label:'860EVO',     total:419.18,  used:266.50,  tier:'ssd'  },
+  { letter:'F', label:'REPOSITORY', total:3727.36, used:2457.60, tier:'hdd'  }
+];
+
+var G = 1073741824;
+function fmt(gb){
+  return gb >= 1024 ? (gb / 1024).toFixed(2) + ' TB' : gb.toFixed(2) + ' GB';
+}
+function pctOf(v){ return v.used / v.total * 100; }
+function level(p){ return p >= 95 ? 'danger' : p >= 85 ? 'warn' : ''; }
+function esc(s){ return String(s).replace(/[&<>"]/g, function(c){
+  return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+
+/* 现状 */
+document.getElementById('curGrid').innerHTML = VOLS.map(function(v, i){
+  var p = pctOf(v);
+  return '<article class="cur-card' + (i === 0 ? ' on' : '') + '" data-g="cur">'
+    + '<div class="cur-h"><span class="cur-letter">' + v.letter + ':</span>'
+    + '<span class="cur-role">' + esc(v.label) + '</span></div>'
+    + '<div class="cur-bar"><i style="width:' + p.toFixed(1) + '%"></i></div>'
+    + '<div class="cur-nums"><span class="cur-cap"><b>' + fmt(v.used) + '</b> / '
+    + fmt(v.total) + '</span></div>'
+    + '</article>';
+}).join('');
+
+/* ---------- 三个方案各自的渲染函数 ---------- */
+var TIER = { nvme:'NVMe', ssd:'SATA SSD', hdd:'外置 HDD' };
+
+function cardA(v, on){
+  var p = pctOf(v), lv = level(p);
+  return '<article class="a-card' + (on ? ' on' : '') + '" data-g="a" data-vol="'
+    + v.letter + '" tabindex="0">'
+    + '<div class="a-h"><span class="a-letter ' + lv + '">' + v.letter + '</span>'
+    + '<span class="a-role">' + esc(v.label) + '</span>'
+    + '<span class="a-tier ' + v.tier + '"><i class="tdot"></i>' + TIER[v.tier] + '</span></div>'
+    + '<div class="a-hero"><span class="a-num">' + fmt(v.total - v.used) + '</span>'
+    + '<span class="a-unit">可用</span></div>'
+    + '<div class="a-bar"><i class="' + lv + '" style="width:' + p.toFixed(1) + '%"></i></div>'
+    + '<div class="a-foot">已用 ' + fmt(v.used) + ' / ' + fmt(v.total)
+    + '<span class="pct ' + lv + '">' + p.toFixed(1) + '%</span></div>'
+    + '</article>';
+}
+
+function cardB(v, on){
+  var p = pctOf(v), lv = level(p);
+  return '<article class="b-card' + (on ? ' on' : '') + '" data-g="b" tabindex="0">'
+    + '<div class="b-h"><span class="b-letter">' + v.letter + '</span>'
+    + '<span class="b-role">' + esc(v.label) + '</span></div>'
+    + '<div class="b-hero"><span class="b-num">' + fmt(v.total - v.used) + '</span>'
+    + '<span class="b-unit">可用</span></div>'
+    + '<div class="b-bar"><i class="' + lv + '" style="width:' + p.toFixed(1) + '%"></i></div>'
+    + '<div class="b-foot">已用 ' + fmt(v.used) + ' / ' + fmt(v.total)
+    + '<span class="pct ' + lv + '">' + p.toFixed(1) + '%</span></div>'
+    + '</article>';
+}
+
+function cardC(v, on){
+  var p = pctOf(v), lv = level(p);
+  return '<article class="c-card' + (on ? ' on' : '') + '" data-g="c" tabindex="0">'
+    + '<div class="c-h"><span class="c-letter">' + v.letter + ':</span>'
+    + '<span class="c-role">' + esc(v.label) + '</span>'
+    + '<span class="c-tier ' + v.tier + '"><i class="tdot"></i>' + TIER[v.tier] + '</span></div>'
+    + '<div class="c-ends"><span class="used"><b>' + fmt(v.used) + '</b> 已用</span>'
+    + '<span class="free">可用 ' + fmt(v.total - v.used) + '</span></div>'
+    + '<div class="c-track"><i class="u ' + lv + '" style="width:' + p.toFixed(1) + '%"></i></div>'
+    + '<div class="c-foot"><b>' + p.toFixed(1) + '%</b> 使用率</div>'
+    + '</article>';
+}
+
+/* 阈值态：C / D 用真实值（28.0% / 32.4%），E、F 的使用量人为抬到 91% 和 97%，
+   只为让「正常 / 预警 / 告急」三种状态在同一排里都能看到。
+   **现状区仍然用 VOLS 原值**，那边是复刻现有实现，数字不能改。 */
+var VOLS_T = [
+  VOLS[0], VOLS[1],
+  { letter:'E', label:'860EVO',     total:419.18,  used:381.45,  tier:'ssd' },
+  { letter:'F', label:'REPOSITORY', total:3727.36, used:3615.54, tier:'hdd' }
+];
+
+/* 超过 4 块盘时补的两块（真实机器上可能是移动硬盘） */
+var EXTRA_VOLS = [
+  { letter:'G', label:'T7SHIELD', total:931.51,  used:412.20,  tier:'ssd' },
+  { letter:'H', label:'BACKUP',   total:1862.20, used:1204.80, tier:'hdd' }
+];
+var A_COUNT = 4, A_SEL = 'C';
+
+/* 连接态只在「最后一行」成立 —— 卡片长出去是为了够到下面的面板，
+   第一行那张长出去只会压到第二行。面板顶角要不要拉平，按实际边缘算，不写死 index。 */
+function syncConnect(){
+  var grid = document.getElementById('aGrid');
+  if (!grid) { return; }
+  var rowWrap = grid.closest('.row-wrap');
+  var panel = rowWrap ? rowWrap.querySelector('.panel-stub') : null;
+  var cards = grid.querySelectorAll('.a-card');
+  if (!cards.length) { return; }
+
+  var maxTop = -1e9, on = null, i;
+  for (i = 0; i < cards.length; i++) {
+    maxTop = Math.max(maxTop, cards[i].offsetTop);
+  }
+  for (i = 0; i < cards.length; i++) {
+    var c = cards[i], isOn = c.classList.contains('on');
+    c.classList.toggle('connect', isOn && Math.abs(c.offsetTop - maxTop) < 1);
+    if (isOn) { on = c; }
+  }
+  if (!panel) { return; }
+  var pr = panel.getBoundingClientRect();
+  var cr = on ? on.getBoundingClientRect() : null;
+  var connects = !!cr && on.classList.contains('connect');
+  /* 卡片边缘和面板边缘重合才拉平顶角。换行后第二行只有两列时，右边是空的，
+     这时候面板右上角不该被拉平（那里根本没卡接过来）。 */
+  panel.classList.toggle('edge-first', connects && Math.abs(cr.left - pr.left) < 1.5);
+  panel.classList.toggle('edge-last',  connects && Math.abs(cr.right - pr.right) < 1.5);
+}
+
+/* 列数 = min(盘数, 4, 按可用宽度放得下几列)。
+   宽度只由「列数」决定，跟盘数无关：列数定了就 1fr 铺满，
+   没换行时统一封顶在 CARD_MAX；换行了就取消封顶、把剩余宽度吃满。
+   下限 CARD_MIN = 230px（再窄脚注那行排不下）。 */
+var CARD_MIN = 230, CARD_MAX = 365, GAP = 14;
+
+function layoutA(){
+  var grid = document.getElementById('aGrid');
+  if (!grid) { return; }
+  /* 读父容器而不是 grid 自己：grid 的宽度会被下面这行 maxWidth 改掉，读它会自循环 */
+  var w = (grid.parentNode && grid.parentNode.clientWidth) || 1124;
+  var fit = Math.max(1, Math.floor((w + GAP) / (CARD_MIN + GAP)));
+  var cols = Math.min(A_COUNT, 4, fit);
+  var wrapped = A_COUNT > cols;   // 装不下就换行了（只用来决定最后一行的连接态）
+  grid.style.gridTemplateColumns = 'repeat(' + cols + ',minmax(0,1fr))';
+  /* 没换行：1fr 铺满后统一封顶 CARD_MAX（365）。封顶按列数算，比容器宽时是句空话，
+     窄的时候才真的收住 —— 所以 2 块盘拿到 365、3 块盘拿到 min(365, 容器/3)，少盘只会更宽。
+     换行了：取消封顶，把剩下的宽度吃满。这个组合不会翻车 —— 3 块盘要换行说明容器 < 718，
+     这时铺满宽度 (容器−14)/2 < 352，本来就够不着 365，封不封顶都一样。 */
+  grid.style.maxWidth = wrapped ? 'none'
+    : (cols * CARD_MAX + (cols - 1) * GAP) + 'px';
+}
+
+function setTrendCollapsed(yes){
+  var grid = document.getElementById('aGrid');
+  if (!grid) { return; }
+  var rowWrap = grid.closest('.row-wrap');
+  var panel = rowWrap ? rowWrap.querySelector('.panel-stub') : null;
+  if (panel) { panel.classList.toggle('collapsed', !!yes); }
+  grid.classList.toggle('no-panel', !!yes);
+}
+
+function renderA(n, sel){
+  A_COUNT = n;
+  var list = VOLS_T.slice(0, n);
+  for (var i = list.length; i < n; i++) { list.push(EXTRA_VOLS[i - VOLS_T.length]); }
+  /* sel === '' 是「取消选中」的合法状态，不要退回到第一张 */
+  var known = (sel === '');
+  for (var j = 0; j < list.length; j++) { if (list[j].letter === sel) { known = true; } }
+  A_SEL = known ? sel : list[0].letter;
+  document.getElementById('aGrid').innerHTML = list.map(function(v){
+    return cardA(v, v.letter === A_SEL);
+  }).join('');
+  layoutA();
+  setTrendCollapsed(A_SEL === '');
+  syncConnect();
+}
+renderA(4, 'C');
+
+document.querySelector('.vol-count').addEventListener('click', function(e){
+  var b = e.target.closest ? e.target.closest('button[data-n]') : null;
+  if (!b) { return; }
+  var btns = this.querySelectorAll('button[data-n]');
+  for (var i = 0; i < btns.length; i++) {
+    btns[i].setAttribute('aria-pressed', String(btns[i] === b));
+  }
+  renderA(Number(b.dataset.n), A_SEL);
+});
+
+/* 窗口宽度变了要重算列数 —— 但连接态得在重排之后再算一次 */
+var aResize;
+window.addEventListener('resize', function(){
+  clearTimeout(aResize);
+  aResize = setTimeout(function(){ layoutA(); syncConnect(); }, 80);
+});
+document.getElementById('bGrid').innerHTML = VOLS_T.map(function(v, i){ return cardB(v, i === 0); }).join('');
+document.getElementById('cGrid').innerHTML = VOLS_T.map(function(v, i){ return cardC(v, i === 0); }).join('');
+
+/* 点卡片切选中（只切 class，不重建 —— 跟产品里一样的做法） */
+document.addEventListener('click', function(e){
+  var card = e.target.closest ? e.target.closest('[data-g]') : null;
+  if (!card) { return; }
+  var group = card.dataset.g;
+  if (group === 'cur') { return; }   // 现状那张不参与交互，位置固定
+  var grid = card.closest('.grid');
+  if (!grid) { return; }              // 不在卡片行里的（比如别处复用同一套模板）不参与选中
+  // **必须限定在自己这一行里找**：全文档查会把别处同名 data-g 的卡算进来，
+  // length 变大，最后一列就永远匹配不上 edge-last（踩过）。
+  var cards = grid.querySelectorAll('[data-g="' + group + '"]');
+  /* 再点一次已经选中的那张 = 取消选中。趋势面板画的是「某一块盘」的趋势，
+     没有选中对象就没有内容可画，一起收起来。 */
+  var already = card.classList.contains('on');
+  for (var i = 0; i < cards.length; i++) {
+    cards[i].classList.toggle('on', !already && cards[i] === card);
+  }
+  if (group === 'a') {
+    A_SEL = already ? '' : (card.dataset.vol || A_SEL);
+    setTrendCollapsed(A_SEL === '');
+    syncConnect();      // 顶角、连接态都按实际位置重算
+  }
+});
+
+document.addEventListener('keydown', function(e){
+  if (e.key !== ' ' && e.key !== 'Enter') { return; }
+  var card = e.target.closest ? e.target.closest('[data-g]') : null;
+  if (!card || card.dataset.g === 'cur') { return; }
+  e.preventDefault(); card.click();
+});
+
+/* 主题切换 */
+document.getElementById('themeBtn').addEventListener('click', function(){
+  var root = document.documentElement;
+  var light = root.getAttribute('data-theme') === 'light';
+  root.setAttribute('data-theme', light ? 'dark' : 'light');
+  this.textContent = light ? '切到浅色' : '切到深色';
+});
+</script>
+</body>
+</html>
