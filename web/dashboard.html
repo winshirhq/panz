@@ -3658,6 +3658,19 @@ function __dwMain(bootSnap) {
   // 区间已固定「全部」：原来的起点/终点下拉删掉了，长期走势用不着选区段。
   var trendScope = '';
 
+  /* 这一卷**最新那份**快照的采集权限。
+     默认口径跟它走，不跟「当前选中的那份」：选中的快照是按卷记忆的
+     （__dwVolState.snapId），拿它当默认的话，切走再切回来用的是上次留在那儿的那份 ——
+     看着像「记住了我上次选的口径」（2026-11-17 用户报的）。 */
+  function latestSnapMode() {
+    var rows = data.snaps || [];
+    var latestId = Number((data.meta && data.meta.latestId) || 0);
+    for (var i = 0; i < rows.length; i++) {
+      if (Number(rows[i].i) === latestId) { return String(rows[i].m || ''); }
+    }
+    return '';
+  }
+
   // 当前选中快照的权限口径。趋势只在这个口径里取点 —— 普通扫描比管理员少看见
   // 几百个目录，一份 normal 夹在两份 elevated 之间，「区间内已用」就是两个口径相减的假数。
   function currentSnapMode() {
@@ -3671,11 +3684,15 @@ function __dwMain(bootSnap) {
     return '';
   }
 
-  // 当前该画哪一档。用户手动切过就用他的选择，否则跟选中快照的采集权限走 ——
-  // 快照是普通扫的，趋势默认也停在普通，两边对得上才不会觉得数字变了。
+  /* 当前该画哪一档。
+     用户手动切过就用他的选择（trendScope 是每次 __dwMain 的局部变量，切卷即复位，
+     不会把上一个盘的选择带过来）；否则用「最新那份快照」的口径；
+     老载荷没有 latestId 或清单里找不到，才退回选中那份的口径。 */
   function effectiveScope() {
     if (trendScope) { return trendScope }
-    var m = currentSnapMode();
+    var m = latestSnapMode();
+    if (m === 'normal' || m === 'elevated') { return m; }
+    m = currentSnapMode();
     return (m === 'normal' || m === 'elevated') ? m : '';
   }
 
