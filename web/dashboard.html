@@ -8155,6 +8155,18 @@ function __dwMain(bootSnap) {
   /* 只剩 dirs 一条回灌路：视图一律用本地全量树，按路径/按归属的碎片取数已经删了
      （2026-11-18 用户拍板）。kids / ownerKids 两个入口留空壳，只是为了让旧宿主
      或残留调用不至于抛「不是函数」。 */
+  /* 宿主走 PostWebMessageAsJson 发过来的消息（目前只有 dirs 试过这条路）。
+     收到的是**已解析的对象**，不用 JSON.parse。 */
+  if (window.chrome && window.chrome.webview) {
+    window.chrome.webview.addEventListener('message', function (e) {
+      var d = e && e.data;
+      if (!d || !d.__k) { return; }
+      if (d.__k === 'dirs' && window.__dwApplyDirs) {
+        window.__dwApplyDirs(Number(d.id) || 0, d.payload);
+      }
+    });
+  }
+
   window.__dwApplyDirs = function (snapId, payload) {
     if (typeof applyDirs === 'function') { applyDirs(snapId, payload); }
   };
