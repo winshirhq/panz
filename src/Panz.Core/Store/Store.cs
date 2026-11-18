@@ -2540,21 +2540,41 @@ public sealed class Store : IDisposable
 
         var attrRefs = ReadAttrRefs(snapshotId, ids);
 
+        /* 哪些子目录还有下一层。
+           以前是主查询里逐行写 EXISTS(SELECT 1 FROM dirs c JOIN dir_metrics … WHERE c.parent_id=d.id) ——
+           775 个子目录就是 775 次子查询，而每个都会把该快照的 dir_metrics 扫一遍：
+           实测 FileRepository 那一层 30 秒（2026-11-18 用户报「转圈十几秒」）。
+           改成一次查完：从「孙目录」出发反查它们的父 id，只走索引。 */
+        var hasChildIds = new HashSet<long>();
+        using (var childCmd = _connection.CreateCommand())
+        {
+            // 口径必须和「内存那棵树」一致：**子目录本身在当前快照里存在**才算有下一层。
+            // 上一版从「孙目录的父」反查，漏掉了「子目录在 dirs 表里有、但当前快照没采到」
+            // 的那一类（kids-shape 自检当场抓出来）。
+            childCmd.CommandText = """
+                SELECT DISTINCT c.parent_id
+                  FROM dir_metrics m
+                  JOIN dirs c ON c.id = m.dir_id
+                 WHERE m.snapshot_id = $snap
+                   AND c.parent_id IN (
+                       SELECT d.id
+                         FROM dirs p
+                         JOIN dirs d ON d.parent_id = p.id
+                        WHERE p.path_hash = $h AND p.path = $p)
+                """;
+            childCmd.Parameters.AddWithValue("$snap", snapshotId);
+            childCmd.Parameters.AddWithValue("$h", PathHash(parentPath));
+            childCmd.Parameters.AddWithValue("$p", parentPath);
+            using var childReader = childCmd.ExecuteReader();
+            while (childReader.Read()) hasChildIds.Add(childReader.GetInt64(0));
+        }
+
         using var command = _connection.CreateCommand();
         command.CommandText = """
             SELECT m.dir_id, d.parent_id, d.path,
                    m.alloc, m.link, m.self_alloc, m.file_count, m.cloud_count, m.delta,
                    m.own_link, m.own_files, m.own_cloud, m.own_delta,
-                   m.size, m.denied, m.self_denied,
-                   -- 必须带 snapshot_id 过滤：dirs 是跨快照去重的路径表，
-                   -- 光看 c.parent_id 会把「历史上存在过、这一份已经没了」也算成有下层，
-                   -- 箭头画成「+」、点开却是空的。内存那条路（BuildKidsJson）看的是
-                   -- 当前快照的树，两边一直不一致（2026-11-18 被 kids-shape 自检抓出来）。
-                   CASE WHEN EXISTS (
-                       SELECT 1 FROM dirs c
-                         JOIN dir_metrics m2 ON m2.dir_id = c.id AND m2.snapshot_id = $snap
-                        WHERE c.parent_id = d.id
-                   ) THEN 1 ELSE 0 END
+                   m.size, m.denied, m.self_denied
               FROM dirs p
               JOIN dirs d        ON d.parent_id = p.id
               JOIN dir_metrics m ON m.dir_id = d.id AND m.snapshot_id = $snap
@@ -2593,8 +2613,7 @@ public sealed class Store : IDisposable
                 !reader.IsDBNull(14) && reader.GetInt64(14) != 0,
                 !reader.IsDBNull(15) && reader.GetInt64(15) != 0);
 
-            // hasKids 被挤到第 17 列（索引 16）
-            rows.Add((row, reader.GetInt64(16) != 0));
+            rows.Add((row, hasChildIds.Contains(dirId)));
         }
 
         return rows;
