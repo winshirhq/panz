@@ -5014,7 +5014,8 @@ function __dwMain(bootSnap) {
       treeRoot = null;
       nodeIndex = null;
       modeRoots = null;
-      renderExplore(true);
+      // 传 keepExpanded：全量到了要换树，但用户已经展开的那几层得留着
+      renderExplore(true, true);
 
       // 用户点开某一行时全量还没到 → 这里替他展开（目录树那条路在下面 else 里）
       if (pendingExpandPath) {
@@ -7244,8 +7245,24 @@ function __dwMain(bootSnap) {
 
   /* keepScroll：这次重绘不要把列表滚动位置清零。
      展开 / 折叠、以及「数据到了就地换一版」都属于这一类；切视图、切快照才该回到顶部。 */
-  function renderExplore(keepScroll) {
+  /* keepExpanded：重建之后把原来的展开状态搬回来。
+     modeRootsFor 每次重建都是全新节点对象，expanded 跟着旧对象扔掉 ——
+     表现是「点开某一层，全量一到整棵树刷一下，上面几层全收起了」（2026-11-18 用户报的：
+     按类别展开「无主」、点「未归类」，加载完整个「无主」自己收起）。
+     只在「同一种视图下换数据」（applyDirs）时传 true；切视图、切快照不传。 */
+  function renderExplore(keepScroll, keepExpanded) {
     if (!latest) { return }
+
+    var expandedPaths = null;
+    if (keepExpanded && viewRoots) {
+      expandedPaths = [];
+      (function collect(nodes) {
+        (nodes || []).forEach(function (n) {
+          if (n.expanded) { expandedPaths.push(String(n.path)); }
+          collect(n.children);
+        });
+      })(viewRoots);
+    }
 
     // 「按主体 / 按类别」必须整份 dirs（按归属分组求和）。目录树视图已经改成按需，
     // 进这两个视图时单独要一次；数据没到之前显示加载态，不要拿空索引算出全 0 的假表。
@@ -7269,6 +7286,14 @@ function __dwMain(bootSnap) {
     // 展开状态也跟着留着 —— 切走再切回来，刚才展开的那几行还在。
     modeRoots = modeRootsFor(currentMode);
     viewRoots = modeRoots;
+
+    // 把展开状态搬回来（重建之后节点全是新的）
+    if (expandedPaths && expandedPaths.length) {
+      for (var ei = 0; ei < expandedPaths.length; ei++) {
+        var en = findNodeInView(expandedPaths[ei]);
+        if (en) { en.expanded = true; }
+      }
+    }
 
     var label = currentMode === 'tree' ? 'C:\\' :
                 (currentMode === 'apps' ? '全部主体' : '全部类别');
