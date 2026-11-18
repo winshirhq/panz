@@ -4859,6 +4859,17 @@ function __dwMain(bootSnap) {
     // 起点是**这一行往上走到的顶层节点**，不是 treeRoot —— 按主体 / 按类别里
     // treeRoot 可能压根没建过（null），那就 "Cannot read properties of null"（2026-11-10）。
     recomputeDeltaUpward(node);
+    try {
+      if (window.chrome && window.chrome.webview) {
+        var c0 = children[0];
+        window.chrome.webview.postMessage({ action: 'dbg',
+          m: 'mount ' + node.path + ' n=' + children.length +
+             ' first=' + (c0 ? String(c0.path) : '-') +
+             ' alloc=' + (c0 ? c0.alloc : -1) +
+             ' own=' + (c0 ? c0.ownAlloc : -1) +
+             ' cat=' + (c0 ? c0.catIndex : -99) });
+      }
+    } catch (e) {}
     renderTree(true);
   }
 
