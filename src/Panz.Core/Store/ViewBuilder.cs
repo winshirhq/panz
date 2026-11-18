@@ -67,7 +67,10 @@ public sealed record DirNode(
     long OwnDelta = 0,
     // 形态（app_cat / wide / nonapp / none）。「按主体」视图靠它把没归属的目录分成三个桶：
     // 容器（wide）/ 杂项（nonapp）/ 未归类（none）。放末尾，不动既有构造点。
-    string Form = "");
+    string Form = "",
+    // 自己枚举失败（不传播）。Denied 是传播值 —— 两者用途不同：
+    // Denied 标「占用」列（父级也偏小），SelfDenied 标「自身占用」列（父级自己的文件读得到）。
+    bool SelfDenied = false);
 
 /// <summary>按主体的一行（六字段）。</summary>
 public sealed class AppView
@@ -96,6 +99,9 @@ public sealed class AppView
     /// 按需展开时页面还没有目录行，光看 children 分不出「没有」和「还没拉」。
     /// </summary>
     public long DirCount { get; init; }
+
+    /// <summary>这一组里有读不到的目录（子树口径）。页面给「占用」列标黄用。</summary>
+    public bool HasDenied { get; init; }
 }
 
 /// <summary>应用的顶层目录。只带前端展开时要显示的三列，不复制整棵子树。</summary>
@@ -113,6 +119,8 @@ public sealed class CatView
 
     /// <summary>该类别覆盖的目录行数，只给页面判「能不能展开」（跟 AppView.DirCount 同理）。</summary>
     public long DirCount { get; init; }
+
+    public bool HasDenied { get; init; }
 }
 
 /// <summary>
@@ -180,7 +188,7 @@ public static class ViewBuilder
             {
                 if (!cats.TryGetValue(r.CategoryId, out var cat))
                     cats[r.CategoryId] = cat = new CatAcc();
-                cat.Add(r.SelfAlloc, r.OwnLink, r.OwnFiles, r.OwnCloud, r.OwnDelta);
+                cat.Add(r.SelfAlloc, r.OwnLink, r.OwnFiles, r.OwnCloud, r.OwnDelta, r.Denied);
             }
 
             var appId = r.AppId ?? string.Empty;
@@ -197,7 +205,7 @@ public static class ViewBuilder
                     "scatter" => scatter,
                     _ => unclassified,
                 };
-                bucket.AddOwn(r.SelfAlloc, r.OwnLink, r.OwnFiles, r.OwnCloud, r.OwnDelta);
+                bucket.AddOwn(r.SelfAlloc, r.OwnLink, r.OwnFiles, r.OwnCloud, r.OwnDelta, r.Denied);
                 bucket.AddAlloc(r.SelfAlloc);
             }
             else
@@ -205,7 +213,7 @@ public static class ViewBuilder
                 if (!apps.TryGetValue(appId, out var app))
                     apps[appId] = app = new AppAcc();
                 app.Cat ??= r.CategoryId;
-                app.AddOwn(r.SelfAlloc, r.OwnLink, r.OwnFiles, r.OwnCloud, r.OwnDelta);
+                app.AddOwn(r.SelfAlloc, r.OwnLink, r.OwnFiles, r.OwnCloud, r.OwnDelta, r.Denied);
             }
 
             // 应用根 = 父目录不属于同一应用（或没有父）。
@@ -240,7 +248,8 @@ public static class ViewBuilder
                 r.OwnFiles,
                 r.OwnCloud,
                 r.OwnDelta ?? 0,
-                r.Form));
+                r.Form,
+                r.SelfDenied));
         }
 
         return new SnapshotView
@@ -266,6 +275,7 @@ public static class ViewBuilder
                         ? rl.OrderByDescending(r => r.Alloc).ToList()
                         : [],
                     DirCount = kv.Value.Dirs,
+                    HasDenied = kv.Value.HasDenied,
                 }).ToList(),
             Unclassified = Bucket("未归类", unclassified),
             Containers = Bucket("容器", containers),
@@ -281,6 +291,7 @@ public static class ViewBuilder
                     OwnCloud = kv.Value.OwnCloud,
                     OwnDelta = kv.Value.OwnDelta,
                     DirCount = kv.Value.Dirs,
+                    HasDenied = kv.Value.HasDenied,
                 }).ToList(),
             Tree = tree,
         };
@@ -452,10 +463,12 @@ public static class ViewBuilder
         public long OwnDelta;
         public long Dirs;          // 覆盖的目录行数（只给页面判「能不能展开」）
         public string? Cat;
+        /// <summary>这一组里有没有读不到的目录（子树口径的 Denied）。页面据此给占用标黄。</summary>
+        public bool HasDenied;
 
         public void AddAlloc(long v) => Alloc += v;
 
-        public void AddOwn(long self, long link, long files, long cloud, long? delta)
+        public void AddOwn(long self, long link, long files, long cloud, long? delta, bool denied)
         {
             SelfAlloc += self;
             OwnLink += link;
@@ -463,6 +476,7 @@ public static class ViewBuilder
             OwnCloud += cloud;
             OwnDelta += delta ?? 0;
             Dirs++;
+            if (denied) HasDenied = true;
         }
     }
 
@@ -474,8 +488,9 @@ public static class ViewBuilder
         public long OwnCloud;
         public long OwnDelta;
         public long Dirs;
+        public bool HasDenied;
 
-        public void Add(long self, long link, long files, long cloud, long? delta)
+        public void Add(long self, long link, long files, long cloud, long? delta, bool denied)
         {
             Dirs++;
             SelfAlloc += self;
@@ -483,6 +498,7 @@ public static class ViewBuilder
             OwnFiles += files;
             OwnCloud += cloud;
             OwnDelta += delta ?? 0;
+            if (denied) HasDenied = true;
         }
     }
 }

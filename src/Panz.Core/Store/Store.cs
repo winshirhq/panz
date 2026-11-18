@@ -22,7 +22,10 @@ public readonly record struct MetricRow(
     long OwnLink = 0,
     int OwnFiles = 0,
     long OwnCloud = 0,
-    long? OwnDelta = null);
+    long? OwnDelta = null,
+    // 自己枚举失败（不传播）。Denied 是传播值，用于「子树有禁区」的判断；
+    // 这个只用于「自身占用」那一列的标黄 —— 父级自己读得到，就不该跟着标。
+    int SelfDenied = 0);
 
 /// <summary>一条待补归属（对齐 PS 版 pending.json items + derive 写回的继承四字段）。</summary>
 public readonly record struct PendingRow(
@@ -71,7 +74,9 @@ public readonly record struct SnapshotDirRow(
     // 逻辑大小与「枚举被拒」。面板兼容层（DashboardExport）按 14 项老布局输出时要这两个，
     // 三视图用不到 —— 放在末尾，避免动既有构造点。
     long Size,
-    bool Denied);
+    bool Denied,
+    // 自己枚举失败（不传播）。Denied 是传播值，两者用途不同，见 MetricRow 那段注释。
+    bool SelfDenied = false);
 
 /// <summary>
 /// panz 的事实源存储。**单写者**（生产上由 Helper 写，主程序只读；这里不管进程边界，
@@ -409,8 +414,8 @@ public sealed class Store : IDisposable
         command.Transaction = outer ?? transaction;
         command.CommandText = """
             INSERT INTO dir_metrics
-              (snapshot_id, dir_id, alloc, link, self_alloc, file_count, cloud_count, delta, child_dirs, child_alloc, size, denied, own_link, own_files, own_cloud, own_delta)
-            VALUES ($snap, $dir, $alloc, $link, $self, $files, $cloud, $delta, $childDirs, $childAlloc, $size, $denied, $ownLink, $ownFiles, $ownCloud, $ownDelta);
+              (snapshot_id, dir_id, alloc, link, self_alloc, file_count, cloud_count, delta, child_dirs, child_alloc, size, denied, own_link, own_files, own_cloud, own_delta, self_denied)
+            VALUES ($snap, $dir, $alloc, $link, $self, $files, $cloud, $delta, $childDirs, $childAlloc, $size, $denied, $ownLink, $ownFiles, $ownCloud, $ownDelta, $selfDenied);
             """;
 
         var snap = command.Parameters.Add("$snap", SqliteType.Integer);
@@ -429,6 +434,7 @@ public sealed class Store : IDisposable
         var ownFiles = command.Parameters.Add("$ownFiles", SqliteType.Integer);
         var ownCloud = command.Parameters.Add("$ownCloud", SqliteType.Integer);
         var ownDelta = command.Parameters.Add("$ownDelta", SqliteType.Integer);
+        var selfDenied = command.Parameters.Add("$selfDenied", SqliteType.Integer);
 
         foreach (var row in rows)
         {
@@ -448,6 +454,7 @@ public sealed class Store : IDisposable
             ownFiles.Value = row.OwnFiles;
             ownCloud.Value = row.OwnCloud;
             ownDelta.Value = (object?)row.OwnDelta ?? DBNull.Value;
+            selfDenied.Value = row.SelfDenied;
             command.ExecuteNonQuery();
         }
 
@@ -524,7 +531,7 @@ public sealed class Store : IDisposable
         using var command = _connection.CreateCommand();
         command.CommandText = """
             SELECT row_id, snapshot_id, dir_id, alloc, link, self_alloc, file_count, cloud_count, delta, child_dirs, child_alloc, size, denied,
-                   own_link, own_files, own_cloud, own_delta
+                   own_link, own_files, own_cloud, own_delta, self_denied
               FROM dir_metrics
              WHERE snapshot_id = $snap AND row_id > $after
              ORDER BY row_id
@@ -555,7 +562,8 @@ public sealed class Store : IDisposable
                 reader.IsDBNull(13) ? 0 : reader.GetInt64(13),
                 reader.IsDBNull(14) ? 0 : reader.GetInt32(14),
                 reader.IsDBNull(15) ? 0 : reader.GetInt64(15),
-                reader.IsDBNull(16) ? null : reader.GetInt64(16));
+                reader.IsDBNull(16) ? null : reader.GetInt64(16),
+                reader.IsDBNull(17) ? 0 : reader.GetInt32(17));
             result.Add((rowId, row));
         }
 
@@ -2456,7 +2464,7 @@ public sealed class Store : IDisposable
             SELECT m.dir_id, d.parent_id, d.path,
                    m.alloc, m.link, m.self_alloc, m.file_count, m.cloud_count, m.delta,
                    m.own_link, m.own_files, m.own_cloud, m.own_delta,
-                   m.size, m.denied
+                   m.size, m.denied, m.self_denied
               FROM dir_metrics m
               JOIN dirs d ON d.id = m.dir_id
              WHERE m.snapshot_id = $snap
@@ -2490,7 +2498,8 @@ public sealed class Store : IDisposable
                 attr.Cat > 0 ? catNames.GetValueOrDefault(attr.Cat, string.Empty) : string.Empty,
                 attr.Form > 0 ? formNames.GetValueOrDefault(attr.Form, string.Empty) : string.Empty,
                 reader.IsDBNull(13) ? 0 : reader.GetInt64(13),
-                !reader.IsDBNull(14) && reader.GetInt64(14) != 0));
+                !reader.IsDBNull(14) && reader.GetInt64(14) != 0,
+                !reader.IsDBNull(15) && reader.GetInt64(15) != 0));
         }
 
         return result;

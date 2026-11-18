@@ -1584,6 +1584,8 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     pointer-events:none;
   }
   #dwTip[hidden]{display:none}
+  /* 无权限那句：警告色 + 加粗 + 和正文拉开一点 —— 它决定用户怎么读下面那串数字 */
+  #dwTip .tip-den{color:var(--warn);font-weight:600;margin-bottom:3px}
 </style>
 </head>
 <body>
@@ -4356,6 +4358,9 @@ function __dwMain(bootSnap) {
     // 老数据（整份 dirs）没有这一项：按「有子节点吗」现场算，等价于原来的行为。
     node.hasKids = (entry.length > 15) ? (Number(entry[15]) === 1)
                                       : (!!node.children && node.children.length > 0);
+    // 第 17 项：这一层自己读不到（不传播）。老数据没有 → false，
+    // 「自身占用」不标黄，跟改动前一致。
+    node.selfDenied = (entry.length > 16) ? (Number(entry[16]) === 1) : false;
     node.kidsLoaded = (entry.length > 15) ? false : true;
   }
 
@@ -6313,11 +6318,21 @@ function __dwMain(bootSnap) {
         catDot = '<i class="cat-dot cat-' + catFamilyOf(displayName) + '"></i>';
       }
 
-      // 无权限：占用 / 自身占用两列标黄 + 说明。
-      // node.denied 是后端传播下来的（自己读不到，或子树里有读不到的），
-      // 所以父级也带标记 —— 只标最深那层的话，上面的数字照样偏小却看不出来。
-      var denCls = node.denied ? ' den' : '';
-      var denTip = node.denied ? '　（该目录或部分子目录无权限读取，这个数只统计到读得到的部分）' : '';
+      // 无权限标记分两种，别混：
+      //   「占用」是子树口径，父级也偏小 → 用传播后的 denied，一级目录一起标黄
+      //   「自身占用」只算这一层的直接文件，父级自己没被拒就没错 → 用 selfDenied，不传导
+      // 另外 System Volume Information 单独判：这次扫描拿到 VSS 值就说明它的占用已知，
+      // 不该再按「读不到」标黄（管理员权限下会拿到，普通权限是 -1）。
+      var vssKnown = !!(latest && typeof latest.vssUsed === 'number' && latest.vssUsed >= 0);
+      var isSvi = /system volume information$/i.test(String(node.path || ''));
+      var denShare = !!node.denied && !(isSvi && vssKnown);
+      var denSelf = !!node.selfDenied && !(isSvi && vssKnown);
+      var denShareTip = denShare
+        ? '（该目录或部分子目录无权限读取，这个数只统计到读得到的部分）'
+        : '';
+      var denSelfTip = denSelf
+        ? '（该目录自身无权限读取，自身占用只统计到读得到的文件）'
+        : '';
 
       lines.push(
         '<div class="tree-row' + ((node.gone || deadAgg) ? ' gone' : '') + tailCls +
@@ -6332,9 +6347,14 @@ function __dwMain(bootSnap) {
             '<span class="tbar"><i class="' + barCls + '" style="width:' + barWidth.toFixed(1) + '%"></i></span>' +
             tail +
           '</span>' +
-          '<span class="tn' + (node.ownOnly ? ' tn-cont' : '') + denCls + '" title="' + esc(allocTipOf(node) + denTip) + '">' + esc(fmt(uniqAllocOf(node))) + '</span>' +
+          '<span class="tn' + (node.ownOnly ? ' tn-cont' : '') + (denShare ? ' den' : '') +
+            '"' + (denShare ? ' data-tip-den="1"' : '') +
+            ' title="' + esc((denShare ? denShareTip + '\n' : '') + allocTipOf(node)) + '">' +
+            esc(fmt(uniqAllocOf(node))) + '</span>' +
           '<span class="td" title="' + esc(deltaTip) + '">' + deltaHtml + '</span>' +
-          '<span class="to' + denCls + '" title="' + esc(ownCellTip + denTip) + '">' + ownCellHtml + '</span>' +
+          '<span class="to' + (denSelf ? ' den' : '') +
+            '"' + (denSelf ? ' data-tip-den="1"' : '') +
+            ' title="' + esc((denSelf ? denSelfTip + '\n' : '') + ownCellTip) + '">' + ownCellHtml + '</span>' +
           '<span class="tdn" title="该目录直接文件的变化（已扣除子目录；门槛以下子目录的变化也并在这里）。本次被删掉的子目录，其释放量也记在这一格 —— 去目录树展开该行能看到（灰色删除线）">' + ownHtml + '</span>' +
           filesCell +
           '<span class="tlk" title="硬链接占用：同一份数据同时挂在另一条路径上，删掉当前这条不会释放这部分空间。占用 + 硬链接 = 资源管理器显示的占用空间。">' +
@@ -6900,6 +6920,8 @@ function __dwMain(bootSnap) {
       var nodes = apps.map(function (app, index) {
         var node = makeNode(app.n, 'app:' + index);
         node.alloc = Number(app.b) || 0;
+        // 这一组里有读不到的目录 → 占用列标黄（聚合行同样是子树口径，缺了那部分）
+        node.denied = Number(app.den) || 0;
         node.isApp = true;
         node.appIndex = index;
 
@@ -7042,6 +7064,7 @@ function __dwMain(bootSnap) {
     var nodes = cats.map(function (cat, catIndex) {
       var node = makeNode(cat.n, 'cat:' + catIndex);
       node.alloc = Number(cat.b) || 0;
+      node.denied = Number(cat.den) || 0;
       node.isCat = true;
       node.catIndex = catIndex;
       var catKey = 'c:' + catIndex;
@@ -11732,7 +11755,26 @@ function __dwMain(bootSnap) {
 
   function show(anchor, text) {
     var t = box();
-    t.textContent = text;
+    // 带 data-tip-den 的锚点，title 第一行是「无权限」说明 —— 单独拿出来染警告色，
+    // 放在最上面。其余内容原样拼在后面。全程用 textContent，不拼 HTML：
+    // 这些文字里有用户目录名，走 innerHTML 等于开一个注入口子。
+    if (anchor && anchor.getAttribute && anchor.getAttribute('data-tip-den') === '1') {
+      var nl = text.indexOf('\n');
+      var head = nl >= 0 ? text.slice(0, nl) : text;
+      var rest = nl >= 0 ? text.slice(nl + 1) : '';
+      var headEl = document.createElement('div');
+      headEl.className = 'tip-den';
+      headEl.textContent = head;
+      t.textContent = '';
+      t.appendChild(headEl);
+      if (rest) {
+        var restEl = document.createElement('div');
+        restEl.textContent = rest;
+        t.appendChild(restEl);
+      }
+    } else {
+      t.textContent = text;
+    }
     t.hidden = false;
     place(anchor);       // 必须先上屏再量：hidden 时 getBoundingClientRect 全是 0
     owner = anchor;

@@ -370,6 +370,9 @@ public static class DashboardExport
             AppendDirRow(sb, n, appIdx, catIdx);
             // 第 16 项：有没有下一层。页面靠它决定画「+」还是「·」。
             sb.Append(',').Append(parents.Contains(n.Path) ? 1 : 0);
+            // 第 17 项：**这一层自己**读不到（不传播）。「自身占用」那列靠它标黄 ——
+            // 用第 6 项（传播值）会把父级也带上，可父级自己的文件明明读得到。
+            sb.Append(',').Append(n.SelfDenied ? 1 : 0);
             sb.Append(']');
         }
         sb.Append(']');
@@ -395,7 +398,8 @@ public static class DashboardExport
             {
                 if (i > 0) sb.Append(',');
                 AppendDirRow(sb, kv.Value[i], appIdx, catIdx);
-                sb.Append(',').Append(parents.Contains(kv.Value[i].Path) ? 1 : 0).Append(']');
+                sb.Append(',').Append(parents.Contains(kv.Value[i].Path) ? 1 : 0)
+                  .Append(',').Append(kv.Value[i].SelfDenied ? 1 : 0).Append(']');
             }
             sb.Append(']');
         }
@@ -916,6 +920,9 @@ public static class DashboardExport
               .Append(",\"rc\":").Append(a.DirCount)
               // tc = 展开后能看到几行（「N 处」）。不依赖基线，但跟 apps 一起发最省事
               .Append(",\"tc\":").Append(TopCount("a:" + i))
+              // den = 这一组里有读不到的目录。「按主体」的占用列要标黄 ——
+              // 聚合行的数也是子树口径，缺了那部分，跟目录树里父级一样偏小。
+              .Append(",\"den\":").Append(a.HasDenied ? 1 : 0)
               .Append('}');
         }
         sb.Append(']');
@@ -934,6 +941,7 @@ public static class DashboardExport
               .Append(",\"oc\":").Append(c.OwnCloud)
               .Append(",\"ol\":").Append(c.OwnLink)
               .Append(",\"rc\":").Append(c.DirCount)
+              .Append(",\"den\":").Append(c.HasDenied ? 1 : 0)
               // 类别不给 tc：它的第二层是「类别 × 应用」交叉表（catApps），
               // 页面自己数就行；TopCounts 是按主体维度算的，没有类别这一档。
               .Append('}');

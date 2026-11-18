@@ -24,7 +24,7 @@ namespace Panz.Core.Store;
 internal static class MigrationRunner
 {
     /// <summary>当前程序支持的最高 schema 版本。</summary>
-    public const int LatestVersion = 21;
+    public const int LatestVersion = 22;
 
     /// <summary>schema.sql 建到的版本。空库从 0 直接建到这里，再往上的才走增量。</summary>
     public const int Baseline = 20;

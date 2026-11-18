@@ -34,8 +34,13 @@ public static class ViewCache
     /// <para>
     /// v3（2026-11-18）：diff 加了 <c>reservedPrev</c>（预留的变化要显示在卡片上）。
     /// </para>
+    /// <para>
+    /// v4（2026-11-18）：<c>apps</c> / <c>cats</c> 加了 <c>den</c>（这一组有没有读不到的目录），
+    /// <c>dirs</c> 加了第 17 项 <c>selfDenied</c>。不升版本的话页面读到的还是旧缓存，
+    /// 标黄一个都不出现 —— 看上去像功能没做。
+    /// </para>
     /// </summary>
-    public const int Format = 3;
+    public const int Format = 4;
 
     public enum Kind
     {

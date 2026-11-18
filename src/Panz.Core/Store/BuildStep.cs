@@ -230,7 +230,9 @@ public static class BuildStep
                 d.FileCount, d.CloudBytes, delta,
                 childDirs.GetValueOrDefault(path), childSum,
                 d.Size, d.Denied ? 1 : 0,
-                ownLink, ownFiles, ownCloud, ownDelta));
+                ownLink, ownFiles, ownCloud, ownDelta,
+                // 最后一参是「自己读不到」（不传播）。Denied 在上面那位，是传播值。
+                d.SelfDenied ? 1 : 0));
 
             // 归属：app_id = 记录用名（含「卷根散文件」），空 = 无应用
             var appId = label.AppLabelOf.GetValueOrDefault(path) ?? string.Empty;
