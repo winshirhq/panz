@@ -3567,13 +3567,13 @@ internal static class Program
     /// <summary>
     /// 最近看过的两份快照的「主体」（不含 diff）。
     ///
-    /// 为什么是两份而不是一份：用户最常见的动作就是「切到上一份看看，再切回来」。
-    /// 单槽存不住 —— 切过去的那一份会把原来那份顶掉，切回来照样得重跑 ViewBuilder
-    /// （8.3 万行 600 ms）。两份刚好覆盖「来回对比」，再多就是内存换不到的场景：
-    /// 一份 SnapshotPart 常驻约 40 MB（8 万节点的树 + 13 MB 的 latest 字符串）。
+    /// 为什么是三份：用户最常见的动作是「切到上一份看看，再切回来」，再加一次
+    /// 「回退两格对照」就顶掉了。一份 SnapshotPart 常驻约 40 MB（8 万节点的树
+    /// + 13 MB 的 latest 字符串），三份 120 MB —— 换掉每次切换 600 ms 的重建，
+    /// 这个账在 16 GB 的机器上是划算的（2026-11-18 从 2 提到 3）。
     /// </summary>
     private static readonly List<Panz.Core.Store.SnapshotPart> SnapPartCache = new(2);
-    private const int SnapPartCacheSize = 2;
+    private const int SnapPartCacheSize = 3;
 
     private static Panz.Core.Store.SnapshotPart? CachedPart(long id)
     {

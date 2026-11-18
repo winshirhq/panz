@@ -495,6 +495,47 @@ public static class DashboardExport
     /// 少一项就会让「形态」退回默认值（已删目录曾经整批显示成「杂项」，就是这么来的）。
     /// </summary>
     /// <summary>
+    /// 写一行「按主体」摘要。**字段清单只在这里定义** —— 前端读的是
+    /// <c>n / b / d / sa / ol / of / oc / rc / tc / den</c>，加字段时
+    /// 这行注释和 <see cref="AppendCatRow"/> 一起看一眼就够了。
+    /// <para>
+    /// <paramref name="delta"/> 为 null 表示「没有基线」，用快照自带的值；
+    /// 传了就用基线算出来的（<c>d</c> 字段依赖对比对象，所以不进缓存段）。
+    /// </para>
+    /// </summary>
+    private static void AppendAppRow(StringBuilder sb, AppView a, long? delta, int topCount)
+    {
+        sb.Append("{\"n\":").Append(J(a.App))
+          .Append(",\"b\":").Append(a.Alloc)          // 占用（子树去重口径）
+          .Append(",\"d\":").Append(delta ?? a.OwnDelta)  // 自身变化
+          .Append(",\"sa\":").Append(a.SelfAlloc)     // 自身占用
+          .Append(",\"ol\":").Append(a.OwnLink)       // 硬链接
+          .Append(",\"of\":").Append(a.OwnFiles)      // 文件数
+          .Append(",\"oc\":").Append(a.OwnCloud)      // 云占位
+          .Append(",\"rc\":").Append(a.DirCount)      // 目录数（判能不能展开）
+          .Append(",\"tc\":").Append(topCount)        // 展开后几行（「N 处」）
+          .Append(",\"den\":").Append(a.HasDenied ? 1 : 0)  // 这一组有无读不到的目录
+          .Append('}');
+    }
+
+    /// <summary>
+    /// 写一行「按类别」摘要。比 apps 少 <c>sa</c>（b 本身就是自身口径）和
+    /// <c>tc</c>（第二层是交叉表，页面自己数）。
+    /// </summary>
+    private static void AppendCatRow(StringBuilder sb, CatView c, long? delta)
+    {
+        sb.Append("{\"n\":").Append(J(c.Cat))
+          .Append(",\"b\":").Append(c.SelfAlloc)      // 自身占用（类别的 b 就是这个口径）
+          .Append(",\"d\":").Append(delta ?? c.OwnDelta)
+          .Append(",\"of\":").Append(c.OwnFiles)
+          .Append(",\"oc\":").Append(c.OwnCloud)
+          .Append(",\"ol\":").Append(c.OwnLink)
+          .Append(",\"rc\":").Append(c.DirCount)
+          .Append(",\"den\":").Append(c.HasDenied ? 1 : 0)
+          .Append('}');
+    }
+
+    /// <summary>
     /// 写一行目录（15 个基础字段 + hasKids + selfDenied + <c>]</c>）。
     ///
     /// <para>
@@ -924,22 +965,9 @@ public static class DashboardExport
         {
             var a = apps[i];
             if (i > 0) sb.Append(',');
-            sb.Append("{\"n\":").Append(J(a.App))
-              .Append(",\"b\":").Append(a.Alloc)
-              .Append(",\"d\":").Append(deltas is null ? a.OwnDelta : deltas.AppOwn.GetValueOrDefault(a.App))
-              // 下面五个是「按主体」第一层要显示的列。放在 apps 里一起给，
-              // 页面就不用为了这几列去等 13.5 MB 的 dirs（2026-11-10）。
-              .Append(",\"sa\":").Append(a.SelfAlloc)
-              .Append(",\"ol\":").Append(a.OwnLink)
-              .Append(",\"of\":").Append(a.OwnFiles)
-              .Append(",\"oc\":").Append(a.OwnCloud)
-              .Append(",\"rc\":").Append(a.DirCount)
-              // tc = 展开后能看到几行（「N 处」）。不依赖基线，但跟 apps 一起发最省事
-              .Append(",\"tc\":").Append(TopCount("a:" + i))
-              // den = 这一组里有读不到的目录。「按主体」的占用列要标黄 ——
-              // 聚合行的数也是子树口径，缺了那部分，跟目录树里父级一样偏小。
-              .Append(",\"den\":").Append(a.HasDenied ? 1 : 0)
-              .Append('}');
+            AppendAppRow(sb, a,
+                deltas is null ? null : deltas.AppOwn.GetValueOrDefault(a.App),
+                TopCount("a:" + i));
         }
         sb.Append(']');
 
@@ -949,18 +977,8 @@ public static class DashboardExport
         {
             var c = view.Cats[i];
             if (i > 0) sb.Append(',');
-            sb.Append("{\"n\":").Append(J(c.Cat))
-              .Append(",\"b\":").Append(c.SelfAlloc)
-              .Append(",\"d\":").Append(deltas is null ? c.OwnDelta : deltas.CatOwn.GetValueOrDefault(c.Cat))
-              // 跟 apps 一样：把「按类别」第一层要显示的列一起给，页面不用等 dirs
-              .Append(",\"of\":").Append(c.OwnFiles)
-              .Append(",\"oc\":").Append(c.OwnCloud)
-              .Append(",\"ol\":").Append(c.OwnLink)
-              .Append(",\"rc\":").Append(c.DirCount)
-              .Append(",\"den\":").Append(c.HasDenied ? 1 : 0)
-              // 类别不给 tc：它的第二层是「类别 × 应用」交叉表（catApps），
-              // 页面自己数就行；TopCounts 是按主体维度算的，没有类别这一档。
-              .Append('}');
+            AppendCatRow(sb, c,
+                deltas is null ? null : deltas.CatOwn.GetValueOrDefault(c.Cat));
         }
         sb.Append(']');
 

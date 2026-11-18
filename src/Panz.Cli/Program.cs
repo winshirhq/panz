@@ -1996,6 +1996,44 @@ internal static class Program
 
         var ok = diff.Count == 0;
         Console.WriteLine(ok ? "OK   两条路径一致" : $"FAIL {diff.Count} 处不一致 —— 行格式分叉了");
+
+        // 摘要字段自检：apps / cats 少一个键，前端读到的是 undefined —— 不报错，
+        // 只是那一列悄悄空了。这里把「必须有的键」写死，加字段时同步改这张表。
+        string[] appKeys = ["n", "b", "d", "sa", "ol", "of", "oc", "rc", "tc", "den"];
+        string[] catKeys = ["n", "b", "d", "of", "oc", "ol", "rc", "den"];
+
+        static HashSet<string> KeysOf(System.Text.Json.JsonElement obj)
+        {
+            var set = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var p in obj.EnumerateObject()) set.Add(p.Name);
+            return set;
+        }
+
+        var full0 = Panz.Core.Store.DashboardExport.BuildSnapshot(store, part, 0);
+        using (var doc = System.Text.Json.JsonDocument.Parse(full0))
+        {
+            var root = doc.RootElement;
+            if (root.TryGetProperty("apps", out var appsEl) && appsEl.GetArrayLength() > 0)
+            {
+                var have = KeysOf(appsEl[0]);
+                var miss = appKeys.Where(k => !have.Contains(k)).ToArray();
+                Console.WriteLine(miss.Length == 0
+                    ? $"OK   apps 字段齐全（{appKeys.Length} 个）"
+                    : $"FAIL apps 缺字段：{string.Join(", ", miss)}");
+                if (miss.Length > 0) ok = false;
+            }
+
+            if (root.TryGetProperty("cats", out var catsEl) && catsEl.GetArrayLength() > 0)
+            {
+                var have = KeysOf(catsEl[0]);
+                var miss = catKeys.Where(k => !have.Contains(k)).ToArray();
+                Console.WriteLine(miss.Length == 0
+                    ? $"OK   cats 字段齐全（{catKeys.Length} 个）"
+                    : $"FAIL cats 缺字段：{string.Join(", ", miss)}");
+                if (miss.Length > 0) ok = false;
+            }
+        }
+
         return ok ? 0 : 1;
     }
 

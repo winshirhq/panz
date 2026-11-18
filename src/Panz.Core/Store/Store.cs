@@ -2477,7 +2477,7 @@ public sealed class Store : IDisposable
         while (reader.Read())
         {
             var dirId = reader.GetInt64(0);
-            // 没有归属行 → 三项都是 0 → 空串 / null，跟原来 LEFT JOIN 拿到 NULL 等价
+            // 没有归属行 → 三项都是 0 → 空串 / null
             attrRefs.TryGetValue(dirId, out var attr);
 
             result.Add(new SnapshotDirRow(

@@ -138,7 +138,11 @@ public static class ViewBuilder
     {
         // orderById：只要父先于子，不需要字典序。8.3 万行按 path 排序比按 dir_id 多花 95 ms
         // （2026-11-10 实测），而这里全程按 parent_id 索引回填，跟路径顺序无关。
+        // 两段分开计时：读库（含 attr 解析）和建树。600 ms 到底是查得慢还是算得慢，
+        // 不看这个就只能猜（2026-11-18 优化前加的）。
+        var __sw = System.Diagnostics.Stopwatch.StartNew();
         var rows = store.ReadSnapshotDirs(snapshotId, orderById: true);
+        var __tRead = __sw.ElapsedMilliseconds;
 
         var apps = new Dictionary<string, AppAcc>(StringComparer.Ordinal);
         var cats = new Dictionary<string, CatAcc>(StringComparer.Ordinal);
@@ -259,6 +263,9 @@ public static class ViewBuilder
                 r.Form,
                 r.SelfDenied));
         }
+
+        Core.Diagnostics.ErrorLog.Note("view-timing",
+            $"#{snapshotId} rows={rows.Count} read={__tRead} build={__sw.ElapsedMilliseconds - __tRead} ms");
 
         return new SnapshotView
         {
