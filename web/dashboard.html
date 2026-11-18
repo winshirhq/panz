@@ -4190,6 +4190,12 @@ function __dwMain(bootSnap) {
       renderExplore();
     }
 
+    /* 先全部折叠再定位。renderTree 有 MAX_ROWS=800 的上限，前面展开过的主体
+       把行数占掉之后，靠后的主体（比如 P & 盘里那几个）压根不会被渲染出来，
+       focusRowOf 找不到对应的行，表现就是「点了没反应」
+       （2026-11-19 用户报的「比较靠后的目录跳不过去」）。 */
+    collapseAll();
+
     var key = 'app:' + idx;
     var node = findNodeInView(key);
     if (!node) { return }
