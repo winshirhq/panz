@@ -4723,6 +4723,12 @@ function __dwMain(bootSnap) {
     node.kidsLoaded = true;
     node.loading = false;
     node.hasKids = children.length > 0;
+    try {
+      if (window.chrome && window.chrome.webview) {
+        window.chrome.webview.postMessage({ action: 'dbg',
+          m: 'mount ' + key + ' kids=' + (kids || []).length + ' children=' + children.length + ' wrap=' + (!!wrap) });
+      }
+    } catch (e) {}
     node.expanded = true;
     recomputeDeltaUpward(node);      // 同一套口径：从这一行走到的顶层往下重算
     // 展开一行不该把列表顶回顶部 —— 用户点的往往在中段（2026-11-10 报的）
@@ -6412,14 +6418,18 @@ function __dwMain(bootSnap) {
        先画成「加载中」，别让点击看起来没反应。 */
     function toggleBranch(target) {
       if (!target) { return }
-      /* expanded 为真但一个子项都没有 = 状态和实际不符（返回 / 重建的某条路径会留下这种节点）。
-         原来这里直接当成「收起」，于是点一下什么都没发生 —— 用户看到的就是「展不开」。
-         判据加 children.length：只有真的挂着子项才叫展开。 */
-      if (target.expanded && target.children.length > 0) {
-        target.expanded = false;
+
+      /* **有子项就一定能切换**，不看 expanded / kidsLoaded —— 那两个标记在
+         「全量建树」「按需挂载」「全部折叠后重建」几条路上会不一致。
+         实测（2026-11-18）：盘根收起后 kids=9 而 loaded=false，第二次点击走进
+         「去请求」那条分支，界面一动不动，用户以为卡死；切个视图重建节点才好。
+         判据只用 children.length：它才是「屏幕上能不能铺开一层」的唯一事实。 */
+      if (target.children.length > 0) {
+        target.expanded = !target.expanded;
         renderTree(true);
         return;
       }
+
       if (!target.kidsLoaded && target.hasKids) {
         // 主体 / 形态桶行：按归属取，不走目录路径
         if (target.ownerKey) { requestOwnerKids(target); return; }
@@ -6428,7 +6438,6 @@ function __dwMain(bootSnap) {
         requestKids(target);
         return;
       }
-      if (target.children.length > 0) { target.expanded = true; renderTree(true); }
     }
 
     Array.prototype.forEach.call(box.querySelectorAll('[data-sorthead]'), function (element) {

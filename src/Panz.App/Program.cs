@@ -4234,6 +4234,12 @@ internal static class Program
                 }
                 SettingsStore.SetCollapsedSections(keys);
             }
+            else if (action == "dbg")
+            {
+                // 页面侧的调试通道：把一行状态写进日志，用来定位「点了没反应」这类
+                // 只在运行时才看得见的问题（console 抓不到，DOM 又读不出来）。
+                ErrorLog.Note("page-dbg", msg?["m"]?.GetValue<string>() ?? string.Empty);
+            }
             else if (action == "hint")
             {
                 // 引导看过了：把 id 追加进 settings.json 的 hintsSeen，下次启动不再弹。
