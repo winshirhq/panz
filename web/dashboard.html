@@ -4921,10 +4921,21 @@ function __dwMain(bootSnap) {
   function scrollTreeToBottom() {
     /* **只滚主页面**（#viewVolume .vol-scroll）。
        树容器 .tree-body 自己不动 —— 它 max-height 640px，滚动位置是用户手动调的，
-       跟着展开动会让人失去方位（2026-11-19 用户要求）。 */
-    var outer = document.querySelector('#viewVolume .vol-scroll');
-    if (outer && outer.scrollHeight > outer.clientHeight + 2) {
-      outer.scrollTop = outer.scrollHeight;
+       跟着展开动会让人失去方位（2026-11-19 用户要求）。
+
+       必须排到下一帧再滚：renderTree(keepScroll) 会在**下一帧**调 restoreOuterScroll
+       把外层滚动位置还原成渲染前的值。同步滚在这之前，等于白滚 ——
+       表现就是「只有本来停在最顶上时看起来滚下去了」。两个 rAF 保证排在它后面。 */
+    var apply = function () {
+      var outer = document.querySelector('#viewVolume .vol-scroll');
+      if (outer && outer.scrollHeight > outer.clientHeight + 2) {
+        outer.scrollTop = outer.scrollHeight;
+      }
+    };
+    if (window.requestAnimationFrame) {
+      window.requestAnimationFrame(function () { window.requestAnimationFrame(apply); });
+    } else {
+      setTimeout(apply, 32);
     }
   }
 
