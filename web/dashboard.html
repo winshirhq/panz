@@ -4197,7 +4197,6 @@ function __dwMain(bootSnap) {
     if (liveChildCount(node) > 0) {
       node.expanded = true;
       renderTree(true);
-      scrollTreeToBottom();
       focusRowOf(node);
       return;
     }
@@ -4205,8 +4204,11 @@ function __dwMain(bootSnap) {
     // 还没展开过：全量在就切片展开，不在就转圈拉一份
     if (node.hasKids) {
       if (latest && latest.dirs && latest.dirs.length) {
+        suppressScrollBottom = true;      // 这次展开不要滚到底，下面要定位到顶部
         expandFromDirs(node);
         focusRowOf(node);
+        // 兜底：切片为空时 expandFromDirs 直接 return，标志会漏在那，下次展开就不滚了
+        setTimeout(function () { suppressScrollBottom = false; }, 200);
         return;
       }
       armLoading(node, node.path, true);
@@ -4994,7 +4996,15 @@ function __dwMain(bootSnap) {
   /// 屏幕上看就是「闪一下展开又收回去」（2026-11-18 用户报的）。
   /// 展开之后如果三视图区域出现了纵向滚动条，把列表滚到最后 —— 刚展开的内容在下面，
   /// 不滚的话用户看到的是「点了一下，画面没变化」（2026-11-19 用户要求）。
+  /* Top5 跳转时置 true：那一次展开不要滚到底，要停在刚定位的那一行。
+     不这么做的话：expandFromDirs → mountChildren → scrollTreeToBottom（双 rAF）
+     会排在 focusRowOf 的同步 scrollIntoView 之后，把定位覆盖掉
+     （2026-11-19 用户报的「有主体展开过之后，Top5 跳转位置就错了」）。 */
+  var suppressScrollBottom = false;
+
   function scrollTreeToBottom() {
+    if (suppressScrollBottom) { suppressScrollBottom = false; return }
+
     /* **只滚主页面**（#viewVolume .vol-scroll）。
        树容器 .tree-body 自己不动 —— 它 max-height 640px，滚动位置是用户手动调的，
        跟着展开动会让人失去方位（2026-11-19 用户要求）。
