@@ -804,7 +804,8 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     font-size:12.5px; line-height:1.7; color:var(--fg-2);
   }
   .tree-hint::before{
-    content:''; position:absolute; top:-5px; left:20px; width:9px; height:9px;
+    /* left 由 JS 按锚点中心算，默认值只是兜底 */
+    content:''; position:absolute; top:-5px; left:var(--hint-arrow, 20px); width:9px; height:9px;
     background:var(--surface);
     /* 用 line-hover 而不是 line2：0.5px 的淡边在深色背景上几乎看不见，箭头就等于没有 */
     border-left:0.5px solid var(--border-hover); border-top:0.5px solid var(--border-hover);
@@ -5739,10 +5740,10 @@ function __dwMain(bootSnap) {
      蒙层铺满整屏，除了「知道了」什么都点不到；也不自动消失、滚动不关。 */
   var __dwHints = [
     {
-      id: 'tree-drill',
+      id: 'tree-drill-2',   // 改 id 让它重新弹一次（文案和指向都变了）
       anchor: 'treeBack',
       when: function () { return crumbTrail && crumbTrail.length > 1 },
-      body: '<b>进到下一层了。</b>想回去，点表头左上角的 <span class="k">←</span> 就行。'
+      body: '<b>进到下一层了。</b>想回去，点表头左上角的 <span class="k">\u21a9</span> 就行。'
     }
   ];
 
@@ -5780,6 +5781,20 @@ function __dwMain(bootSnap) {
       : { left: 24, bottom: 96 };
     tip.style.left = Math.max(12, rect.left) + 'px';
     tip.style.top = (rect.bottom + 10) + 'px';
+
+    /* 气泡宽度要等插入 DOM 才知道，所以先摆个大概位置，下一帧再居中并把尖角对到
+       锚点中心 —— 直接把 left 设成 rect.left 的话，尖角那个固定 20px 会落在元素的
+       右半边，看着像「指向旁边那一格」（2026-11-19 用户指出）。 */
+    if (window.requestAnimationFrame) {
+      window.requestAnimationFrame(function () {
+        var tw = tip.offsetWidth || 0;
+        var cx = rect.left + rect.width / 2;
+        var left = Math.max(12, cx - tw / 2);
+        tip.style.left = left + 'px';
+        var arrow = Math.max(14, Math.min(tw - 22, cx - left - 4));
+        tip.style.setProperty('--hint-arrow', arrow + 'px');
+      });
+    }
 
     // 蒙层吃掉滚轮 / 触摸滚动：气泡是 fixed，底下的列表一动它就和锚点错位。
     // 不靠 body overflow —— 页面的滚动容器未必是 body。
