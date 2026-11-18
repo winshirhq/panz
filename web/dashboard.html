@@ -4994,6 +4994,18 @@ function __dwMain(bootSnap) {
       nodeIndex = null;
       modeRoots = null;
       renderExplore(true);
+
+      // 用户点开某一行时全量还没到 → 这里替他展开（目录树那条路在下面 else 里）
+      if (pendingExpandPath) {
+        var wantKey = pendingExpandPath;
+        pendingExpandPath = null;
+        var wantApp = findNodeInView(wantKey);
+        if (wantApp) {
+          wantApp.loading = false;
+          if (liveChildCount(wantApp) > 0) { wantApp.expanded = true; }
+          renderTree(true);
+        }
+      }
       try {
         if (window.chrome && window.chrome.webview) {
           var __ms = performance.now() - __t0;
