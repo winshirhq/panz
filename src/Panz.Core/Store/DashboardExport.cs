@@ -57,6 +57,38 @@ public sealed class SnapshotPart
 public static class DashboardExport
 {
 
+    /// <summary>
+    /// 扫描完成后**立即**把首屏缓存建好，让下次打开是命中而不是重建。
+    ///
+    /// <para>
+    /// 这 600 ms 花在两个时刻，代价完全不同：
+    /// 放在「点扫描 → 等结果」里是隐形的（用户本来就在等扫描跑几分钟），
+    /// 放在「打开程序」里是第一感知 —— 白屏转圈，用户会以为程序卡了。
+    /// </para>
+    /// <para>
+    /// 写的是和宿主完全相同的 key（<see cref="ViewCache.Key"/> + <c>SnapshotShellKey</c>），
+    /// 否则写了也读不到。失败只记日志，绝不影响扫描结果 —— 缓存是纯加速层。
+    /// </para>
+    /// </summary>
+    public static void WarmBootCache(Store store, long snapshotId)
+    {
+        if (snapshotId <= 0)
+            return;
+
+        var root = store.RootOf(snapshotId);
+        if (root.Length == 0)
+            return;
+
+        var key = ViewCache.Key(store, ViewCache.Kind.Boot, snapshotId, 0, store.SnapshotShellKey(root));
+        if (ViewCache.TryRead(key) is not null)
+            return;                        // 已经有了（重扫同一分钟之类），别再算一遍
+
+        var json = BuildBoot(store, snapshotId);
+        ViewCache.Write(key, json);
+        Core.Diagnostics.ErrorLog.Note("warm-cache",
+            $"#{snapshotId} {json.Length:N0} chars {System.IO.Path.GetFileName(key)}");
+    }
+
     /// <summary>引导数据：<c>{ meta, series, snap }</c>，宿主一次注入，页面立刻可渲染。</summary>
     public static string BuildBoot(Store store, long snapshotId) => BuildBoot(store, snapshotId, out _);
 

@@ -160,6 +160,19 @@ internal static class Program
             Console.WriteLine(shadow.IsKnown
                 ? $"vss: used {shadow.Used:N0} B, max {shadow.Max:N0} B, 备份点 {shadow.Count}, 注入 {injected} 条"
                 : "vss: 未知（WMI 拿不到，未注入）");
+            // 扫完就把首屏缓存建好：这 600 ms 花在这里是隐形的（用户已经在等扫描），
+            // 留到下次打开就变成白屏转圈。失败不影响任何结果。
+            try
+            {
+                var tWarm = sw.ElapsedMilliseconds;
+                Panz.Core.Store.DashboardExport.WarmBootCache(store, summary.SnapshotId);
+                ErrorLog.Note("helper-timing", $"预热视图缓存 {sw.ElapsedMilliseconds - tWarm} ms");
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Report("warm-cache", ex);
+            }
+
             if (summary.EvidenceNote is not null)
                 ErrorLog.Note("helper", $"evidence {summary.EvidenceNote}");
             ErrorLog.Note("helper",
