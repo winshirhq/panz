@@ -676,7 +676,13 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* 两栏没有标题行了，表格直接顶到 panel 上沿；给 6px 别让表头咬住边框。 */
   .diff-body{padding-top:6px}
 
-  .tabs{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
+  .tabs{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap;align-items:center}
+  /* 「全部折叠」挂在 tabs 行的最右：它作用于当前视图，跟着视图切换走，
+     单独一行工具条只剩一个按钮不值得占那 30px（2026-11-18 用户要求）。 */
+  .tabs .btn{margin-left:auto;background:transparent;border:0.5px solid var(--border);
+    border-radius:8px;padding:5px 14px;font-size:13px;color:var(--fg-2);
+    cursor:pointer;font-family:inherit}
+  .tabs .btn:hover{border-color:var(--border-hover);color:var(--fg)}
   .tab{
     background:transparent;border:0.5px solid var(--border);
     border-radius:8px;padding:5px 14px;font-size:13px;color:var(--fg-2);
@@ -4265,7 +4271,6 @@ function __dwMain(bootSnap) {
   var sortDir = (keptUi && (keptUi.dir === 'asc' || keptUi.dir === 'desc'))
     ? keptUi.dir
     : (SORT_DEFAULT_DIR[currentSort] || 'desc');
-  var searchQuery = '';
   var CHILD_LIMIT = 25;     // 单个节点默认显示的子项数，避免一次铺开上千行
   var MAX_ROWS = 800;       // 单次渲染上限
 
@@ -5687,62 +5692,10 @@ function __dwMain(bootSnap) {
   // ---------- 工具栏 ----------
 
   function renderTools() {
-    var box = document.getElementById('treeTools');
-    var hint = currentMode === 'tree'
-      ? '搜索目录名或路径…'
-      : (currentMode === 'apps' ? '搜索主体名或路径…' : '搜索类别 / 主体 / 路径…');
-
-    box.innerHTML =
-      '<div class="tools">' +
-        '<input class="search" id="treeSearch" type="text" placeholder="' + esc(hint) +
-          '" value="' + esc(searchQuery) + '">' +
-        '<button class="btn" id="btnExpand">展开 3 层</button>' +
-        '<button class="btn" id="btnCollapse">全部折叠</button>' +
-      '</div>' +
-      '';
-
-    var search = document.getElementById('treeSearch');
-    search.addEventListener('input', function () {
-      searchQuery = search.value;
-      // 有全量数据就补成完整的树再搜 —— 否则只能搜到已展开的那几层，
-      // 用户会以为「这个目录不存在」
-      if (searchQuery) { ensureFullTree(); }
-      renderTree();
-    });
-
-    // 滚动时后台取全量（幂等，只绑一次）
+    // 搜索框和「展开 3 层」都去掉了（2026-11-18 用户要求）。
+    // 搜索要遍历整棵树 —— 在按需模式下意味着拉全量 dirs，和精简的方向相反。
+    // 这里只剩 bindPrefetch：它现在只负责 noteInput（预建靠它避让用户操作）。
     bindPrefetch();
-
-    document.getElementById('btnExpand').addEventListener('click', function () {
-      ensureFullTree();
-      // 跟 ensureFullTree 一样：两个变量必须一起换，否则「返回顶层」会切回旧树
-      modeRoots = modeRootsFor(currentMode);
-      viewRoots = modeRoots;
-      viewRoots.forEach(function (root) {
-        (function walk(node, depth) {
-          if (depth >= 3) { node.expanded = false; return; }
-          node.expanded = node.children.length > 0;
-          node.children.forEach(function (child) { walk(child, depth + 1); });
-        })(root, 0);
-      });
-      renderTree();
-    });
-
-    document.getElementById('btnCollapse').addEventListener('click', function () {
-      // 顶层节点本身也要收起：按主体 / 按类别模式下，「第一层」就是主体 / 类别节点，
-      // 只折叠它们的子节点会让第一层看起来没反应。
-      viewRoots.forEach(function (root) {
-        (function walk(node) {
-          node.expanded = false;
-          node.children.forEach(walk);
-        })(root);
-      });
-      // 目录树模式保留盘符根展开，否则整棵树收起后只剩一行 C:\
-      if (currentMode === 'tree') {
-        viewRoots.forEach(function (root) { root.expanded = true; });
-      }
-      renderTree();
-    });
   }
 
   /* ---------- 引导（一次性提示）----------
@@ -6017,30 +5970,9 @@ function __dwMain(bootSnap) {
       if (restore.outer) { keepOuter = restore.outer; }
     }
 
-    var query = searchQuery.trim().toLowerCase();
-    var visible = null;
-    var hits = null;
-
-    if (query) {
-      visible = {};
-      hits = {};
-      var walk = function (node) {
-        var selfHit = node.name.toLowerCase().indexOf(query) >= 0 ||
-                      node.path.toLowerCase().indexOf(query) >= 0;
-        var childHit = false;
-        node.children.forEach(function (child) {
-          if (walk(child)) { childHit = true; }
-        });
-        if (selfHit || childHit) {
-          visible[node.path] = true;
-          if (selfHit) { hits[node.path] = true; }
-          return true;
-        }
-        return false;
-      };
-      viewRoots.forEach(walk);
-    }
-
+    /* 搜索去掉了（2026-11-18 用户要求）。原来这里要先遍历整个 viewRoots 建
+       visible / hits 两个集合，而遍历的前提是整棵树在内存里 —— 按需模式下
+       那意味着拉 14 MB 全量 dirs，和精简的方向相反。 */
     var rootAlloc = totalAlloc;
     if (rootAlloc <= 0) { rootAlloc = 1; }
 
@@ -6054,13 +5986,12 @@ function __dwMain(bootSnap) {
     var treeRuleOn = treeApi ? treeApi.on() : false;
 
     function walkRender(node, depth, parentAppIdx) {
-      if (query && !visible[node.path]) { return; }
       if (rendered >= MAX_ROWS) { truncated = true; return; }
       rendered++;
 
       // children 为空但 hasKids 为真 = 这一层还没拉下来，箭头照样要画成可展开
       var hasChildren = node.children.length > 0 || !!node.hasKids;
-      var isExpanded = query ? true : node.expanded;
+      var isExpanded = node.expanded;
       var caret = !hasChildren ? '·' : (isExpanded ? '−' : '+');
       var indent = 8 + depth * 16;
 
@@ -6319,7 +6250,7 @@ function __dwMain(bootSnap) {
           '" style="padding-left:' + indent + 'px">' +
           '<span class="tw' + (hasChildren ? '' : ' leaf') + '" data-toggle="1">' + caret + '</span>' +
           '<span class="tl">' +
-            '<span class="tnm' + formCls + (query && hits[node.path] ? ' hit' : '') + '" title="' + esc(node.path) + '">' +
+            '<span class="tnm' + formCls + '' + '" title="' + esc(node.path) + '">' +
               catDot + '<span class="tnm-t">' + esc(displayName) + '</span>' + badges +
             '</span>' +
             '<span class="tbar"><i class="' + barCls + '" style="width:' + barWidth.toFixed(1) + '%"></i></span>' +
@@ -6671,12 +6602,29 @@ function __dwMain(bootSnap) {
     document.getElementById('modeTabs').innerHTML = MODES.map(function (mode) {
       return '<button class="tab' + (mode.key === currentMode ? ' on' : '') +
              '" data-mode="' + esc(mode.key) + '">' + esc(mode.label) + '</button>';
-    }).join('');
+    }).join('') +
+    '<button class="btn" id="btnCollapse">全部折叠</button>';
+  }
+
+  /// 全部折叠：把所有已展开的节点收起来。目录树模式保留盘符根（整棵收起只剩一行 C://）。
+  function collapseAll() {
+    viewRoots.forEach(function (root) {
+      (function walk(node) {
+        node.expanded = false;
+        node.children.forEach(walk);
+      })(root);
+    });
+    if (currentMode === 'tree') {
+      viewRoots.forEach(function (root) { root.expanded = true; });
+    }
+    renderTree();
   }
 
   // 委托一次就够：tabs 每次重建后仍然是 #modeTabs 的子节点。
   // 绑定幂等、处理转发到 __dwApi —— __dwMain 重进时读到的必须是新闭包的 currentMode。
   __dwApi.modeTab = function (e) {
+    // 「全部折叠」跟 tabs 在同一个容器里（共用一次委托），但它不是切换视图
+    if (e.target && e.target.id === 'btnCollapse') { collapseAll(); return }
     var btn = e.target && e.target.closest ? e.target.closest('.tab[data-mode]') : null;
     if (!btn) { return }
     currentMode = btn.getAttribute('data-mode');
