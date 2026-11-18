@@ -594,7 +594,11 @@ public static class DashboardExport
             if (!first) sb.Append(',');
             first = false;
             AppendDirRow(sb, n, appIdx, catIdx);
-            sb.Append(',').Append(parents.Contains(n.Path) ? 1 : 0).Append(']');
+            sb.Append(',').Append(parents.Contains(n.Path) ? 1 : 0);
+            // 第 17 项：这一层自己读不到。**展开出来的行也必须带** ——
+            // 只给首屏 top 带的话，一展开就全成了「子目录无权限」的浅色，
+            // 因为默认值是 false，看着像这一层都读得到（2026-11-18 用户报的）。
+            sb.Append(',').Append(n.SelfDenied ? 1 : 0).Append(']');
         }
         sb.Append("],\"gone\":[");
 
@@ -620,7 +624,7 @@ public static class DashboardExport
                 JsonWrite.AppendQuoted(sb, path);
                 // 占用 / 文件数全 0：它已经不占空间了，当前占用就是 0（跟页面合成 gone 行同一口径）。
                 // alloc 只用来决定排序（大的排前面），不写进行里。
-                sb.Append(",0,0,0,0,0,-1,-1,0,-1,0,0,0,0,3]");
+                sb.Append(",0,0,0,0,0,-1,-1,0,-1,0,0,0,0,3,0,0]");   // 末尾两个 0 = hasKids / selfDenied
             }
         }
 
@@ -713,7 +717,11 @@ public static class DashboardExport
             if (!first) sb.Append(',');
             first = false;
             AppendDirRow(sb, n, appIdx, catIdx);
-            sb.Append(',').Append(parents.Contains(n.Path) ? 1 : 0).Append(']');
+            sb.Append(',').Append(parents.Contains(n.Path) ? 1 : 0);
+            // 第 17 项：这一层自己读不到。**展开出来的行也必须带** ——
+            // 只给首屏 top 带的话，一展开就全成了「子目录无权限」的浅色，
+            // 因为默认值是 false，看着像这一层都读得到（2026-11-18 用户报的）。
+            sb.Append(',').Append(n.SelfDenied ? 1 : 0).Append(']');
         }
         sb.Append("]}");
         return sb.ToString();
@@ -1024,7 +1032,9 @@ public static class DashboardExport
             present.Add(row.Path);
             if (i > 0) sb.Append(',');
             AppendDirRowFromRow(sb, row);
-            sb.Append(',').Append(hasKids ? 1 : 0).Append(']');
+            sb.Append(',').Append(hasKids ? 1 : 0);
+            // 第 17 项：这一层自己读不到（按主体展开的行走同一个格式）
+            sb.Append(',').Append(row.SelfDenied ? 1 : 0).Append(']');
         }
         sb.Append(']');
 
@@ -1064,7 +1074,7 @@ public static class DashboardExport
                 sb.Append('[');
                 JsonWrite.AppendQuoted(sb, path);
                 // 已删行：当前占用 0，形态记 3（未归类），跟页面合成 gone 行同一口径
-                sb.Append(",0,0,0,0,0,-1,-1,0,-1,0,0,0,0,3]");
+                sb.Append(",0,0,0,0,0,-1,-1,0,-1,0,0,0,0,3,0,0]");   // 末尾两个 0 = hasKids / selfDenied
             }
         }
         sb.Append("]}");

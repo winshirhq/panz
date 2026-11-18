@@ -35,6 +35,10 @@ public static class ViewCache
     /// v3（2026-11-18）：diff 加了 <c>reservedPrev</c>（预留的变化要显示在卡片上）。
     /// </para>
     /// <para>
+    /// v6（2026-11-18）：<c>kids</c> / <c>ownerRows</c> 的行也带第 17 项 selfDenied 了。
+    /// 之前只有首屏 <c>top</c> 带，一展开全变成浅色。
+    /// </para>
+    /// <para>
     /// v5（2026-11-18）：<c>den</c> 的取值改了 —— 卷根那条（「卷根散文件」）改看 SelfDenied。
     /// 值变了就得升版本，缓存里的旧值不会自己更新。
     /// </para>
@@ -44,7 +48,7 @@ public static class ViewCache
     /// 标黄一个都不出现 —— 看上去像功能没做。
     /// </para>
     /// </summary>
-    public const int Format = 5;
+    public const int Format = 6;
 
     public enum Kind
     {
