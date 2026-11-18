@@ -2387,6 +2387,17 @@ window.__dwBoot = function (payload) {
 
 window.__dwSnap = function (id, cmp, payload) {
   if (window.__dwApplySnapshot) { window.__dwApplySnapshot(Number(id) || 0, Number(cmp) || 0, payload); }
+  /* 上报「我刚显示了哪份」——宿主据此判断要不要补首屏缓存。
+     放在这里而不是宿主侧的切快照函数里：那样只有「下拉切快照」会触发，
+     而启动走的是 __dwBoot，判断就得写两遍（2026-11-18 用户指出的）。
+     启动不用上报：那条路本来就会写缓存，没有「要不要补」的判断。 */
+  if (payload) {
+    try {
+      if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
+        window.chrome.webview.postMessage({ action: 'warm', id: Number(id) || 0 });
+      }
+    } catch (e) { /* 上报失败不影响渲染 */ }
+  }
 };
 
 /* 同一份快照换「对比」基线：宿主只回 apps / cats / catApps / diff（几十 KB），

@@ -3683,31 +3683,6 @@ internal static class Program
             while (SnapCache.Count > SnapCacheSize)
                 SnapCache.RemoveAt(0);
 
-            // 推的是**该盘最新一份** → 顺手把首屏缓存补上，下次启动直接命中。
-            // 这条补的是「通过下拉切到最新」那条路：它走的是这里，不是 EnsureBoot，
-            // 不补的话 Boot 一直是缺的（2026-11-18 用户对比两条路径发现的）。
-            // 丢线程池、不 await：用户此刻已经看到推过去的数据，不该再等 600 ms。
-            {
-                var warmDb = dbPath ?? DefaultDb();
-                _ = Task.Run(() =>
-                {
-                    try
-                    {
-                        using var warmStore = Store.Open(warmDb);
-                        var root = warmStore.RootOf(id);
-                        if (root.Length == 0)
-                            return;
-                        // 只补「该盘最新一份」—— 历史快照的 Boot 缓存没人会去读
-                        var newest = warmStore.ListDoneSnapshots(root).MaxBy(s => s.Id);
-                        if (newest.Id == id)
-                            Panz.Core.Store.DashboardExport.WarmBootCache(warmStore, id);
-                    }
-                    catch (Exception ex)
-                    {
-                        ErrorLog.Report("warm-cache", ex);
-                    }
-                });
-            }
         }
         catch (Exception ex)
         {
@@ -4163,6 +4138,37 @@ internal static class Program
                     msg?["id"]?.GetValue<long>() ?? 0,
                     msg?["cmp"]?.GetValue<long>() ?? 0,
                     msg?["have"]?.GetValue<long>() ?? 0);
+            }
+            else if (action == "warm")
+            {
+                // 页面报告「刚显示了哪份快照」。**这是判断「要不要补首屏缓存」的唯一地方** ——
+                // 启动那条路（__dwBoot）不走上报，因为它必然写缓存，没有判断的必要。
+                // 丢线程池：页面此刻已经渲染完，别让 600 ms 卡住它的下一条消息。
+                var warmId = msg?["id"]?.GetValue<long>() ?? 0;
+                if (warmId > 0)
+                {
+                    var warmDb = dbPath ?? DefaultDb();
+                    _ = Task.Run(() =>
+                    {
+                        try
+                        {
+                            using var warmStore = Store.Open(warmDb);
+                            var root = warmStore.RootOf(warmId);
+                            if (root.Length == 0)
+                                return;
+                            var newest = warmStore.ListDoneSnapshots(root).MaxBy(s => s.Id);
+                            var isLatest = newest.Id == warmId;
+                            ErrorLog.Note("warm",
+                                $"#{warmId} 卷{root} 最新={newest.Id} → {(isLatest ? "补建" : "历史，跳过")}");
+                            if (isLatest)
+                                Panz.Core.Store.DashboardExport.WarmBootCache(warmStore, warmId);
+                        }
+                        catch (Exception ex)
+                        {
+                            ErrorLog.Report("warm-cache", ex);
+                        }
+                    });
+                }
             }
             else if (action == "kids")
             {
