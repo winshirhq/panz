@@ -4745,7 +4745,8 @@ function __dwMain(bootSnap) {
     var byApp = {};
     pairs.forEach(function (pair) {
       if (Number(pair[0]) !== catIndex) { return; }
-      byApp[Number(pair[1])] = Number(pair[2]) || 0;
+      // 存整行：第 4 项是该格子有没有读不到的目录（类别视图第二层的标黄依据）
+      byApp[Number(pair[1])] = pair;
     });
 
     var children = Object.keys(byApp).map(function (k) {
@@ -4756,8 +4757,10 @@ function __dwMain(bootSnap) {
       child.isApp = true;
       child.appIndex = ai;
       child.catIndex = catIndex;
-      child.alloc = byApp[k];
-      child.ownAlloc = byApp[k];      // 交叉表本身就是自身口径逐条累加
+      child.alloc = Number(byApp[k][2]) || 0;
+      child.ownAlloc = child.alloc;   // 交叉表本身就是自身口径逐条累加
+      // 这一格子对应的应用有没有读不到的目录 —— 不设的话父级标黄、这一层不标，断档
+      child.denied = Number(byApp[k][3]) || 0;
       child.deltaAgg = Number(app.d) || 0;
       child.files = Number(app.of) || 0;
       child.cloud = Number(app.oc) || 0;

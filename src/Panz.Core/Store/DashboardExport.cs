@@ -974,19 +974,24 @@ public static class DashboardExport
         sb.Append(",\"catApps\":[");
         {
             var seen = new HashSet<(int Cat, int App)>();
-            var rows = new List<(int Cat, int App, long Bytes)>();
+            var rows = new List<(int Cat, int App, long Bytes, bool Denied)>();
             for (var i = 0; i < view.Apps.Count; i++)
             {
                 var a = view.Apps[i];
                 if (!catIdx.TryGetValue(a.Cat, out var ci)) continue;
                 if (!seen.Add((ci, i))) continue;
-                rows.Add((ci, i, a.Alloc));
+                // 第 4 项：这一格子有没有读不到的目录。类别视图第二层是「类别 × 应用」，
+                // 不带这个的话，父级（类别行）标了、子级（这一层）不标 —— 颜色断档
+                // （2026-11-18 用户报的）。app 只属于一个类别，所以直接沿用它的标记。
+                rows.Add((ci, i, a.Alloc, a.HasDenied));
             }
             rows.Sort(static (x, y) => y.Bytes.CompareTo(x.Bytes));
             for (var i = 0; i < rows.Count; i++)
             {
                 if (i > 0) sb.Append(',');
-                sb.Append('[').Append(rows[i].Cat).Append(',').Append(rows[i].App).Append(',').Append(rows[i].Bytes).Append(']');
+                sb.Append('[').Append(rows[i].Cat).Append(',').Append(rows[i].App)
+                  .Append(',').Append(rows[i].Bytes)
+                  .Append(',').Append(rows[i].Denied ? 1 : 0).Append(']');
             }
         }
         sb.Append(']');
