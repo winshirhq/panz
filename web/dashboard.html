@@ -5200,73 +5200,23 @@ function __dwMain(bootSnap) {
     return true;
   }
 
-  /* 页面滚动时后台把整份目录行取回来 —— 用户在往下看，说明他在读这份数据，
-     这时候取不影响首屏；取回来只存着，不重建树（重建会跳、会卡）。
+  /* 目录树**不再预取全量 dirs**（2026-11-18 用户要求去掉）。
+     以前切到目录树/切快照时排一次空闲预取，滚动也触发一次 —— 那 14 MB 只在
+     「用户真的往下翻很深」时才有用，而每切一份快照都付一次。
+     现在完全按需：点开一行走 kids，一层几十行、151 ms。
 
-     **只在目录树视图预取。** 按主体 / 按类别第一层已经有摘要（apps / cats / buckets），
-     展开一行走 owners（十几毫秒），根本用不到整份 dirs；而在那两个视图里预取的代价是
-     13.5 MB 传输 + 8.3 万节点整棵树重建（宿主 stall 700 ms）。
-     2026-11-10 用户实测：切快照「走了缓存不用加载」，但主体那一屏仍要等一秒 —— 就是
-     每切一份都跟着一条 snap-dirs（日志里 13.4 MB / 600~1000 ms，每次都触发）。 */
-  /* 调试开关：localStorage.dwNoPrefetch = '1' 时完全不预取全量 dirs。
-     用来复现「全量还没到」的界面（否则预取 0.5 s 就完成，那条路径根本看不到）。
-     缓存一下 —— scroll 触发很频繁，不能每次都读 localStorage。 */
-  var noPrefetchFlag = null;
-  function prefetchDisabled() {
-    if (noPrefetchFlag === null) {
-      try { noPrefetchFlag = localStorage.getItem('dwNoPrefetch') === '1'; }
-      catch (e) { noPrefetchFlag = false; }
-    }
-    return noPrefetchFlag;
-  }
-
-  function prefetchDirs() {
-    if (!latest) { return }
-    if (prefetchDisabled()) { return }
-    if (currentMode !== 'tree') { return }    // 分组视图不靠 dirs，见上面的注释
-    if (latest.dirs && latest.dirs.length) { return }
-    requestDirs();
-  }
-
-  /* 切到目录树（或换了一份快照）时补一次空闲预取 —— 滚动预取靠用户滚，不滚就没有。
-     requestIdleCallback 排在首帧和交互之后，抢不到就不跑，仍然是「后台」。 */
-  var prefetchKicked = -1;      // 已经为哪一份快照排过队
-  function schedulePrefetchDirs() {
-    if (!latest || currentMode !== 'tree' || prefetchDisabled()) { return }
-    if (!needsDirs()) { return }
-    if (prefetchKicked === currentSnapId) { return }
-    prefetchKicked = currentSnapId;
-    var kick = window.requestIdleCallback || function (fn) { return setTimeout(fn, 200) };
-    // 排进空闲队列后还要跳一次转发：回调跑起来时可能已经切过卷了
-    kick(function () { __dwApi.prefetchDirs(); }, { timeout: 1500 });
-  }
-
+     留着的只有 noteInput —— 预建（schedulePrebuild）靠它避让用户正在操作的时间窗。 */
   function bindPrefetch() {
-    // 转发目标每次 __dwMain 都刷新：prefetchDirs 读的是本次闭包里的
-    // latest / currentMode / currentSnapId，绑死第一次那份就会替旧卷取数据。
-    __dwApi.prefetchDirs = prefetchDirs;
     __dwApi.noteInput = function () { lastInputAt = Date.now(); };
 
     if (__dwPrefetchBound) { return }
     __dwPrefetchBound = true;
-
-    // 滚动触发：挂在 document 捕获阶段，不再只盯 exploreBox。
-    // 只挂 exploreBox 有两个洞（2026-11-10 用户实测踩到）：
-    //   1) 首屏只有两层（12 行），.tree-wrap 撑不到 640px 的 max-height，**根本没有滚动条**，
-    //      scroll 事件永远不会来 —— 预取一次都没发出去，点开目录还是得等 kids。
-    //   2) 真正在滚的可能是外层 .vol-scroll（max-height 只限制单个树面板），
-    //      它的 scroll 不经过 exploreBox。
-    document.addEventListener('scroll', function () { __dwApi.prefetchDirs(); }, true);
 
     // 记录用户最近有没有在动 —— 预建要靠它避让（见 schedulePrebuild）
     ['pointerdown', 'wheel', 'keydown', 'scroll'].forEach(function (ev) {
       document.addEventListener(ev, function () { __dwApi.noteInput(); },
                                 { capture: true, passive: true });
     });
-
-    // 空闲兜底：用户可能一直不滚（内容不满一屏），那就等主线程闲下来自己取。
-    // 这也是 mode-aware 的 —— 分组视图下 schedulePrefetchDirs 直接不排。
-    schedulePrefetchDirs();
   }
 
   window.__dwKids = function (id, cmp, path, payload) {
@@ -7384,8 +7334,6 @@ function __dwMain(bootSnap) {
     renderCrumbs();
     renderTree(!!keepScroll);
     prewarmModes();
-    // 切回目录树时补一次空闲预取（分组视图不预取，见 prefetchDirs 的注释）
-    schedulePrefetchDirs();
   }
 
   // ---------- 历史快照列表 ----------
