@@ -4902,6 +4902,27 @@ function __dwMain(bootSnap) {
     return n;
   }
 
+  /// 展开用户点开的那一行，并在下一帧再确认一次。
+  ///
+  /// 为什么需要第二帧：applyDirs 之后还会有一轮 renderExplore（切卷/切视图的收尾），
+  /// 它 modeRootsFor 会重建整棵树 —— 刚设的 expanded 挂在新对象上就没了，
+  /// 屏幕上看就是「闪一下展开又收回去」（2026-11-18 用户报的）。
+  function expandAndKeep(wantKey) {
+    var n = findNodeInView(wantKey);
+    if (!n) { return }
+    n.loading = false;
+    if (liveChildCount(n) === 0) { return }
+    n.expanded = true;
+    renderTree(true);
+    requestAnimationFrame(function () {
+      var again = findNodeInView(wantKey);
+      if (again && !again.expanded && liveChildCount(again) > 0) {
+        again.expanded = true;
+        renderTree(true);
+      }
+    });
+  }
+
   function expandFromDirs(node) {
     var key = normKey(node.path);
     var dirs = latest.dirs;
@@ -4999,12 +5020,7 @@ function __dwMain(bootSnap) {
       if (pendingExpandPath) {
         var wantKey = pendingExpandPath;
         pendingExpandPath = null;
-        var wantApp = findNodeInView(wantKey);
-        if (wantApp) {
-          wantApp.loading = false;
-          if (liveChildCount(wantApp) > 0) { wantApp.expanded = true; }
-          renderTree(true);
-        }
+        expandAndKeep(wantKey);
       }
       try {
         if (window.chrome && window.chrome.webview) {
@@ -5054,25 +5070,12 @@ function __dwMain(bootSnap) {
       if (pendingExpandPath) {
         var wantPath = pendingExpandPath;
         pendingExpandPath = null;
-        var dbgWant = 'skip';
         try {
-          var built = ensureFullTree();
-          var want = findNodeInView(wantPath);
-          if (want) {
-            var lc = liveChildCount(want);
-            dbgWant = 'found lc=' + lc + ' ch=' + want.children.length + ' built=' + built;
-            if (lc > 0) { want.expanded = true; }
-          } else {
-            dbgWant = 'notfound built=' + built;
-          }
+          ensureFullTree();
+          expandAndKeep(wantPath);
+        } catch (e) {
           renderTree(true);
-        } catch (e) { dbgWant = 'ERR ' + e.message; }
-        try {
-          if (window.chrome && window.chrome.webview) {
-            window.chrome.webview.postMessage({ action: 'dbg',
-              m: 'want ' + wantPath + ' → ' + dbgWant });
-          }
-        } catch (e2) {}
+        }
       } else {
         renderTree(true);
       }
