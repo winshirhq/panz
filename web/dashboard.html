@@ -677,7 +677,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .diff-body{padding-top:6px}
 
   /* tabs 是「下划线页签」：文字 + 底部一条线，选中项加粗并显示强调色下划线。 */
-  .tabs{display:flex;gap:26px;margin-bottom:10px;flex-wrap:wrap;align-items:center;
+  .tabs{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;align-items:center;
     border-bottom:0.5px solid var(--border-soft)}
   /* 「全部折叠」挂在 tabs 行的最右：它作用于当前视图，跟着视图切换走，
      单独一行工具条只剩一个按钮不值得占那 30px（2026-11-18 用户要求）。 */
@@ -686,16 +686,16 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     cursor:pointer;font-family:inherit}
   .tabs .btn:hover{border-color:var(--border-hover);color:var(--fg)}
   .tab{
-    background:transparent;border:0;border-bottom:2px solid transparent;
-    border-radius:0;padding:7px 1px 8px;font-size:13px;color:var(--fg-2);
+    background:transparent;border:0;border-bottom:2.5px solid transparent;
+    border-radius:0;padding:7px 12px 8px;font-size:13px;color:var(--fg-2);
     cursor:pointer;font-family:inherit;
   }
   .tab:hover{color:var(--fg)}
-  .tab.on{color:var(--fg);border-bottom-color:var(--accent);font-weight:500}
+  /* 选中只要那条线：不加背景、不加边框（2026-11-19 用户要求） */
+  .tab.on{color:var(--fg);border-bottom-color:var(--accent);font-weight:500;background:transparent}
   .tree-back{cursor:pointer;color:var(--fg-2);visibility:visible}
   .tree-head .tw.tree-back{visibility:visible;font-size:14px;line-height:1}
   .tree-back:hover{color:var(--accent)}
-  .tab.on{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
 
   table{width:100%;border-collapse:collapse}
   th{
@@ -4880,6 +4880,7 @@ function __dwMain(bootSnap) {
       }
     } catch (e) {}
     renderTree(true);
+    scrollTreeToBottom();
   }
 
   // 从 node 一路往上找到顶层，再从那里重算「含子树变化」。
@@ -4914,6 +4915,16 @@ function __dwMain(bootSnap) {
   /// 为什么需要第二帧：applyDirs 之后还会有一轮 renderExplore（切卷/切视图的收尾），
   /// 它 modeRootsFor 会重建整棵树 —— 刚设的 expanded 挂在新对象上就没了，
   /// 屏幕上看就是「闪一下展开又收回去」（2026-11-18 用户报的）。
+  /// 展开之后如果三视图区域出现了纵向滚动条，把列表滚到最后 —— 刚展开的内容在下面，
+  /// 不滚的话用户看到的是「点了一下，画面没变化」（2026-11-19 用户要求）。
+  function scrollTreeToBottom() {
+    var body = document.querySelector('.tree-body');
+    if (!body) { return }
+    if (body.scrollHeight > body.clientHeight + 2) {
+      body.scrollTop = body.scrollHeight;
+    }
+  }
+
   function expandAndKeep(wantKey) {
     var n = findNodeInView(wantKey);
     if (!n) { return }
@@ -4921,6 +4932,7 @@ function __dwMain(bootSnap) {
     if (liveChildCount(n) === 0) { return }
     n.expanded = true;
     renderTree(true);
+    scrollTreeToBottom();
     requestAnimationFrame(function () {
       var again = findNodeInView(wantKey);
       if (again && !again.expanded && liveChildCount(again) > 0) {
@@ -6304,7 +6316,12 @@ function __dwMain(bootSnap) {
         // 数据行这列是展开箭头；进到层里之后这里换成 ← 返回上一层。
         // 放同一列是为了列宽对齐 —— 塞进标题里会让目录名整体右移。
         ((crumbTrail && crumbTrail.length > 1)
-          ? '<span class="tw tree-back" id="treeBack" title="返回上一层">←</span>'
+          ? '<span class="tw tree-back" id="treeBack" title="返回上一层">'
+            + '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">'
+            + '<path d="M 12 6.5 A 4 4 0 0 1 4 6.5" fill="none" stroke="currentColor" '
+            + 'stroke-width="1.8" stroke-linecap="round"/>'
+            + '<polygon points="4,6.5 -0.5,3.5 -0.5,9.5" fill="currentColor"/>'
+            + '</svg></span>'
           : '<span class="tw"></span>') +
         '<span class="tl">' + sortHead('name', nameHead, '点击按名称排序，再点一次切换升 / 降序') + '</span>' +
         '<span class="tn">' + sortHead('alloc', '占用', '去重后的真实占用：已扣掉「同一份数据挂在别的路径」的部分。点击按占用排序，再点一次切换升 / 降序') + '</span>' +
@@ -6418,6 +6435,7 @@ function __dwMain(bootSnap) {
       if (liveChildCount(target) > 0) {
         target.expanded = !target.expanded;
         renderTree(true);
+        if (target.expanded) { scrollTreeToBottom(); }
         return;
       }
 
