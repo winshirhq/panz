@@ -693,8 +693,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .tab:hover{color:var(--fg)}
   /* 选中只要那条线：不加背景、不加边框（2026-11-19 用户要求） */
   .tab.on{color:var(--fg);border-bottom-color:var(--accent);font-weight:500;background:transparent}
+  /* 直接用 U+21A9（↩）这个字符，不自己画 —— 字体自带的比例最自然 */
   .tree-back{cursor:pointer;color:var(--fg-2);visibility:visible}
-  .tree-head .tw.tree-back{visibility:visible;font-size:14px;line-height:1}
+  .tree-head .tw.tree-back{visibility:visible;font-size:15px;line-height:1}
   .tree-back:hover{color:var(--accent)}
 
   table{width:100%;border-collapse:collapse}
@@ -4918,10 +4919,12 @@ function __dwMain(bootSnap) {
   /// 展开之后如果三视图区域出现了纵向滚动条，把列表滚到最后 —— 刚展开的内容在下面，
   /// 不滚的话用户看到的是「点了一下，画面没变化」（2026-11-19 用户要求）。
   function scrollTreeToBottom() {
-    var body = document.querySelector('.tree-body');
-    if (!body) { return }
-    if (body.scrollHeight > body.clientHeight + 2) {
-      body.scrollTop = body.scrollHeight;
+    /* **只滚主页面**（#viewVolume .vol-scroll）。
+       树容器 .tree-body 自己不动 —— 它 max-height 640px，滚动位置是用户手动调的，
+       跟着展开动会让人失去方位（2026-11-19 用户要求）。 */
+    var outer = document.querySelector('#viewVolume .vol-scroll');
+    if (outer && outer.scrollHeight > outer.clientHeight + 2) {
+      outer.scrollTop = outer.scrollHeight;
     }
   }
 
@@ -6316,12 +6319,7 @@ function __dwMain(bootSnap) {
         // 数据行这列是展开箭头；进到层里之后这里换成 ← 返回上一层。
         // 放同一列是为了列宽对齐 —— 塞进标题里会让目录名整体右移。
         ((crumbTrail && crumbTrail.length > 1)
-          ? '<span class="tw tree-back" id="treeBack" title="返回上一层">'
-            + '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">'
-            + '<path d="M 12 6.5 A 4 4 0 0 1 4 6.5" fill="none" stroke="currentColor" '
-            + 'stroke-width="1.8" stroke-linecap="round"/>'
-            + '<polygon points="4,6.5 -0.5,3.5 -0.5,9.5" fill="currentColor"/>'
-            + '</svg></span>'
+          ? '<span class="tw tree-back" id="treeBack" title="返回上一层">\u21a9</span>'
           : '<span class="tw"></span>') +
         '<span class="tl">' + sortHead('name', nameHead, '点击按名称排序，再点一次切换升 / 降序') + '</span>' +
         '<span class="tn">' + sortHead('alloc', '占用', '去重后的真实占用：已扣掉「同一份数据挂在别的路径」的部分。点击按占用排序，再点一次切换升 / 降序') + '</span>' +
