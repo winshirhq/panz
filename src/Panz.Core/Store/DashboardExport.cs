@@ -367,13 +367,7 @@ public static class DashboardExport
 
             if (!firstTop) sb.Append(',');
             firstTop = false;
-            AppendDirRow(sb, n, appIdx, catIdx);
-            // 第 16 项：有没有下一层。页面靠它决定画「+」还是「·」。
-            sb.Append(',').Append(parents.Contains(n.Path) ? 1 : 0);
-            // 第 17 项：**这一层自己**读不到（不传播）。「自身占用」那列靠它标黄 ——
-            // 用第 6 项（传播值）会把父级也带上，可父级自己的文件明明读得到。
-            sb.Append(',').Append(n.SelfDenied ? 1 : 0);
-            sb.Append(']');
+            AppendDirRow(sb, n, appIdx, catIdx, parents.Contains(n.Path));
         }
         sb.Append(']');
 
@@ -397,9 +391,7 @@ public static class DashboardExport
             for (var i = 0; i < kv.Value.Count; i++)
             {
                 if (i > 0) sb.Append(',');
-                AppendDirRow(sb, kv.Value[i], appIdx, catIdx);
-                sb.Append(',').Append(parents.Contains(kv.Value[i].Path) ? 1 : 0)
-                  .Append(',').Append(kv.Value[i].SelfDenied ? 1 : 0).Append(']');
+                AppendDirRow(sb, kv.Value[i], appIdx, catIdx, parents.Contains(kv.Value[i].Path));
             }
             sb.Append(']');
         }
@@ -502,9 +494,20 @@ public static class DashboardExport
     /// 15 项的顺序不能动：前端到处按 <c>entry.length &gt; N</c> 判断老快照，
     /// 少一项就会让「形态」退回默认值（已删目录曾经整批显示成「杂项」，就是这么来的）。
     /// </summary>
+    /// <summary>
+    /// 写一行目录（15 个基础字段 + hasKids + selfDenied + <c>]</c>）。
+    ///
+    /// <para>
+    /// <b>行格式只能在这里改。</b> 2026-11-18 加 selfDenied 时，代码里有六处
+    /// 各自拼行尾（top / kids ×2 / ownerRows / 分组 / 全量 dirs），改了四处漏了两处，
+    /// 表现出来是「首屏对、一展开就不对」「按主体对、按类别不对」——
+    /// 都是静默降级，不报错。现在把 hasKids 一起收进来，调用点没有机会漏。
+    /// </para>
+    /// </summary>
     private static void AppendDirRow(
         StringBuilder sb, DirNode n,
-        IReadOnlyDictionary<string, int> appIdx, IReadOnlyDictionary<string, int> catIdx)
+        IReadOnlyDictionary<string, int> appIdx, IReadOnlyDictionary<string, int> catIdx,
+        bool hasKids)
     {
         // 直接写进大串，不先拼一个临时 StringBuilder —— 8.2 万条路径，每条省两次分配。
         sb.Append('[');
@@ -531,6 +534,10 @@ public static class DashboardExport
         // 「按主体」视图靠它把没归属的目录分成 容器 / 杂项 / 未归类 三行；
         // 老面板只取到 [13]，多一项不影响。
         sb.Append(FormIdx(n.Form));
+        // [15] hasKids：[16] selfDenied。**收在这里，调用点不许自己拼**（见方法注释）。
+        sb.Append(',').Append(hasKids ? 1 : 0);
+        sb.Append(',').Append(n.SelfDenied ? 1 : 0);
+        sb.Append(']');
     }
 
     /// <summary>
@@ -563,10 +570,7 @@ public static class DashboardExport
         {
             var n = view.Tree[i];
             if (i > 0) sb.Append(',');
-            AppendDirRow(sb, n, appIdx, catIdx);
-            sb.Append(',').Append(parents.Contains(n.Path) ? 1 : 0);
-            sb.Append(',').Append(n.SelfDenied ? 1 : 0);
-            sb.Append(']');
+            AppendDirRow(sb, n, appIdx, catIdx, parents.Contains(n.Path));
         }
         sb.Append(']');
         return sb.ToString();
@@ -607,12 +611,7 @@ public static class DashboardExport
             present.Add(n.Path);
             if (!first) sb.Append(',');
             first = false;
-            AppendDirRow(sb, n, appIdx, catIdx);
-            sb.Append(',').Append(parents.Contains(n.Path) ? 1 : 0);
-            // 第 17 项：这一层自己读不到。**展开出来的行也必须带** ——
-            // 只给首屏 top 带的话，一展开就全成了「子目录无权限」的浅色，
-            // 因为默认值是 false，看着像这一层都读得到（2026-11-18 用户报的）。
-            sb.Append(',').Append(n.SelfDenied ? 1 : 0).Append(']');
+            AppendDirRow(sb, n, appIdx, catIdx, parents.Contains(n.Path));
         }
         sb.Append("],\"gone\":[");
 
@@ -730,12 +729,7 @@ public static class DashboardExport
 
             if (!first) sb.Append(',');
             first = false;
-            AppendDirRow(sb, n, appIdx, catIdx);
-            sb.Append(',').Append(parents.Contains(n.Path) ? 1 : 0);
-            // 第 17 项：这一层自己读不到。**展开出来的行也必须带** ——
-            // 只给首屏 top 带的话，一展开就全成了「子目录无权限」的浅色，
-            // 因为默认值是 false，看着像这一层都读得到（2026-11-18 用户报的）。
-            sb.Append(',').Append(n.SelfDenied ? 1 : 0).Append(']');
+            AppendDirRow(sb, n, appIdx, catIdx, parents.Contains(n.Path));
         }
         sb.Append("]}");
         return sb.ToString();
@@ -1050,10 +1044,7 @@ public static class DashboardExport
             var (row, hasKids) = rows[i];
             present.Add(row.Path);
             if (i > 0) sb.Append(',');
-            AppendDirRowFromRow(sb, row);
-            sb.Append(',').Append(hasKids ? 1 : 0);
-            // 第 17 项：这一层自己读不到（按主体展开的行走同一个格式）
-            sb.Append(',').Append(row.SelfDenied ? 1 : 0).Append(']');
+            AppendDirRowFromRow(sb, row, hasKids);
         }
         sb.Append(']');
 
@@ -1101,7 +1092,8 @@ public static class DashboardExport
     }
 
     /// <summary>同上，但行来自 <see cref="SnapshotDirRow"/>（查库那条路）。</summary>
-    private static void AppendDirRowFromRow(StringBuilder sb, SnapshotDirRow row)
+    /// <summary>同 <see cref="AppendDirRow"/>，行来自查库。行格式只在这两个方法里定义。</summary>
+    private static void AppendDirRowFromRow(StringBuilder sb, SnapshotDirRow row, bool hasKids)
     {
         sb.Append('[');
         JsonWrite.AppendQuoted(sb, row.Path);
@@ -1120,6 +1112,9 @@ public static class DashboardExport
         sb.Append(',').Append(row.OwnFiles);
         sb.Append(',').Append(row.OwnCloud);
         sb.Append(',').Append(FormIdx(row.Form));
+        sb.Append(',').Append(hasKids ? 1 : 0);
+        sb.Append(',').Append(row.SelfDenied ? 1 : 0);
+        sb.Append(']');
     }
 
     /// <summary>差异段：JSON 正文，以及它实际用的基线 id（0 = 没有基线）。</summary>

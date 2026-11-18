@@ -1835,6 +1835,7 @@ internal static class Program
         return sub switch
         {
             "self-test" => StoreSelfTest(),
+            "kids-shape" => KidsShape(args),
             "dump" => StoreDump(args),
             "dump-attribution" => StoreDumpAttribution(args),
             "dump-pending" => StoreDumpPending(args),
@@ -1920,6 +1921,82 @@ internal static class Program
         using var store = Store.Open(Path.GetFullPath(dbPath));
         store.DumpAttribution(Console.Out);
         return 0;
+    }
+
+    /// <summary>
+    /// 同一层目录，走「内存 part」和「查库」两条路各出一份 JSON，比较行形状。
+    ///
+    /// <para>
+    /// 存在的理由：dirs 行有六处产出点（top / kids ×2 / ownerRows / 分组 / 全量），
+    /// 加字段时漏一处是常态，而且**不报错** —— 页面只是「某一块悄悄少了标记」。
+    /// 这个命令把两条最常用的路径钉在一起，改行格式时先跑它。
+    /// </para>
+    /// <para><c>panzcli store kids-shape --db &lt;panz.db&gt; --id &lt;快照&gt; --path "C://Windows"</c></para>
+    /// </summary>
+    private static int KidsShape(string[] args)
+    {
+        var db = OptionValue(args, "--db");
+        if (db is null)
+        {
+            Console.WriteLine("需要 --db <panz.db>");
+            return 2;
+        }
+
+        var id = long.TryParse(OptionValue(args, "--id"), out var v) ? v : 0;
+        var path = OptionValue(args, "--path") ?? (@"C:" + (char)92);
+        if (id <= 0)
+        {
+            Console.WriteLine("需要 --id <快照 id>");
+            return 2;
+        }
+
+        using var store = Store.Open(db);
+        var part = Panz.Core.Store.DashboardExport.BuildPart(store, id);
+        var mem = Panz.Core.Store.DashboardExport.BuildKidsJson(store, part, 0, path);
+        var sql = Panz.Core.Store.DashboardExport.BuildKidsJsonFromDb(store, id, 0, path);
+
+        // 按路径对齐比较 —— 两条路的**行顺序不同**（内存那份按 dir_id，查库那份
+        // 按 path 排序），直接比第一行会拿两个不同目录来比，误报。
+        static Dictionary<string, string> Shape(string json)
+        {
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            foreach (var row in doc.RootElement.GetProperty("rows").EnumerateArray())
+            {
+                var n = row.GetArrayLength();
+                var rowPath = row[0].GetString() ?? string.Empty;
+                map[rowPath] = n < 2 ? $"{n} 项" : $"{n} 项 {row[n - 2].GetRawText()}/{row[n - 1].GetRawText()}";
+            }
+            return map;
+        }
+
+        var a = Shape(mem);
+        var b = Shape(sql);
+        Console.WriteLine($"mem : {a.Count} 行");
+        Console.WriteLine($"db  : {b.Count} 行");
+
+        var diff = new List<string>();
+        foreach (var (key, shapeA) in a)
+        {
+            if (!b.TryGetValue(key, out var shapeB))
+                diff.Add($"  只出现在 mem: {key}");
+            else if (shapeA != shapeB)
+                diff.Add($"  形状不同: {key}  mem={shapeA}  db={shapeB}");
+        }
+        foreach (var key in b.Keys)
+        {
+            if (!a.ContainsKey(key))
+                diff.Add($"  只出现在 db: {key}");
+        }
+
+        foreach (var line in diff.Take(10))
+            Console.WriteLine(line);
+        if (diff.Count > 10)
+            Console.WriteLine($"  …还有 {diff.Count - 10} 处");
+
+        var ok = diff.Count == 0;
+        Console.WriteLine(ok ? "OK   两条路径一致" : $"FAIL {diff.Count} 处不一致 —— 行格式分叉了");
+        return ok ? 0 : 1;
     }
 
     private static int StoreSelfTest()

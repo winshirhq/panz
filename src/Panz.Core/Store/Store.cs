@@ -2546,7 +2546,15 @@ public sealed class Store : IDisposable
                    m.alloc, m.link, m.self_alloc, m.file_count, m.cloud_count, m.delta,
                    m.own_link, m.own_files, m.own_cloud, m.own_delta,
                    m.size, m.denied, m.self_denied,
-                   CASE WHEN EXISTS (SELECT 1 FROM dirs c WHERE c.parent_id = d.id) THEN 1 ELSE 0 END
+                   -- 必须带 snapshot_id 过滤：dirs 是跨快照去重的路径表，
+                   -- 光看 c.parent_id 会把「历史上存在过、这一份已经没了」也算成有下层，
+                   -- 箭头画成「+」、点开却是空的。内存那条路（BuildKidsJson）看的是
+                   -- 当前快照的树，两边一直不一致（2026-11-18 被 kids-shape 自检抓出来）。
+                   CASE WHEN EXISTS (
+                       SELECT 1 FROM dirs c
+                         JOIN dir_metrics m2 ON m2.dir_id = c.id AND m2.snapshot_id = $snap
+                        WHERE c.parent_id = d.id
+                   ) THEN 1 ELSE 0 END
               FROM dirs p
               JOIN dirs d        ON d.parent_id = p.id
               JOIN dir_metrics m ON m.dir_id = d.id AND m.snapshot_id = $snap
