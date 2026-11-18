@@ -6556,53 +6556,46 @@ function __dwMain(bootSnap) {
     });
 
     Array.prototype.forEach.call(box.querySelectorAll('.tree-row[data-row]'), function (row) {
-      /* 单击要等一等再执行，否则双击会先触发展开/折叠两次再进层 ——
-         用户看到的是「双击进去之前，那一行先展开又收了一下」。
-         延迟 220 ms：低于这个数人还觉得是「点了就响应」，高于常见双击间隔。
-         箭头那一列（[data-toggle]）不用延迟，点它本来就不会有双击。 */
-      var clickTimer = null;
-      row.addEventListener('click', function (e) {
-        if (e.detail > 1) { return }        // 双击的第二下，交给 dblclick
-        var path = (nodeOf(row) || {}).path;
-        if (!path) { return }
-        if (clickTimer) { clearTimeout(clickTimer); }
-        clickTimer = setTimeout(function () {
-          clickTimer = null;
-          // 延迟期间树可能被重建，按路径重新取一次节点
-          var again = findNodeInView(path);
-          if (again) { toggleBranch(again); }
-        }, 220);
+      // 单击立即展开 / 折叠。双击暂时不做事（见下面 dblclick 那段的注释）。
+      row.addEventListener('click', function () {
+        toggleBranch(nodeOf(row));
       });
 
-      row.addEventListener('dblclick', function () {
-        if (clickTimer) { clearTimeout(clickTimer); clickTimer = null; }
-        var target = nodeOf(row);
-        // 还没拉过子目录：先去要这一层，回来后再展开；不直接「进入下一层」——
-        // 那会进到一个空列表里，用户以为目录是空的。
-        if (target && liveChildCount(target) === 0 && target.hasKids) {
-          // 同上：没有全量就转圈拉全量，别去取这一层
-          if (latest && latest.dirs && latest.dirs.length) { expandFromDirs(target); return; }
-          armLoading(target, target.path, true);
-          requestDirs();
-          return;
-        }
-        if (target && liveChildCount(target) > 0) {
-          // 已经停在这一层时再双击（连点两下经常发生），别再往面包屑尾巴上追一条 ——
-          // 会出现 C:// / <user> / <user>，返回一次只退一层，看着像没反应。
-          var lastCrumb = crumbTrail[crumbTrail.length - 1];
-          if (!lastCrumb || lastCrumb.node !== target) {
-            // 离开当前层前先记下这一层的滚动位置，点面包屑回来时才能落回原位。
-            // 进入的下一层从头开始看（新列表从顶部开始是对的）。
-            crumbScroll[crumbTrail.length - 1] = captureScroll();
-            crumbTrail = crumbTrail.concat([{ name: target.name, node: target }]);
-          }
-          viewRoots = [target];
-          target.expanded = true;
-          renderCrumbs();
-          renderTree(false);
-          maybeShowHint();
-        }
-      });
+      /* 双击进入下一层暂时停用（2026-11-19 用户要求，之后再定怎么处理）。
+         下面是原实现，恢复时把注释放开、并接上 click 的延迟判定即可 ——
+         直接放开会和单击的展开/折叠撞车（一次双击先触发两下 click）。
+         另外 crumbs / crumbTrail / goBackOne / 表头的 ↩ 都还在，恢复后能直接用。
+
+      // row.addEventListener('dblclick', function () {
+      //   if (clickTimer) { clearTimeout(clickTimer); clickTimer = null; }
+      //   var target = nodeOf(row);
+      //   // 还没拉过子目录：先去要这一层，回来后再展开；不直接「进入下一层」——
+      //   // 那会进到一个空列表里，用户以为目录是空的。
+      //   if (target && liveChildCount(target) === 0 && target.hasKids) {
+      //     // 同上：没有全量就转圈拉全量，别去取这一层
+      //     if (latest && latest.dirs && latest.dirs.length) { expandFromDirs(target); return; }
+      //     armLoading(target, target.path, true);
+      //     requestDirs();
+      //     return;
+      //   }
+      //   if (target && liveChildCount(target) > 0) {
+      //     // 已经停在这一层时再双击（连点两下经常发生），别再往面包屑尾巴上追一条 ——
+      //     // 会出现 C:// / <user> / <user>，返回一次只退一层，看着像没反应。
+      //     var lastCrumb = crumbTrail[crumbTrail.length - 1];
+      //     if (!lastCrumb || lastCrumb.node !== target) {
+      //       // 离开当前层前先记下这一层的滚动位置，点面包屑回来时才能落回原位。
+      //       // 进入的下一层从头开始看（新列表从顶部开始是对的）。
+      //       crumbScroll[crumbTrail.length - 1] = captureScroll();
+      //       crumbTrail = crumbTrail.concat([{ name: target.name, node: target }]);
+      //     }
+      //     viewRoots = [target];
+      //     target.expanded = true;
+      //     renderCrumbs();
+      //     renderTree(false);
+      //     maybeShowHint();
+      //   }
+      // });
+          */
     });
 
     Array.prototype.forEach.call(box.querySelectorAll('[data-more]'), function (element) {
