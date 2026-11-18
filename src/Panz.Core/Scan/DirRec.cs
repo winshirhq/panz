@@ -60,6 +60,7 @@ public struct DirRec
     /// <summary>
     /// <b>本目录自己</b>枚举失败（不传播）。只有它才是「读不到的目录」，
     /// <c>totals_json.deniedCount</c> 数的是这个。
+    /// 与 <c>ScanSession.DeniedPaths</c>（PS 版同名口径）是同一批路径，两处要一起改。
     /// </summary>
     public bool SelfDenied;
 
