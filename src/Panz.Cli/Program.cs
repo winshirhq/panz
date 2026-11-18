@@ -2023,6 +2023,17 @@ internal static class Program
                 if (miss.Length > 0) ok = false;
             }
 
+            if (root.TryGetProperty("buckets", out var bucketsEl) && bucketsEl.GetArrayLength() > 0)
+            {
+                string[] bucketKeys = ["f", "b", "d", "sa", "ol", "of", "oc", "rc", "tc", "den"];
+                var have = KeysOf(bucketsEl[0]);
+                var miss = bucketKeys.Where(k => !have.Contains(k)).ToArray();
+                Console.WriteLine(miss.Length == 0
+                    ? $"OK   buckets 字段齐全（{bucketKeys.Length} 个）"
+                    : $"FAIL buckets 缺字段：{string.Join(", ", miss)}");
+                if (miss.Length > 0) ok = false;
+            }
+
             if (root.TryGetProperty("cats", out var catsEl) && catsEl.GetArrayLength() > 0)
             {
                 var have = KeysOf(catsEl[0]);

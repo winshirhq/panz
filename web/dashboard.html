@@ -7023,6 +7023,8 @@ function __dwMain(bootSnap) {
           // 空桶不出行：跟全量模式同一个判据（那边是 children.length === 0）
           if (!bd || (!(Number(bd.rc) > 0) && !(Number(bd.b) > 0))) { return }
           bucket.alloc = Number(bd.b) || 0;
+          // 这一桶里有没有读不到的目录 —— 跟 apps / cats 同一套标记
+          bucket.denied = Number(bd.den) || 0;
           bucket.deltaAgg = Number(bd.d) || 0;
           bucket.ownAlloc = bucket.alloc;
           bucket.linkAlloc = Number(bd.ol) || 0;
@@ -7043,6 +7045,9 @@ function __dwMain(bootSnap) {
         bucket.ownerKey = bucketKey;
         bucket.children = pickGroupNodes(groupRows(bucketKey));
         bucket.topCount = Number((bucketDigest[spec.form] || {}).tc) || 0;
+        // 全量模式照样用摘要里的标记 —— 从 children 现场聚合要多遍历一次子树，
+        // 而摘要本来就随快照发下来了。
+        bucket.denied = Number((bucketDigest[spec.form] || {}).den) || 0;
         if (bucket.children.length === 0) { return; }
 
         // 与上面的应用行同理：占用 / 自身占用都按归属求和。

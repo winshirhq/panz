@@ -536,6 +536,31 @@ public static class DashboardExport
     }
 
     /// <summary>
+    /// 写一个形态桶行（未归类 / 容器 / 杂项 / 零散目录）。
+    /// <paramref name="form"/> 是**页面那套**下标（1/2/3/4），不是库里 form_ref 的值。
+    /// <para>
+    /// 桶行的「占用」是自身口径（Σ 无归属目录的 ownAlloc），不是子树口径 ——
+    /// 所以 b 和 sa 恒等。
+    /// </para>
+    /// </summary>
+    private static void AppendBucketRow(StringBuilder sb, int form, AppView bv, int topCount)
+    {
+        sb.Append("{\"f\":").Append(form)
+          .Append(",\"b\":").Append(bv.SelfAlloc)
+          .Append(",\"d\":").Append(bv.OwnDelta)
+          .Append(",\"sa\":").Append(bv.SelfAlloc)
+          .Append(",\"ol\":").Append(bv.OwnLink)
+          .Append(",\"of\":").Append(bv.OwnFiles)
+          .Append(",\"oc\":").Append(bv.OwnCloud)
+          .Append(",\"rc\":").Append(bv.DirCount)
+          .Append(",\"tc\":").Append(topCount)
+          // den：这一桶里有没有读不到的目录。跟 apps / cats 一样，
+          // 少了它桶行永远不标黄（2026-11-18 加字段时漏了这第七处）。
+          .Append(",\"den\":").Append(bv.HasDenied ? 1 : 0)
+          .Append('}');
+    }
+
+    /// <summary>
     /// 写一行目录（15 个基础字段 + hasKids + selfDenied + <c>]</c>）。
     ///
     /// <para>
@@ -1021,17 +1046,7 @@ public static class DashboardExport
         {
             if (i > 0) sb.Append(',');
             var (form, bv) = bucketRows[i];
-            sb.Append("{\"f\":").Append(form)
-              // 桶行的「占用」是自身口径（Σ 无归属目录的 ownAlloc），不是子树口径
-              .Append(",\"b\":").Append(bv.SelfAlloc)
-              .Append(",\"d\":").Append(bv.OwnDelta)
-              .Append(",\"sa\":").Append(bv.SelfAlloc)
-              .Append(",\"ol\":").Append(bv.OwnLink)
-              .Append(",\"of\":").Append(bv.OwnFiles)
-              .Append(",\"oc\":").Append(bv.OwnCloud)
-              .Append(",\"rc\":").Append(bv.DirCount)
-              .Append(",\"tc\":").Append(TopCount("f:" + form))
-              .Append('}');
+            AppendBucketRow(sb, form, bv, TopCount("f:" + form));
         }
         sb.Append(']');
     }

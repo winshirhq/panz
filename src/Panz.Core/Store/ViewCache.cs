@@ -52,7 +52,7 @@ public static class ViewCache
     /// 标黄一个都不出现 —— 看上去像功能没做。
     /// </para>
     /// </summary>
-    public const int Format = 8;
+    public const int Format = 9;
 
     public enum Kind
     {
