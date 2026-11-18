@@ -84,7 +84,12 @@ public static class ViewCache
         var baseline = DashboardExport.BaselineIdOf(store, snapshotId, compareId);
         var raw = $"{Format}|{kind}|{snapshotId}|{compareId}|{baseline}|{shellKey}|{store.CacheRevision()}";
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)))[..16];
-        return Path.Combine(Dir, $"{Prefix(kind)}-{snapshotId}-{hash}.cache");
+
+        // Boot 的文件名带卷字母：它只服务「该盘最新一份」，所以**按卷各留一份**就够了。
+        // 不带卷的话只能按「最近写的 3 份」收，两个盘扫几次就把对方挤掉 ——
+        // 扫 D 盘之后 C 盘首屏要重算 600 ms（2026-11-18 用户报的）。
+        var prefix = kind == Kind.Boot ? $"boot-{VolumeLetterOf(store, snapshotId)}" : Prefix(kind);
+        return Path.Combine(Dir, $"{prefix}-{snapshotId}-{hash}.cache");
     }
 
     /// <summary>
@@ -175,7 +180,10 @@ public static class ViewCache
             var all = new DirectoryInfo(Dir).GetFiles();
             foreach (var group in all.Where(f => f.Extension == ".cache").GroupBy(f => PrefixOf(f.Name)))
             {
-                var keep = group.Key == "dirs" ? 2 : 3;
+                // boot 按卷各留 1 份（只服务该盘最新那份，历史的那份永远不会被读）；
+                // dirs 大（14 MB）留 2；snap 留 3。
+                var keep = group.Key.StartsWith("boot-", StringComparison.Ordinal) ? 1
+                         : group.Key == "dirs" ? 2 : 3;
                 foreach (var stale in group.OrderByDescending(f => f.LastWriteTimeUtc).Skip(keep))
                 {
                     try { stale.Delete(); } catch { /* 正被读的那份，下次再来 */ }
@@ -268,6 +276,13 @@ public static class ViewCache
         }
     }
 
+    /// <summary>快照所在卷的盘符（<c>C://</c> → <c>C</c>）；认不出来给 <c>_</c>。</summary>
+    private static string VolumeLetterOf(Store store, long snapshotId)
+    {
+        var root = store.RootOf(snapshotId);
+        return root.Length > 0 && char.IsLetter(root[0]) ? root[..1].ToUpperInvariant() : "_";
+    }
+
     private static string Prefix(Kind kind) => kind switch
     {
         Kind.Boot => "boot",
@@ -275,9 +290,24 @@ public static class ViewCache
         _ => "dirs",
     };
 
+    /// <summary>
+    /// 文件名里「同一类」的那一段。boot 带卷（<c>boot-C-…</c>），所以要连卷字母一起取 ——
+    /// 否则两个盘的 boot 会被算成同一组，一起挤在 3 份的额度里。
+    /// </summary>
     private static string PrefixOf(string fileName)
     {
-        var dash = fileName.IndexOf('-');
-        return dash > 0 ? fileName[..dash] : fileName;
+        if (fileName.StartsWith("boot-", StringComparison.Ordinal))
+        {
+            // 新格式 boot-C-<id>-<hash>：第 6 位是盘符、第 7 位是 '-'，分组键取到那里。
+            // 老格式 boot-<id>-<hash> 没有卷段，整组统一算 "boot"（额度 3，慢慢自然淘汰）。
+            var hasVolume = fileName.Length > 7
+                            && char.IsLetter(fileName[5])
+                            && fileName[6] == '-';
+            var dash = fileName.IndexOf('-', hasVolume ? 7 : 5);
+            return dash > 0 ? fileName[..dash] : "boot";
+        }
+
+        var first = fileName.IndexOf('-');
+        return first > 0 ? fileName[..first] : fileName;
     }
 }
