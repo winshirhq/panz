@@ -676,7 +676,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* 两栏没有标题行了，表格直接顶到 panel 上沿；给 6px 别让表头咬住边框。 */
   .diff-body{padding-top:6px}
 
-  .tabs{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap;align-items:center}
+  /* tabs 是「下划线页签」：文字 + 底部一条线，选中项加粗并显示强调色下划线。 */
+  .tabs{display:flex;gap:26px;margin-bottom:10px;flex-wrap:wrap;align-items:center;
+    border-bottom:0.5px solid var(--border-soft)}
   /* 「全部折叠」挂在 tabs 行的最右：它作用于当前视图，跟着视图切换走，
      单独一行工具条只剩一个按钮不值得占那 30px（2026-11-18 用户要求）。 */
   .tabs .btn{margin-left:auto;background:transparent;border:0.5px solid var(--border);
@@ -684,11 +686,15 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     cursor:pointer;font-family:inherit}
   .tabs .btn:hover{border-color:var(--border-hover);color:var(--fg)}
   .tab{
-    background:transparent;border:0.5px solid var(--border);
-    border-radius:8px;padding:5px 14px;font-size:13px;color:var(--fg-2);
+    background:transparent;border:0;border-bottom:2px solid transparent;
+    border-radius:0;padding:7px 1px 8px;font-size:13px;color:var(--fg-2);
     cursor:pointer;font-family:inherit;
   }
-  .tab:hover{border-color:var(--border-hover)}
+  .tab:hover{color:var(--fg)}
+  .tab.on{color:var(--fg);border-bottom-color:var(--accent);font-weight:500}
+  .tree-back{cursor:pointer;color:var(--fg-2);visibility:visible}
+  .tree-head .tw.tree-back{visibility:visible;font-size:14px;line-height:1}
+  .tree-back:hover{color:var(--accent)}
   .tab.on{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
 
   table{width:100%;border-collapse:collapse}
@@ -819,7 +825,8 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* ---------- 明细树 ---------- */
   /* 表头固定：它不在滚动区里，所以滚动条从表头下沿开始（2026-11-11 用户要求）。
      以前整个 .tree-wrap 是滚动容器，表头跟着滚走、滚动条也压在表头上。 */
-  .tree-wrap{border:0.5px solid var(--border);border-radius:8px;padding:6px;max-height:640px;
+  /* 去掉边框和内边距：让表格内容和上面的 tabs / 全部折叠按钮左对齐（2026-11-18） */
+  .tree-wrap{border:0;border-radius:0;padding:0;max-height:640px;
              display:flex;flex-direction:column;overflow:hidden}
   .tree-head-row{flex:0 0 auto;padding-right:6px}   /* 6px = 全局滚动条宽度，跟数据区对齐 */
   .tree-body{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable}
@@ -5707,10 +5714,9 @@ function __dwMain(bootSnap) {
   var __dwHints = [
     {
       id: 'tree-drill',
-      anchor: 'treeCrumbs',
+      anchor: 'treeBack',
       when: function () { return crumbTrail && crumbTrail.length > 1 },
-      body: '<b>进到下一层了。</b>想回去，点上面面包屑里的任意一层就行 —— '
-        + '<span class="k">C:\\</span><span class="k">Windows</span> 都可以。'
+      body: '<b>进到下一层了。</b>想回去，点表头左上角的 <span class="k">←</span> 就行。'
     }
   ];
 
@@ -5777,48 +5783,34 @@ function __dwMain(bootSnap) {
 
   // ---------- 面包屑 ----------
 
+  /* 面包屑那一行去掉了（2026-11-18 用户要求）—— 它把「当前位置 + 一段操作提示」
+     挤在 tabs 下面，占一行高度，提示文字还容易和真实内容混淆。
+     现在「在层里」这个信息由表头第一列的 ← 图标表达（见 renderTree 的 treeBack）。
+     crumbTrail 本身**保留**：返回上一层要靠它记路径和滚动位置。 */
   function renderCrumbs() {
     var box = document.getElementById('treeCrumbs');
-    if (!crumbTrail || crumbTrail.length === 0) { box.innerHTML = ''; return; }
-
-    var html = '<div class="crumbs">';
-    crumbTrail.forEach(function (item, index) {
-      if (index > 0) { html += '<span class="sl">/</span>'; }
-      if (index === crumbTrail.length - 1) {
-        html += '<span class="cur">' + esc(item.name) + '</span>';
-      }
-      else {
-        html += '<a data-crumb="' + index + '">' + esc(item.name) + '</a>';
-      }
-    });
-    html += '<span class="sl">·</span><span class="lbl">' +
-            (currentMode === 'tree' ? '单击展开，双击进入，⧉ 复制路径' : '点击名称展开下一层') +
-            '</span></div>';
-
-    box.innerHTML = html;
-
-    Array.prototype.forEach.call(box.querySelectorAll('[data-crumb]'), function (link) {
-      link.addEventListener('click', function () {
-        var index = parseInt(link.getAttribute('data-crumb'), 10);
-        if (isNaN(index)) { return; }
-
-        // 返回第 index 层：取回离开这一层时记住的滚动位置，而不是用当前（更深一层）的位置
-        var restore = crumbScroll[index] || null;
-        crumbTrail = crumbTrail.slice(0, index + 1);
-        crumbScroll.length = crumbTrail.length;
-        if (index === 0) {
-          viewRoots = modeRoots;
-        }
-        else {
-          var node = crumbTrail[index].node;
-          viewRoots = node ? [node] : modeRoots;
-          if (node) { node.expanded = true; }
-        }
-        renderCrumbs();
-        renderTree(false, restore);
-      });
-    });
+    if (box) { box.innerHTML = ''; }
   }
+
+  /// 返回上一层。crumbTrail 里退一格，viewRoots 换成上一层的节点。
+  function goBackOne() {
+    if (!crumbTrail || crumbTrail.length <= 1) { return }
+    var index = crumbTrail.length - 2;
+    var restore = crumbScroll[index] || null;
+    crumbTrail = crumbTrail.slice(0, index + 1);
+    crumbScroll.length = crumbTrail.length;
+    if (index === 0) {
+      viewRoots = modeRoots;
+    }
+    else {
+      var node = crumbTrail[index].node;
+      viewRoots = node ? [node] : modeRoots;
+      if (node) { node.expanded = true; }
+    }
+    renderCrumbs();
+    renderTree(false, restore);
+  }
+
 
   // 目录行的「占用」是含整棵子树的量，类别 / 应用行的量只算自身净占用（已扣除子项），
   // 两个数不是一个口径，鼠标悬停时写清楚，免得被当成算错。
@@ -6309,7 +6301,11 @@ function __dwMain(bootSnap) {
 
     var head =
       '<div class="tree-row tree-head" style="padding-left:8px">' +
-        '<span class="tw"></span>' +
+        // 数据行这列是展开箭头；进到层里之后这里换成 ← 返回上一层。
+        // 放同一列是为了列宽对齐 —— 塞进标题里会让目录名整体右移。
+        ((crumbTrail && crumbTrail.length > 1)
+          ? '<span class="tw tree-back" id="treeBack" title="返回上一层">←</span>'
+          : '<span class="tw"></span>') +
         '<span class="tl">' + sortHead('name', nameHead, '点击按名称排序，再点一次切换升 / 降序') + '</span>' +
         '<span class="tn">' + sortHead('alloc', '占用', '去重后的真实占用：已扣掉「同一份数据挂在别的路径」的部分。点击按占用排序，再点一次切换升 / 降序') + '</span>' +
         '<span class="td" style="color:var(--fg-2);font-weight:600">' +
@@ -6439,6 +6435,15 @@ function __dwMain(bootSnap) {
       armLoading(target, target.path, true);
       pendingExpandPath = target.path;    // 树建好后自动展开这一行
       requestDirs();
+    }
+
+    var backBtn = document.getElementById('treeBack');
+    if (backBtn && !backBtn.dataset.bound) {
+      backBtn.dataset.bound = '1';
+      backBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        goBackOne();
+      });
     }
 
     Array.prototype.forEach.call(box.querySelectorAll('[data-sorthead]'), function (element) {
