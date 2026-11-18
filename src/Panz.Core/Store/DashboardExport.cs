@@ -548,10 +548,24 @@ public static class DashboardExport
 
         var sb = new StringBuilder(1 << 24);
         sb.Append("\"dirs\":[");
+        // 「按主体 / 按类别」拿这份建树，一样要 hasKids 与 selfDenied —— 行格式跟
+        // top / kids / ownerRows 四条路径必须完全一致。这里以前只发 15 项，
+        // 前端 fillNode 读 entry[16] 拿到 undefined，无权限标记就全落在「子目录」档
+        // （2026-11-18 第 5 次踩：前面四处都补了，唯独漏了这份全量）。
+        var parents = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var n in view.Tree)
+        {
+            if (n.ParentPath.Length > 0)
+                parents.Add(n.ParentPath);
+        }
+
         for (var i = 0; i < view.Tree.Count; i++)
         {
+            var n = view.Tree[i];
             if (i > 0) sb.Append(',');
-            AppendDirRow(sb, view.Tree[i], appIdx, catIdx);
+            AppendDirRow(sb, n, appIdx, catIdx);
+            sb.Append(',').Append(parents.Contains(n.Path) ? 1 : 0);
+            sb.Append(',').Append(n.SelfDenied ? 1 : 0);
             sb.Append(']');
         }
         sb.Append(']');

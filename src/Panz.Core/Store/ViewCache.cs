@@ -35,6 +35,10 @@ public static class ViewCache
     /// v3（2026-11-18）：diff 加了 <c>reservedPrev</c>（预留的变化要显示在卡片上）。
     /// </para>
     /// <para>
+    /// v7（2026-11-18）：全量 <c>dirs</c> 的行补齐 hasKids + selfDenied（17 项）。
+    /// 这份是「按主体 / 按类别」建树用的，之前只有 15 项。
+    /// </para>
+    /// <para>
     /// v6（2026-11-18）：<c>kids</c> / <c>ownerRows</c> 的行也带第 17 项 selfDenied 了。
     /// 之前只有首屏 <c>top</c> 带，一展开全变成浅色。
     /// </para>
@@ -48,7 +52,7 @@ public static class ViewCache
     /// 标黄一个都不出现 —— 看上去像功能没做。
     /// </para>
     /// </summary>
-    public const int Format = 6;
+    public const int Format = 7;
 
     public enum Kind
     {
