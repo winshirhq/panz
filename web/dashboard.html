@@ -4224,19 +4224,30 @@ function __dwMain(bootSnap) {
     focusRowOf(node);
   }
 
-  /// 把某一行滚到容器顶部（scrollIntoView 会把 .tree-body 和外层 .vol-scroll 一起滚）。
+  /* 把某一行滚到容器顶部（scrollIntoView 会把 .tree-body 和外层 .vol-scroll 一起滚）。
+     **必须排在 renderTree 的滚动恢复之后**：renderTree(keepScroll) 会在下一帧
+     restoreOuterScroll 把位置还原成渲染前的值，同步 scrollIntoView 会被它覆盖 ——
+     表现就是「点了没反应，位置没动」（2026-11-19 用户按复现路径抓到）。
+     和 scrollTreeToBottom 一样用双 rAF。 */
   function focusRowOf(node) {
-    var rows = document.querySelectorAll('#exploreBox .tree-row[data-row]');
-    for (var i = 0; i < rows.length; i++) {
-      var id = parseInt(rows[i].getAttribute('data-row'), 10);
-      if (rowRegistry[id] === node) {
-        if (rows[i].scrollIntoView) { rows[i].scrollIntoView({ block: 'start' }); }
-        rows[i].classList.add('row-flash');
-        (function (el) {
-          setTimeout(function () { el.classList.remove('row-flash'); }, 900);
-        })(rows[i]);
-        return;
+    var apply = function () {
+      var rows = document.querySelectorAll('#exploreBox .tree-row[data-row]');
+      for (var i = 0; i < rows.length; i++) {
+        var id = parseInt(rows[i].getAttribute('data-row'), 10);
+        if (rowRegistry[id] === node) {
+          if (rows[i].scrollIntoView) { rows[i].scrollIntoView({ block: 'start' }); }
+          rows[i].classList.add('row-flash');
+          (function (el) {
+            setTimeout(function () { el.classList.remove('row-flash'); }, 900);
+          })(rows[i]);
+          return;
+        }
       }
+    };
+    if (window.requestAnimationFrame) {
+      window.requestAnimationFrame(function () { window.requestAnimationFrame(apply); });
+    } else {
+      setTimeout(apply, 32);
     }
   }
 
