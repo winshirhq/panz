@@ -188,7 +188,7 @@ public static class ViewBuilder
             {
                 if (!cats.TryGetValue(r.CategoryId, out var cat))
                     cats[r.CategoryId] = cat = new CatAcc();
-                cat.Add(r.SelfAlloc, r.OwnLink, r.OwnFiles, r.OwnCloud, r.OwnDelta, r.Denied);
+                cat.Add(r.SelfAlloc, r.OwnLink, r.OwnFiles, r.OwnCloud, r.OwnDelta, selfDeniedOf(r));
             }
 
             var appId = r.AppId ?? string.Empty;
@@ -205,7 +205,7 @@ public static class ViewBuilder
                     "scatter" => scatter,
                     _ => unclassified,
                 };
-                bucket.AddOwn(r.SelfAlloc, r.OwnLink, r.OwnFiles, r.OwnCloud, r.OwnDelta, r.Denied);
+                bucket.AddOwn(r.SelfAlloc, r.OwnLink, r.OwnFiles, r.OwnCloud, r.OwnDelta, selfDeniedOf(r));
                 bucket.AddAlloc(r.SelfAlloc);
             }
             else
@@ -213,7 +213,7 @@ public static class ViewBuilder
                 if (!apps.TryGetValue(appId, out var app))
                     apps[appId] = app = new AppAcc();
                 app.Cat ??= r.CategoryId;
-                app.AddOwn(r.SelfAlloc, r.OwnLink, r.OwnFiles, r.OwnCloud, r.OwnDelta, r.Denied);
+                app.AddOwn(r.SelfAlloc, r.OwnLink, r.OwnFiles, r.OwnCloud, r.OwnDelta, selfDeniedOf(r));
             }
 
             // 应用根 = 父目录不属于同一应用（或没有父）。
@@ -479,6 +479,18 @@ public static class ViewBuilder
             if (denied) HasDenied = true;
         }
     }
+
+    /// <summary>
+    /// 聚合行（主体 / 类别 / 形态桶）该不该标「无权限」。
+    /// <para>
+    /// <b>只能用 SelfDenied，不能用传播的 Denied。</b> 聚合行代表一组目录，它下面
+    /// 某个目录自己读不到时，这一组的总数确实偏小；但「子树里有禁区」这个传播标记
+    /// 会把不该算的也算进来 —— 典型例子是「卷根散文件」：它的目录就是 <c>C://</c>，
+    /// 而 <c>C://</c> 的 Denied 来自整盘所有子目录，一传上来这个 app 永远标黄，
+    /// 可它的 4 GB 是根目录下的散文件，那些字节读得清清楚楚（2026-11-18 用户指出）。
+    /// </para>
+    /// </summary>
+    private static bool selfDeniedOf(SnapshotDirRow r) => r.SelfDenied;
 
     private sealed class CatAcc
     {
