@@ -6556,11 +6556,26 @@ function __dwMain(bootSnap) {
     });
 
     Array.prototype.forEach.call(box.querySelectorAll('.tree-row[data-row]'), function (row) {
-      row.addEventListener('click', function () {
-        toggleBranch(nodeOf(row));
+      /* 单击要等一等再执行，否则双击会先触发展开/折叠两次再进层 ——
+         用户看到的是「双击进去之前，那一行先展开又收了一下」。
+         延迟 220 ms：低于这个数人还觉得是「点了就响应」，高于常见双击间隔。
+         箭头那一列（[data-toggle]）不用延迟，点它本来就不会有双击。 */
+      var clickTimer = null;
+      row.addEventListener('click', function (e) {
+        if (e.detail > 1) { return }        // 双击的第二下，交给 dblclick
+        var path = (nodeOf(row) || {}).path;
+        if (!path) { return }
+        if (clickTimer) { clearTimeout(clickTimer); }
+        clickTimer = setTimeout(function () {
+          clickTimer = null;
+          // 延迟期间树可能被重建，按路径重新取一次节点
+          var again = findNodeInView(path);
+          if (again) { toggleBranch(again); }
+        }, 220);
       });
 
       row.addEventListener('dblclick', function () {
+        if (clickTimer) { clearTimeout(clickTimer); clickTimer = null; }
         var target = nodeOf(row);
         // 还没拉过子目录：先去要这一层，回来后再展开；不直接「进入下一层」——
         // 那会进到一个空列表里，用户以为目录是空的。
