@@ -2545,7 +2545,7 @@ public sealed class Store : IDisposable
             SELECT m.dir_id, d.parent_id, d.path,
                    m.alloc, m.link, m.self_alloc, m.file_count, m.cloud_count, m.delta,
                    m.own_link, m.own_files, m.own_cloud, m.own_delta,
-                   m.size, m.denied,
+                   m.size, m.denied, m.self_denied,
                    CASE WHEN EXISTS (SELECT 1 FROM dirs c WHERE c.parent_id = d.id) THEN 1 ELSE 0 END
               FROM dirs p
               JOIN dirs d        ON d.parent_id = p.id
@@ -2582,9 +2582,11 @@ public sealed class Store : IDisposable
                 attr.Cat > 0 ? catNames.GetValueOrDefault(attr.Cat, string.Empty) : string.Empty,
                 attr.Form > 0 ? formNames.GetValueOrDefault(attr.Form, string.Empty) : string.Empty,
                 reader.IsDBNull(13) ? 0 : reader.GetInt64(13),
-                !reader.IsDBNull(14) && reader.GetInt64(14) != 0);
+                !reader.IsDBNull(14) && reader.GetInt64(14) != 0,
+                !reader.IsDBNull(15) && reader.GetInt64(15) != 0);
 
-            rows.Add((row, reader.GetInt64(15) != 0));
+            // hasKids 被挤到第 17 列（索引 16）
+            rows.Add((row, reader.GetInt64(16) != 0));
         }
 
         return rows;
