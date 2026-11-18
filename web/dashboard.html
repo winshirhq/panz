@@ -694,6 +694,14 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* 选中只要那条线：不加背景、不加边框（2026-11-19 用户要求） */
   .tab.on{color:var(--fg);border-bottom-color:var(--accent);font-weight:500;background:transparent}
   /* 直接用 U+21A9（↩）这个字符，不自己画 —— 字体自带的比例最自然 */
+  /* 增减 Top5 的行可点：跳到按主体并展开该主体 */
+  .diff-goto{cursor:pointer}
+  .diff-goto:hover td{background:var(--accent-soft)}
+  .row-flash{animation:rowflash 0.9s ease-out}
+  @keyframes rowflash{
+    0%{background:var(--accent-soft)}
+    100%{background:transparent}
+  }
   .tree-back{cursor:pointer;color:var(--fg-2);visibility:visible}
   .tree-head .tw.tree-back{visibility:visible;font-size:15px;line-height:1}
   .tree-back:hover{color:var(--accent)}
@@ -4172,6 +4180,58 @@ function __dwMain(bootSnap) {
      跟 diff.nodes 里每条的 own 是同一个口径、同一对基线，不用再逐目录聚合。
      目录级列表的问题是前几名永远是同一棵大树下的兄弟目录（ProgramData\NVIDIA、
      Windows\System32\DriverStore…），看不出「谁在长」，按主体看才有意义（2026-11-13 用户要求）。 */
+  /* 增减 Top5 里点某个主体 → 跳到「按主体」定位到它并展开。
+     data-goto-app 存的是 latest.apps 里的下标，也就是路径里 app:<idx> 的那个 idx。 */
+  function gotoApp(idx) {
+    if (currentMode !== 'apps') {
+      currentMode = 'apps';
+      __dwVolStateSet(String(window.__dwVol || '').toUpperCase(), { mode: currentMode });
+      renderModeTabs();
+      renderExplore();
+    }
+
+    var key = 'app:' + idx;
+    var node = findNodeInView(key);
+    if (!node) { return }
+
+    if (liveChildCount(node) > 0) {
+      node.expanded = true;
+      renderTree(true);
+      scrollTreeToBottom();
+      focusRowOf(node);
+      return;
+    }
+
+    // 还没展开过：全量在就切片展开，不在就转圈拉一份
+    if (node.hasKids) {
+      if (latest && latest.dirs && latest.dirs.length) {
+        expandFromDirs(node);
+        focusRowOf(node);
+        return;
+      }
+      armLoading(node, node.path, true);
+      pendingExpandPath = node.path;
+      requestDirs();
+    }
+    focusRowOf(node);
+  }
+
+  /// 把某一行滚到可视区中间（scrollIntoView 会把外层 .vol-scroll 一起滚）。
+  function focusRowOf(node) {
+    var rows = document.querySelectorAll('#exploreBox .tree-row[data-row]');
+    for (var i = 0; i < rows.length; i++) {
+      var id = parseInt(rows[i].getAttribute('data-row'), 10);
+      if (rowRegistry[id] === node) {
+        if (rows[i].scrollIntoView) { rows[i].scrollIntoView({ block: 'center' }); }
+        rows[i].classList.add('row-flash');
+        (function (el) {
+          setTimeout(function () { el.classList.remove('row-flash'); }, 900);
+        })(rows[i]);
+        return;
+      }
+    }
+  }
+
   function renderTopApps(elementId, positive, topN) {
     var box = document.getElementById(elementId);
     /* 左栏涨、右栏减：列头跟标题（增减 Top5）对得上，别两边都写「变化」。
@@ -4185,7 +4245,7 @@ function __dwMain(bootSnap) {
     for (var i = 0; i < apps.length; i++) {
       var d = Number(apps[i].d) || 0;
       if (positive ? d > 0 : d < 0) {
-        all.push({ n: apps[i].n, d: d, b: Number(apps[i].b) || 0 });
+        all.push({ n: apps[i].n, d: d, b: Number(apps[i].b) || 0, i: i });
       }
     }
     all.sort(function (a, b) { return positive ? b.d - a.d : a.d - b.d; });
@@ -4197,8 +4257,8 @@ function __dwMain(bootSnap) {
     }
 
     var rows = all.slice(0, topN).map(function (x) {
-      return '<tr>' +
-             '<td class="path" title="' + esc(x.n) + '">' + esc(x.n) + '</td>' +
+      return '<tr class="diff-goto" data-goto-app="' + x.i + '">' +
+             '<td class="path" title="' + esc(x.n) + '（点击跳到按主体视图）">' + esc(x.n) + '</td>' +
              '<td class="sz ' + (positive ? 'up' : 'down') + '">' + esc(signed(x.d)) + '</td>' +
              '<td class="sz note">' + esc(fmt(x.b)) + '</td>' +
              '</tr>';
@@ -4220,12 +4280,27 @@ function __dwMain(bootSnap) {
     return '<tr><td class="diff-empty" colspan="3">' + esc(text) + '</td></tr>';
   }
 
+  function bindDiffGoto() {
+    ['grownBox', 'shrunkBox'].forEach(function (id) {
+      var box = document.getElementById(id);
+      if (!box || box.dataset.gotoBound === '1') { return }
+      box.dataset.gotoBound = '1';
+      box.addEventListener('click', function (e) {
+        var tr = e.target && e.target.closest ? e.target.closest('[data-goto-app]') : null;
+        if (!tr) { return }
+        var idx = parseInt(tr.getAttribute('data-goto-app'), 10);
+        if (!isNaN(idx)) { gotoApp(idx); }
+      });
+    });
+  }
+
   function renderDiffBlock() {
     // 有基线才画区间。第一份快照**也有** diff 对象，只是 fromT 是空串（后端只在有上一份时
     // 才写开始时间）—— 无条件进 if 的话，区间会渲染成「 → 2026-11-01 21:14」，前面空一截。
     if (diff && diff.fromT) {
       renderTopApps('grownBox', true, 5);
       renderTopApps('shrunkBox', false, 5);
+      bindDiffGoto();
     }
     // 没有基线（第一份快照，或压根没有 diff）：是同一个状态、同一套文案 ——
     // 「需要两次全量快照 / 该快照之前没有更早的全量快照」。这套 PS 版就有，别另写新的。
