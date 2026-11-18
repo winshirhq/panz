@@ -5006,6 +5006,7 @@ function __dwMain(bootSnap) {
      还登记着旧节点 —— 不重绘的话用户接下来点开目录改的是旧对象，新树里不生效，
      表现为「点了没反应」。只重绘可见行（十几行），并把滚动位置还原。 */
   var prebuildPending = false;
+  var pendingExpandPath = null;         // 用户点开时全量还没到 → 记下路径，树建好后替他展开
   var lastInputAt = 0;                  // 最近一次用户输入，预建靠它避让
 
   function schedulePrebuild() {
@@ -5033,6 +5034,15 @@ function __dwMain(bootSnap) {
       catch (e) { prebuildPending = false; return }   // 失败无妨：切过去会再建一次
 
       if (currentMode === 'tree') {
+        // 用户点开某一行时全量还没到 → 现在树建好了，替他把那一行展开
+        if (pendingExpandPath) {
+          var want = findNodeInView(pendingExpandPath);
+          pendingExpandPath = null;
+          if (want) {
+            if (liveChildCount(want) > 0) { want.expanded = true; }
+            want.loading = false;
+          }
+        }
         renderTree(true);           // 换树后必须重绘，否则 data-row 还指向旧节点
         var w1 = document.querySelector('.tree-body');
         if (w1) { w1.scrollTop = scrolled; }
@@ -6318,6 +6328,16 @@ function __dwMain(bootSnap) {
     /* 展开 / 收起一个节点。
        没拉过子目录的（hasKids 且 kidsLoaded=false）先去要这一层 —— 宿主回来之前
        先画成「加载中」，别让点击看起来没反应。 */
+    /* 这一行「手上有没有能铺开的东西」。
+       不能只看 children.length：diff.gone 会给父节点挂上**已删**的子行，
+       而真实子目录一个都还没加载 —— 实测 C://Users 的 ch=1 全是 gone，
+       点下去只是把那一条已删行展开，看着像「打不开」（2026-11-18）。 */
+    function liveChildCount(node) {
+      var n = 0;
+      for (var i = 0; i < node.children.length; i++) { if (!node.children[i].gone) { n++; } }
+      return n;
+    }
+
     function toggleBranch(target) {
       if (!target) { return }
 
@@ -6326,12 +6346,15 @@ function __dwMain(bootSnap) {
          实测（2026-11-18）：盘根收起后 kids=9 而 loaded=false，第二次点击走进
          「去请求」那条分支，界面一动不动，用户以为卡死；切个视图重建节点才好。
          判据只用 children.length：它才是「屏幕上能不能铺开一层」的唯一事实。 */
-      if (target.children.length > 0) {
+      if (liveChildCount(target) > 0) {
         target.expanded = !target.expanded;
         renderTree(true);
         return;
       }
 
+      /* hasKids 来自 top 的 parents 集合，只用来挡「明确没有下层」的叶子 ——
+         判错最多是「该拉的没拉」，用户再点一次就恢复（全量在手后判据换成切片）。
+         反过来若拿它当「能不能展开」的依据，判错就是「点了没反应」。 */
       if (!target.hasKids) { return }
 
       // 全量 dirs 在本地 → 直接切片，这是唯一正常的路径
@@ -6341,6 +6364,7 @@ function __dwMain(bootSnap) {
          （kidsLoaded / children / hasKids 三条路互相漂移）出过「收起后再点展不开」。
          现在统一：节点上转圈，把全量 dirs 要来，回来整个视图重建（2026-11-18）。 */
       armLoading(target, target.path, true);
+      pendingExpandPath = target.path;    // 树建好后自动展开这一行
       requestDirs();
     }
 
@@ -6415,7 +6439,7 @@ function __dwMain(bootSnap) {
         var target = nodeOf(row);
         // 还没拉过子目录：先去要这一层，回来后再展开；不直接「进入下一层」——
         // 那会进到一个空列表里，用户以为目录是空的。
-        if (target && target.children.length === 0 && target.hasKids) {
+        if (target && liveChildCount(target) === 0 && target.hasKids) {
           // 同上：没有全量就转圈拉全量，别去取这一层
           if (latest && latest.dirs && latest.dirs.length) { expandFromDirs(target); return; }
           armLoading(target, target.path, true);
@@ -6545,8 +6569,8 @@ function __dwMain(bootSnap) {
     currentMode = btn.getAttribute('data-mode');
     __dwVolStateSet(String(window.__dwVol || '').toUpperCase(), { mode: currentMode });
     renderModeTabs();
-    // 三个视图都靠全量 dirs 建树，没加载过就要一次
-    if (needsDirs()) { requestDirs(); }
+    // 不在这里拉全量：摘要（apps / cats / buckets）够画第一层，用户真要展开某一行时
+    // 才由 toggleBranch 触发（2026-11-18 用户要求「只留展开一处入口」）。
     renderExplore();
   };
   __dwBindOnce(document.getElementById('modeTabs'), 'modeTab', 'click', function (e) {
@@ -7160,9 +7184,10 @@ function __dwMain(bootSnap) {
     // 「按类别」暂时还没有摘要，仍然走等待分支。
     var digestReady = modeDigestReady();
     if (currentMode !== 'tree' && needsDirs() && !digestReady) {
-      requestDirs();
+      // 连摘要都没有（今天之前扫的老快照）。**不主动拉全量** —— 拉取入口只留
+      // 「展开节点」一处；这里给出可操作的提示，而不是让用户对着「正在加载」干等。
       var box0 = document.getElementById('exploreBox');
-      if (box0) { box0.innerHTML = '<div class="empty">正在加载分组数据…</div>'; }
+      if (box0) { box0.innerHTML = '<div class="empty">这份快照没有摘要数据，重新扫描一次即可</div>'; }
       return;
     }
 
@@ -8408,13 +8433,8 @@ function __dwMain(bootSnap) {
     initTotalAlloc();
     buildDeltaMap(diff);
 
-    /* 换了快照 → 全量 dirs 必须重新拿。
-       2026-11-18 换回全量方案：按需拉取的隐式状态太多（kidsLoaded / children / hasKids
-       在「全量建树」「按需挂载」「全部折叠后重建」几条路上互相漂移，出过「展不开」的 bug），
-       而且排序、过滤、分组只能看到已加载的那几层。宁可每次多传 15 MB（有磁盘缓存兜底），
-       换一份确定的状态。
-       目录树此时先用 top 画首屏，dirs 到了由 applyDirs → schedulePrebuild 换成全量树。 */
-    if (needsDirs()) { requestDirs(); }
+    /* 换快照**不拉全量** —— 页面先用 top / 摘要画，用户真正展开某一行时再要
+       （拉取入口只留 toggleBranch 一处，2026-11-18 用户定）。 */
 
     // 头部、概览跟随所选快照；趋势固定画全部范围，只受权限口径影响
     renderHead();
@@ -8562,10 +8582,7 @@ function __dwMain(bootSnap) {
   // 重复调用是安全的：class 操作幂等，事件绑定有 __dwBindOnce 守着。
   bindSections();
 
-  // 首屏也要拿全量 dirs。原来只在 applySnapshot（切快照）和切视图里要，
-  // 而首屏走的是 __dwMain 这条独立路径 —— 不补这一句，第一次打开永远是「按需模式」，
-  // 用户看到的是摘要 + 点开才加载，跟换回全量的意图相反（2026-11-18）。
-  if (needsDirs()) { requestDirs(); }
+  // 首屏同样不拉全量：top 足够画两层，展开时才要（拉取入口只留 toggleBranch 一处）。
 
   // 只给 smoke.js 用的调试出口。三种视图的构建结果要能被脚本拿到，
   // 才能断言「同一批目录在按主体 / 按类别下都看得见」—— 这条不变量出过两次问题
