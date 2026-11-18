@@ -167,66 +167,18 @@ public static unsafe class VolumeShadow
         existing.Size = vssUsed;
         existing.SelfAlloc = vssUsed;
         existing.SelfSize = vssUsed;
-        // 枚举确实被拒过，但占用已经拿到手了 —— 两种「denied」都要清：
-        // Denied 影响树里的徽标，SelfDenied 影响卡片的「N 个」计数。
-        var wasDenied = existing.Denied;
+        // 正常流程里扫描端已经跳过它了（ScanRequest.SviCoveredByVss），这里不该再见到
+        // Denied=true。留着这两行是给「没提前告诉采集端」的调用方兜底 —— 只清它自己，
+        // 不回滚祖先：回滚那套容易漏，已经改成源头判断了。
         existing.Denied = false;
         existing.SelfDenied = false;
         dirs[sviIndex] = existing;
-
-        // 它自己的标记清了还不够：扫描时这个 denied 是**向上传播**过的，
-        // 卷根那一条已经在它名下打了标记。不撤的话会出现「D:// 显示部分无权限、
-        // 下面一个都没有」——父级的标记找不到任何来源（2026-11-18 用户报的）。
-        if (wasDenied)
-            ClearAncestors(dirIndex: dirs, fromPath: sviPath);
 
         var root0 = dirs[rootIndex];
         root0.Alloc += allocDelta;
         root0.Size += sizeDelta;
         dirs[rootIndex] = root0;
         return 1;
-    }
-
-    /// <summary>
-    /// 从 <paramref name="fromPath"/> 往上，把「只因为它才被标记」的祖先清掉。
-    /// <para>
-    /// 判断依据：这一层还有没有别的直接子目录带 Denied。有就停 —— 上面的标记
-    /// 仍然成立，不能动。每层都重新判断，所以清一层能让更上层也跟着清。
-    /// </para>
-    /// </summary>
-    private static void ClearAncestors(List<DirRec> dirIndex, string fromPath)
-    {
-        var parentOf = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var hasDeniedChild = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var indexOf = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-
-        for (var i = 0; i < dirIndex.Count; i++)
-        {
-            var d = dirIndex[i];
-            indexOf[d.Path] = i;
-            if (string.IsNullOrEmpty(d.ParentPath))
-                continue;
-            parentOf[d.Path] = d.ParentPath;
-            if (d.Denied)
-                hasDeniedChild.Add(d.ParentPath);
-        }
-
-        var cur = fromPath;
-        while (parentOf.TryGetValue(cur, out var parent))
-        {
-            if (hasDeniedChild.Contains(parent))
-                break;                       // 这一层还有别的禁区，标记是对的
-            if (!indexOf.TryGetValue(parent, out var idx))
-                break;
-
-            var rec = dirIndex[idx];
-            if (!rec.Denied)
-                break;                       // 本来就没错标
-
-            rec.Denied = false;
-            dirIndex[idx] = rec;
-            cur = parent;
-        }
     }
 
     /// <summary>卷的 NT 设备路径 <c>\\?\Volume{guid}\</c>，拿不到返回空串。</summary>

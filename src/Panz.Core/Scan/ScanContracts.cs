@@ -55,6 +55,20 @@ public sealed record ScanRequest
     /// 用 <see cref="CloudRoots.Detect"/> 生成（对齐 PS 的 <c>Get-CloudRootPaths</c>）。
     /// </summary>
     public IReadOnlyList<string>? CloudRoots { get; init; }
+
+    /// <summary>
+    /// 这次扫描之前已经拿到卷影副本（VSS）的报告值 —— 也就是说
+    /// <c>System Volume Information</c> 的占用是**已知的**，不是「读不到」。
+    ///
+    /// <para>
+    /// 采集方在标 denied 的那一刻就据此跳过这个目录，而不是先标上再回头清：
+    /// 后者要回滚它传播上去的所有祖先，漏一处就留下「父级说下面有禁区、
+    /// 展开却一个都没有」的孤儿标记（2026-11-18 反复踩）。
+    /// 判据是「VSS 采到了」（值 &gt;= 0），不是「进程是不是管理员」——
+    /// 管理员也可能因为 WMI 故障拿不到值，那时该老实标 denied。
+    /// </para>
+    /// </summary>
+    public bool SviCoveredByVss { get; init; }
 }
 
 /// <summary>

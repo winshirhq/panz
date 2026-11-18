@@ -103,6 +103,13 @@ internal static class Program
                 return 5;
             }
 
+            // **先采卷影副本，再扫描**。顺序反过来的话，扫描时不知道 SVI 的占用有来源，
+            // 会先给它标上 denied 并传播到整条祖先链，之后只能靠回滚去擦 —— 漏一处就是
+            // 「父级说下面有禁区、展开却一个都没有」（2026-11-18 反复踩）。
+            // 提前到这里，采集端在标记的那一刻就能直接跳过。
+            var shadow = VolumeShadow.Measure(root);
+            request = request with { SviCoveredByVss = shadow.Used >= 0 };
+
             var dirs = new List<DirRec>();
             var tScanStart = sw.ElapsedMilliseconds;
             foreach (var rec in CollectSync(scanner, request))
@@ -123,7 +130,6 @@ internal static class Program
             // C:\System Volume Information 记录，并把差额加回卷根 —— 否则它会一直留在
             // hidden（used − 目录树合计）里冒充「无权限目录 + NTFS 元数据」。
             // 只有提权进程读得到；采不到返回 -1，Inject 直接跳过（宁可没有，不编 0）。
-            var shadow = VolumeShadow.Measure(root);
             var injected = VolumeShadow.Inject(dirs, root, shadow.Used);
             tVss = sw.ElapsedMilliseconds - tOpen - tScan;
 

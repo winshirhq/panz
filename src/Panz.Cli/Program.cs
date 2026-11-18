@@ -1681,9 +1681,11 @@ internal static class Program
             };
             Panz.Core.Scan.VolumeShadow.Inject(d5, root, 1000);
             var svi5 = d5.Find(d => d.Path.EndsWith("System Volume Information", StringComparison.OrdinalIgnoreCase));
-            Check("SVI 清标记后祖先也撤",
-                !svi5.Denied && !d5[0].Denied,
-                $"svi.Denied={svi5.Denied} root.Denied={d5[0].Denied}（根上只剩孤儿标记了）");
+            // 现在正常流程里扫描端根本不会给它标 denied（ScanRequest.SviCoveredByVss），
+            // 这里的清理只是给没提前告知的调用方兜底 —— **只清它自己，不动祖先**。
+            Check("SVI 的标记只清自己，不碰祖先",
+                !svi5.Denied && d5[0].Denied,
+                $"svi.Denied={svi5.Denied} root.Denied={d5[0].Denied}（祖先不归它管）");
 
             // 同一层还有别的禁区时，根的标记必须保留
             var d6 = new List<Panz.Core.Scan.DirRec>

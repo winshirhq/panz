@@ -99,6 +99,14 @@ internal sealed class ScanSession : IDisposable
     /// </summary>
     public IReadOnlyList<string> DeniedPaths => _deniedPaths;
 
+    /// <summary>
+    /// 这一条虽然枚举失败，但占用另有来源（卷影副本已经采到了），不该记成无权限。
+    /// 目前只有 <c>System Volume Information</c> 走这条路。
+    /// </summary>
+    private bool SkipDenied(string path) =>
+        _request.SviCoveredByVss
+        && path.EndsWith("System Volume Information", StringComparison.OrdinalIgnoreCase);
+
     public DirRec[] Run(CancellationToken ct)
     {
         _directoryBuffer = Marshal.AllocHGlobal(NtNative.DirectoryBufferSize);
@@ -237,10 +245,14 @@ internal sealed class ScanSession : IDisposable
 
                             lock (dirLock)
                             {
-                                _deniedPaths.Add(item.Path);
+                                if (!SkipDenied(item.Path))
+                                    _deniedPaths.Add(item.Path);
                                 var denied = dirs[index];
-                                denied.Denied = true;
-                                denied.SelfDenied = true;   // 自己枚举失败，计数只认这个
+                                if (!SkipDenied(item.Path))
+                                {
+                                    denied.Denied = true;
+                                    denied.SelfDenied = true;   // 自己枚举失败，计数只认这个
+                                }
                                 dirs[index] = denied;
                             }
 
@@ -460,14 +472,19 @@ internal sealed class ScanSession : IDisposable
             {
                 // 打不开的目录记 denied，Alloc 是 0 而不是真实值 —— 差额归因器靠这个标记。
                 // 与 PS 版一致：不管失败原因（ACL 还是别的）都算一条。
-                _deniedPaths.Add(path);
                 if (!accessDenied)
                     Interlocked.Increment(ref _counters.NonAclOpenFailures);
 
-                var denied = dirs[index];
-                denied.Denied = true;
-                denied.SelfDenied = true;   // 自己枚举失败，计数只认这个
-                dirs[index] = denied;
+                // VSS 已经采到 → 这个目录的占用是已知的，不该标成「读不到」。
+                // 在标记的这一刻就跳过，而不是标完再回滚祖先（2026-11-18）。
+                if (!SkipDenied(path))
+                {
+                    _deniedPaths.Add(path);
+                    var denied = dirs[index];
+                    denied.Denied = true;
+                    denied.SelfDenied = true;   // 自己枚举失败，计数只认这个
+                    dirs[index] = denied;
+                }
                 continue;
             }
 
