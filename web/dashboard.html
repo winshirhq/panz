@@ -4882,6 +4882,24 @@ function __dwMain(bootSnap) {
 
   /* 全量 dirs 已经到手时，展开直接从里面切片 —— 不用再往返宿主（那要 12 ms，这个只要几 ms），
      而且离线/宿主忙的时候也不会卡。 */
+  /* 这一行「手上有没有能铺开的东西」。**必须放在顶层**：applyDirs（展开等的那一行）
+     和 bindRowEvents 里的 toggleBranch 都要用，放在后者内部会 ReferenceError
+     （2026-11-18 实测：want C://Users → ERR liveChildCount is not defined）。
+
+     不能只看 children.length：
+       gone 行 —— diff.gone 挂上来的已删目录，alloc 记 0；
+       real === false —— buildForest 为挂孙节点递归建出的**祖先占位**。
+         C://Users//39211 就是这样冒出来的：gone 里有它下面的 commits\NN，
+         ensure() 一路补出整条链，于是 C://Users 看起来「有子项」，点开只有一条 0 B 的假行。 */
+  function liveChildCount(node) {
+    var n = 0;
+    for (var i = 0; i < node.children.length; i++) {
+      var c = node.children[i];
+      if (!c.gone && c.real !== false) { n++; }
+    }
+    return n;
+  }
+
   function expandFromDirs(node) {
     var key = normKey(node.path);
     var dirs = latest.dirs;
@@ -5022,14 +5040,25 @@ function __dwMain(bootSnap) {
       if (pendingExpandPath) {
         var wantPath = pendingExpandPath;
         pendingExpandPath = null;
+        var dbgWant = 'skip';
         try {
-          ensureFullTree();
+          var built = ensureFullTree();
           var want = findNodeInView(wantPath);
           if (want) {
-            if (liveChildCount(want) > 0) { want.expanded = true; }
+            var lc = liveChildCount(want);
+            dbgWant = 'found lc=' + lc + ' ch=' + want.children.length + ' built=' + built;
+            if (lc > 0) { want.expanded = true; }
+          } else {
+            dbgWant = 'notfound built=' + built;
           }
           renderTree(true);
-        } catch (e) { /* 建树失败就让后面的预建兜底 */ }
+        } catch (e) { dbgWant = 'ERR ' + e.message; }
+        try {
+          if (window.chrome && window.chrome.webview) {
+            window.chrome.webview.postMessage({ action: 'dbg',
+              m: 'want ' + wantPath + ' → ' + dbgWant });
+          }
+        } catch (e2) {}
       } else {
         renderTree(true);
       }
@@ -6364,16 +6393,6 @@ function __dwMain(bootSnap) {
     /* 展开 / 收起一个节点。
        没拉过子目录的（hasKids 且 kidsLoaded=false）先去要这一层 —— 宿主回来之前
        先画成「加载中」，别让点击看起来没反应。 */
-    /* 这一行「手上有没有能铺开的东西」。
-       不能只看 children.length：diff.gone 会给父节点挂上**已删**的子行，
-       而真实子目录一个都还没加载 —— 实测 C://Users 的 ch=1 全是 gone，
-       点下去只是把那一条已删行展开，看着像「打不开」（2026-11-18）。 */
-    function liveChildCount(node) {
-      var n = 0;
-      for (var i = 0; i < node.children.length; i++) { if (!node.children[i].gone) { n++; } }
-      return n;
-    }
-
     function toggleBranch(target) {
       if (!target) { return }
 
