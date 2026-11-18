@@ -6656,9 +6656,8 @@ function __dwMain(bootSnap) {
     currentMode = btn.getAttribute('data-mode');
     __dwVolStateSet(String(window.__dwVol || '').toUpperCase(), { mode: currentMode });
     renderModeTabs();
-    // 分组视图要整份 dirs，没加载过就顺手要一次；renderExplore 会先画「加载中」
-    // 按主体有摘要就不用拉全量（展开时按归属取）；按类别还没有摘要，仍然要整份
-    if (currentMode !== 'tree' && needsDirs() && !modeDigestReady()) { requestDirs(); }
+    // 三个视图都靠全量 dirs 建树，没加载过就要一次
+    if (needsDirs()) { requestDirs(); }
     renderExplore();
   };
   __dwBindOnce(document.getElementById('modeTabs'), 'modeTab', 'click', function (e) {
@@ -8522,6 +8521,14 @@ function __dwMain(bootSnap) {
     initTotalAlloc();
     buildDeltaMap(diff);
 
+    /* 换了快照 → 全量 dirs 必须重新拿。
+       2026-11-18 换回全量方案：按需拉取的隐式状态太多（kidsLoaded / children / hasKids
+       在「全量建树」「按需挂载」「全部折叠后重建」几条路上互相漂移，出过「展不开」的 bug），
+       而且排序、过滤、分组只能看到已加载的那几层。宁可每次多传 15 MB（有磁盘缓存兜底），
+       换一份确定的状态。
+       目录树此时先用 top 画首屏，dirs 到了由 applyDirs → schedulePrebuild 换成全量树。 */
+    if (needsDirs()) { requestDirs(); }
+
     // 头部、概览跟随所选快照；趋势固定画全部范围，只受权限口径影响
     renderHead();
     renderCards();
@@ -8667,6 +8674,11 @@ function __dwMain(bootSnap) {
   // 否则 settings.json 里记的折叠要等用户点第一次快照才生效。
   // 重复调用是安全的：class 操作幂等，事件绑定有 __dwBindOnce 守着。
   bindSections();
+
+  // 首屏也要拿全量 dirs。原来只在 applySnapshot（切快照）和切视图里要，
+  // 而首屏走的是 __dwMain 这条独立路径 —— 不补这一句，第一次打开永远是「按需模式」，
+  // 用户看到的是摘要 + 点开才加载，跟换回全量的意图相反（2026-11-18）。
+  if (needsDirs()) { requestDirs(); }
 
   // 只给 smoke.js 用的调试出口。三种视图的构建结果要能被脚本拿到，
   // 才能断言「同一批目录在按主体 / 按类别下都看得见」—— 这条不变量出过两次问题
