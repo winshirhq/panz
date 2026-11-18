@@ -3677,7 +3677,7 @@ function __dwMain(bootSnap) {
       reservedNote = '这份快照没采到';
     } else if (storageCur >= 0) {
       var protectCur = reservedCur - storageCur;
-      reservedNote = '其中预留存储 ' + fmt(storageCur) + '，满盘保护 ' + fmt(protectCur < 0 ? 0 : protectCur);
+      reservedNote = '其中系统更新预留 ' + fmt(storageCur) + '，满盘保护 ' + fmt(protectCur < 0 ? 0 : protectCur);
     } else {
       reservedNote = '老快照没有拆分数据，只有总数';
     }
