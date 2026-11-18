@@ -58,33 +58,58 @@ public static class DashboardExport
 {
 
     /// <summary>
-    /// 把首屏缓存补上（已经有就什么都不做）。
+    /// 首屏缓存的 key。**只在这里算** —— 宿主两处都要用它（启动短路、切快照补建），
+    /// 各算一份意味着「一处算错就白写、而且只有另一条路才读得到」。
+    /// </summary>
+    public static string BootCacheKey(Store store, long snapshotId)
+    {
+        var root = store.RootOf(snapshotId);
+        if (root.Length == 0)
+            root = "C:" + System.IO.Path.DirectorySeparatorChar;
+        return ViewCache.Key(store, ViewCache.Kind.Boot, snapshotId, 0, store.SnapshotShellKey(root));
+    }
+
+    /// <summary>
+    /// 取首屏 JSON：先看磁盘缓存，没有再算并写回。
     ///
     /// <para>
-    /// 启动时走 <c>EnsureBoot</c> 一定会写这份；但**通过快照下拉切到最新那份**走的是
-    /// <c>SendSnapshotAsync</c>，它只写 Snap，不写 Boot —— 结果下次启动要现建。
-    /// 这就是「扫完点跳转到最新、看了完整数据、退出，再进仍要等两秒」的原因
-    /// （2026-11-18 用户对比两条路径发现）。
+    /// 启动路径（要 JSON 去渲染）和切快照的补建（只要落盘）用的是同一份逻辑，
+    /// 区别只是前者拿走结果、后者丢掉 —— 缓存 key、写盘时机、日志都只有一处。
     /// </para>
-    /// <para>调用方应丢线程池，别卡住正在推的那一次。</para>
+    /// <para>
+    /// <paramref name="part"/> 只在现算时非 null：调用方拿去塞内存缓存（省下次建树）。
+    /// </para>
+    /// </summary>
+    public static string BootJson(Store store, long snapshotId,
+        out string key, out SnapshotPart? part, out bool fromCache)
+    {
+        part = null;
+        fromCache = false;
+        key = BootCacheKey(store, snapshotId);
+
+        if (ViewCache.TryRead(key) is { } cached)
+        {
+            ViewCache.Hits++;
+            fromCache = true;
+            return cached;
+        }
+
+        ViewCache.Misses++;
+        var json = BuildBoot(store, snapshotId, out part);
+        ViewCache.Write(key, json);
+        Core.Diagnostics.ErrorLog.Note("cache",
+            $"boot write #{snapshotId} {json.Length:N0} chars {System.IO.Path.GetFileName(key)}");
+        return json;
+    }
+
+    /// <summary>
+    /// 只补缓存，不要结果（切到该盘最新一份时用）。已经存在就什么都不做。
     /// </summary>
     public static void WarmBootCache(Store store, long snapshotId)
     {
         if (snapshotId <= 0)
             return;
-
-        var root = store.RootOf(snapshotId);
-        if (root.Length == 0)
-            return;
-
-        var key = ViewCache.Key(store, ViewCache.Kind.Boot, snapshotId, 0, store.SnapshotShellKey(root));
-        if (ViewCache.TryRead(key) is not null)
-            return;                        // 已经有了，别再花 600 ms
-
-        var json = BuildBoot(store, snapshotId);
-        ViewCache.Write(key, json);
-        Core.Diagnostics.ErrorLog.Note("cache",
-            $"boot warm #{snapshotId} {json.Length:N0} chars {System.IO.Path.GetFileName(key)}");
+        _ = BootJson(store, snapshotId, out _, out _, out _);
     }
 
     /// <summary>引导数据：<c>{ meta, series, snap }</c>，宿主一次注入，页面立刻可渲染。</summary>

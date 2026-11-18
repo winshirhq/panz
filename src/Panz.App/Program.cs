@@ -2749,13 +2749,7 @@ internal static class Program
     /// 一起卷进去，见 <see cref="Panz.Core.Store.ViewCache"/>。
     /// </summary>
     private static string BootCacheKey(Store store, long snapshotId)
-    {
-        var root = store.RootOf(snapshotId);
-        if (root.Length == 0)
-            root = "C:\\";
-        return Panz.Core.Store.ViewCache.Key(
-            store, Panz.Core.Store.ViewCache.Kind.Boot, snapshotId, 0, store.SnapshotShellKey(root));
-    }
+        => Panz.Core.Store.DashboardExport.BootCacheKey(store, snapshotId);
 
     /// <summary>
     /// 首屏那一份：**先看磁盘缓存**，没有再算（算完顺手写回去）。
@@ -2773,23 +2767,21 @@ internal static class Program
             if (snapshotId <= 0 || key.Length == 0)
                 return new BootPayload(0, string.Empty, null, null);
 
-            if (Panz.Core.Store.ViewCache.TryRead(key) is { } cached)
-            {
-                Panz.Core.Store.ViewCache.Hits++;
-                T($"  ├ BuildBoot 命中磁盘缓存 {cached.Length:N0} chars{tag}");
-                ErrorLog.Note("cache", $"boot hit #{snapshotId} {cached.Length:N0} chars {Path.GetFileName(key)}");
-                return new BootPayload(snapshotId, key, cached, null);
-            }
-
-            Panz.Core.Store.ViewCache.Misses++;
             using var store = Store.Open(dbPath);
             var tJson = Clock.ElapsedMilliseconds;
-            var json = DashboardExport.BuildBoot(store, snapshotId, out var bootPart);
-            T($"  ├ BuildBoot {json.Length:N0} chars @ {Clock.ElapsedMilliseconds - tJson} ms{tag}");
+            // 读缓存 / 现算 / 写回都在 Core 里（DashboardExport.BootJson），
+            // 这里只负责计时与打点 —— key 和写盘逻辑只有一处。
+            var json = DashboardExport.BootJson(store, snapshotId, out _, out var bootPart, out var fromCache);
+            if (fromCache)
+            {
+                T($"  ├ BuildBoot 命中磁盘缓存 {json.Length:N0} chars{tag}");
+                ErrorLog.Note("cache", $"boot hit #{snapshotId} {json.Length:N0} chars {Path.GetFileName(key)}");
+            }
+            else
+            {
+                T($"  ├ BuildBoot {json.Length:N0} chars @ {Clock.ElapsedMilliseconds - tJson} ms{tag}");
+            }
 
-            // 写 + GC 都在 ViewCache 里（跟着写的顺序跑，别在这里单独收）
-            Panz.Core.Store.ViewCache.Write(key, json);
-            ErrorLog.Note("cache", $"boot write #{snapshotId} {json.Length:N0} chars {Path.GetFileName(key)}");
             return new BootPayload(snapshotId, key, json, bootPart);
         }
         catch (Exception ex)
