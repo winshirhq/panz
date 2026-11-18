@@ -116,7 +116,6 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     --warn:#e0a53a; --warn-soft:#33290f;
     /* 淡一档：给「子目录有读不到的」用 —— 那一行的数字只是少了一部分，
        不像「这个目录自己都读不到」那么严重，两档拉开就能一眼分出来 */
-    --warn-dim:#9c7530;
     --danger:#F0705F; --danger-soft:#3a1f1d;
     --success:#4fc882; --success-soft:#14301f;
     --neutral:#9aa1ac; --neutral-soft:#272b33;
@@ -150,7 +149,6 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     --scrim:rgba(20, 24, 31, 0.32);
     --accent:#1A6CB8; --accent-soft:#E7F0FA;
     --warn:#A56B00; --warn-soft:#FDF3E3;
-    --warn-dim:#C08A2A;
     --danger:#C4402F; --danger-soft:#FDECEA;
     --success:#1E7A46; --success-soft:#e9f7ef;
     --neutral:#6b7280; --neutral-soft:#f0f1f3;
@@ -870,14 +868,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .tree-row .tnm.fm-nonapp,.tree-row .tnm.fm-scatter{color:var(--neutral)}
   .tree-row .tnm.fm-none{color:var(--warn)}
   .tree-row .to{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted);font-weight:500;font-size:12px}
-  /* 无权限的数字标黄，分两档：
-       .den-sub 只有子目录读不到 —— 实心色。整个树里绝大多数标记都是这一档，
-                调淡会让半屏都是灰黄，反而看不出哪里有问题
-       .den     自身读不到 —— 淡一档。这类目录很少（本机 22 个），
-                但它的数字是从残缺数据算出来的，淡不等于不重要：
-                凡是同一行有两档重叠的地方，实心那档本身就说明情况更普遍
-     两档要凑在一起才分得清，单独看哪一档都能认出来。 */
-  .tree-row .tn.den,.tree-row .to.den{color:var(--warn-dim)}
+  /* 无权限的数字分两级，用两个色相，不是同一色的深浅：
+       .den-sub 只有子目录读不到 —— 琥珀（--warn）。树里绝大多数标记是这一档
+       .den     自身读不到 —— 红（--danger）。数据是从残缺的部分算出来的，
+                跟「下面缺一块」不是同一类情况，颜色上就该分家 */
+  .tree-row .tn.den,.tree-row .to.den{color:var(--danger)}
   .tree-row .tn.den-sub{color:var(--warn)}
   /* 硬链接列：偏次要色，避免和「占用」抢注意力；它是被扣掉的那部分，不是实际新增占用 */
   .tree-row .tlk{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted);font-weight:400;font-size:12px}
@@ -1594,7 +1589,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   }
   #dwTip[hidden]{display:none}
   /* 无权限那句：警告色 + 加粗 + 和正文拉开一点 —— 它决定用户怎么读下面那串数字 */
-  #dwTip .tip-den{color:var(--warn-dim);font-weight:600;margin-bottom:3px}
+  #dwTip .tip-den{color:var(--danger);font-weight:600;margin-bottom:3px}
   #dwTip .tip-den.sub{color:var(--warn)}
 </style>
 </head>

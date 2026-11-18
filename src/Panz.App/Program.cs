@@ -3732,8 +3732,10 @@ internal static class Program
             }
 
             await host.ExecuteScriptAsync($"window.__dwKids({id}, {compareId}, {JsonLiteral(path)}, {json})");
+            // 把第一行也记下来：行格式出问题时（项数少了 / 第 17 项丢了），
+            // 光看字节数看不出来，得看实际内容。
             ErrorLog.Note("snap-kids",
-                $"#{id} path={path} src={src} rows={json.Length} open={tOpen} build={tJson - tOpen} total={sw.ElapsedMilliseconds}");
+                $"#{id} path={path} src={src} rows={json.Length} open={tOpen} build={tJson - tOpen} total={sw.ElapsedMilliseconds} head={json[..System.Math.Min(150, json.Length)]}");
         }
         catch (Exception ex)
         {
