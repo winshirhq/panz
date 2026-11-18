@@ -135,7 +135,7 @@ public static class DashboardExport
             // 否则趋势图一个点都没有、快照下拉也是空的。历史份不补。
             if ((used <= 0 || avail <= 0) && s.Id == snapshotId)
             {
-                var (vt, vf, _) = VolumeInfo.GetSpace(root);
+                var (vt, vf, _, _) = VolumeInfo.GetSpace(root);
                 if (vt > 0)
                 {
                     if (used <= 0) used = vt - vf;
@@ -151,7 +151,7 @@ public static class DashboardExport
             sb.Append(",\"a\":").Append(avail);
             sb.Append(",\"u\":").Append(used);
             sb.Append(",\"h\":").Append(Hidden(s.Totals, used, treeAllocById.GetValueOrDefault(s.Id)));
-            // 系统更新预留（NTFS 保留簇）：-1 = 这份没采到（普通权限开不了卷设备），0 = 确实没有。
+            // 预留存储（NTFS 满盘保命预留 + Windows 保留存储）：-1 = 这份没采到，0 = 确实没有。
             // 跟 hidden 一起画在右轴上 —— 两者都是 0.x~几 GB，左轴是几百 GB，放一起就贴底了。
             sb.Append(",\"r\":").Append(s.Totals is null ? -1 : Num(s.Totals, "reserved", -1));
             sb.Append(",\"k\":\"full\"");
@@ -285,7 +285,7 @@ public static class DashboardExport
         var used = Num(totals, "used");
         if (fillVolume && (used <= 0 || total <= 0))
         {
-            var (vt, vf, _) = VolumeInfo.GetSpace(view.Root);
+            var (vt, vf, _, _) = VolumeInfo.GetSpace(view.Root);
             if (vt > 0)
             {
                 if (total <= 0) total = vt;
@@ -321,10 +321,12 @@ public static class DashboardExport
         sb.Append(",\"vssUsed\":").Append(Num(totals, "vssUsed", -1));
         sb.Append(",\"vssMax\":").Append(Num(totals, "vssMax", -1));
         sb.Append(",\"vssCount\":").Append(Num(totals, "vssCount", -1));
-        // 系统更新预留（Windows 保留存储 / NTFS 卷保留簇）：-1 = 这份快照没采到
-        // （普通权限开不了卷设备），0 = 确实没有。页面据此出「系统更新预留」卡，
-        // 并从 hidden 里减掉 —— 读不到时不减，不能把「不知道」当 0。
+        // 预留存储（NTFS 满盘保命预留 + Windows 保留存储）：-1 = 这份快照没采到，0 = 确实没有。
+        // 页面据此出「预留存储」卡，并从 hidden 里减掉 —— 读不到时不减，不能把「不知道」当 0。
         sb.Append(",\"reserved\":").Append(Num(totals, "reserved", -1));
+        // 上面那个数里属于 Windows 保留存储的部分：系统盘占九成以上，数据盘是 0。
+        // -1 = 没拆出来（老快照没有这个字段，走了卷设备兜底），页面只显示总数不显示拆分。
+        sb.Append(",\"storageReserve\":").Append(Num(totals, "storageReserve", -1));
         sb.Append(",\"dirCount\":").Append(view.Tree.Count);
         // 卷根的去重占用 = 「占比」那根进度条的分母。以前页面从 dirs 里找根行拿它，
         // 目录树改成按需之后首帧没有 dirs，所以直接给。
@@ -1266,7 +1268,7 @@ public static class DashboardExport
         else
             sb.Append(",\"hiddenPrev\":null");
         sb.Append(",\"hiddenCur\":").Append(Hidden(totals, curUsed, store.RootDirAlloc(snapshotId)));
-        // 系统更新预留的上一份：卡片上要显示它的变化（跟目录树合计同一套写法）。
+        // 预留存储的上一份：卡片上要显示它的变化（跟目录树合计同一套写法）。
         // 任一份没采到（-1）就给 null —— 拿 -1 做减法会得出一个离谱的数。
         var reservedPrev = (hasPrev && prevTotals is not null) ? Num(prevTotals, "reserved", -1) : -1;
         if (reservedPrev >= 0)
@@ -1343,13 +1345,13 @@ public static class DashboardExport
     }
 
     /// <summary>
-    /// hidden = 卷已用 − 目录树去重合计 − 系统更新预留（Windows 的 Reserved Storage /
+    /// hidden = 卷已用 − 目录树去重合计 − 预留存储（Windows 的 Reserved Storage /
     /// NTFS 卷保留簇）。三块加起来正好等于卷已用：
-    /// <c>used = 目录树 + 系统更新预留 + hidden</c>。
+    /// <c>used = 目录树 + 预留存储 + hidden</c>。
     ///
     /// <para>
-    /// 预留这块单独做成一张卡摆在旁边（「系统更新预留」），所以从这里减掉不会让账对不上。
-    /// <b>但只有真读到数字时才减</b> —— 普通权限开不了卷设备，<c>reserved</c> 是 -1（不知道），
+    /// 预留这块单独做成一张卡摆在旁边（「预留存储」），所以从这里减掉不会让账对不上。
+    /// <b>但只有真读到数字时才减</b> —— 没采到的时候 <c>reserved</c> 是 -1（不知道），
     /// 拿 -1 或 0 去减会把「不知道」当成「没有」，账反而歪。老快照也没有这个字段。
     /// </para>
     ///

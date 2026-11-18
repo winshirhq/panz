@@ -29,31 +29,29 @@ public static class VolumeInfo
     }
 
     /// <summary>
-    /// 卷容量、可用空间、以及「既不算文件、也不算可用」的保留区（字节）。
-    /// 返回三元组，第三个 <b>-1 表示没读到</b>（普通权限），<b>0 表示确实没有</b>。
+    /// 卷容量、可用空间、保留区总量、以及保留区里属于 Windows「保留存储」的那部分（字节）。
+    /// <b>-1 表示没读到</b>，<b>0 表示确实没有</b>，两者不能混。
     ///
     /// <para>
-    /// <b>Reserved</b> 是 Windows 的「保留存储」（Reserved Storage，装完更新会自动划走
-    /// 5–7 GB 给后续更新）加上 NTFS 的卷保留簇：它们被从「可用空间」里扣掉，
-    /// 但不对应任何目录或文件，所以天然落在 <c>hidden = used − 目录树合计</c> 里。
-    /// 实测 2026-11-14：C 盘保留 5.54 GiB，hidden 从常年的 1.9 GB 跳到 7.67 GB，
-    /// 一度被当成「WinSxS 硬链接算错了」（不是，WinSxS 用 PowerShell 独立数过，误差 1.2%）。
-    /// </para>
-    ///
-    /// <para>
-    /// 面板把它单独做成一张卡（「系统更新预留存储」），再从 hidden 里减掉 ——
-    /// 这样 <c>used = 目录树 + 预留存储 + hidden</c> 仍然闭合，账能对上。
-    /// 减的**前提是这张卡真的显示了数字**：读不到（-1）时不能当 0 减，否则账又歪了。
+    /// 第四项是第三项的子集。系统盘上大头是 Windows 保留存储（接更新包用的，几个 GB）；
+    /// 数据盘上是 0，保留区全部是 NTFS 的满盘保命预留（几 MB 到几十 MB）。
+    /// 拆开才能把卡片上的话说准 —— 以前只有一个总数，只好笼统叫「系统更新预留」，
+    /// 在 D 盘这种没有保留存储的卷上就是错的。
     /// </para>
     /// </summary>
-    public static (long TotalBytes, long FreeBytes, long ReservedBytes) GetSpace(string root)
+    public static (long TotalBytes, long FreeBytes, long ReservedBytes, long StorageReserveBytes) GetSpace(string root)
     {
         if (GetDiskFreeSpaceExW(root, out _, out var total, out var free))
         {
-            // 优先问 NTFS 要精确值：保留簇是卷级元数据，只有 FSCTL_GET_NTFS_VOLUME_DATA 报。
-            // 实测（2026-11-14）GetDiskFreeSpace 的 numberOfFreeClusters **也被扣掉了保留**，
-            // 拿它减 totalFree 永远是 0 —— 那条路只能给非 NTFS 卷兜底。
-            var reserved = NtfsReserved(root);
+            var (reserved, storageReserve) = ReservedBreakdown(root);
+
+            // 目录句柄这条路理论上不该失败（不需要管理员）。真失败了退回卷设备那条老路 ——
+            // 那条要管理员，拿得到总数但拆不出保留存储，所以第四项记 -1。
+            if (reserved < 0)
+            {
+                reserved = NtfsReserved(root);
+                storageReserve = -1;
+            }
 
             if (reserved < 0
                 && GetDiskFreeSpaceW(root, out var spc, out var bps, out var freeClusters, out _)
@@ -64,10 +62,76 @@ public static class VolumeInfo
                 if (diff > 0) reserved = diff;
             }
 
-            return ((long)total, (long)free, reserved);
+            return ((long)total, (long)free, reserved, storageReserve);
         }
 
-        return (0, 0, -1);
+        return (0, 0, -1, -1);
+    }
+
+    /// <summary>
+    /// 保留区拆成两段：总量 + 其中属于 Windows 保留存储（Reserved Storage）的部分。
+    /// <b>(-1, -1) = 没读到。</b>
+    ///
+    /// <para>
+    /// 走 <c>NtQueryVolumeInformationFile</c> 的 <c>FileFsFullSizeInformationEx</c>，
+    /// 传的是**卷上根目录的句柄**而不是 <c>\\.\C:</c> 卷设备 —— 微软文档写这个信息类
+    /// 「no specific access rights are required」，只要手里有这个卷上任意文件/目录的句柄。
+    /// 实测普通权限就能读（2026-11-18），不用提权。
+    /// </para>
+    ///
+    /// <para>
+    /// 结构里 <c>VolumeStorageReserveAllocationUnits</c> 明确**包含在**
+    /// <c>TotalReservedAllocationUnits</c> 里（MS-FSCC / winioctl.h），所以两者是包含关系，
+    /// 不是并列 —— 相加会重复计算。
+    /// </para>
+    /// </summary>
+    private static (long Reserved, long StorageReserve) ReservedBreakdown(string root)
+    {
+        if (root.Length < 2 || root[1] != ':')
+            return (-1, -1);
+
+        // 只管到盘符 + 反斜杠：传进来的可能是 "C:\" 也可能是 "C:\Some\Dir"
+        var path = root[..2] + "\\";
+
+        var handle = CreateFileW(path, FileReadAttributes, ShareReadWrite,
+            IntPtr.Zero, OpenExisting, FileFlagBackupSemantics, IntPtr.Zero);
+        if (handle == IntPtr.Zero || handle == new IntPtr(-1))
+            return (-1, -1);
+
+        try
+        {
+            // _FILE_FS_FULL_SIZE_INFORMATION_EX，96 字节，全部 8 字节字段：
+            //   0  ActualTotalAllocationUnits      8  ActualAvailableAllocationUnits
+            //  16  ActualPoolUnavailableAllocationUnits   24  CallerTotalAllocationUnits
+            //  32  CallerAvailableAllocationUnits 40  CallerPoolUnavailableAllocationUnits
+            //  48  UsedAllocationUnits            56  TotalReservedAllocationUnits
+            //  64  VolumeStorageReserveAllocationUnits    72  AvailableCommittedAllocationUnits
+            //  80  PoolAvailableAllocationUnits   88  SectorsPerAllocationUnit (4)
+            //  92  BytesPerSector (4)
+            var buf = new byte[96];
+            var iosb = default(IoStatusBlock);
+            var status = NtQueryVolumeInformationFile(handle, ref iosb, buf, buf.Length,
+                FileFsFullSizeInformationEx);
+            if (status != 0)
+                return (-1, -1);
+
+            var sectorsPerCluster = (long)BitConverter.ToUInt32(buf, 88);
+            var bytesPerSector = (long)BitConverter.ToUInt32(buf, 92);
+            var clusterBytes = sectorsPerCluster * bytesPerSector;
+            if (clusterBytes <= 0)
+                return (-1, -1);
+
+            var totalClusters = BitConverter.ToInt64(buf, 56);
+            var storageClusters = BitConverter.ToInt64(buf, 64);
+            if (totalClusters < 0 || storageClusters < 0)
+                return (-1, -1);
+
+            return (totalClusters * clusterBytes, storageClusters * clusterBytes);
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
     }
 
     /// <summary>
@@ -82,6 +146,10 @@ public static class VolumeInfo
     /// <para>
     /// 打开 <c>\\.\C:</c> 要管理员。打不开就返回 -1 而不是 0：面板上这张卡显示「—」，
     /// 表示「这份快照没采到」，而不是「这台机器真的没预留」。
+    /// <para>
+    /// 正常路径用不着它 —— <see cref="ReservedBreakdown"/> 走目录句柄，普通权限就能读。
+    /// 只有那条路失败（卷根打不开这类罕见情况）才退到这里兜底，代价是拿得到总数、
+    /// 拆不出保留存储。
     /// </para>
     /// </summary>
     public static long NtfsReserved(string root)
@@ -143,8 +211,29 @@ public static class VolumeInfo
     private const uint ShareReadWrite = 3;
     private const uint OpenExisting = 3;
     private const uint GenericRead = 0x80000000;
+    /// <summary>打开目录句柄必需，不加这个 CreateFile 对目录直接失败。</summary>
+    private const uint FileFlagBackupSemantics = 0x02000000;
+    private const uint FileReadAttributes = 0x80;
+    /// <summary>FileFsFullSizeInformationEx —— 同时给 TotalReserved 与 VolumeStorageReserve。</summary>
+    private const int FileFsFullSizeInformationEx = 14;
     /// <summary>FSCTL_GET_NTFS_VOLUME_DATA —— 读 TotalReserved（卷保留簇）。要管理员。</summary>
     private const uint FsctlGetNtfsVolumeData = 0x00090064;
+
+    /// <summary>IO_STATUS_BLOCK（x64 下就是两个指针宽）。</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IoStatusBlock
+    {
+        public IntPtr Status;
+        public IntPtr Information;
+    }
+
+    [DllImport("ntdll.dll")]
+    private static extern int NtQueryVolumeInformationFile(
+        IntPtr fileHandle,
+        ref IoStatusBlock ioStatusBlock,
+        byte[] fileInformation,
+        int length,
+        int fileInformationClass);
     private const uint IoctlStorageQueryProperty = 0x002D1400;
     private const uint IoctlVolumeGetDiskExtents = 0x00560000;
 

@@ -118,19 +118,23 @@ public static class BuildStep
         // 面板的趋势线、概览卡、hidden（= used − 目录树去重合计）全靠这几个数，
         // 不落库的话历史快照永远补不回来。
         var deniedCount = dirs.Count(d => d.Denied);
-        var (volTotal, volFree, volReserved) = VolumeInfo.GetSpace(root);
+        var (volTotal, volFree, volReserved, volStorageReserve) = VolumeInfo.GetSpace(root);
         var volUsed = volTotal > 0 ? volTotal - volFree : 0;
         var cluster = VolumeInfo.ClusterSize(root);
         var totalsJson = $"{{\"dirCount\":{dirs.Count},\"fileCount\":{rootRec.FileCount}," +
                          $"\"dirAlloc\":{rootRec.UniqueAlloc},\"cloudBytes\":{rootRec.CloudBytes},\"deniedCount\":{deniedCount}," +
                          $"\"size\":{rootRec.Size},\"total\":{volTotal},\"avail\":{volFree},\"used\":{volUsed}," +
                          $"\"cluster\":{cluster},\"scanSec\":{scanSec}," +
-                         // 卷保留（Windows 保留存储 / NTFS 卷保留簇）：不属于任何目录，也不在 avail 里。
-                         // -1 = 没采到（普通权限开不了卷设备），不是 0。
-                         // 面板把它单独做成一张卡「系统更新预留」，再从 hidden 里减掉 ——
-                         // 这样 used = 目录树 + 系统更新预留 + hidden 仍然闭合。
+                         // 卷保留（NTFS 满盘保命预留 + Windows 保留存储）：不属于任何目录，
+                         // 也不在 avail 里。走卷上根目录的句柄查，**普通权限也读得到**。
+                         // 面板把它单独做成一张卡「预留存储」，再从 hidden 里减掉 ——
+                         // 这样 used = 目录树 + 预留存储 + hidden 仍然闭合。
                          // 减的前提是卡上真有数字：读不到时不能当 0 减。
                          $"\"reserved\":{volReserved}," +
+                         // 上面那个数里属于 Windows 保留存储（Reserved Storage）的部分。
+                         // 系统盘占九成以上，数据盘是 0（只在装系统的卷启用）。
+                         // -1 = 这份没拆出来（走了卷设备兜底），0 = 确实没有。
+                         $"\"storageReserve\":{volStorageReserve}," +
                          // 卷影副本（VSS 差异区）：-1 = 本次没采到（非提权），0 = 确实没有。
                          // 目录树里那条 C:\System Volume Information 的占用是按这个数补的，
                          // 所以 hidden（used − 目录树合计）不会再把卷影算进去。

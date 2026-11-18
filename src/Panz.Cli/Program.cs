@@ -548,11 +548,11 @@ internal static class Program
         Console.WriteLine($"root      = {root}");
         Console.WriteLine($"cluster   = {VolumeInfo.ClusterSize(root)}");
 
-        var (totalBytes, freeBytes, reservedBytes) = VolumeInfo.GetSpace(root);
+        var (totalBytes, freeBytes, reservedBytes, storageReserveBytes) = VolumeInfo.GetSpace(root);
         if (totalBytes > 0)
         {
             const double gb = 1024d * 1024 * 1024;
-            Console.WriteLine($"volume    = total {totalBytes / gb:F1} GB, free {freeBytes / gb:F1} GB, used {(totalBytes - freeBytes) / gb:F1} GB, reserved {reservedBytes / gb:F2} GB");
+            Console.WriteLine($"volume    = total {totalBytes / gb:F1} GB, free {freeBytes / gb:F1} GB, used {(totalBytes - freeBytes) / gb:F1} GB, reserved {reservedBytes / gb:F2} GB (storage reserve {storageReserveBytes / gb:F2} GB)");
         }
 
         Console.WriteLine($"min-size  = {minBytes} B" + (minBytes >= 1024 * 1024 ? $"（{minBytes / 1024 / 1024} MB）" : minBytes > 0 ? $"（{minBytes / 1024} KB）" : "（不限）"));

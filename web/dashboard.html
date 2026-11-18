@@ -3581,7 +3581,7 @@ function __dwMain(bootSnap) {
     return item;
   }
 
-  // 对账：卷级变化与目录树变化不是一个数，差额来自无权限目录、NTFS 元数据和系统更新预留存储。
+  // 对账：卷级变化与目录树变化不是一个数，差额来自无权限目录、NTFS 元数据和预留存储。
   // 「隐藏的目录 / 大小」任何时候都能算（used − 目录树合计），
   // 另外两张要跟上一份比 —— 第一份快照没有基线，出占位卡，别让第二行塌出空白。
   function computeRecon(treeUniq) {
@@ -3606,7 +3606,7 @@ function __dwMain(bootSnap) {
       }
       var diffMinText = diff.minKB ? (diff.minKB + ' KB') : '阈值';
 
-      // 「扫描看不到的部分」= 卷级 used − 已记录目录的磁盘占用总和 − 系统更新预留，由 build 算好写进 diff。
+      // 「扫描看不到的部分」= 卷级 used − 已记录目录的磁盘占用总和 − 预留存储，由 build 算好写进 diff。
       // 它含：无权限目录 + NTFS 元数据。**卷影副本不在里面** —— 管理员扫描时 collect 会把
       // C:\System Volume Information 作为虚拟记录注入目录树，它的占用已在目录侧。
       var hiddenKnown = typeof diff.hiddenCur === 'number' && typeof diff.hiddenPrev === 'number';
@@ -3652,30 +3652,47 @@ function __dwMain(bootSnap) {
       }
 
       note = '目录树变化按<b>真实磁盘分配</b>统计，云端 / 手机占位文件不计入，过滤 ' + diffMinText +
-             ' 以下，含已删除目录的释放。卷级变化 − 目录树变化 = 「系统更新预留」+「隐藏的目录 / 大小」两卡的变化之和。' +
+             ' 以下，含已删除目录的释放。卷级变化 − 目录树变化 = 「预留存储」+「隐藏的目录 / 大小」两卡的变化之和。' +
              hiddenText;
     }
     // 第一份快照（没有基线）：不出占位卡 —— 「目录树变化」已经并进合计卡当徽标，
     // 没有基线就是不画徽标，不需要一张写着「—」的卡片占位（2026-11-17 用户报）。
 
 
-    // 系统更新预留（Windows Reserved Storage / NTFS 卷保留簇）：被从「可用空间」里划走，
+    // 预留存储（NTFS 满盘保命预留 + Windows 保留存储）：被从「可用空间」里划走，
     // 不对应任何目录或文件。**单独列一张卡**，因为它是 hidden 的主要来源之一 ——
-    // 摆出来才能让 used = 目录树 + 系统更新预留 + hidden 这笔账肉眼对上。
-    // -1 = 这份快照没采到（普通权限开不了卷设备），显示「—」而不是 0。
+    // 摆出来才能让 used = 目录树 + 预留存储 + hidden 这笔账肉眼对上。
+    // -1 = 这份快照没采到，显示「—」而不是 0。
+    //
+    // 2026-11-18 起普通权限也读得到（改走卷上根目录的句柄，不再开卷设备），
+    // 所以文案不再说「读不到」。新快照多带一个 storageReserve：
+    // 那是总数里属于 Windows 保留存储的部分 —— 系统盘占九成以上，数据盘是 0，
+    // 剩下的就是 NTFS 满盘保命预留。拆得开就写清楚，拆不开只说总数。
     var reservedCur = (latest && typeof latest.reserved === 'number') ? latest.reserved : -1;
     var reservedPrev = (diff && typeof diff.reservedPrev === 'number') ? diff.reservedPrev : null;
+    var storageCur = (latest && typeof latest.storageReserve === 'number') ? latest.storageReserve : -1;
+
+    var reservedNote;
+    if (reservedCur < 0) {
+      reservedNote = '这份快照没采到';
+    } else if (storageCur >= 0) {
+      var protectCur = reservedCur - storageCur;
+      reservedNote = '其中预留存储 ' + fmt(storageCur) + '，满盘保护 ' + fmt(protectCur < 0 ? 0 : protectCur);
+    } else {
+      reservedNote = '老快照没有拆分数据，只有总数';
+    }
+
     cards.push(cardOf(
-      '系统更新预留',
+      '预留存储',
       reservedCur >= 0 ? fmt(reservedCur) : '—',
-      '普通权限扫描读不到，会算到隐藏占用中',
+      reservedNote,
       {
         cls: 'warn',
         delta: (reservedCur >= 0 && reservedPrev !== null) ? (reservedCur - reservedPrev) : null
       }
     ));
 
-    // 隐藏卡跟基线无关，任何时候都能算：used − 目录树合计 − 系统更新预留（和卡片口径一致）。
+    // 隐藏卡跟基线无关，任何时候都能算：used − 目录树合计 − 预留存储（和卡片口径一致）。
     // 预留是 -1（没采到）时不能减 —— 那等于把「不知道」当成「没有」。
     // 拿不到 dirs 时退回 diff 里 build 算好的值。
     var hiddenCur = null;
@@ -3704,7 +3721,7 @@ function __dwMain(bootSnap) {
   }
 
   function renderCards() {
-    /* 一行四张：目录树合计 / 目录树变化 / 系统更新预留 / 隐藏的目录·大小。
+    /* 一行四张：目录树合计 / 目录树变化 / 预留存储 / 隐藏的目录·大小。
        2026-11-17 用户要求砍掉的：剩余可用、已使用（顶栏已经有了）、云端手机占位、
        卷级变化、目录·文件 —— 一行放得下，也不用再把眼睛从左边挪到右边第二行。 */
     var top = latest;
@@ -3739,14 +3756,14 @@ function __dwMain(bootSnap) {
           {
             bar: 'bg-violet', pct: treePct.toFixed(1),
             bar2: gapPct > 0 ? 'bg-warn' : '', pct2: gapPct.toFixed(1),
-            // 黄段是「卷级已用 − 目录树合计」，也就是 系统更新预留 + 隐藏的目录/大小 两块之和。
+            // 黄段是「卷级已用 − 目录树合计」，也就是 预留存储 + 隐藏的目录/大小 两块之和。
             // 光看一条细黄线看不出来，title 里写明白。
-            barTip: '紫：目录树合计　黄：系统更新预留 + 隐藏的目录 / 大小',
+            barTip: '紫：目录树合计　黄：预留存储 + 隐藏的目录 / 大小',
             delta: recon ? recon.treeDelta : null
           }));
       }
 
-      // 系统更新预留 / 隐藏的目录·大小（各自带变化徽标）
+      // 预留存储 / 隐藏的目录·大小（各自带变化徽标）
       if (recon) { cards = cards.concat(recon.cards); }
 
       // 云端 / 手机占位：放最后。它只计入「大小」、本地一个簇都不占，跟上面几张不同类
@@ -3780,7 +3797,7 @@ function __dwMain(bootSnap) {
         t: parseTime(point.t), a: point.a, u: point.u, k: point.k,
         m: String(point.m || ''),
         h: (typeof point.h === 'number' && point.h !== -1) ? point.h : null,
-        // 系统更新预留。老载荷没有这个字段 → undefined，跟 -1（没采到）一样当 null
+        // 预留存储。老载荷没有这个字段 → undefined，跟 -1（没采到）一样当 null
         r: (typeof point.r === 'number' && point.r !== -1) ? point.r : null
       };
     }).sort(function (x, y) { return x.t - y.t; });
@@ -3990,7 +4007,7 @@ function __dwMain(bootSnap) {
     svg += '<text x="' + (marginLeft - 8) + '" y="' + (marginTop - 14) +
            '" text-anchor="end" font-size="11" class="ax">GB</text>';
 
-    /* 隐藏占用和系统更新预留都是 0.x~几 GB 量级，画在几百 GB 的左轴上会贴死底边、
+    /* 隐藏占用和预留存储都是 0.x~几 GB 量级，画在几百 GB 的左轴上会贴死底边、
        看不出波动，所以共用一根右轴：量程取两条线合起来的 min/max，上下各留 25% 余量。 */
     var hiddenPoints = points.filter(function (p) { return p.h !== null; });
     var reservedPoints = points.filter(function (p) { return p.r !== null; });

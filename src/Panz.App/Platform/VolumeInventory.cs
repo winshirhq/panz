@@ -35,7 +35,7 @@ internal static class VolumeInventory
                 if (r.Length < 2 || r[1] != ':')
                     continue;
 
-                var (t, f, _) = VolumeInfo.GetSpace(r);
+                var (t, f, _, _) = VolumeInfo.GetSpace(r);
                 if (t > 0)
                     space[r] = (t, f);
             }
