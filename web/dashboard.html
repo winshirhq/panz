@@ -4908,6 +4908,9 @@ function __dwMain(bootSnap) {
     if (!node) { node = findNodeInView(path); }
     if (!node || !payload) { return }
 
+    // 真实子目录数（这一层可能被后端截断到 500）—— 「还有 N 个」要按它算
+    if (payload.total) { node.totalKids = Number(payload.total) || 0; }
+
     var kids = (payload.rows || []).slice();
 
     /* 查库那条路给的是归属**名字**（rowApps / rowCats，跟 rows 同序）：
@@ -6288,7 +6291,9 @@ function __dwMain(bootSnap) {
          前提是它们得真的在 children 里 —— 那一条由 getFullTree 的 diff.gone 合并保证。 */
       var limit = node.limit || CHILD_LIMIT;
       var shown = node.children.slice(0, limit);
-      var rest = node.children.length - shown.length;
+      // 真实子目录数来自宿主（这一层可能被后端截断到 500），没给就用已挂的个数
+      var totalKids = Number(node.totalKids) || node.children.length;
+      var rest = Math.max(0, totalKids - shown.length);
 
       shown.forEach(function (child) { walkRender(child, depth + 1, appIdxOfRow); });
 

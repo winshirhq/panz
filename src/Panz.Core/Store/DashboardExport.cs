@@ -717,18 +717,33 @@ public static class DashboardExport
         foreach (var n in view.Tree)
             if (n.ParentPath.Length > 0) parents.Add(n.ParentPath);
 
+        // 先收集这一层，按占用降序截断 —— 前端只渲染 25 行，把 WinSxS 那 2.4 万行
+        // 全序列化过去纯粹是浪费（3 MB JSON + 2.4 万次 fillNode）。总数单独告诉页面。
+        var matched = new List<DirNode>();
+        foreach (var n in view.Tree)
+        {
+            if (string.Equals(n.ParentPath, parentPath, StringComparison.Ordinal))
+                matched.Add(n);
+        }
+        matched.Sort(static (x, y) => y.Alloc.CompareTo(x.Alloc));
+        var total = matched.Count;
+        // present 要在截断**之前**装满：下面的 gone 判断靠它区分「已删」和「被 LIMIT 截掉」，
+        // 拿截断后的集合去比，第 501 个之后全会被当成已删除。
+        var present = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var n in matched) present.Add(n.Path);
+
+        if (matched.Count > Store.ChildRowLimit)
+            matched.RemoveRange(Store.ChildRowLimit, matched.Count - Store.ChildRowLimit);
+
         var sb = new StringBuilder(1 << 16);
         sb.Append("{\"path\":");
         JsonWrite.AppendQuoted(sb, parentPath);
+        sb.Append(",\"total\":").Append(total);
         sb.Append(",\"rows\":[");
 
         var first = true;
-        var present = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var n in view.Tree)
+        foreach (var n in matched)
         {
-            if (!string.Equals(n.ParentPath, parentPath, StringComparison.Ordinal))
-                continue;
-
             present.Add(n.Path);
             if (!first) sb.Append(',');
             first = false;
@@ -1120,10 +1135,15 @@ public static class DashboardExport
     public static string BuildKidsJsonFromDb(Store store, long snapshotId, long compareId, string parentPath)
     {
         var rows = store.ReadChildRows(snapshotId, parentPath);
+        // 被 LIMIT 截断时再查一次总数；没截断就不用，省一条查询
+        var total = rows.Count >= Store.ChildRowLimit
+            ? store.CountChildDirs(snapshotId, parentPath)
+            : rows.Count;
 
         var sb = new StringBuilder(1 << 14);
         sb.Append("{\"path\":");
         JsonWrite.AppendQuoted(sb, parentPath);
+        sb.Append(",\"total\":").Append(total);
         sb.Append(",\"rows\":[");
 
         var present = new HashSet<string>(StringComparer.Ordinal);

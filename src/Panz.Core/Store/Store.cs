@@ -2516,59 +2516,39 @@ public sealed class Store : IDisposable
     /// 归属返回**名字**而不是下标：下标是页面那套 apps/cats 数组的位置，只有页面知道
     /// （数组按占用排序，宿主不重算排序就不会有同一份下标）。
     /// </summary>
+    /// <summary>
+    /// 展开一层最多回多少行。前端只渲染 25 行（`CHILD_LIMIT`），其余折叠成「还有 N 个」——
+    /// 但以前是把整层都查出来传过去：WinSxS 有 24,252 个子目录，查询 + 传输 + 建节点
+    /// 一共 8 秒（2026-11-18 用户报「转圈十几秒」）。
+    /// 按占用降序取前 500 个，配合 TotalKids 告诉页面真实总数。
+    /// </summary>
+    public const int ChildRowLimit = 500;
+
+    /// <summary>这一层一共多少个子目录（不受 <see cref="ChildRowLimit"/> 影响）。</summary>
+    public int CountChildDirs(long snapshotId, string parentPath)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            SELECT COUNT(*)
+              FROM dirs p
+              JOIN dirs d        ON d.parent_id = p.id
+              JOIN dir_metrics m ON m.dir_id = d.id AND m.snapshot_id = $snap
+             WHERE p.path_hash = $h AND p.path = $p
+            """;
+        command.Parameters.AddWithValue("$snap", snapshotId);
+        command.Parameters.AddWithValue("$h", PathHash(parentPath));
+        command.Parameters.AddWithValue("$p", parentPath);
+        return Convert.ToInt32(command.ExecuteScalar());
+    }
+
     public IReadOnlyList<(SnapshotDirRow Row, bool HasKids)> ReadChildRows(
-        long snapshotId, string parentPath)
+        long snapshotId, string parentPath, int limit = ChildRowLimit)
     {
         var (appNames, catNames, formNames) = ReadAttrDict();
 
-        // 归属只解析这一层的 dir_id。整份 ReadAttrRefs 会把两万行 dir_attr 连同视图
-        // 一起物化（实测一层展开里 222 ms 有 200 ms 花在这儿），而这一层最多几十个 id。
-        var ids = new List<long>(64);
-        using (var idCmd = _connection.CreateCommand())
-        {
-            idCmd.CommandText = """
-                SELECT d.id
-                  FROM dirs p
-                  JOIN dirs d ON d.parent_id = p.id
-                 WHERE p.path_hash = $h AND p.path = $p
-                """;
-            idCmd.Parameters.AddWithValue("$h", PathHash(parentPath));
-            idCmd.Parameters.AddWithValue("$p", parentPath);
-            using var idReader = idCmd.ExecuteReader();
-            while (idReader.Read()) ids.Add(idReader.GetInt64(0));
-        }
-
-        var attrRefs = ReadAttrRefs(snapshotId, ids);
-
-        /* 哪些子目录还有下一层。
-           以前是主查询里逐行写 EXISTS(SELECT 1 FROM dirs c JOIN dir_metrics … WHERE c.parent_id=d.id) ——
-           775 个子目录就是 775 次子查询，而每个都会把该快照的 dir_metrics 扫一遍：
-           实测 FileRepository 那一层 30 秒（2026-11-18 用户报「转圈十几秒」）。
-           改成一次查完：从「孙目录」出发反查它们的父 id，只走索引。 */
-        var hasChildIds = new HashSet<long>();
-        using (var childCmd = _connection.CreateCommand())
-        {
-            // 口径必须和「内存那棵树」一致：**子目录本身在当前快照里存在**才算有下一层。
-            // 上一版从「孙目录的父」反查，漏掉了「子目录在 dirs 表里有、但当前快照没采到」
-            // 的那一类（kids-shape 自检当场抓出来）。
-            childCmd.CommandText = """
-                SELECT DISTINCT c.parent_id
-                  FROM dir_metrics m
-                  JOIN dirs c ON c.id = m.dir_id
-                 WHERE m.snapshot_id = $snap
-                   AND c.parent_id IN (
-                       SELECT d.id
-                         FROM dirs p
-                         JOIN dirs d ON d.parent_id = p.id
-                        WHERE p.path_hash = $h AND p.path = $p)
-                """;
-            childCmd.Parameters.AddWithValue("$snap", snapshotId);
-            childCmd.Parameters.AddWithValue("$h", PathHash(parentPath));
-            childCmd.Parameters.AddWithValue("$p", parentPath);
-            using var childReader = childCmd.ExecuteReader();
-            while (childReader.Read()) hasChildIds.Add(childReader.GetInt64(0));
-        }
-
+        /* 顺序很重要：**先按 LIMIT 取这一层，再为取到的这几百个查归属和 hasKids**。
+           以前是先收集这一层全部 id（WinSxS 有 24,252 个），再拿它们去 IN 查归属 ——
+           光那条 attr 查询就要好几秒，而前端只渲染前 25 行（2026-11-18 实测 8 秒）。 */
         using var command = _connection.CreateCommand();
         command.CommandText = """
             SELECT m.dir_id, d.parent_id, d.path,
@@ -2579,41 +2559,97 @@ public sealed class Store : IDisposable
               JOIN dirs d        ON d.parent_id = p.id
               JOIN dir_metrics m ON m.dir_id = d.id AND m.snapshot_id = $snap
              WHERE p.path_hash = $h AND p.path = $p
-             ORDER BY d.path
+             -- 前端默认按占用降序看，所以先给大的那头；总数另查一次告诉页面
+             ORDER BY m.alloc DESC
+             LIMIT $limit
             """;
         command.Parameters.AddWithValue("$snap", snapshotId);
         command.Parameters.AddWithValue("$h", PathHash(parentPath));
         command.Parameters.AddWithValue("$p", parentPath);
+        command.Parameters.AddWithValue("$limit", limit);
 
-        var rows = new List<(SnapshotDirRow, bool)>();
-        using var reader = command.ExecuteReader();
-        while (reader.Read())
+        var rawRows = new List<(long DirId, long? ParentId, string Path, long Alloc, long Link,
+                               long SelfAlloc, int FileCount, long CloudCount, long? Delta,
+                               long OwnLink, int OwnFiles, long OwnCloud, long? OwnDelta,
+                               long Size, bool Denied, bool SelfDenied)>();
+        using (var reader = command.ExecuteReader())
         {
-            var dirId = reader.GetInt64(0);
-            attrRefs.TryGetValue(dirId, out var attr);
+            while (reader.Read())
+            {
+                rawRows.Add((
+                    reader.GetInt64(0),
+                    reader.IsDBNull(1) ? null : reader.GetInt64(1),
+                    reader.GetString(2),
+                    reader.GetInt64(3),
+                    reader.GetInt64(4),
+                    reader.GetInt64(5),
+                    reader.GetInt32(6),
+                    reader.GetInt64(7),
+                    reader.IsDBNull(8) ? null : reader.GetInt64(8),
+                    reader.IsDBNull(9) ? 0 : reader.GetInt64(9),
+                    reader.IsDBNull(10) ? 0 : reader.GetInt32(10),
+                    reader.IsDBNull(11) ? 0 : reader.GetInt64(11),
+                    reader.IsDBNull(12) ? null : reader.GetInt64(12),
+                    reader.IsDBNull(13) ? 0 : reader.GetInt64(13),
+                    !reader.IsDBNull(14) && reader.GetInt64(14) != 0,
+                    !reader.IsDBNull(15) && reader.GetInt64(15) != 0));
+            }
+        }
 
+        // 只对这最多几百个 id 查归属
+        var ids = new List<long>(rawRows.Count);
+        foreach (var r in rawRows) ids.Add(r.DirId);
+        var attrRefs = ReadAttrRefs(snapshotId, ids);
+
+        /* 哪些还有下一层。以前是主查询里逐行 EXISTS(...)，775 行就是 775 次子查询，
+           每次都要扫一遍该快照的 dir_metrics —— FileRepository 那一层 30 秒
+           （2026-11-18 用户报「转圈十几秒」）。现在一次查完，范围也只限这几百个。 */
+        var hasChildIds = new HashSet<long>();
+        if (ids.Count > 0)
+        {
+            using var childCmd = _connection.CreateCommand();
+            var ph = new System.Text.StringBuilder(ids.Count * 5);
+            for (var i = 0; i < ids.Count; i++)
+            {
+                if (i > 0) ph.Append(',');
+                ph.Append("$id").Append(i);
+                childCmd.Parameters.AddWithValue("$id" + i, ids[i]);
+            }
+
+            childCmd.CommandText =
+                "SELECT DISTINCT c.parent_id FROM dir_metrics m JOIN dirs c ON c.id = m.dir_id " +
+                "WHERE m.snapshot_id = $snap AND c.parent_id IN (" + ph + ")";
+            childCmd.Parameters.AddWithValue("$snap", snapshotId);
+            using var childReader = childCmd.ExecuteReader();
+            while (childReader.Read()) hasChildIds.Add(childReader.GetInt64(0));
+        }
+
+        var rows = new List<(SnapshotDirRow, bool)>(rawRows.Count);
+        foreach (var r in rawRows)
+        {
+            attrRefs.TryGetValue(r.DirId, out var attr);
             var row = new SnapshotDirRow(
-                dirId,
-                reader.IsDBNull(1) ? null : reader.GetInt64(1),
-                reader.GetString(2),
-                reader.GetInt64(3),
-                reader.GetInt64(4),
-                reader.GetInt64(5),
-                reader.GetInt32(6),
-                reader.GetInt64(7),
-                reader.IsDBNull(8) ? null : reader.GetInt64(8),
-                reader.IsDBNull(9) ? 0 : reader.GetInt64(9),
-                reader.IsDBNull(10) ? 0 : reader.GetInt32(10),
-                reader.IsDBNull(11) ? 0 : reader.GetInt64(11),
-                reader.IsDBNull(12) ? null : reader.GetInt64(12),
+                r.DirId,
+                r.ParentId,
+                r.Path,
+                r.Alloc,
+                r.Link,
+                r.SelfAlloc,
+                r.FileCount,
+                r.CloudCount,
+                r.Delta,
+                r.OwnLink,
+                r.OwnFiles,
+                r.OwnCloud,
+                r.OwnDelta,
                 attr.App > 0 ? appNames.GetValueOrDefault(attr.App) : null,
                 attr.Cat > 0 ? catNames.GetValueOrDefault(attr.Cat, string.Empty) : string.Empty,
                 attr.Form > 0 ? formNames.GetValueOrDefault(attr.Form, string.Empty) : string.Empty,
-                reader.IsDBNull(13) ? 0 : reader.GetInt64(13),
-                !reader.IsDBNull(14) && reader.GetInt64(14) != 0,
-                !reader.IsDBNull(15) && reader.GetInt64(15) != 0);
+                r.Size,
+                r.Denied,
+                r.SelfDenied);
 
-            rows.Add((row, hasChildIds.Contains(dirId)));
+            rows.Add((row, hasChildIds.Contains(r.DirId)));
         }
 
         return rows;
