@@ -35,12 +35,16 @@ public static class ViewCache
     /// v3（2026-11-18）：diff 加了 <c>reservedPrev</c>（预留的变化要显示在卡片上）。
     /// </para>
     /// <para>
+    /// v5（2026-11-18）：<c>den</c> 的取值改了 —— 卷根那条（「卷根散文件」）改看 SelfDenied。
+    /// 值变了就得升版本，缓存里的旧值不会自己更新。
+    /// </para>
+    /// <para>
     /// v4（2026-11-18）：<c>apps</c> / <c>cats</c> 加了 <c>den</c>（这一组有没有读不到的目录），
     /// <c>dirs</c> 加了第 17 项 <c>selfDenied</c>。不升版本的话页面读到的还是旧缓存，
     /// 标黄一个都不出现 —— 看上去像功能没做。
     /// </para>
     /// </summary>
-    public const int Format = 4;
+    public const int Format = 5;
 
     public enum Kind
     {

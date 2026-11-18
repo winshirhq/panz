@@ -184,11 +184,19 @@ public static class ViewBuilder
 
             // 类别聚合：只收**有类别**的目录。空串 = 没有类别（「无主」那一档），不进 cats ——
             // 前端按「类别下标 < 0」自己合成那一行，CLI 那边用三个桶的 SelfAlloc 补齐。
+            // 聚合行（主体 / 类别 / 形态桶）的「无权限」标记。
+            // 一律用传播后的 Denied —— 这一组的总数确实缺了禁区那部分。
+            // **只有卷根那条例外**：「卷根散文件」这个主体的目录就是 C:// 本身，
+            // 而 C:// 的 Denied 来自整盘所有子目录（Windows / System Volume Information…），
+            // 传上来会让它永远标黄；可它的几 GB 是根目录下的散文件，那些字节读得清清楚楚。
+            // 所以卷根那条只看它自己读不读得到（2026-11-18 用户指出）。
+            var aggDenied = parentIdx < 0 ? r.SelfDenied : r.Denied;
+
             if (r.CategoryId.Length > 0)
             {
                 if (!cats.TryGetValue(r.CategoryId, out var cat))
                     cats[r.CategoryId] = cat = new CatAcc();
-                cat.Add(r.SelfAlloc, r.OwnLink, r.OwnFiles, r.OwnCloud, r.OwnDelta, r.Denied);
+                cat.Add(r.SelfAlloc, r.OwnLink, r.OwnFiles, r.OwnCloud, r.OwnDelta, aggDenied);
             }
 
             var appId = r.AppId ?? string.Empty;
@@ -205,7 +213,7 @@ public static class ViewBuilder
                     "scatter" => scatter,
                     _ => unclassified,
                 };
-                bucket.AddOwn(r.SelfAlloc, r.OwnLink, r.OwnFiles, r.OwnCloud, r.OwnDelta, r.Denied);
+                bucket.AddOwn(r.SelfAlloc, r.OwnLink, r.OwnFiles, r.OwnCloud, r.OwnDelta, aggDenied);
                 bucket.AddAlloc(r.SelfAlloc);
             }
             else
@@ -213,7 +221,7 @@ public static class ViewBuilder
                 if (!apps.TryGetValue(appId, out var app))
                     apps[appId] = app = new AppAcc();
                 app.Cat ??= r.CategoryId;
-                app.AddOwn(r.SelfAlloc, r.OwnLink, r.OwnFiles, r.OwnCloud, r.OwnDelta, r.Denied);
+                app.AddOwn(r.SelfAlloc, r.OwnLink, r.OwnFiles, r.OwnCloud, r.OwnDelta, aggDenied);
             }
 
             // 应用根 = 父目录不属于同一应用（或没有父）。
