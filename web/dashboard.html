@@ -4592,8 +4592,10 @@ function __dwMain(bootSnap) {
       node._loadTimer = null;
       // 节点可能已经被重建（排序 / 换视图），按当前视图重新找一个再标
       var cur = byPath ? findNodeInView(key) : findNodeByOwnerKey(key);
-      // children 已经有内容 = 已经展开了，或者全量到了自己填上了 —— 都不用再转圈
-      if (!cur || cur.children.length > 0 || cur.loading) { return }
+      /* 已经有**真实**子项 = 不用再转圈。注意用 liveChildCount：只看 children.length
+         的话，diff.gone 补出来的祖先占位会让这里直接 return，转圈永远不出现
+         （2026-11-18 实测：点 Users 没转圈，而 Windows 有）。 */
+      if (!cur || liveChildCount(cur) > 0 || cur.loading) { return }
       cur.loading = true;
       renderTree(true);
     }, LOADING_DELAY);
@@ -5012,7 +5014,7 @@ function __dwMain(bootSnap) {
         var key = pendingExpandOwner;
         pendingExpandOwner = null;
         var target = findOwnerNode(key);
-        if (target && target.children && target.children.length > 0) {
+        if (target && liveChildCount(target) > 0) {
           target.expanded = true;
           target.loading = false;
           renderTree(true);
@@ -6501,7 +6503,7 @@ function __dwMain(bootSnap) {
           requestDirs();
           return;
         }
-        if (target && target.children.length > 0) {
+        if (target && liveChildCount(target) > 0) {
           // 已经停在这一层时再双击（连点两下经常发生），别再往面包屑尾巴上追一条 ——
           // 会出现 C:// / <user> / <user>，返回一次只退一层，看着像没反应。
           var lastCrumb = crumbTrail[crumbTrail.length - 1];
