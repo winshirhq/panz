@@ -697,89 +697,6 @@ public static class DashboardExport
         return sb.ToString();
     }
 
-    /// <summary>
-    /// 某一层子目录（<c>{"path":…,"rows":[…],"gone":[…]}</c>）。
-    ///
-    /// 目录树点开一个节点时调一次。行格式跟 <c>top</c> 一致：15 项 + 第 16 项 hasKids。
-    /// <c>gone</c> 是「基线里有、这一份没有」的直接子目录 —— 跟树里其他已删行一样，
-    /// 占用记 0、由负的变化量表达它释放了多少。
-    /// </summary>
-    public static string BuildKidsJson(Store store, SnapshotPart part, long compareId, string parentPath)
-    {
-        var view = part.View;
-        var appIdx = new Dictionary<string, int>(StringComparer.Ordinal);
-        for (var i = 0; i < view.Apps.Count; i++) appIdx[view.Apps[i].App] = i;
-        var catIdx = new Dictionary<string, int>(StringComparer.Ordinal);
-        for (var i = 0; i < view.Cats.Count; i++) catIdx[view.Cats[i].Cat] = i;
-
-        // 谁还有下一层：一次遍历建集合，别对每个子节点再扫一遍全树。
-        var parents = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var n in view.Tree)
-            if (n.ParentPath.Length > 0) parents.Add(n.ParentPath);
-
-        // 先收集这一层，按占用降序截断 —— 前端只渲染 25 行，把 WinSxS 那 2.4 万行
-        // 全序列化过去纯粹是浪费（3 MB JSON + 2.4 万次 fillNode）。总数单独告诉页面。
-        var matched = new List<DirNode>();
-        foreach (var n in view.Tree)
-        {
-            if (string.Equals(n.ParentPath, parentPath, StringComparison.Ordinal))
-                matched.Add(n);
-        }
-        matched.Sort(static (x, y) => y.Alloc.CompareTo(x.Alloc));
-        var total = matched.Count;
-        // present 要在截断**之前**装满：下面的 gone 判断靠它区分「已删」和「被 LIMIT 截掉」，
-        // 拿截断后的集合去比，第 501 个之后全会被当成已删除。
-        var present = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var n in matched) present.Add(n.Path);
-
-        if (matched.Count > Store.ChildRowLimit)
-            matched.RemoveRange(Store.ChildRowLimit, matched.Count - Store.ChildRowLimit);
-
-        var sb = new StringBuilder(1 << 16);
-        sb.Append("{\"path\":");
-        JsonWrite.AppendQuoted(sb, parentPath);
-        sb.Append(",\"total\":").Append(total);
-        sb.Append(",\"rows\":[");
-
-        var first = true;
-        foreach (var n in matched)
-        {
-            present.Add(n.Path);
-            if (!first) sb.Append(',');
-            first = false;
-            AppendDirRow(sb, n, appIdx, catIdx, parents.Contains(n.Path));
-        }
-        sb.Append("],\"gone\":[");
-
-        // 已删子目录：基线里有、这一份没有。只查基线这一层（走 parent_id），
-        // 不读整份基线的 alloc 表 —— 那是 8.3 万行、490 ms，为十几个子目录不值得。
-        var baseline = ResolveBaseline(store, part.SnapshotId, compareId, view.Root);
-        if (baseline is { } b)
-        {
-            var baseGone = new List<(string Path, long Alloc)>();
-            foreach (var (path, alloc) in store.ReadChildDirs(b.Id, parentPath))
-            {
-                if (!present.Contains(path))
-                    baseGone.Add((path, alloc));
-            }
-            baseGone.Sort(static (x, y) => y.Alloc.CompareTo(x.Alloc));
-
-            for (var i = 0; i < baseGone.Count; i++)
-            {
-                if (i > 0) sb.Append(',');
-                var (path, alloc) = baseGone[i];
-                // 已删行没有当前归属：形态记 3（未归类），跟页面合成 gone 行的缺省一致。
-                sb.Append('[');
-                JsonWrite.AppendQuoted(sb, path);
-                // 占用 / 文件数全 0：它已经不占空间了，当前占用就是 0（跟页面合成 gone 行同一口径）。
-                // alloc 只用来决定排序（大的排前面），不写进行里。
-                sb.Append(",0,0,0,0,0,-1,-1,0,-1,0,0,0,0,3,0,0]");   // 末尾两个 0 = hasKids / selfDenied
-            }
-        }
-
-        sb.Append("]}");
-        return sb.ToString();
-    }
 
     /// <summary>父路径（与 Store 侧的路径口径一致：<c>C:\</c> 没有父）。</summary>
     /// <summary>
@@ -795,7 +712,7 @@ public static class DashboardExport
     /// 「Windows 系统组件」是 4.6 万行 / 7.6 MB / 406 ms，而顶层只有一个 C:\Windows。
     /// 更深的层级页面展开时走 <c>kids</c>（按路径要），跟目录树是同一条路。
     ///
-    /// 返回的行格式与 <see cref="BuildKidsJson"/> 一致（15 项 + hasKids），前端可以走同一套建树。
+    /// 行格式与 top 一致（15 项 + hasKids），页面走同一套建树。
     /// </summary>
     public static string BuildOwnerKidsJson(SnapshotPart part, string ownerKey)
     {
@@ -841,7 +758,7 @@ public static class DashboardExport
         foreach (var n in view.Tree)
             if (InGroup(n)) group.Add(n.Path);
 
-        // 谁还有下一层：一次遍历建集合（跟 BuildKidsJson 同一个做法）
+        // 谁还有下一层：一次遍历建集合
         var parents = new HashSet<string>(StringComparer.Ordinal);
         foreach (var n in view.Tree)
             if (n.ParentPath.Length > 0) parents.Add(n.ParentPath);
@@ -1121,83 +1038,6 @@ public static class DashboardExport
         sb.Append(']');
     }
 
-    /// <summary>
-    /// 某一层子目录，**不依赖 <see cref="SnapshotPart"/>**：直接查库。
-    ///
-    /// 目录树 / 按主体的深层展开都走这里。以前只有 part 在缓存里才能快，而 part 只有两格，
-    /// 切几次快照就 miss，miss 就得重建 8.3 万节点的树（400~700 ms）——
-    /// 于是「目录树展开不要等、按主体展开要等」这种两套手感（2026-11-10 用户报的）。
-    /// 一层最多几十行，走 path_hash 索引是毫秒级。
-    ///
-    /// 归属给的是**名字**（<c>rowApps</c> / <c>rowCats</c>，跟 rows 同序），下标由页面换算 ——
-    /// apps / cats 数组是按占用排过序的，宿主不重算排序就不会有同一份下标。
-    /// </summary>
-    public static string BuildKidsJsonFromDb(Store store, long snapshotId, long compareId, string parentPath)
-    {
-        var rows = store.ReadChildRows(snapshotId, parentPath);
-        // 被 LIMIT 截断时再查一次总数；没截断就不用，省一条查询
-        var total = rows.Count >= Store.ChildRowLimit
-            ? store.CountChildDirs(snapshotId, parentPath)
-            : rows.Count;
-
-        var sb = new StringBuilder(1 << 14);
-        sb.Append("{\"path\":");
-        JsonWrite.AppendQuoted(sb, parentPath);
-        sb.Append(",\"total\":").Append(total);
-        sb.Append(",\"rows\":[");
-
-        var present = new HashSet<string>(StringComparer.Ordinal);
-        for (var i = 0; i < rows.Count; i++)
-        {
-            var (row, hasKids) = rows[i];
-            present.Add(row.Path);
-            if (i > 0) sb.Append(',');
-            AppendDirRowFromRow(sb, row, hasKids);
-        }
-        sb.Append(']');
-
-        // 归属名字（跟 rows 同序）：页面拿 latest.apps / latest.cats 的名字翻成下标
-        sb.Append(",\"rowApps\":[");
-        for (var i = 0; i < rows.Count; i++)
-        {
-            if (i > 0) sb.Append(',');
-            JsonWrite.AppendQuoted(sb, rows[i].Row.AppId ?? string.Empty);
-        }
-        sb.Append("],\"rowCats\":[");
-        for (var i = 0; i < rows.Count; i++)
-        {
-            if (i > 0) sb.Append(',');
-            JsonWrite.AppendQuoted(sb, rows[i].Row.CategoryId);
-        }
-        sb.Append(']');
-
-        // 已删子目录：基线里有、这一份没有。走 parent_id，只查这一层。
-        sb.Append(",\"gone\":[");
-        // 只为了拿 root，别 ListSnapshots() —— 那是整份列表（30 份快照 + 各自的统计），
-        // 实测这一句就占了一次展开 143 ms 里的 100 ms。
-        var root = store.FindDoneSnapshot(snapshotId)?.Root ?? "C:////";
-        if (ResolveBaseline(store, snapshotId, compareId, root) is { } baseline)
-        {
-            var baseGone = new List<(string Path, long Alloc)>();
-            foreach (var (path, alloc) in store.ReadChildDirs(baseline.Id, parentPath))
-            {
-                if (!present.Contains(path)) baseGone.Add((path, alloc));
-            }
-            baseGone.Sort(static (x, y) => y.Alloc.CompareTo(x.Alloc));
-
-            for (var i = 0; i < baseGone.Count; i++)
-            {
-                if (i > 0) sb.Append(',');
-                var (path, _) = baseGone[i];
-                sb.Append('[');
-                JsonWrite.AppendQuoted(sb, path);
-                // 已删行：当前占用 0，形态记 3（未归类），跟页面合成 gone 行同一口径
-                sb.Append(",0,0,0,0,0,-1,-1,0,-1,0,0,0,0,3,0,0]");   // 末尾两个 0 = hasKids / selfDenied
-            }
-        }
-        sb.Append("]}");
-        return sb.ToString();
-    }
 
     /// <summary>同上，但行来自 <see cref="SnapshotDirRow"/>（查库那条路）。</summary>
     /// <summary>同 <see cref="AppendDirRow"/>，行来自查库。行格式只在这两个方法里定义。</summary>

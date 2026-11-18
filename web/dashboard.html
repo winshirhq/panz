@@ -4576,12 +4576,10 @@ function __dwMain(bootSnap) {
     return treeRoot;
   }
 
-  /* ---------- 子树按需加载 ----------
-     目录树不再一次拿到 8.3 万行。展开一个没加载过的节点时，向宿主要这一层：
-       post({action:'kids', id, cmp, path})
-     宿主回 window.__dwKids(id, cmp, path, {path, rows, gone})，
-     行格式跟 top 一样是 15 项 + hasKids。 */
-  var kidsPending = {};   // path → true，避免连点两次发两遍
+  /* ---------- 展开与加载指示 ----------
+     已经没有「按路径取一层」这回事了：整份 dirs 在本地，展开就是切片
+     （expandFromDirs）。节点上那个转圈只在**全量还没到**的时候出现 ——
+     首屏那一两秒里点开一个节点，转圈 + 把 dirs 要来，回来整个视图重建。 */
 
   /* 加载指示**延迟**出现：这一层通常几十毫秒就回来了（part 命中 10~30 ms，
      查库 90 ms 上下），立刻画转圈会「闪一下」，比不画更烦。
@@ -4594,7 +4592,8 @@ function __dwMain(bootSnap) {
       node._loadTimer = null;
       // 节点可能已经被重建（排序 / 换视图），按当前视图重新找一个再标
       var cur = byPath ? findNodeInView(key) : findNodeByOwnerKey(key);
-      if (!cur || cur.kidsLoaded || cur.loading) { return }
+      // children 已经有内容 = 已经展开了，或者全量到了自己填上了 —— 都不用再转圈
+      if (!cur || cur.children.length > 0 || cur.loading) { return }
       cur.loading = true;
       renderTree(true);
     }, LOADING_DELAY);
@@ -4605,17 +4604,6 @@ function __dwMain(bootSnap) {
     if (node) { node.loading = false; }
   }
 
-  function requestKids(node) {
-    var key = normKey(node.path);
-    if (kidsPending[key]) { return; }
-    kidsPending[key] = true;
-    post({ action: 'kids', id: currentSnapId, cmp: currentCmpId || 0, path: node.path });
-    // 延迟 120 ms 才画转圈：这一层通常 10~90 ms 就回来了，立刻画会闪一下
-    armLoading(node, node.path, true);
-    // 兜底解锁：宿主一直不回（请求丢了 / 那条链路出错）时这个 path 会永久占着 pending，
-    // 之后怎么点都直接 return —— 表现就是「这一行展不开」。8 秒后放开，再点就是新请求。
-    setTimeout(function () { if (kidsPending[key]) { delete kidsPending[key] } }, 8000);
-  }
 
   /* ---------- 按主体展开（不属于目录树，按归属取） ----------
      一行主体 / 形态桶下面挂的是「归属到它的目录」，不是某条路径的子目录。
@@ -4629,17 +4617,7 @@ function __dwMain(bootSnap) {
      **换快照时不清**：键里已经带了快照 id，切回来（同一份快照）应该直接命中 ——
      清掉等于逼用户再等一次往返（2026-11-10 用户报的「切回来还要重新加载」）。
      只按条数做个上限，别让来回切几十份快照把它撑爆。 */
-  var ownerCache = Object.create(null);
-  var ownerCacheOrder = [];
-  var OWNER_CACHE_MAX = 240;
 
-  function ownerCacheSet(key, rows) {
-    if (!ownerCache[key]) { ownerCacheOrder.push(key); }
-    ownerCache[key] = rows;
-    while (ownerCacheOrder.length > OWNER_CACHE_MAX) {
-      delete ownerCache[ownerCacheOrder.shift()];
-    }
-  }
 
   function ownerCacheKey(ownerKey) { return currentSnapId + '|' + ownerKey; }
 
@@ -4820,57 +4798,7 @@ function __dwMain(bootSnap) {
      比退全量便宜得多，而且只影响这一行。 */
   var pendingExpandOwner = null;
 
-  function requestOwnerKids(node) {
-    var key = node.ownerKey;
-    if (!key || ownerPending[key]) { return }
 
-    // 全量 dirs 已经在本地：第二层早就由 buildForMode 建好了，直接展开就是。
-    // 不判这一下会绕回 requestDirs → 又拉 13.5 MB → 重建后还是没展开，用户得点第二次
-    // （2026-11-10 报的「类别视图点一次只显示处数、不展开」）。
-    if (node.children && node.children.length > 0) {
-      node.expanded = true;
-      node.loading = false;
-      renderTree(true);
-      return;
-    }
-
-    // 这一组取过：直接挂上，不再往返宿主（换排序重建节点后尤其明显）
-    var hit = ownerCache[ownerCacheKey(key)];
-    if (hit) { mountOwnerRows(node, hit); return }
-
-    /* 快照载荷里已经带了每一组的顶层行（`latest.ownerRows`）—— 直接建，零请求。
-       以前这里只有摘要，点开必须向宿主要；part 缓存没命中时要先建整棵树（400~700 ms），
-       表现就是「切快照再切回来，点开主体还在转圈」（2026-11-10 用户报的）。 */
-    var local = latest.ownerRows && latest.ownerRows[key];
-    if (local && local.length) { mountOwnerRows(node, local); return }
-
-    /* 类别行的第二层 = 「类别 × 应用」交叉表。这张表**随快照一起发过来了**
-       （`latest.catApps` = [类别, 应用, 占用]），本地就能建，不用等全量 dirs。
-       以前这里退回 requestDirs：13.5 MB、part 没命中还要先建 400~700 ms，而且
-       dirs 是挂在 latest 上的、切快照就没了 —— 切回来再点又是 1 秒
-       （2026-11-10 用户报的「全部加载完成、切走再切回来还要加载」）。 */
-    if (key.indexOf('c:') === 0) {
-      mountCatApps(node, Number(key.slice(2)));
-      return;
-    }
-
-    ownerPending[key] = true;
-    post({ action: 'owners', id: currentSnapId, owner: key });
-    armLoading(node, key, false);   // 延迟画转圈，见 armLoading 的注释
-  }
-
-  function applyOwnerKids(snapId, ownerKey, payload) {
-    delete ownerPending[ownerKey];
-    clearLoading(findNodeByOwnerKey(ownerKey));
-    if (Number(snapId) !== Number(currentSnapId)) { return }
-    // 顶层主体 / 形态桶在 viewRoots 里；「类别 × 应用」那一行是第二层，得递归找
-    var node = findOwnerNode(ownerKey) || findNodeByOwnerKey(ownerKey);
-    if (!node || !payload) { return }
-
-    var rows = payload.rows || [];
-    ownerCacheSet(ownerCacheKey(ownerKey), rows);   // 记下来：换排序 / 换视图 / 切回来都不用再取
-    mountOwnerRows(node, rows);
-  }
 
   window.__dwOwnerKids = function (id, owner, payload) {
     if (window.__dwApplyOwnerKids) { window.__dwApplyOwnerKids(Number(id) || 0, String(owner || ''), payload); }
@@ -4894,50 +4822,6 @@ function __dwMain(bootSnap) {
     return null;
   }
 
-  function applyKids(snapId, path, payload) {
-    var key = normKey(path);
-    delete kidsPending[key];
-    var pendingNode = findNodeInView(path) || (nodeIndex ? nodeIndex[key] : null);
-    clearLoading(pendingNode);
-
-    // 数据回来时用户可能已经切了快照 —— id 对不上就丢掉，不能把上一份的子目录挂到这一份上
-    if (Number(snapId) !== Number(currentSnapId)) { return }
-
-    var node = (currentMode !== 'tree') ? findNodeInView(path) : null;
-    if (!node) { node = nodeIndex ? nodeIndex[key] : null; }
-    if (!node) { node = findNodeInView(path); }
-    if (!node || !payload) { return }
-
-    // 真实子目录数（这一层可能被后端截断到 500）—— 「还有 N 个」要按它算
-    if (payload.total) { node.totalKids = Number(payload.total) || 0; }
-
-    var kids = (payload.rows || []).slice();
-
-    /* 查库那条路给的是归属**名字**（rowApps / rowCats，跟 rows 同序）：
-       apps / cats 数组是按占用排过序的，下标只有页面知道，所以在这里翻。
-       内存切片那条路给的是现成下标，就没有这两个数组。 */
-    if (payload.rowApps) {
-      var appByName = {}, catByName = {};
-      (latest.apps || []).forEach(function (a, i) { if (a && a.n) { appByName[a.n] = i; } });
-      (latest.cats || []).forEach(function (c, i) { if (c && c.n) { catByName[c.n] = i; } });
-      for (var kx = 0; kx < kids.length; kx++) {
-        var an = payload.rowApps[kx] || '';
-        var cn = payload.rowCats[kx] || '';
-        kids[kx][6] = (an && appByName[an] !== undefined) ? appByName[an] : -1;
-        kids[kx][7] = (cn && catByName[cn] !== undefined) ? catByName[cn] : -1;
-      }
-    }
-
-    // 宿主给的已删行**已经是 15 项**（占用记 0、形态 3），跟 dirs 同一套位置，直接透传。
-    // 别再按 diff.gone 那套 10 项字段序重排 —— 那套里 [6] 是 subCat、appIdx 在 [7]。
-    var goneRows = (payload.gone || []).map(function (g) {
-      var row = new Array(15);
-      for (var i = 0; i < 15; i++) { row[i] = (g.length > i) ? g[i] : 0; }
-      return row;
-    });
-
-    mountChildren(node, kids, goneRows);
-  }
 
   /* 把一层子目录挂到节点上。两种来源共用：宿主回灌（kids）和本地全量 dirs 切片。 */
   function mountChildren(node, kids, goneRows) {
@@ -5035,7 +4919,8 @@ function __dwMain(bootSnap) {
     // 一条都切不出来，说明手里这份 dirs 不覆盖这一层（或数据有问题）。
     // 直接 mountChildren 会把 hasKids 设成 false，节点就永久变成叶子、再也点不开 ——
     // 退回问宿主，让 it 自己决定这一层有没有东西。
-    if (kids.length === 0 && gone.length === 0) { requestKids(node); return; }
+    // 切片为空 = 这一层确实没有子目录（全量在手，不用再去问宿主）
+    if (kids.length === 0 && gone.length === 0) { node.hasKids = false; return; }
 
     mountChildren(node, kids, gone);
   }
@@ -5089,7 +4974,7 @@ function __dwMain(bootSnap) {
       } catch (e) {}
 
       // 用户点开的是「类别行」—— 它的第二层要全量 dirs 才能算，数据到了就替他把这一行**直接展开**。
-      // 不能走 toggleBranch：那条路会再进 requestOwnerKids，又发一条 dirs（同样的 13.5 MB、
+      // 不能走 toggleBranch：那条路会再发一条 dirs（同样的 13.5 MB、
       // 又重建一次），画面上却依旧没展开 —— 用户看到的就是「点了只出处数，得再点一次」
       // （2026-11-10 报的）。
       if (pendingExpandOwner) {
@@ -6447,14 +6332,16 @@ function __dwMain(bootSnap) {
         return;
       }
 
-      if (!target.kidsLoaded && target.hasKids) {
-        // 主体 / 形态桶行：按归属取，不走目录路径
-        if (target.ownerKey) { requestOwnerKids(target); return; }
-        // 全量 dirs 已经在本地（滚动后预取的那份）→ 直接切片，不再往返宿主
-        if (latest && latest.dirs && latest.dirs.length) { expandFromDirs(target); return; }
-        requestKids(target);
-        return;
-      }
+      if (!target.hasKids) { return }
+
+      // 全量 dirs 在本地 → 直接切片，这是唯一正常的路径
+      if (latest && latest.dirs && latest.dirs.length) { expandFromDirs(target); return; }
+
+      /* 全量还没到（首屏那一两秒）。**不再按路径去取这一层子树** —— 那套状态跟踪
+         （kidsLoaded / children / hasKids 三条路互相漂移）出过「收起后再点展不开」。
+         现在统一：节点上转圈，把全量 dirs 要来，回来整个视图重建（2026-11-18）。 */
+      armLoading(target, target.path, true);
+      requestDirs();
     }
 
     Array.prototype.forEach.call(box.querySelectorAll('[data-sorthead]'), function (element) {
@@ -6528,9 +6415,11 @@ function __dwMain(bootSnap) {
         var target = nodeOf(row);
         // 还没拉过子目录：先去要这一层，回来后再展开；不直接「进入下一层」——
         // 那会进到一个空列表里，用户以为目录是空的。
-        if (target && !target.kidsLoaded && target.hasKids) {
-          if (target.ownerKey) { requestOwnerKids(target); return; }
-          requestKids(target);
+        if (target && target.children.length === 0 && target.hasKids) {
+          // 同上：没有全量就转圈拉全量，别去取这一层
+          if (latest && latest.dirs && latest.dirs.length) { expandFromDirs(target); return; }
+          armLoading(target, target.path, true);
+          requestDirs();
           return;
         }
         if (target && target.children.length > 0) {
@@ -8169,15 +8058,14 @@ function __dwMain(bootSnap) {
   }
 
   // 子树按需加载 / 分组视图全量 dirs 的回灌入口（宿主调 window.__dwKids / __dwDirs）
-  window.__dwApplyKids = function (snapId, path, payload) {
-    if (typeof applyKids === 'function') { applyKids(snapId, path, payload); }
-  };
+  /* 只剩 dirs 一条回灌路：视图一律用本地全量树，按路径/按归属的碎片取数已经删了
+     （2026-11-18 用户拍板）。kids / ownerKids 两个入口留空壳，只是为了让旧宿主
+     或残留调用不至于抛「不是函数」。 */
   window.__dwApplyDirs = function (snapId, payload) {
     if (typeof applyDirs === 'function') { applyDirs(snapId, payload); }
   };
-  window.__dwApplyOwnerKids = function (snapId, ownerKey, payload) {
-    if (typeof applyOwnerKids === 'function') { applyOwnerKids(snapId, ownerKey, payload); }
-  };
+  window.__dwKids = function () { };
+  window.__dwOwnerKids = function () { };
 
   /* 宿主回灌入口。id + 基线与当前状态都一致才上屏 —— 连点几份时只认最后一份，
      换基线时也不会把上一条迟到的回灌画上去（那套数是另一个基线算的）。 */
@@ -8504,7 +8392,6 @@ function __dwMain(bootSnap) {
 
     treeRoot    = null;
     nodeIndex   = null;
-    kidsPending = {};      // 上一份快照还在路上的 kids 请求别再算数
     dirsPending = false;   // 全量 dirs 的请求同理（迟到的那份 applyDirs 会按 id 丢掉）
     prebuildPending = false;  // 上一份排着队的预建作废，别让新快照被它挡住
     // ownerCache **不清**：键是「快照 id|ownerKey」，切回来还能命中（见 ownerCache 的注释）

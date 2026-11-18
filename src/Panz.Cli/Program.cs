@@ -665,7 +665,7 @@ internal static class Program
                                           重建归属 + 待复核（只读现有快照，不重扫）
               delta-backfill --db <panz.db> [--vol C]
                                           补齐导入快照的 delta / own_delta（列表「较上次」那列）
-              dash --db <panz.db> --snapshot <id> [--kids <path> | --dirs]
+              dash --db <panz.db> --snapshot <id> [--dirs]
                                           看页面实际会收到什么（top 段 / 一层子目录 / 全量 dirs）
               totals-backfill --db <panz.db> [--vol C]
                                           把 totals_json.dirAlloc 补进老快照（隐藏占用靠它算）
@@ -1835,7 +1835,6 @@ internal static class Program
         return sub switch
         {
             "self-test" => StoreSelfTest(),
-            "kids-shape" => KidsShape(args),
             "dump" => StoreDump(args),
             "dump-attribution" => StoreDumpAttribution(args),
             "dump-pending" => StoreDumpPending(args),
@@ -1921,131 +1920,6 @@ internal static class Program
         using var store = Store.Open(Path.GetFullPath(dbPath));
         store.DumpAttribution(Console.Out);
         return 0;
-    }
-
-    /// <summary>
-    /// 同一层目录，走「内存 part」和「查库」两条路各出一份 JSON，比较行形状。
-    ///
-    /// <para>
-    /// 存在的理由：dirs 行有六处产出点（top / kids ×2 / ownerRows / 分组 / 全量），
-    /// 加字段时漏一处是常态，而且**不报错** —— 页面只是「某一块悄悄少了标记」。
-    /// 这个命令把两条最常用的路径钉在一起，改行格式时先跑它。
-    /// </para>
-    /// <para><c>panzcli store kids-shape --db &lt;panz.db&gt; --id &lt;快照&gt; --path "C://Windows"</c></para>
-    /// </summary>
-    private static int KidsShape(string[] args)
-    {
-        var db = OptionValue(args, "--db");
-        if (db is null)
-        {
-            Console.WriteLine("需要 --db <panz.db>");
-            return 2;
-        }
-
-        var id = long.TryParse(OptionValue(args, "--id"), out var v) ? v : 0;
-        var path = OptionValue(args, "--path") ?? (@"C:" + (char)92);
-        if (id <= 0)
-        {
-            Console.WriteLine("需要 --id <快照 id>");
-            return 2;
-        }
-
-        using var store = Store.Open(db);
-        var part = Panz.Core.Store.DashboardExport.BuildPart(store, id);
-        var mem = Panz.Core.Store.DashboardExport.BuildKidsJson(store, part, 0, path);
-        var sql = Panz.Core.Store.DashboardExport.BuildKidsJsonFromDb(store, id, 0, path);
-
-        // 按路径对齐比较 —— 两条路的**行顺序不同**（内存那份按 dir_id，查库那份
-        // 按 path 排序），直接比第一行会拿两个不同目录来比，误报。
-        static Dictionary<string, string> Shape(string json)
-        {
-            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            using var doc = System.Text.Json.JsonDocument.Parse(json);
-            foreach (var row in doc.RootElement.GetProperty("rows").EnumerateArray())
-            {
-                var n = row.GetArrayLength();
-                var rowPath = row[0].GetString() ?? string.Empty;
-                map[rowPath] = n < 2 ? $"{n} 项" : $"{n} 项 {row[n - 2].GetRawText()}/{row[n - 1].GetRawText()}";
-            }
-            return map;
-        }
-
-        var a = Shape(mem);
-        var b = Shape(sql);
-        Console.WriteLine($"mem : {a.Count} 行");
-        Console.WriteLine($"db  : {b.Count} 行");
-
-        var diff = new List<string>();
-        foreach (var (key, shapeA) in a)
-        {
-            if (!b.TryGetValue(key, out var shapeB))
-                diff.Add($"  只出现在 mem: {key}");
-            else if (shapeA != shapeB)
-                diff.Add($"  形状不同: {key}  mem={shapeA}  db={shapeB}");
-        }
-        foreach (var key in b.Keys)
-        {
-            if (!a.ContainsKey(key))
-                diff.Add($"  只出现在 db: {key}");
-        }
-
-        foreach (var line in diff.Take(10))
-            Console.WriteLine(line);
-        if (diff.Count > 10)
-            Console.WriteLine($"  …还有 {diff.Count - 10} 处");
-
-        var ok = diff.Count == 0;
-        Console.WriteLine(ok ? "OK   两条路径一致" : $"FAIL {diff.Count} 处不一致 —— 行格式分叉了");
-
-        // 摘要字段自检：apps / cats 少一个键，前端读到的是 undefined —— 不报错，
-        // 只是那一列悄悄空了。这里把「必须有的键」写死，加字段时同步改这张表。
-        string[] appKeys = ["n", "b", "d", "sa", "ol", "of", "oc", "rc", "tc", "den"];
-        string[] catKeys = ["n", "b", "d", "of", "oc", "ol", "rc", "den"];
-
-        static HashSet<string> KeysOf(System.Text.Json.JsonElement obj)
-        {
-            var set = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var p in obj.EnumerateObject()) set.Add(p.Name);
-            return set;
-        }
-
-        var full0 = Panz.Core.Store.DashboardExport.BuildSnapshot(store, part, 0);
-        using (var doc = System.Text.Json.JsonDocument.Parse(full0))
-        {
-            var root = doc.RootElement;
-            if (root.TryGetProperty("apps", out var appsEl) && appsEl.GetArrayLength() > 0)
-            {
-                var have = KeysOf(appsEl[0]);
-                var miss = appKeys.Where(k => !have.Contains(k)).ToArray();
-                Console.WriteLine(miss.Length == 0
-                    ? $"OK   apps 字段齐全（{appKeys.Length} 个）"
-                    : $"FAIL apps 缺字段：{string.Join(", ", miss)}");
-                if (miss.Length > 0) ok = false;
-            }
-
-            if (root.TryGetProperty("buckets", out var bucketsEl) && bucketsEl.GetArrayLength() > 0)
-            {
-                string[] bucketKeys = ["f", "b", "d", "sa", "ol", "of", "oc", "rc", "tc", "den"];
-                var have = KeysOf(bucketsEl[0]);
-                var miss = bucketKeys.Where(k => !have.Contains(k)).ToArray();
-                Console.WriteLine(miss.Length == 0
-                    ? $"OK   buckets 字段齐全（{bucketKeys.Length} 个）"
-                    : $"FAIL buckets 缺字段：{string.Join(", ", miss)}");
-                if (miss.Length > 0) ok = false;
-            }
-
-            if (root.TryGetProperty("cats", out var catsEl) && catsEl.GetArrayLength() > 0)
-            {
-                var have = KeysOf(catsEl[0]);
-                var miss = catKeys.Where(k => !have.Contains(k)).ToArray();
-                Console.WriteLine(miss.Length == 0
-                    ? $"OK   cats 字段齐全（{catKeys.Length} 个）"
-                    : $"FAIL cats 缺字段：{string.Join(", ", miss)}");
-                if (miss.Length > 0) ok = false;
-            }
-        }
-
-        return ok ? 0 : 1;
     }
 
     private static int StoreSelfTest()
@@ -2558,21 +2432,12 @@ internal static class Program
         var snapText = OptionValue(args, "--snapshot");
         if (dbPath is null || !File.Exists(dbPath) || !long.TryParse(snapText, out var snapId))
         {
-            Console.Error.WriteLine("usage: panzcli dash --db <panz.db> --snapshot <id> [--kids <path> | --dirs]");
+            Console.Error.WriteLine("usage: panzcli dash --db <panz.db> --snapshot <id> [--dirs]");
             return 1;
         }
 
         using var store = Store.Open(Path.GetFullPath(dbPath));
         var part = Panz.Core.Store.DashboardExport.BuildPart(store, snapId);
-
-        var kids = OptionValue(args, "--kids");
-        if (kids is not null)
-        {
-            var json = Panz.Core.Store.DashboardExport.BuildKidsJson(store, part, 0, kids);
-            Console.WriteLine($"kids {kids}  {json.Length:N0} chars");
-            Console.WriteLine(json.Length > 1200 ? json[..1200] + " …" : json);
-            return 0;
-        }
 
         if (args.Contains("--dirs", StringComparer.Ordinal))
         {

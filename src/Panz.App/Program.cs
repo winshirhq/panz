@@ -3691,85 +3691,6 @@ internal static class Program
     }
 
     /// <summary>
-    /// 目录树展开一层：把这一层的子目录推给页面。
-    ///
-    /// 数据从 <see cref="SnapPartCache"/> 里取（整棵树已经在内存里，切片是纯内存操作）；
-    /// 缓存没命中就重建一次 —— 只有「刚启动直接点开某个深层目录」会走到。
-    /// </summary>
-    private static async Task SendKidsAsync(WebViewHost host, string? dbPath, long id, long compareId, string path)
-    {
-        if (id <= 0 || string.IsNullOrEmpty(path))
-        {
-            return;
-        }
-
-        try
-        {
-            var sw = System.Diagnostics.Stopwatch.StartNew();
-
-            string json;
-            var src = "mem";
-            long tOpen, tJson;
-            using (var store = Store.Open(dbPath ?? DefaultDb()))
-            {
-                tOpen = sw.ElapsedMilliseconds;
-                // part 在缓存里就切片（含已删行，最快）；不在就查库 —— 一层几十行，
-                // 走 path_hash 索引几毫秒，不必为了展开一层重建 8.3 万节点的树。
-                // 这条分支让「目录树展开」和「按主体展开深层」手感一致（2026-11-10）。
-                var part = CachedPart(id);
-                src = part is not null ? "mem" : "db";
-                json = part is not null
-                    ? DashboardExport.BuildKidsJson(store, part, compareId, path)
-                    : DashboardExport.BuildKidsJsonFromDb(store, id, compareId, path);
-                tJson = sw.ElapsedMilliseconds;
-            }
-
-            await host.ExecuteScriptAsync($"window.__dwKids({id}, {compareId}, {JsonLiteral(path)}, {json})");
-            // 把第一行也记下来：行格式出问题时（项数少了 / 第 17 项丢了），
-            // 光看字节数看不出来，得看实际内容。
-            ErrorLog.Note("snap-kids",
-                $"#{id} path={path} src={src} rows={json.Length} open={tOpen} build={tJson - tOpen} total={sw.ElapsedMilliseconds} head={json[..System.Math.Min(150, json.Length)]}");
-        }
-        catch (Exception ex)
-        {
-            ErrorLog.Report("send-kids", ex);
-        }
-    }
-
-    /// <summary>
-    /// 「按主体」按需展开：某个主体 / 形态桶覆盖的目录行。
-    /// 跟 kids 的区别是维度不同 —— kids 按目录路径，这个按归属（app:12 / f:3）。
-    /// </summary>
-    private static async Task SendOwnerKidsAsync(WebViewHost host, string? dbPath, long id, string owner)
-    {
-        if (id <= 0 || string.IsNullOrEmpty(owner))
-        {
-            return;
-        }
-
-        try
-        {
-            var sw = System.Diagnostics.Stopwatch.StartNew();
-            var part = CachedPart(id);
-            if (part is null)
-            {
-                using var store = Store.Open(dbPath ?? DefaultDb());
-                part = DashboardExport.BuildPart(store, id);
-                RememberPart(part);
-            }
-
-            var json = DashboardExport.BuildOwnerKidsJson(part, owner);
-            await host.ExecuteScriptAsync($"window.__dwOwnerKids({id}, {JsonLiteral(owner)}, {json})");
-            ErrorLog.Note("snap-owner",
-                $"#{id} owner={owner} chars={json.Length} ms={sw.ElapsedMilliseconds}");
-        }
-        catch (Exception ex)
-        {
-            ErrorLog.Report("send-owner", ex);
-        }
-    }
-
-    /// <summary>
     /// 「按主体 / 按类别」要的全量目录行。目录树改成按需之后，只有这两个视图还要整份 ——
     /// 它们得按归属一次性分组求和，没法一层层问。进视图时调一次，页面自己缓存。
     ///
@@ -4169,21 +4090,6 @@ internal static class Program
                         }
                     });
                 }
-            }
-            else if (action == "kids")
-            {
-                // 目录树点开一个节点：只要这一层。13 MB 的整棵树已经不再推给页面了。
-                await SendKidsAsync(host, dbPath,
-                    msg?["id"]?.GetValue<long>() ?? 0,
-                    msg?["cmp"]?.GetValue<long>() ?? 0,
-                    msg?["path"]?.GetValue<string>() ?? string.Empty);
-            }
-            else if (action == "owners")
-            {
-                // 按主体展开一行：只取这一组覆盖的目录（主体 / 形态桶），不拉全量 dirs
-                await SendOwnerKidsAsync(host, dbPath,
-                    msg?["id"]?.GetValue<long>() ?? 0,
-                    msg?["owner"]?.GetValue<string>() ?? string.Empty);
             }
             else if (action == "dirs")
             {
