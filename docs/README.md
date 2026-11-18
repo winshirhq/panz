@@ -11,6 +11,7 @@
 | 想改界面 | `design/DESIGN.md` → `design/pages/` |
 | 想知道哪些还没定 | `decisions/OPEN-DECISIONS.md` |
 | 想知道技术选型的实测依据 | `impl/SPIKE-RESULTS-2026-10-28.md` |
+| 想跑一遍完整回归 | `TEST-CASES.md` |
 
 ## 规格
 
@@ -51,6 +52,13 @@
 | `rules/windows-common.md` | 常见系统目录与官方应用的识别规则 |
 
 WebView2 在 NativeAOT 下跑通的最小代码不是摘录，是完整可构建的项目：`spike/S1b-WebView2/`。
+
+## 测试
+
+| 文件 | 内容 |
+|---|---|
+| `TEST-CASES.md` | 功能与界面样式的用例库：14 个模块 110 条，写清怎么跑、临时数据目录、哪个用例要先问人再弹 UAC |
+| `TEST-REPORT-2026-11-18.md` | 第一轮全量测试的结果与问题清单（3 个 P1：按主体视图「展开 3 层」失效、冒烟恒 `SMOKE_OK`、冒烟往库里写假快照） |
 
 ## 约定
 
