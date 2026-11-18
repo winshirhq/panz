@@ -39,12 +39,8 @@ public static class ViewCache
     /// <c>dirs</c> 加了第 17 项 <c>selfDenied</c>。不升版本的话页面读到的还是旧缓存，
     /// 标黄一个都不出现 —— 看上去像功能没做。
     /// </para>
-    /// <para>
-    /// v5（2026-11-18）：<c>den</c> 的口径从「子树里有禁区」改成「这一组自己的目录读不到」。
-    /// 值变了也得升版本 —— 字段还在，缓存里的旧值不会自己更新。
-    /// </para>
     /// </summary>
-    public const int Format = 5;
+    public const int Format = 4;
 
     public enum Kind
     {
