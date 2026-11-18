@@ -240,6 +240,7 @@ internal sealed class ScanSession : IDisposable
                                 _deniedPaths.Add(item.Path);
                                 var denied = dirs[index];
                                 denied.Denied = true;
+                                denied.SelfDenied = true;   // 自己枚举失败，计数只认这个
                                 dirs[index] = denied;
                             }
 
@@ -465,6 +466,7 @@ internal sealed class ScanSession : IDisposable
 
                 var denied = dirs[index];
                 denied.Denied = true;
+                denied.SelfDenied = true;   // 自己枚举失败，计数只认这个
                 dirs[index] = denied;
                 continue;
             }
@@ -675,6 +677,8 @@ internal sealed class ScanSession : IDisposable
             span[parent].FileCount += span[i].FileCount;
             span[parent].CloudBytes += span[i].CloudBytes;
 
+            // 只传 Denied，不传 SelfDenied —— 父级只是「子树里有禁区」，
+            // 它自己没被拒，不能进 deniedCount。
             if (span[i].Denied)
                 span[parent].Denied = true;
         }

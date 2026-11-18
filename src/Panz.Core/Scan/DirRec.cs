@@ -49,8 +49,19 @@ public struct DirRec
     /// <summary>云占位文件的**逻辑大小合计**（字节）。这些文件不占本地空间，其 Alloc 为 0。</summary>
     public long CloudBytes;
 
-    /// <summary>枚举时被拒绝访问。denied 目录的 Alloc 是 0，不是真实值。</summary>
+    /// <summary>
+    /// 这棵子树里有没有被拒绝访问的目录（<b>会向上传播</b>）。
+    /// 用途：目录树里给这一行加「部分无权限」徽标 —— 上级也得知道自己下面有禁区。
+    /// <b>不要拿它计数</b>：8 万个目录里数它，会把 22 个上级目录也算成「读不到」，
+    /// 面板上的「N 个」就虚高（2026-11-18 实测 C 盘 45 里只有 23 是真的）。计数用 <see cref="SelfDenied"/>。
+    /// </summary>
     public bool Denied;
+
+    /// <summary>
+    /// <b>本目录自己</b>枚举失败（不传播）。只有它才是「读不到的目录」，
+    /// <c>totals_json.deniedCount</c> 数的是这个。
+    /// </summary>
+    public bool SelfDenied;
 
     public override readonly string ToString() => $"{Path} = {Alloc}";
 

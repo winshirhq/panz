@@ -107,8 +107,11 @@ public static unsafe class VolumeShadow
     ///   ② 树里已经有（管理员：目录本身列得出来，但里面只有几 MB 元数据）→ 用它覆盖，
     ///      差额补给根，否则根和子目录会同时算一遍。
     ///
-    /// 只改 <c>Alloc</c> / <c>Size</c>，不动 <c>Denied</c>：枚举确实被拒过，
-    /// 面板上那个「部分无权限」徽标是实话。返回改了几条（0 或 1）。
+    /// 只改 <c>Alloc</c> / <c>Size</c> / <c>SelfSize</c> 这些数值，
+    /// <b>但会把 <c>Denied</c> 清掉</b>：这个目录真正占多少已经由 VSS 报告值覆盖了，
+    /// 再标「无权限」会让面板的「N 个读不到的目录」把它算进去 —— 用户会以为
+    /// 这块空间没统计到，其实它就在树上挂着（2026-11-18 用户要求剔除）。
+    /// 返回改了几条（0 或 1）。
     /// </summary>
     public static int Inject(List<DirRec> dirs, string root, long vssUsed)
     {
@@ -164,6 +167,10 @@ public static unsafe class VolumeShadow
         existing.Size = vssUsed;
         existing.SelfAlloc = vssUsed;
         existing.SelfSize = vssUsed;
+        // 枚举确实被拒过，但占用已经拿到手了 —— 两种「denied」都要清：
+        // Denied 影响树里的徽标，SelfDenied 影响卡片的「N 个」计数。
+        existing.Denied = false;
+        existing.SelfDenied = false;
         dirs[sviIndex] = existing;
 
         var root0 = dirs[rootIndex];

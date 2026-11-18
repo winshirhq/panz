@@ -117,7 +117,7 @@ public static class BuildStep
         // totals：卷级摘要。total/avail/used/cluster 现在直接问 Windows 取 ——
         // 面板的趋势线、概览卡、hidden（= used − 目录树去重合计）全靠这几个数，
         // 不落库的话历史快照永远补不回来。
-        var deniedCount = dirs.Count(d => d.Denied);
+        var deniedCount = dirs.Count(d => d.SelfDenied);
         var (volTotal, volFree, volReserved, volStorageReserve) = VolumeInfo.GetSpace(root);
         var volUsed = volTotal > 0 ? volTotal - volFree : 0;
         var cluster = VolumeInfo.ClusterSize(root);
