@@ -57,6 +57,36 @@ public sealed class SnapshotPart
 public static class DashboardExport
 {
 
+    /// <summary>
+    /// 把首屏缓存补上（已经有就什么都不做）。
+    ///
+    /// <para>
+    /// 启动时走 <c>EnsureBoot</c> 一定会写这份；但**通过快照下拉切到最新那份**走的是
+    /// <c>SendSnapshotAsync</c>，它只写 Snap，不写 Boot —— 结果下次启动要现建。
+    /// 这就是「扫完点跳转到最新、看了完整数据、退出，再进仍要等两秒」的原因
+    /// （2026-11-18 用户对比两条路径发现）。
+    /// </para>
+    /// <para>调用方应丢线程池，别卡住正在推的那一次。</para>
+    /// </summary>
+    public static void WarmBootCache(Store store, long snapshotId)
+    {
+        if (snapshotId <= 0)
+            return;
+
+        var root = store.RootOf(snapshotId);
+        if (root.Length == 0)
+            return;
+
+        var key = ViewCache.Key(store, ViewCache.Kind.Boot, snapshotId, 0, store.SnapshotShellKey(root));
+        if (ViewCache.TryRead(key) is not null)
+            return;                        // 已经有了，别再花 600 ms
+
+        var json = BuildBoot(store, snapshotId);
+        ViewCache.Write(key, json);
+        Core.Diagnostics.ErrorLog.Note("cache",
+            $"boot warm #{snapshotId} {json.Length:N0} chars {System.IO.Path.GetFileName(key)}");
+    }
+
     /// <summary>引导数据：<c>{ meta, series, snap }</c>，宿主一次注入，页面立刻可渲染。</summary>
     public static string BuildBoot(Store store, long snapshotId) => BuildBoot(store, snapshotId, out _);
 

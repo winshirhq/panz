@@ -3690,6 +3690,32 @@ internal static class Program
             SnapCache.Add((id, compareId, json));
             while (SnapCache.Count > SnapCacheSize)
                 SnapCache.RemoveAt(0);
+
+            // 推的是**该盘最新一份** → 顺手把首屏缓存补上，下次启动直接命中。
+            // 这条补的是「通过下拉切到最新」那条路：它走的是这里，不是 EnsureBoot，
+            // 不补的话 Boot 一直是缺的（2026-11-18 用户对比两条路径发现的）。
+            // 丢线程池、不 await：用户此刻已经看到推过去的数据，不该再等 600 ms。
+            {
+                var warmDb = dbPath ?? DefaultDb();
+                _ = Task.Run(() =>
+                {
+                    try
+                    {
+                        using var warmStore = Store.Open(warmDb);
+                        var root = warmStore.RootOf(id);
+                        if (root.Length == 0)
+                            return;
+                        // 只补「该盘最新一份」—— 历史快照的 Boot 缓存没人会去读
+                        var newest = warmStore.ListDoneSnapshots(root).MaxBy(s => s.Id);
+                        if (newest.Id == id)
+                            Panz.Core.Store.DashboardExport.WarmBootCache(warmStore, id);
+                    }
+                    catch (Exception ex)
+                    {
+                        ErrorLog.Report("warm-cache", ex);
+                    }
+                });
+            }
         }
         catch (Exception ex)
         {
