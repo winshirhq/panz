@@ -4216,13 +4216,13 @@ function __dwMain(bootSnap) {
     focusRowOf(node);
   }
 
-  /// 把某一行滚到可视区中间（scrollIntoView 会把外层 .vol-scroll 一起滚）。
+  /// 把某一行滚到容器顶部（scrollIntoView 会把 .tree-body 和外层 .vol-scroll 一起滚）。
   function focusRowOf(node) {
     var rows = document.querySelectorAll('#exploreBox .tree-row[data-row]');
     for (var i = 0; i < rows.length; i++) {
       var id = parseInt(rows[i].getAttribute('data-row'), 10);
       if (rowRegistry[id] === node) {
-        if (rows[i].scrollIntoView) { rows[i].scrollIntoView({ block: 'center' }); }
+        if (rows[i].scrollIntoView) { rows[i].scrollIntoView({ block: 'start' }); }
         rows[i].classList.add('row-flash');
         (function (el) {
           setTimeout(function () { el.classList.remove('row-flash'); }, 900);
