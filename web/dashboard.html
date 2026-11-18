@@ -871,11 +871,14 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .tree-row .tnm.fm-none{color:var(--warn)}
   .tree-row .to{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted);font-weight:500;font-size:12px}
   /* 无权限的数字标黄，分两档：
-       .den     自身读不到 —— 这个数字是从残缺的数据算出来的，最该注意
-       .den-sub 只有子目录读不到 —— 少了那一块，但这一层本身是完整的
-     两者用同一色系的两档亮度，扫一眼就能分出轻重。 */
-  .tree-row .tn.den,.tree-row .to.den{color:var(--warn)}
-  .tree-row .tn.den-sub{color:var(--warn-dim)}
+       .den-sub 只有子目录读不到 —— 实心色。整个树里绝大多数标记都是这一档，
+                调淡会让半屏都是灰黄，反而看不出哪里有问题
+       .den     自身读不到 —— 淡一档。这类目录很少（本机 22 个），
+                但它的数字是从残缺数据算出来的，淡不等于不重要：
+                凡是同一行有两档重叠的地方，实心那档本身就说明情况更普遍
+     两档要凑在一起才分得清，单独看哪一档都能认出来。 */
+  .tree-row .tn.den,.tree-row .to.den{color:var(--warn-dim)}
+  .tree-row .tn.den-sub{color:var(--warn)}
   /* 硬链接列：偏次要色，避免和「占用」抢注意力；它是被扣掉的那部分，不是实际新增占用 */
   .tree-row .tlk{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted);font-weight:400;font-size:12px}
   .tree-row .tc{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted);font-size:12px}
@@ -1591,8 +1594,8 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   }
   #dwTip[hidden]{display:none}
   /* 无权限那句：警告色 + 加粗 + 和正文拉开一点 —— 它决定用户怎么读下面那串数字 */
-  #dwTip .tip-den{color:var(--warn);font-weight:600;margin-bottom:3px}
-  #dwTip .tip-den.sub{color:var(--warn-dim)}
+  #dwTip .tip-den{color:var(--warn-dim);font-weight:600;margin-bottom:3px}
+  #dwTip .tip-den.sub{color:var(--warn)}
 </style>
 </head>
 <body>
