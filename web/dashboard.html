@@ -5071,10 +5071,22 @@ function __dwMain(bootSnap) {
 
     if (currentMode !== 'tree') {
       // 用户此刻正等在分组视图上（那边之前显示「正在加载」）→ 现在必须同步画出来
+      var __t0 = performance.now();
       treeRoot = null;
       nodeIndex = null;
       modeRoots = null;
       renderExplore(true);
+      try {
+        if (window.chrome && window.chrome.webview) {
+          var __ms = performance.now() - __t0;
+          // heap 那两项在 WebView2 里量不准（8.8 万节点建完 heap 只涨 0.0 MB），
+          // 只留真正可信的：行数、耗时、节点数
+          window.chrome.webview.postMessage({ action: 'dbg',
+            m: 'fulltree mode=' + currentMode + ' dirs=' + latest.dirs.length +
+               ' ms=' + Math.round(__ms) +
+               ' nodes=' + (nodeIndex ? Object.keys(nodeIndex).length : -1) });
+        }
+      } catch (e) {}
 
       // 用户点开的是「类别行」—— 它的第二层要全量 dirs 才能算，数据到了就替他把这一行**直接展开**。
       // 不能走 toggleBranch：那条路会再进 requestOwnerKids，又发一条 dirs（同样的 13.5 MB、
