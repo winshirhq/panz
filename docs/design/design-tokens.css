@@ -52,6 +52,8 @@
   /* Semantic */
   --success: #4FC882;  --success-soft: #14301F;
   --warn: #E0A53A;     --warn-soft: #33290F;
+  /* 警告色的淡一档：同一语义、程度轻（子目录有读不到的 vs 自己读不到） */
+  --warn-dim: #9C7530;
   --danger: #F0705F;   --danger-soft: #3A1F1D;
   --growth: #E0A53A;   --growth-soft: #33290F;
   --shrink: #4FC882;   --shrink-soft: #14301F;
@@ -132,6 +134,7 @@
 
   --success: #1E7A46;  --success-soft: #E9F7EF;
   --warn: #A56B00;     --warn-soft: #FDF3E3;
+  --warn-dim: #C08A2A;
   --danger: #C4402F;   --danger-soft: #FDECEA;
   --growth: #A56B00;   --growth-soft: #FDF3E3;
   --shrink: #1E7A46;   --shrink-soft: #E9F7EF;

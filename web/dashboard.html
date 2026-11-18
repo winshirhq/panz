@@ -114,6 +114,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     --scrim:rgba(8, 10, 14, 0.60);
     --accent:#59A7E8; --accent-soft:#1B2A38;
     --warn:#e0a53a; --warn-soft:#33290f;
+    /* 淡一档：给「子目录有读不到的」用 —— 那一行的数字只是少了一部分，
+       不像「这个目录自己都读不到」那么严重，两档拉开就能一眼分出来 */
+    --warn-dim:#9c7530;
     --danger:#F0705F; --danger-soft:#3a1f1d;
     --success:#4fc882; --success-soft:#14301f;
     --neutral:#9aa1ac; --neutral-soft:#272b33;
@@ -147,6 +150,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     --scrim:rgba(20, 24, 31, 0.32);
     --accent:#1A6CB8; --accent-soft:#E7F0FA;
     --warn:#A56B00; --warn-soft:#FDF3E3;
+    --warn-dim:#C08A2A;
     --danger:#C4402F; --danger-soft:#FDECEA;
     --success:#1E7A46; --success-soft:#e9f7ef;
     --neutral:#6b7280; --neutral-soft:#f0f1f3;
@@ -866,10 +870,12 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .tree-row .tnm.fm-nonapp,.tree-row .tnm.fm-scatter{color:var(--neutral)}
   .tree-row .tnm.fm-none{color:var(--warn)}
   .tree-row .to{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted);font-weight:500;font-size:12px}
-  /* 无权限目录的数字标黄：这个数只统计到读得到的那部分，比实际小。
-     标记是后端传播下来的（子树里有禁区，父级也带），所以一级目录也会黄 ——
-     这正是要的效果，不然用户以为只有最深那层缺数据。 */
+  /* 无权限的数字标黄，分两档：
+       .den     自身读不到 —— 这个数字是从残缺的数据算出来的，最该注意
+       .den-sub 只有子目录读不到 —— 少了那一块，但这一层本身是完整的
+     两者用同一色系的两档亮度，扫一眼就能分出轻重。 */
   .tree-row .tn.den,.tree-row .to.den{color:var(--warn)}
+  .tree-row .tn.den-sub{color:var(--warn-dim)}
   /* 硬链接列：偏次要色，避免和「占用」抢注意力；它是被扣掉的那部分，不是实际新增占用 */
   .tree-row .tlk{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted);font-weight:400;font-size:12px}
   .tree-row .tc{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted);font-size:12px}
@@ -1586,6 +1592,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   #dwTip[hidden]{display:none}
   /* 无权限那句：警告色 + 加粗 + 和正文拉开一点 —— 它决定用户怎么读下面那串数字 */
   #dwTip .tip-den{color:var(--warn);font-weight:600;margin-bottom:3px}
+  #dwTip .tip-den.sub{color:var(--warn-dim)}
 </style>
 </head>
 <body>
@@ -6318,20 +6325,29 @@ function __dwMain(bootSnap) {
         catDot = '<i class="cat-dot cat-' + catFamilyOf(displayName) + '"></i>';
       }
 
-      // 无权限标记分两种，别混：
-      //   「占用」是子树口径，父级也偏小 → 用传播后的 denied，一级目录一起标黄
-      //   「自身占用」只算这一层的直接文件，父级自己没被拒就没错 → 用 selfDenied，不传导
-      // 另外 System Volume Information 单独判：这次扫描拿到 VSS 值就说明它的占用已知，
-      // 不该再按「读不到」标黄（管理员权限下会拿到，普通权限是 -1）。
+      // 无权限标记分两档，别混：
+      //   自身读不到（selfDenied）—— 深色，这个数字本身就是残缺数据算的
+      //   只有子目录读不到（denied 但非 selfDenied）—— 浅一档，这一层完整、缺的是下面
+      // 「自身占用」只算这一层的直接文件，所以只认 selfDenied，子目录标记不影响它。
+      // System Volume Information 单独判：这次扫描拿到 VSS 值就说明它的占用已知，
+      // 不该再按「读不到」标（管理员权限下会拿到，普通权限是 -1）。
+      // 老快照没有 selfDenied（022 才加的列），一律当「子目录」档 —— 宁可标浅，
+      // 也不能把「不知道」说成「自己读不到」。
       var vssKnown = !!(latest && typeof latest.vssUsed === 'number' && latest.vssUsed >= 0);
       var isSvi = /system volume information$/i.test(String(node.path || ''));
-      var denShare = !!node.denied && !(isSvi && vssKnown);
-      var denSelf = !!node.selfDenied && !(isSvi && vssKnown);
-      var denShareTip = denShare
-        ? '（该目录或部分子目录无权限读取，这个数只统计到读得到的部分）'
-        : '';
+      var sviKnown = isSvi && vssKnown;
+
+      var denSelf = !!node.selfDenied && !sviKnown;
+      var denSub = !denSelf && !!node.denied && !sviKnown;
+
+      var denShareCls = denSelf ? ' den' : (denSub ? ' den-sub' : '');
+      var denShareTip = denSelf
+        ? '该目录无权限读取，这个数只统计到读得到的部分'
+        : (denSub ? '部分子目录无权限读取，这个数只统计到读得到的部分' : '');
+
+      var denSelfCls = denSelf ? ' den' : '';
       var denSelfTip = denSelf
-        ? '（该目录自身无权限读取，自身占用只统计到读得到的文件）'
+        ? '该目录自身无权限读取，自身占用只统计到读得到的文件'
         : '';
 
       lines.push(
@@ -6347,14 +6363,14 @@ function __dwMain(bootSnap) {
             '<span class="tbar"><i class="' + barCls + '" style="width:' + barWidth.toFixed(1) + '%"></i></span>' +
             tail +
           '</span>' +
-          '<span class="tn' + (node.ownOnly ? ' tn-cont' : '') + (denShare ? ' den' : '') +
-            '"' + (denShare ? ' data-tip-den="1"' : '') +
-            ' title="' + esc((denShare ? denShareTip + '\n' : '') + allocTipOf(node)) + '">' +
+          '<span class="tn' + (node.ownOnly ? ' tn-cont' : '') + denShareCls +
+            '"' + (denShareCls ? ' data-tip-den="' + (denSelf ? 'self' : 'sub') + '"' : '') +
+            ' title="' + esc((denShareCls ? denShareTip + '\n' : '') + allocTipOf(node)) + '">' +
             esc(fmt(uniqAllocOf(node))) + '</span>' +
           '<span class="td" title="' + esc(deltaTip) + '">' + deltaHtml + '</span>' +
-          '<span class="to' + (denSelf ? ' den' : '') +
-            '"' + (denSelf ? ' data-tip-den="1"' : '') +
-            ' title="' + esc((denSelf ? denSelfTip + '\n' : '') + ownCellTip) + '">' + ownCellHtml + '</span>' +
+          '<span class="to' + denSelfCls +
+            '"' + (denSelfCls ? ' data-tip-den="self"' : '') +
+            ' title="' + esc((denSelfCls ? denSelfTip + '\n' : '') + ownCellTip) + '">' + ownCellHtml + '</span>' +
           '<span class="tdn" title="该目录直接文件的变化（已扣除子目录；门槛以下子目录的变化也并在这里）。本次被删掉的子目录，其释放量也记在这一格 —— 去目录树展开该行能看到（灰色删除线）">' + ownHtml + '</span>' +
           filesCell +
           '<span class="tlk" title="硬链接占用：同一份数据同时挂在另一条路径上，删掉当前这条不会释放这部分空间。占用 + 硬链接 = 资源管理器显示的占用空间。">' +
@@ -11758,12 +11774,13 @@ function __dwMain(bootSnap) {
     // 带 data-tip-den 的锚点，title 第一行是「无权限」说明 —— 单独拿出来染警告色，
     // 放在最上面。其余内容原样拼在后面。全程用 textContent，不拼 HTML：
     // 这些文字里有用户目录名，走 innerHTML 等于开一个注入口子。
-    if (anchor && anchor.getAttribute && anchor.getAttribute('data-tip-den') === '1') {
+    var denKind = anchor && anchor.getAttribute ? anchor.getAttribute('data-tip-den') : null;
+    if (denKind) {
       var nl = text.indexOf('\n');
       var head = nl >= 0 ? text.slice(0, nl) : text;
       var rest = nl >= 0 ? text.slice(nl + 1) : '';
       var headEl = document.createElement('div');
-      headEl.className = 'tip-den';
+      headEl.className = denKind === 'sub' ? 'tip-den sub' : 'tip-den';
       headEl.textContent = head;
       t.textContent = '';
       t.appendChild(headEl);
