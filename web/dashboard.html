@@ -4919,8 +4919,10 @@ function __dwMain(bootSnap) {
     // 一条都切不出来，说明手里这份 dirs 不覆盖这一层（或数据有问题）。
     // 直接 mountChildren 会把 hasKids 设成 false，节点就永久变成叶子、再也点不开 ——
     // 退回问宿主，让 it 自己决定这一层有没有东西。
-    // 切片为空 = 这一层确实没有子目录（全量在手，不用再去问宿主）
-    if (kids.length === 0 && gone.length === 0) { node.hasKids = false; return; }
+    /* 切片为空有两种可能：真没有子目录，或者 dirs 还没到（切视图/切快照后那一两秒）。
+       不能把 hasKids 打成 false —— 打下去之后这一行就再也点不开了（判据会直接 return）。
+       留着 hasKids，下次点击还能再试一遍。 */
+    if (kids.length === 0 && gone.length === 0) { node.loading = false; return; }
 
     mountChildren(node, kids, gone);
   }
@@ -4994,9 +4996,32 @@ function __dwMain(bootSnap) {
       }
     }
     else {
-      // 目录树视图：别打断正在看图的人，等空闲再把「全量树 + 分组索引 + 两个分组视图」建好。
-      // 这一步是「切到按主体还慢」的根因所在：预取只省了传输（~500 ms），
-      // 切过去那一刻仍要现建 8.3 万节点 + 全部索引；不预建的话体感跟没预取一样。
+      /* 目录树视图。如果有用户在等的那一行（点开时全量还没到 → 转圈），
+         **现在就建树并展开它**，不能等 schedulePrebuild 的空闲回调 ——
+         那 200~1500 ms 里用户盯着一个永远不消失的转圈（2026-11-18 用户报的）。 */
+      // 全量到了，所有「等它」的转圈一律停掉 —— 不管下面能不能找到用户点的那一行。
+      // 少了这一句，findNodeInView 一旦落空，那个圈就一直转（2026-11-18 用户报的）。
+      (function clearAll(nodes) {
+        (nodes || []).forEach(function (n) {
+          if (n.loading) { n.loading = false; }
+          clearAll(n.children);
+        });
+      })(viewRoots);
+
+      if (pendingExpandPath) {
+        var wantPath = pendingExpandPath;
+        pendingExpandPath = null;
+        try {
+          ensureFullTree();
+          var want = findNodeInView(wantPath);
+          if (want) {
+            if (liveChildCount(want) > 0) { want.expanded = true; }
+          }
+          renderTree(true);
+        } catch (e) { /* 建树失败就让后面的预建兜底 */ }
+      } else {
+        renderTree(true);
+      }
       schedulePrebuild();
     }
   }
