@@ -1667,6 +1667,44 @@ internal static class Program
             untouched == 0 && dirs3.Count == 2 && dirs3[0].Alloc == 100 && svi3.Denied && svi3.SelfDenied,
             $"count={dirs3.Count} root.Alloc={dirs3[0].Alloc} Denied={svi3.Denied} SelfDenied={svi3.SelfDenied}");
 
+        // ⑤ SVI 清了 Denied 之后，父链上因它传染的标记要一起撤
+        {
+            var d5 = new List<Panz.Core.Scan.DirRec>
+            {
+                new() { Path = root, Alloc = 100, Size = 100, Denied = true },
+                new() { Path = root + "Windows", Alloc = 50, Size = 50, ParentPath = root },
+                new()
+                {
+                    Path = root + "System Volume Information", Alloc = 0, Size = 0,
+                    Denied = true, SelfDenied = true, ParentPath = root,
+                },
+            };
+            Panz.Core.Scan.VolumeShadow.Inject(d5, root, 1000);
+            var svi5 = d5.Find(d => d.Path.EndsWith("System Volume Information", StringComparison.OrdinalIgnoreCase));
+            Check("SVI 清标记后祖先也撤",
+                !svi5.Denied && !d5[0].Denied,
+                $"svi.Denied={svi5.Denied} root.Denied={d5[0].Denied}（根上只剩孤儿标记了）");
+
+            // 同一层还有别的禁区时，根的标记必须保留
+            var d6 = new List<Panz.Core.Scan.DirRec>
+            {
+                new() { Path = root, Alloc = 100, Size = 100, Denied = true },
+                new()
+                {
+                    Path = root + "System Volume Information", Alloc = 0, Size = 0,
+                    Denied = true, SelfDenied = true, ParentPath = root,
+                },
+                new()
+                {
+                    Path = root + "Locked", Alloc = 0, Size = 0,
+                    Denied = true, SelfDenied = true, ParentPath = root,
+                },
+            };
+            Panz.Core.Scan.VolumeShadow.Inject(d6, root, 1000);
+            Check("别处还有禁区时祖先保留标记", d6[0].Denied,
+                $"root.Denied={d6[0].Denied}（Locked 还在）");
+        }
+
         // ④ WMI 引用属性的转义：反斜杠在 WQL 对象路径里是翻倍的，按原样比对永远匹配不到
         var bs = ((char)92).ToString();
         var guid = "{dfde6931-9d1f-4854-88b6-e621138c1757}";
