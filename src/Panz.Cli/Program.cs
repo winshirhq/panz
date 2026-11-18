@@ -1646,13 +1646,26 @@ internal static class Program
         var svi2 = dirs2.Find(d => d.Path.EndsWith("System Volume Information", StringComparison.OrdinalIgnoreCase));
         Check("覆盖已有 SVI", overwritten == 1 && svi2.Alloc == 1000, $"Alloc={svi2.Alloc}");
         Check("差额补给卷根", dirs2[0].Alloc == 1100, $"root.Alloc={dirs2[0].Alloc}（期望 1100）");
-        Check("不动 Denied", svi2.Denied, $"Denied={svi2.Denied}（枚举确实被拒过，徽标是实话）");
+        Check("覆盖时清掉 Denied", !svi2.Denied && !svi2.SelfDenied,
+            $"Denied={svi2.Denied} SelfDenied={svi2.SelfDenied}（占用已由 VSS 覆盖，再标无权限会让「N 个读不到的目录」虚高）");
 
-        // ③ 采不到（-1）：一条都不许改
-        var dirs3 = new List<Panz.Core.Scan.DirRec> { new() { Path = root, Alloc = 100, Size = 100 } };
+        // ③ 采不到（-1）：一条都不许改。**这棵树里必须带上 SVI** ——
+        //    普通权限拿不到 VSS，这个目录的大小是真的未知，得继续算进「隐藏的目录」，
+        //    所以 Denied / SelfDenied 一个都不许清（2026-11-18 用户指出的边界）。
+        var dirs3 = new List<Panz.Core.Scan.DirRec>
+        {
+            new() { Path = root, Alloc = 100, Size = 100 },
+            new()
+            {
+                Path = root + "System Volume Information", Alloc = 0, Size = 0,
+                Denied = true, SelfDenied = true,
+            },
+        };
         var untouched = Panz.Core.Scan.VolumeShadow.Inject(dirs3, root, -1);
-        Check("采不到不注入", untouched == 0 && dirs3.Count == 1 && dirs3[0].Alloc == 100,
-            $"count={dirs3.Count} root.Alloc={dirs3[0].Alloc}");
+        var svi3 = dirs3.Find(d => d.Path.EndsWith("System Volume Information", StringComparison.OrdinalIgnoreCase));
+        Check("采不到不注入，SVI 仍算无权限",
+            untouched == 0 && dirs3.Count == 2 && dirs3[0].Alloc == 100 && svi3.Denied && svi3.SelfDenied,
+            $"count={dirs3.Count} root.Alloc={dirs3[0].Alloc} Denied={svi3.Denied} SelfDenied={svi3.SelfDenied}");
 
         // ④ WMI 引用属性的转义：反斜杠在 WQL 对象路径里是翻倍的，按原样比对永远匹配不到
         var bs = ((char)92).ToString();
