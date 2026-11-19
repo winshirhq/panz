@@ -9,7 +9,11 @@ namespace Panz.Helper;
 /// 提权子进程。**SQLite 的唯一写者**，由主程序用 <c>ShellExecuteEx(runas)</c> 拉起，用完即退。
 ///
 /// 命令行协议（ADR-003：数据面走 SQLite 单写者 + watermark 增量读，不走命名管道）：
-///   <c>Panz.Helper.exe --scan &lt;root&gt; --db &lt;dbpath&gt; --appmap &lt;appmappath&gt;</c>
+///   <c>Panz.Helper.exe --scan &lt;root&gt; --db &lt;dbpath&gt; [--min-kb N] [--no-fingerprint]
+///                     [--started-at "yyyy-MM-dd HH:mm:ss"]</c>
+///
+/// <c>--started-at</c> = 主程序点下扫描的时刻，写进 <c>.task.owner</c> 给「已扫多久」用。
+/// 不传就按自己拿到锁的时间算 —— 那已经晚了一个 UAC，App 重开后数字会少几秒。
 ///
 /// 流程：查提权 → 查 cancel.flag → 扫描（NtQuery，Elevated）→ build 写库（唯一写者，纯 INSERT）
 ///   → 退出。主程序靠 watermark 轮询 <c>snapshots.status</c>（running → done）拿进度。
