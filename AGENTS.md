@@ -9,10 +9,14 @@
 | --- | --- | --- |
 | 改 CSS / 小交互 / 量一个数字 | `Panz.exe --eval "<js>"` | ~3 s |
 | 单个功能点的回归 | 同一段 `--eval`，或临时写个脚本 | ~5 s |
-| **改推导规则（`Rules/Derive`）** | `dotnet run --project tools/Panz.DeriveCases` | 1 s ~ 1 min |
+| **改推导规则（`Rules/Derive`）** | `dotnet run --project tools/Panz.DeriveCases -- --temp` | 3 s ~ 1 min |
 | **准备交付** | `Panz.exe --smoke <目录>` 整套 | ~40 s |
 
 推导回归跑的是真实机器：真实规则表（只读打开 `panz.db`，不跑迁移）、真实证据索引、库里真实目录树、真实 exe 版本资源扫描。夹具 `tools/Panz.DeriveCases/cases.local.json` 是本机绝对路径，**不进版本库**；换台机器抄 `cases.example.json`，只填 `path`，用 `--emit` 导出一份当前结果，再人工改掉明显不对的行 —— 那些行才是待修的规则。
+
+**加 `--temp`**：库复制到 `%TEMP%\panz-derive-test`、证据在那里现采、日志也落那里，一行不碰生产目录。不加虽然库是只读的，但 `Deriver` 内部的 `ErrorLog` 会往生产 `logs` 写 `derive-accept`。
+
+**别用「全新的空库」跑**：`dirs` 表空了，P1/P2 的递归判据全失效（内部的 `KidsOf` 不回落实时枚举，只有 `Deriver` 自己那层回），实测 `f:\games`、`d:\portable` 从 `wide/85` 变成「跳过」。要隔离就用库副本。
 
 第一次跑会慢（冷缓存下 `f:\games` 这种 2 TB 目录要几十秒），热了之后整轮不到 1 秒。耗时差异是磁盘缓存，不是推导不确定：同一份夹具跑两次，结果必须逐字一致。
 

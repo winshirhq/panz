@@ -39,7 +39,35 @@ internal static class Program
             return 0;
         }
 
-        var dbPath = Opt(args, "--db") ?? AppPaths.Db;
+        // ---- 隔离模式：必须先定数据目录，再碰任何 AppPaths ----
+        // 不隔离时库是只读打开的，但 Deriver 内部的 ErrorLog.Note 会往 AppPaths.Logs 写
+        // derive/derive-accept 日志 —— 那是生产数据目录里的文件。隔离模式把它一起挪走。
+        var tempMode = args.Contains("--temp");
+        var dataDirOpt = Opt(args, "--data-dir");
+        if (tempMode || dataDirOpt is not null)
+        {
+            var dir = dataDirOpt is { Length: > 0 }
+                ? dataDirOpt
+                : Path.Combine(Path.GetTempPath(), "panz-derive-test");
+            Directory.CreateDirectory(dir);
+
+            // 源库在 AppPaths.Use 之前算：DefaultRoot 是纯函数，不会把 Root 锁死
+            var sourceDb = Opt(args, "--db") ?? Path.Combine(AppPaths.DefaultRoot, "panz.db");
+            if (!File.Exists(sourceDb))
+            {
+                Console.Error.WriteLine($"源库不存在：{sourceDb}");
+                return 2;
+            }
+
+            CopyDatabase(sourceDb, Path.Combine(dir, "panz.db"));
+            AppPaths.Use(dir);
+
+            Console.WriteLine($"隔离   数据目录 {dir}（库从 {sourceDb} 复制一份，日志/证据都落这里）");
+        }
+
+        var dbPath = tempMode || dataDirOpt is not null
+            ? AppPaths.Db
+            : Opt(args, "--db") ?? AppPaths.Db;
         var evidenceDir = Opt(args, "--evidence") ?? AppPaths.Evidence;
         var casesPath = Opt(args, "--cases") ?? FindDefaultCases();
         var emitPath = Opt(args, "--emit");
@@ -463,6 +491,24 @@ internal static class Program
         return (map, rules, tree);
     }
 
+    /// <summary>
+    /// 把库复制到隔离目录。目标比源新就跳过 —— 同一份夹具反复跑时省掉 343 MB 的重复写入，
+    /// 源库真更新过（mtime 变了）才重拷。
+    /// </summary>
+    private static void CopyDatabase(string source, string target)
+    {
+        if (File.Exists(target)
+            && File.GetLastWriteTimeUtc(target) >= File.GetLastWriteTimeUtc(source))
+            return;
+
+        File.Copy(source, target, overwrite: true);
+
+        // WAL 里可能还有没 checkpoint 的最新提交，只拷主文件会读到旧状态
+        foreach (var suffix in new[] { "-wal", "-shm" })
+            if (File.Exists(source + suffix))
+                File.Copy(source + suffix, target + suffix, overwrite: true);
+    }
+
     private static string RefreshEvidence(string dir)
     {
         try
@@ -652,6 +698,9 @@ internal static class Program
               --cases <file>     夹具路径，默认 tools/Panz.DeriveCases/cases.local.json
               --db <file>        规则来源，默认 %LOCALAPPDATA%\Panz\panz.db（只读打开）
               --evidence <dir>   证据目录，默认 %LOCALAPPDATA%\Panz\evidence
+              --temp             隔离跑：库复制到 %TEMP%\panz-derive-test、证据在那里现采，
+                                 日志也不写生产目录。此时 --db 表示「复制哪份库」
+              --data-dir <dir>   同上，但临时目录换位置
               --no-collect       不刷新证据缓存，只用现有三个 json
               --print all|fail|none   打印粒度，默认 all
               --emit <file>      把当前实际结果导成夹具骨架（不给则正常比对）
