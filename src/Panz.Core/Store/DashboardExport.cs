@@ -29,11 +29,12 @@ namespace Panz.Core.Store;
 /// </summary>
 /// <summary>
 /// 一份快照里跟对比基线无关的那部分（见 <see cref="DashboardExport.BuildPart"/>）。
-/// <see cref="Head"/> 是 <c>{"id":1,"stamp":"…"</c>，<see cref="Body"/> 从 <c>,"latest":{…}</c>
-/// 到 <c>,"catApps":[…]}</c>。拼起来时中间插入 <c>,"cmp":N</c>。
+/// <see cref="Head"/> 是 <c>{"id":1,"stamp":"…"</c>，<see cref="Latest"/> 从 <c>,"latest":{…}</c>
+/// 到 <c>…"ownerRows":{…}}</c>。拼起来时中间插入 <c>,"cmp":N</c>，后面再接 tail。
 ///
 /// 为什么切成两段：换「对比」基线时这两段一个字节都不变，只有 diff 要重算。
-/// 宿主按快照 id 缓存它，换基线就能跳过 13 MB 的重新序列化与重新传输。
+/// 宿主按快照 id 缓存它，换基线就能跳过 0.6 MB 的重新序列化与重新传输
+/// （树对象原样复用，省下的其实是 0.55–0.7 s 的重新建树）。
 /// </summary>
 public sealed class SnapshotPart
 {
@@ -319,11 +320,14 @@ public static class DashboardExport
     }
 
     /// <summary>
-    /// 一份快照里**跟对比基线无关**的那部分：头部（id / stamp）与主体（latest / dirs / apps /
-    /// cats / catApps）。
+    /// 一份快照里**跟对比基线无关**的那部分：头部（id / stamp）、latest 段（top / ownerRows /
+    /// 卷级汇总）与整棵树。
     ///
-    /// 拆出来是为了复用：同一份快照换「对比」基线时，上面这一整段（13 MB）一个字节都不会变，
-    /// 只有 diff 要重算。宿主按快照 id 缓存这个对象，换基线时只重建 diff ——
+    /// dirs 不在里面 —— 它由 <see cref="BuildDirsJson"/> 单独序列化（15 MB），从不进 part。
+    /// apps / cats / catApps / diff 也不在，它们依赖基线，属于 <see cref="BuildTail"/>。
+    ///
+    /// 拆出来是为了复用：同一份快照换「对比」基线时，这整段（latest 0.15 MB + 34 MB 的树对象图）
+    /// 一个字节都不会变，只有 tail 要重算。宿主按快照 id 缓存这个对象 ——
     /// 实测 1.5 s → 0.3 s（2026-11-09）。
     /// </summary>
     public static SnapshotPart BuildPart(Store store, long snapshotId, bool fillVolume = false)
@@ -355,14 +359,18 @@ public static class DashboardExport
         var catIdx = new Dictionary<string, int>(StringComparer.Ordinal);
         for (var i = 0; i < view.Cats.Count; i++) catIdx[view.Cats[i].Cat] = i;
 
-        // 一份 13.4 MB。按 4 MB 起会经历 4 → 8 → 16 MB 三次扩容，每次都要把前一段整块复制一遍；
-        // 直接按 16 MB 起，省掉这三次（第一次分配的开销远小于三次复制）。
         var head = new StringBuilder(96);
         head.Append("{\"id\":").Append(snapshotId);
         head.Append(",\"stamp\":").Append(J(StampOf(startedAt)));
 
         // body 从 "latest" 起 —— 这一段跟基线无关（dirs / apps / cats / catApps 都不含差异），
         // 换基线时能整段复用。cmp 单独在拼装时插进 head 和 body 之间。
+        //
+        // latest 段实测 0.2 MB 以下：C 盘 89,008 节点 → 75,434 字符；没归类的卷更小（F 盘
+        // 111,031 节点只有 1,841 字符，ownerRows 是空的）。差距全在 ownerRows 的行数上。
+        // 容量 1 << 24（16 M 字符 = 32 MB char 数组）是 ownerRows 还全量发、注释里写着
+        // 「一份 13.4 MB」的年代定的，现在远用不到 —— 没写到的页不占物理内存，所以留着没改。
+        // 别拿这个容量估任何东西，实际就是几十到几百 KB。（BuildDirsJson 那个 1 << 24 才是真 15 MB，别混。）
         var sb = new StringBuilder(1 << 24);
         sb.Append(",\"latest\":{");
         sb.Append("\"t\":").Append(J(IsoOf(startedAt)));
@@ -802,7 +810,7 @@ public static class DashboardExport
     /// （不带外层花括号，前导逗号也不带 —— 由拼装方决定放在哪）。
     ///
     /// 同一份快照换「对比」基线时，只有这一段会变。宿主因此可以只把这一段推给页面
-    /// （<c>__dwSnapDiff</c>），省掉 13 MB 的重新序列化 + 重新传输 ——
+    /// （<c>__dwSnapDiff</c>），省掉 0.6 MB 的重新序列化 + 重新传输 ——
     /// 实测换基线 1.3 s → 0.2 s（2026-11-09）。
     ///
     /// 返回的 <see cref="DiffPart.BaselineId"/> 是**实际用的基线 id**
@@ -835,7 +843,8 @@ public static class DashboardExport
         var tDelta = sw.ElapsedMilliseconds;
 
         // apps / cats 的 "d"（自身变化之和）是拿基线算的，所以跟 diff 一起重建 ——
-        // 只有一百来行，重建成本可以忽略，13 MB 的 dirs 才是要省的那一段。
+        // 只有一百来行，重建成本可以忽略。真正省掉的是整棵树的重新构建（0.55–0.7 s）；
+        // dirs（15 MB）走单独通道，本来就不在这条路上。
         var sb = new StringBuilder(1 << 15);
         AppendAppsCats(sb, view, appsOut, deltas, part.TopCounts);
         var tApps = sw.ElapsedMilliseconds;

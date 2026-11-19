@@ -3565,32 +3565,30 @@ internal static class Program
     /// <summary>
     /// 切快照的 JSON 缓存（2026-11-09）。
     ///
-    /// 一份 12–13 MB，构建要 1.4–2.8 s —— ViewBuilder 读全表（8.2 万行）+ 基线再读一份全表
-    /// + 算 diff，全在宿主 UI 线程上，期间窗口是卡住的（日志里的 stall host-ui 2–3 s）。
+    /// 一份实测 0.3 MB（C 盘 #72 = 294,233 字符；没归类的卷只有 3 KB），构建要 0.6–1.1 s ——
+    /// ViewBuilder 读全表（8.9 万行）+ 基线再读一份全表 + 算 diff，全在宿主 UI 线程上，
+    /// 期间窗口是卡住的（日志里的 stall host-ui 2–3 s）。
     /// 而用户来回切的就是相邻那两三份，第二遍完全没必要重算。
     ///
-    /// 留 3 份（约 39 MB）。**重建归属后必须清** —— 同一份快照的 id 不变、内容变了。
+    /// 留 3 份（约 1 MB）。**重建归属后必须清** —— 同一份快照的 id 不变、内容变了。
     /// </summary>
     private static readonly List<(long Id, long Cmp, string Json)> SnapCache = new(4);
     private const int SnapCacheSize = 3;
 
     /// <summary>
-    /// 最近一次**完整构建**的那份快照（主体 13 MB + 视图）。
+    /// 最近看过的两份快照的「主体」（不含 diff）。换「对比」基线时用它只重算尾部
+    /// （apps / cats / diff），主体原样复用 —— 实测 1.3 s → 0.2 s（2026-11-09）。
+    /// **重建归属后必须清**（id 不变、内容变了）。
     ///
-    /// 只留一份：页面能回答的「我现在显示的是哪一份」只可能是最近推过的那一份。
-    /// 换「对比」基线时用它只重算尾部（apps / cats / diff），13 MB 主体原样复用 ——
-    /// 实测 1.3 s → 0.2 s（2026-11-09）。**重建归属后必须清**（id 不变、内容变了）。
-    /// </summary>
-    /// <summary>
-    /// 最近看过的两份快照的「主体」（不含 diff）。
+    /// 为什么是两份：用户最常见的动作是「切到上一份看看，再切回来」，这一圈两份都在，
+    /// 不重建；再往前一格按需重建（实测 C 盘 550–700 ms）。
     ///
-    /// 为什么是三份：用户最常见的动作是「切到上一份看看，再切回来」，再加一次
-    /// 「回退两格对照」就顶掉了。一份 SnapshotPart 常驻约 40 MB（8 万节点的树
-    /// + 13 MB 的 latest 字符串），三份 120 MB —— 换掉每次切换 600 ms 的重建，
-    /// 这个账在 16 GB 的机器上是划算的（2026-11-18 从 2 提到 3）。
+    /// 一份实测 **34 MB**（C 盘 89,008 节点）：树占 96%，latest 字符串只有 0.15 MB。
+    /// 两份 68 MB。2026-11-19 从 3 降到 2 —— 三份是 102 MB，多买到的只是「回退两格」
+    /// 那一次不重建，代价是常驻里实打实的 34 MB。
     /// </summary>
     private static readonly List<Panz.Core.Store.SnapshotPart> SnapPartCache = new(2);
-    private const int SnapPartCacheSize = 3;
+    private const int SnapPartCacheSize = 2;
 
     private static Panz.Core.Store.SnapshotPart? CachedPart(long id)
     {
@@ -3611,7 +3609,7 @@ internal static class Program
     /// 页面**当前已经显示**的快照 id（0 = 还没加载 / 不知道）。
     ///
     /// 等于 <paramref name="id"/> 时只重推依赖基线的那一段（apps / cats / diff），
-    /// 不再序列化也不再传输 13 MB 主体 —— 用户改「对比」下拉时走的就是这条路。
+    /// 不再序列化也不再传输那 0.3 MB 主体 —— 用户改「对比」下拉时走的就是这条路。
     /// 不能拿宿主自己的记忆代替：页面刷新过、切过卷、或者上次推失败，两边就会不一致。
     /// </param>
     private static async Task SendSnapshotAsync(WebViewHost host, string? dbPath, long id, long compareId,
@@ -3628,7 +3626,7 @@ internal static class Program
             var sw = System.Diagnostics.Stopwatch.StartNew();
 
             // 页面上就是这一份 → 只换尾部。这条要比下面的整份缓存优先：
-            // 整份缓存命中也要传 13 MB（400+ ms），而这里几毫秒。
+            // 整份缓存命中也要传 0.3 MB、让页面重新 parse 一遍（实测 ~300 ms），而这里几毫秒。
             if (haveId == id && CachedPart(id) is { } held)
             {
                 using var diffStore = Store.Open(dbPath ?? DefaultDb());
@@ -3637,7 +3635,7 @@ internal static class Program
                 await host.ExecuteScriptAsync($"window.__dwSnapDiff({id}, {compareId}, {patch})");
 
                 // 顺手把整份拼好放进缓存：用户切到别的快照再切回来时（那时页面上的 have 变了，
-                // 走不到这条短路），能省掉一次 800 ms 的重建 —— 只多一次 13 MB 的字符串拼接。
+                // 走不到这条短路），能省掉一次 800 ms 的重建 —— 只多一次 0.3 MB 的字符串拼接。
                 var full = held.Head + ",\"cmp\":" + tail.BaselineId + held.Latest + "," + tail.Json + "}";
                 SnapCache.RemoveAll(x => x.Id == id && x.Cmp == compareId);
                 SnapCache.Add((id, compareId, full));

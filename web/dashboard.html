@@ -2442,7 +2442,7 @@ window.__dwSnap = function (id, cmp, payload) {
 };
 
 /* 同一份快照换「对比」基线：宿主只回 apps / cats / catApps / diff（几十 KB），
-   dirs 那 13 MB 一个字节都不重传。页面把它并进当前这份 payload 再走一遍渲染，
+   dirs 那 15 MB 一个字节都不重传。页面把它并进当前这份 payload 再走一遍渲染，
    跟整份回灌是同一条路，不会出现两套口径。 */
 window.__dwSnapDiff = function (id, cmp, patch) {
   if (window.__dwApplySnapPatch) { window.__dwApplySnapPatch(Number(id) || 0, Number(cmp) || 0, patch); }
@@ -3313,7 +3313,7 @@ var __dwBound = new WeakMap();
 /* 预取的 document 级监听只挂一次。这个标志**必须在 __dwMain 外面** ——
    写在里面每次 boot 都重置成 false，监听会一层层叠上去，而且每一层都攥着当时那份
    latest / currentMode：切到另一块盘之后一滚动，旧层会替已经切走的卷发一次 dirs 请求
-   （一次 13.4 MB，宿主 stall 700 ms）。 */
+   （一次 15 MB，宿主 stall 700 ms）。 */
 var __dwPrefetchBound = false;
 function __dwBindOnce(el, key, type, fn) {
   if (!el) { return }
@@ -3437,7 +3437,7 @@ function __dwMain(bootSnap) {
   var snapCache = {};   // "快照 id|对比基线 id" → 已加载的数据，boot 与切换快照共用
 
   /* apps / cats / catApps 曾经在 latest 段里，2026-11-09 拆 part 时挪到了顶层 ——
-     换「对比」基线只重算那一半（BuildTail），13 MB 的 dirs 不动。
+     换「对比」基线只重算那一半（BuildTail），15 MB 的 dirs 不动。
      视图这边仍然按 latest.apps 读（buildForMode / 诊断都走它），所以合成一个新的
      latest 对象挂上去。**不能原地写 snap.latest.apps**：换基线时的 patch 是浅拷贝，
      next.latest 跟 snapCache 里旧那格是同一个对象，原地改会把旧基线的 d 也改掉
