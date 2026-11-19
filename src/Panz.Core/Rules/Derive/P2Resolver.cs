@@ -8,7 +8,8 @@ namespace Panz.Core.Rules.Derive;
 ///      没有才递归子目录 —— 子树里的 exe 由子树自己负责，混在父层算会把别人的产品拽上来。
 ///   ② **多个不同产品族的 exe 堆在同一层 → 待定**，不再挑主导产品判应用。
 ///      这种目录通常是安装缓存 / 共享目录，挑文件数最多的那个等于替用户瞎猜。
-///   ③ 递归不设深度上限，靠「有容器 → wide」「出现第二族 → wide」两条早退收敛。
+///   ③ 递归深度：安装区内不设限；安装区外**相对待复核目录**最多四层（2026-11-19）。
+///      同层早退仍靠「有容器 → wide」「出现第二族 → wide」，深度上限只兜纯目录树。
 ///
 /// **单个 exe 也算证据**（2026-11-05 放开原来的 `ExeRead ≥ 2` 门槛）。原来那道门槛是为了防
 /// `InstallShield Installation Information` 里躺着的一个 Realtek setup.exe，现在有两个更准的守卫：
@@ -19,6 +20,18 @@ internal static class P2Resolver
 {
     private const int ExeConfidence = 85;
     private const int AggregateConfidence = 85;
+
+    /// <summary>
+    /// 安装区外的递归深度上限，**相对待复核目录**算（0 = 目录自己，4 = 往下第四层）。
+    ///
+    /// 安装区内不设限：`Program Files\Tencent\QQNT\...` 这种深层依然可能是某个产品的位置。
+    /// 安装区外（`D:\Develop`、`F:\Games` 这类用户自建目录）只往下钻四层 ——
+    /// 再深基本是同一个应用自己的组件 / 版本 / 缓存，继续钻只是在纯目录树上白跑。
+    ///
+    /// ⚠️ 跟 <see cref="ContainerCheck.WithinWideScope"/> 的「盘根 4 段」不是一回事：
+    /// 那条管的是「这一层允不允许判容器」，这条管的是「递归到哪停」。两个都会生效。
+    /// </summary>
+    private const int NonInstallAreaMaxDepth = 4;
 
     /// <param name="stop">
     /// true = 「定了，就是待定」：调用方**不能**再往下试别的层（否则多族目录又会被后面的层猜成应用）。
@@ -39,7 +52,12 @@ internal static class P2Resolver
         multiProduct = false;
         blockReason = string.Empty;
 
-        var j = Judge(path, map, matcher, probe, tree);
+        // 起点在安装区内 → 不限深度；否则只钻四层
+        var maxDepth = ContainerCheck.IsInstallArea(path, map.Traits)
+            ? int.MaxValue
+            : NonInstallAreaMaxDepth;
+
+        var j = Judge(path, map, matcher, probe, tree, 0, maxDepth);
 
         switch (j.Kind)
         {
@@ -119,7 +137,9 @@ internal static class P2Resolver
         AppMap map,
         ExistingAppMatcher matcher,
         ProductProbe probe,
-        IReadOnlyDictionary<string, IReadOnlyList<string>>? tree)
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? tree,
+        int depth,
+        int maxDepth)
     {
         // ① 安装区根：和 P1 同一条判据。递归下来的子目录也可能命中。
         if (IsInstallAreaRoot(path, map))
@@ -207,7 +227,14 @@ internal static class P2Resolver
         var verdicts = new List<ContainerCheck.KidVerdict>(kids.Count);
         foreach (var kid in kids)
         {
-            var r = Judge(kid, map, matcher, probe, tree);
+            // 到深度上限就不再下钻：子目录照旧占一个 verdict 位，结论是「判不出」
+            if (depth >= maxDepth)
+            {
+                verdicts.Add(new ContainerCheck.KidVerdict(kid, string.Empty, string.Empty));
+                continue;
+            }
+
+            var r = Judge(kid, map, matcher, probe, tree, depth + 1, maxDepth);
             verdicts.Add(new ContainerCheck.KidVerdict(kid, r.Kind, r.Name));
         }
 
