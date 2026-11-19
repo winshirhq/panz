@@ -11743,16 +11743,6 @@ function __dwMain(bootSnap) {
     if (saving || !isDirty()) { return }
     var n = state.snapshots || 0;
 
-    /* 扫描 / 重建进行中：**不弹重建选择框**。
-       选了档位宿主也会拒（两边都写 dir_attribution、抢同一把 SQLite 写锁），
-       而弹出来这一下还会把「扫描中…」顶成「重建中…」（2026-11-19 用户报的）。
-       规则照常保存 —— 只写 rules 表，几毫秒，跟扫描不冲突；
-       重建留给扫描结束后右上角那颗「重建 X 盘」。 */
-    if (heavyTaskBusy()) {
-      postSave('none', '正在保存规则（扫描 / 重建进行中，这次不重建）');
-      return;
-    }
-
     rbMode = 'save';
     rbMask.dataset.mode = 'save';
     $('rbTitle').textContent = '保存规则';
@@ -11836,12 +11826,21 @@ function __dwMain(bootSnap) {
       return;
     }
 
+    /* 选了「保存并重建」而扫描 / 重建还在跑 → **什么都不做**，连规则都不保存。
+       以前这里静默降级成「只保存」：规则确实存了，但「重建」没发生，回执又是一句
+       绿色「已保存」，用户以为重建跑过了 —— 功能看起来就是坏的（2026-11-19 用户报的）。
+       规则不脏着走也没关系，改动还在页面上，等扫描结束再点保存就行。 */
+    if (rb !== 'none' && heavyTaskBusy()) {
+      closeSave();
+      toast('有正在进行的任务（扫描 / 重建），这次没有保存；等它结束再来，或选「先不重建」只保存规则', 'err');
+      return;
+    }
+
     postSave(rb);
   }
 
-  /* 只保存规则、不重建。抽出来是因为「扫描 / 重建进行中」那条路也要走它 ——
-     那种时候不弹重建选择框，但规则本身该照常落库（只写 rules 表，不碰 dirs）。 */
-  function postSave(rbChoice, note) {
+  /* 只保存规则、不重建（重建等回执到了再单独发一条，见 __dwRules）。 */
+  function postSave(rbChoice) {
     var p = pending();
     if (!p.n) { closeSave(); return }
 
@@ -11885,7 +11884,7 @@ function __dwMain(bootSnap) {
     saving = true;
     closeSave();
     syncSave();
-    toast(note || '正在保存…', 'ok');
+    toast('正在保存…', 'ok');
     post(payload);
 
     // 宿主没回音时别让按钮永远卡在「保存中」

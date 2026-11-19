@@ -2979,12 +2979,12 @@ internal static class Program
     private static async Task InjectDashboardAsync(WebViewHost host, string? dbPath, string? volume = null)
     {
         var tEnter = Clock.ElapsedMilliseconds;
+        var path = dbPath ?? DefaultDb();
         try
         {
             // 换卷 / 扫描完之后容量可能变了，卷清单跟着重推一次（几个盘，代价可忽略）
             await InjectVolumesAsync(host, dbPath);
 
-            var path = dbPath ?? DefaultDb();
             if (!File.Exists(path))
             {
                 await host.ExecuteScriptAsync("window.__dwBoot(null)");
@@ -3061,6 +3061,14 @@ internal static class Program
             ErrorLog.Report("inject-dashboard", ex);
             await host.ExecuteScriptAsync("window.__dwBoot(null)");
             _ = ArmPaintProbeAsync(host);
+        }
+        finally
+        {
+            /* 数据推完之后把「有任务在跑」补回去：首屏、切卷、扫描后重载都走这个方法，
+               放 finally 是因为上面三条 return（没有库 / 没有快照 / 命中缓存）一样需要它。
+               必须排在 __dwBoot 之后 —— 页面 renderHead 会把副标题改写成快照时间。 */
+            try { await PushBusyStateAsync(host, path); }
+            catch (Exception ex) { ErrorLog.Report("busy-restore", ex); }
         }
     }
 
@@ -4504,7 +4512,7 @@ internal static class Program
                 await host.ExecuteScriptAsync(
                     $"window.__dwScanState({{\"state\":\"blocked\",\"reason\":\"{JsonEscape(who + "还没结束，等它跑完再扫")}\"}})");
                 // 被拒之后别撒手：后台等那把锁放开，扫完自己把结果推上来（见方法注释）
-                _ = WaitForBusyThenRefreshAsync(host, db, scanRoot, busy);
+                StartBusyWatch(host, db, scanRoot, busy);
                 return;
             }
 
@@ -4514,6 +4522,77 @@ internal static class Program
         {
             _scanInFlight = null;
         }
+    }
+
+    /// <summary>
+    /// 页面刚打开（或切了卷）时，把「有任务正在跑」这个事实推回去。
+    ///
+    /// 不推的话：扫描中关掉应用再进来，右上角写的是「扫描 X 盘」，点下去只得到一句副标题
+    /// 提示 —— 用户看到的就是「什么都没发生」（2026-11-19 用户报的）。这里按 owner 里的
+    /// 开始时间把「已 X 分」也算上，并顺手挂好「扫完自动刷新」。
+    ///
+    /// 调用点必须在 <see cref="InjectDashboardAsync"/> **之后**：那里 renderHead 会改写副标题，
+    /// 先推就被冲掉了。
+    /// </summary>
+    private static async Task PushBusyStateAsync(WebViewHost host, string? dbPath)
+    {
+        var db = dbPath ?? DefaultDb();
+        if (TaskLease.Busy(db) is not { } info) { return; }
+
+        if (info.Kind == "scan")
+        {
+            // 枚举阶段 / build 阶段跟扫描过程中那两档保持一致 —— 重进一次不能让状态往回退。
+            var building = false;
+            try
+            {
+                using var store = Store.Open(db);
+                building = store.ReadLatestSnapshot().Status == "running";
+            }
+            catch (Exception ex) { ErrorLog.Report("busy-restore", ex); }
+
+            var js = building
+                ? "window.__dwScanState({\"state\":\"building\"})"
+                : $"window.__dwScanState({{\"state\":\"scanning\",\"root\":{JsonLiteral(info.Target)},"
+                  + $"\"elapsed\":{ElapsedSince(info.StartedAt)}}})";
+            try { await host.ExecuteScriptAsync(js); }
+            catch (Exception ex) { ErrorLog.Report("busy-restore", ex); }
+
+            // 扫完得能自己冒出来 —— 不然按钮永远停在「扫描中…」，用户还是得再关一次应用。
+            StartBusyWatch(host, db, info.Target, info);
+            return;
+        }
+
+        // 重建：正常看不到（那个进程就是本 App，关了锁就没了）。真撞上说明有另一个实例在跑，
+        // 把现状说清楚，别让按钮看起来能点。Kind="?" 是 owner 读不到（旧版本留下的锁 / 外部占用）。
+        var reason = info.Kind == "rebuild"
+            ? "正在重建 " + info.Target + " 盘，等它跑完再操作"
+            : "另一个任务正在进行，等它跑完再操作";
+        try
+        {
+            await host.ExecuteScriptAsync(
+                $"window.__dwScanState({{\"state\":\"blocked\",\"reason\":{JsonLiteral(reason)}}})");
+        }
+        catch (Exception ex) { ErrorLog.Report("busy-restore", ex); }
+    }
+
+    /// <summary>同一时刻只挂一条「扫完自动刷新」。boot 会随切卷反复触发，不去重就叠一堆。</summary>
+    private static int _busyWatch;
+
+    private static void StartBusyWatch(WebViewHost host, string db, string scanRoot, TaskLease.OwnerInfo busy)
+    {
+        if (Interlocked.CompareExchange(ref _busyWatch, 1, 0) != 0) { return; }
+        _ = WaitForBusyThenRefreshAsync(host, db, scanRoot, busy);
+    }
+
+    /// <summary>owner 里的开始时间（<c>yyyy-MM-dd HH:mm:ss</c>）→ 已经过去多少秒。解析不出来给 0。</summary>
+    private static long ElapsedSince(string startedAt)
+    {
+        if (DateTime.TryParse(startedAt, out var started))
+        {
+            var sec = (DateTime.Now - started).TotalSeconds;
+            return sec > 0 ? (long)sec : 0;
+        }
+        return 0;
     }
 
     /// <summary>
@@ -4530,31 +4609,39 @@ internal static class Program
     private static async Task WaitForBusyThenRefreshAsync(
         WebViewHost host, string db, string scanRoot, TaskLease.OwnerInfo busy)
     {
-        long beforeId = LatestDoneIdOf(db, scanRoot);
-
-        // 上限跟 PollHelperDoneAsync 的兜底对齐（2 小时），2 秒探测一次 —— 代价是两次开文件。
-        for (var i = 0; i < 3600; i++)
+        try
         {
-            await Task.Delay(2000);
-            if (TaskLease.Busy(db) is null) { break; }
-        }
+            long beforeId = LatestDoneIdOf(db, scanRoot);
 
-        // 等待期间用户自己又点了扫描 → 由那一条负责收尾，这里什么都不做
-        if (_scanInFlight is not null) { return; }
+            // 上限跟 PollHelperDoneAsync 的兜底对齐（2 小时），2 秒探测一次 —— 代价是两次开文件。
+            for (var i = 0; i < 3600; i++)
+            {
+                await Task.Delay(2000);
+                if (TaskLease.Busy(db) is null) { break; }
+            }
 
-        // 挡住的不是「本卷的一次扫描」（是别的卷、或一次重建）→ 只把页面刷新一遍，
-        // 别弹「扫描完成」—— 那会让人以为刚点的那一下其实生效了。
-        if (busy.Kind != "scan" || !string.Equals(busy.Target, scanRoot, StringComparison.OrdinalIgnoreCase))
-        {
-            try { await ReloadDashboardAsync(host, db, holdScreen: true); }
+            // 等待期间用户自己又点了扫描 → 由那一条负责收尾，这里什么都不做
+            if (_scanInFlight is not null) { return; }
+
+            // 挡住的不是「本卷的一次扫描」（是别的卷、或一次重建）→ 只把页面刷新一遍，
+            // 别弹「扫描完成」—— 那会让人以为刚点的那一下其实生效了。
+            if (busy.Kind != "scan" || !string.Equals(busy.Target, scanRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                try { await ReloadDashboardAsync(host, db, holdScreen: true); }
+                catch (Exception ex) { ErrorLog.Report("scan-wait", ex); }
+                return;
+            }
+
+            if (LatestDoneIdOf(db, scanRoot) <= beforeId) { return; }   // 那一轮没产出，别谎报完成
+
+            try { await NotifyScanDoneAsync(host, db, scanRoot, unreadable: 0); }
             catch (Exception ex) { ErrorLog.Report("scan-wait", ex); }
-            return;
         }
-
-        if (LatestDoneIdOf(db, scanRoot) <= beforeId) { return; }   // 那一轮没产出，别谎报完成
-
-        try { await NotifyScanDoneAsync(host, db, scanRoot, unreadable: 0); }
-        catch (Exception ex) { ErrorLog.Report("scan-wait", ex); }
+        finally
+        {
+            // 放开闸门：下次再撞上另一个任务（或切卷时 boot 又看到锁被占）还能重新挂一条。
+            _busyWatch = 0;
+        }
     }
 
     /// <summary>某个卷根最新一份 done 快照的 id；没有就 0。</summary>
