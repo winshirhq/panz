@@ -4190,12 +4190,12 @@ function __dwMain(bootSnap) {
       renderExplore();
     }
 
-    collapseAll();
-
     /* 先全部折叠再定位。renderTree 有 MAX_ROWS=800 的上限，前面展开过的主体
        把行数占掉之后，靠后的主体（比如 P & 盘里那几个）压根不会被渲染出来，
        focusRowOf 找不到对应的行，表现就是「点了没反应」
        （2026-11-19 用户报的「比较靠后的目录跳不过去」）。 */
+    collapseAll();
+
     var key = 'app:' + idx;
     var node = findNodeInView(key);
     if (!node) { return }
@@ -4207,10 +4207,8 @@ function __dwMain(bootSnap) {
       return;
     }
 
-    // 还没展开过：全量在就切片展开，不在就转圈拉一份。
-    // **不能写 if (node.hasKids)** —— 分组视图的节点由 pickGroupNodes 建，没这个字段，
-    // undefined 会把整个分支跳过去，表现就是「转圈加载完没有自动展开」（2026-11-19 用户报的）。
-    if (node.hasKids !== false) {
+    // 还没展开过：全量在就切片展开，不在就转圈拉一份
+    if (node.hasKids) {
       if (latest && latest.dirs && latest.dirs.length) {
         suppressScrollBottom = true;      // 这次展开不要滚到底，下面要定位到顶部
         expandFromDirs(node);
@@ -4219,30 +4217,9 @@ function __dwMain(bootSnap) {
         setTimeout(function () { suppressScrollBottom = false; }, 200);
         return;
       }
-      /* 等全量到位再展开。**不走 pendingExpandPath** —— 那个标记要跨 applyDirs
-         读回来，中间任何一次重建/切卷都可能让它对不上，实测会出现「转圈结束但没展开」。
-         直接轮询 latest.dirs：到齐就展开，8 秒没等到就放弃（用户还能自己点一次）。 */
       armLoading(node, node.path, true);
+      pendingExpandPath = node.path;
       requestDirs();
-      var wantKey2 = node.path;
-      var tries = 0;
-      var timer = setInterval(function () {
-        tries++;
-        if (!(latest && latest.dirs && latest.dirs.length)) {
-          if (tries > 80) { clearInterval(timer); }
-          return;
-        }
-        clearInterval(timer);
-        var again = findNodeInView(wantKey2);
-        if (!again) { return }
-        again.loading = false;
-        if (liveChildCount(again) > 0) {
-          again.expanded = true;
-          renderTree(true);
-          focusRowOf(again);
-        }
-      }, 100);
-      return;
     }
     focusRowOf(node);
   }
@@ -6596,7 +6573,7 @@ function __dwMain(bootSnap) {
       /* hasKids 来自 top 的 parents 集合，只用来挡「明确没有下层」的叶子 ——
          判错最多是「该拉的没拉」，用户再点一次就恢复（全量在手后判据换成切片）。
          反过来若拿它当「能不能展开」的依据，判错就是「点了没反应」。 */
-      if (target.hasKids === false) { return }   // 明确是叶子才不动；undefined 当「可能有下层」
+      if (!target.hasKids) { return }
 
       // 全量 dirs 在本地 → 直接切片，这是唯一正常的路径
       if (latest && latest.dirs && latest.dirs.length) { expandFromDirs(target); return; }
