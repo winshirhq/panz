@@ -4224,6 +4224,17 @@ function __dwMain(bootSnap) {
     focusRowOf(node);
   }
 
+  /* **必须经 __dwApi 转发，不能让点击直接闭包捕获这个函数。**
+     #grownBox / #shrunkBox 是 HTML 里写死的静态节点，监听只绑一次（见 bindDiffGoto）。
+     直接捕获就会把执行环境锁死在**第一次 __dwMain** 的那套 var 上：切卷之后
+     __dwMain 重跑换了一整套 latest / viewRoots / currentSnapId / pendingExpandPath，
+     而点 Top5 还在操作上一卷的节点和快照 id —— dirs 请求按旧 id 发出，
+     回来时 window.__dwApplyDirs 已经是新闭包的，id 对不上被丢掉；
+     旧闭包的 pendingExpandPath 再也没人读。
+     表现就是「切 D 再切回 C 后点 Top5，转圈加载完没有自动展开」，
+     不切卷时不复现（2026-11-19 用户报的）。 */
+  __dwApi.gotoApp = gotoApp;
+
   /* 把某一行滚到容器顶部（scrollIntoView 会把 .tree-body 和外层 .vol-scroll 一起滚）。
      **必须排在 renderTree 的滚动恢复之后**：renderTree(keepScroll) 会在下一帧
      restoreOuterScroll 把位置还原成渲染前的值，同步 scrollIntoView 会被它覆盖 ——
@@ -4301,14 +4312,13 @@ function __dwMain(bootSnap) {
 
   function bindDiffGoto() {
     ['grownBox', 'shrunkBox'].forEach(function (id) {
-      var box = document.getElementById(id);
-      if (!box || box.dataset.gotoBound === '1') { return }
-      box.dataset.gotoBound = '1';
-      box.addEventListener('click', function (e) {
+      /* 只做转发。这两个 box 是静态节点，监听只绑一次，直接调 gotoApp 会把
+         执行环境锁在第一次 __dwMain 的闭包上（见 gotoApp 上面那段注释）。 */
+      __dwBindOnce(document.getElementById(id), 'diffGoto', 'click', function (e) {
         var tr = e.target && e.target.closest ? e.target.closest('[data-goto-app]') : null;
         if (!tr) { return }
         var idx = parseInt(tr.getAttribute('data-goto-app'), 10);
-        if (!isNaN(idx)) { gotoApp(idx); }
+        if (!isNaN(idx) && __dwApi.gotoApp) { __dwApi.gotoApp(idx); }
       });
     });
   }
