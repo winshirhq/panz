@@ -138,7 +138,9 @@ internal static class P2Resolver
             return new Judgment("app", hit.Name, hit.Source, $"「{hit.Name}」（{hit.Source}）");
 
         // ③ 本层直接子 exe
-        var meta = ExeScanner.Scan(path, maxDepth: 1);
+        //    走 MetadataCached：预热 / 上一轮扫过的直接命中缓存，没扫过才读盘。
+        //    **不扣 ExeScanBudget** —— 这一步每层一次，扣预算会让递归很快把额度吃光。
+        var meta = probe.MetadataCached(path);
         var families = Families(meta);
 
         if (families.Count >= 2)

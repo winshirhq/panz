@@ -82,9 +82,15 @@ public sealed class ProductProbe
 
     /// <summary>这个路径是不是独立产品。不确定时返回 <c>null</c>。</summary>
     /// <param name="allowExe">
-    /// 允不允许**去扫盘**。注意它只管「要不要产生新的 I/O」——
-    /// 已经有扫描结果时，哪怕传 false 也会用它（读缓存不是 I/O）。
-    /// 这条正是「上一轮靠 exe 判出来的产品，这一轮不扫盘也能认出」的机制。
+    /// 允不允许看 exe 证据。**传 false 就是完全不看，连缓存都不看** —— 只剩卸载项 / AppX / 指纹。
+    ///
+    /// 2026-11-19 收窄。原来的语义是「false = 不产生新 I/O，但缓存里有就照用」，注释还写着
+    /// 「读缓存不是 I/O」。问题在于这让「本层有没有 exe 证据」取决于跑过几轮、批量还是单条：
+    /// 预热扫过 pending 自己的 exe 之后，P2 的 ② 会直接拿到 exe 结论并 return，
+    /// ③ 的多族守卫根本跑不到 —— `F:\Download` 本层 13 个 exe 分属 12 个产品族，
+    /// 被判成「《尼尔：机械生命》天邈汉化补丁」而不是待定。
+    ///
+    /// 现在 exe 证据只由 P2 的 ③ 消费，走 <see cref="MetadataCached"/>（缓存优先、不扣预算）。
     /// </param>
     public ProductHit? Probe(string path, bool allowExe)
     {
@@ -96,7 +102,11 @@ public sealed class ProductProbe
         if (Cheap(key, path) is { } cheap)
             return cheap;
 
-        if (MetadataOf(key, path, allowScan: allowExe) is not { Skipped: not -1 } meta)
+        // 不看 exe 就是不看，缓存里躺着也不看
+        if (!allowExe)
+            return null;
+
+        if (MetadataOf(key, path, allowScan: true) is not { Skipped: not -1 } meta)
             return null;
 
         var name = meta.DominantProduct.Length > 0 ? meta.DominantProduct : meta.DominantCompany;
@@ -104,6 +114,30 @@ public sealed class ProductProbe
     }
 
     public bool IsProduct(string path, bool allowExe) => Probe(path, allowExe) is not null;
+
+    /// <summary>
+    /// 取 exe 元数据：有缓存就用，没有就扫一次并写回。**不扣预算。**
+    ///
+    /// 给 P2 的 ③ 用。它是「每层扫一次本层」，调用次数跟**层数**走而不是跟子目录数走 ——
+    /// 接进 <see cref="ExeScanBudget"/> 会让预算在头几十个目录就耗尽（实测 47 条夹具
+    /// 吃到 8 万多次调用，真正扫到的只有前 200 次，之后全部静默判不出）。
+    ///
+    /// 预算本来只管 <see cref="Probe"/> 那种「对每个子目录试探一次」的限额探测
+    /// （见 <see cref="ExeProbeMaxKids"/>）。扫描本身每层只发生一次，不会退化成全盘遍历。
+    /// </summary>
+    public ExeMetadata MetadataCached(string path)
+    {
+        var key = Normalize(path);
+
+        if (key.Length > 0 && _exeCache.TryGetValue(key, out var cached) && cached is not null)
+            return cached;
+
+        var meta = ExeScanner.Scan(path, maxDepth: 1);
+        if (key.Length > 0)
+            _exeCache[key] = meta;
+
+        return meta;
+    }
 
     /// <summary>已扫过的目录数（含云同步跳过）。排查「为什么这里不扫了」时看它。</summary>
     public int ScannedCount => _exeCache.Count;
@@ -151,7 +185,11 @@ public sealed class ProductProbe
     /// 提前扫只是把同一批 IO 并行化 —— 六层判定、候选顺序、闸门去重一行没动。
     ///
     /// 为什么不扣预算：预热集合就是 pending 路径本身，条数有界、不递归、不看子目录，
-    /// 不会退化成全盘遍历。子目录那部分照旧走 <see cref="ExeScanBudget"/>。
+    /// 不会退化成全盘遍历。
+    ///
+    /// ⚠️ 这份结果的**唯一消费者是 P2 的 ③**（<see cref="MetadataCached"/>）。
+    /// <see cref="Probe"/> 传 <c>allowExe: false</c> 时完全不看缓存（2026-11-19 收窄），
+    /// 别再指望「预热过 ⇒ P1/P2 的 ② 能认出产品」。
     /// </summary>
     public void Prefetch(string path)
     {

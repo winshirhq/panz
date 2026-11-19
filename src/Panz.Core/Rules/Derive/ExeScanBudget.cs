@@ -1,6 +1,13 @@
 namespace Panz.Core.Rules.Derive;
 
-/// <summary>exe 扫描预算：一轮推导最多扫多少个目录，防止在几百个待补上把磁盘拖死。</summary>
+/// <summary>
+/// exe 探测预算：一轮推导最多对多少个目录做「试探性」的 exe 扫描。
+///
+/// ⚠️ 只管 <see cref="ProductProbe.Probe"/> 那种「对每个子目录试一次」的调用
+/// （`KidProducts` / `LooksContainer`，子目录数受 <see cref="ProductProbe.ExeProbeMaxKids"/> 限制）。
+/// P2 的 ③ 走 <see cref="ProductProbe.MetadataCached"/>，**每层一次、不扣这份预算** ——
+/// 那种调用次数跟层数走，接进来会在头几十个目录就把额度吃完（2026-11-19 实测）。
+/// </summary>
 public sealed class ExeScanBudget(int max = 200)
 {
     /// <summary>下限。少于这个数的轮次按它算 —— 小轮次不该被条数卡住。</summary>

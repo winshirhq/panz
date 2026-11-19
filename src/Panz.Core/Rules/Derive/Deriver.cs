@@ -99,6 +99,9 @@ public static class Deriver
         // 预热这批目录的 exe 元数据：首次扫一个新卷时 pending 能到 51 条，
         // 串行扫 exe 实测吃掉 16.4 秒（2026-11-15 日志），并行 6 路压到 3 秒内。
         //
+        // 消费者只有 P2 的 ③（`ProductProbe.MetadataCached`）。P1/P2 的 ② 传
+        // `allowExe: false`，2026-11-19 起完全不看缓存 —— 别照旧注释以为预热能让 ② 认出产品。
+        //
         // ⚠️ 只并行这一步。下面六层判定、候选产出顺序、闸门里的 seen 去重全部保持串行 ——
         // 候选顺序会影响闸门的先到先得，并行化那一层等于换结论，不做。
         if (probe is not null && pending.Count > 1)
