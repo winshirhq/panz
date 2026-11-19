@@ -56,11 +56,11 @@ internal static class Program
 
         // ---- 规则表 + 目录树：真实库，只读打开，绝不跑迁移 ----
         AppMap map;
-        int ruleCount;
+        List<RuleEntry> rules;
         Dictionary<string, IReadOnlyList<string>> tree;
         try
         {
-            (map, ruleCount, tree) = LoadContext(dbPath);
+            (map, rules, tree) = LoadContext(dbPath);
         }
         catch (Exception ex)
         {
@@ -101,12 +101,22 @@ internal static class Program
 
         Console.WriteLine($"夹具   {casesPath}（{cases.Count} 条，按文件顺序执行）");
         Console.WriteLine($"规则   {dbPath}");
-        Console.WriteLine($"       {map.Categories.Count} 个类别 / {ruleCount} 条规则 / {map.DeclaredAppNames.Count} 个既有应用"
+        Console.WriteLine($"       {map.Categories.Count} 个类别 / {rules.Count} 条规则 / {map.DeclaredAppNames.Count} 个既有应用"
                           + $"（指纹{(map.Traits.InstallAreas.Count > 0 ? "已加载" : "为空")}）");
         Console.WriteLine($"证据   {evidenceDir}");
         Console.WriteLine($"       卸载项 {evidence.LocExact.Count} / AppX {evidence.AppxByPkg.Count} / 快捷方式 {evidence.Shortcuts.Count}；{evidenceNote}");
         Console.WriteLine($"目录树 库里 dirs 表 {tree.Count} 个父目录（P1/P2 递归就靠它，生产同一份）");
         Console.WriteLine();
+
+        // 夹具路径撞上既有规则时先说一声：那种情况下测到的是闸门，不是规则层。
+        var collisions = FindCollisions(cases, rules);
+        if (collisions.Count > 0)
+        {
+            Console.WriteLine($"夹具预警 {collisions.Count} 条（不阻断，只说明这条测的是闸门）：");
+            foreach (var c in collisions)
+                Console.WriteLine("  " + c);
+            Console.WriteLine();
+        }
 
         // ---- 跑推导：一次跑完整批，闸门的批内去重才是真实行为 ----
         var pending = cases
@@ -347,7 +357,7 @@ internal static class Program
 
     // ---------------------------------------------------------------- 载入
 
-    private static (AppMap Map, int Rules, Dictionary<string, IReadOnlyList<string>> Tree) LoadContext(string dbPath)
+    private static (AppMap Map, List<RuleEntry> Rules, Dictionary<string, IReadOnlyList<string>> Tree) LoadContext(string dbPath)
     {
         if (!File.Exists(dbPath))
             throw new FileNotFoundException($"库不存在：{dbPath}");
@@ -362,7 +372,7 @@ internal static class Program
         }.ToString();
 
         var categories = new List<string>();
-        var rules = new List<(string Key, bool IsPattern, string Form, string? App, string? Cat, string? Note)>();
+        var rules = new List<RuleEntry>();
         var treeAcc = new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
         using (var conn = new SqliteConnection(connectionString))
@@ -386,7 +396,7 @@ internal static class Program
                 using var reader = cmd.ExecuteReader();
                 while (reader.Read())
                 {
-                    rules.Add((
+                    rules.Add(new RuleEntry(
                         reader.GetString(0),
                         reader.GetInt32(1) != 0,
                         reader.IsDBNull(2) ? string.Empty : reader.GetString(2),
@@ -450,7 +460,7 @@ internal static class Program
         }
 
         var map = AppMap.Load(tmpPath, Fingerprints.Shared);
-        return (map, rules.Count, tree);
+        return (map, rules, tree);
     }
 
     private static string RefreshEvidence(string dir)
@@ -502,6 +512,62 @@ internal static class Program
             }
 
             list.Add(new Case(p, alloc, Str(item, "why"), expect));
+        }
+
+        return list;
+    }
+
+    /// <summary>
+    /// 夹具路径撞上既有规则的地方。**只看用户规则，不看指纹库** —— 指纹里有几百条出厂条目，
+    /// 混进来就成了刷屏噪音；而「用户自己刚加的那条规则」才是夹具作者真正会忽略的干扰源。
+    ///
+    /// 只提示不阻断：有人就是要测闸门，那时 expect 写 <c>blocked</c> 才是对的。
+    /// </summary>
+    private static List<string> FindCollisions(List<Case> cases, List<RuleEntry> rules)
+    {
+        var list = new List<string>();
+
+        bool Hit(RuleEntry r, string path)
+            => r.IsPattern
+                ? PathGlob.IsMatch(path, Norm(r.Key))
+                : string.Equals(path, Norm(r.Key), StringComparison.Ordinal);
+
+        foreach (var c in cases)
+        {
+            var key = Norm(c.Path);
+
+            var self = rules.FirstOrDefault(r => Hit(r, key));
+            if (self is not null)
+            {
+                var what = self.App is { Length: > 0 } app
+                    ? $"「{app}」"
+                    : self.Form == "wide" ? "（wide）" : "（nonapp）";
+
+                list.Add($"{c.Path}\n          "
+                         + (self.IsPattern
+                             ? $"已有 pattern 规则{what}。闸门只查精确规则，推导结论照常产出；但生产里这条路径不会进 pending——测它没有意义"
+                             : $"已有精确规则{what}。推导出的候选会被 E_DUP_PATH 拦下，结果里只能看到闸门"));
+                continue;
+            }
+
+            var cursor = key;
+            for (var guard = 0; guard < 40; guard++)
+            {
+                var slash = cursor.LastIndexOf('\\');
+                if (slash <= 2)
+                    break;
+
+                cursor = cursor[..slash];
+
+                // wide 祖先不封闭（App 为空），子目录照常判 —— 那正是 wide 的语义
+                var ancestor = rules.FirstOrDefault(r => Hit(r, cursor) && r.App is { Length: > 0 });
+                if (ancestor is null)
+                    continue;
+
+                list.Add($"{c.Path}\n          祖先 {cursor} 已有应用规则「{ancestor.App}」，"
+                         + "候选会被 E_ANCESTOR_SEALED 拦下");
+                break;
+            }
         }
 
         return list;
@@ -597,6 +663,9 @@ internal static class Program
     }
 
     private sealed record Case(string Path, long Alloc, string? Why, Expect Expect);
+
+    /// <summary>规则表的一行。夹具预警要用它区分「用户规则」与「指纹库」——前者才是夹具自己撞上的。</summary>
+    private sealed record RuleEntry(string Key, bool IsPattern, string Form, string? App, string? Cat, string? Note);
 
     private sealed class Expect
     {
