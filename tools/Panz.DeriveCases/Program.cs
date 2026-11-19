@@ -59,10 +59,17 @@ internal static class Program
                 return 2;
             }
 
-            CopyDatabase(sourceDb, Path.Combine(dir, "panz.db"));
+            var copy = Path.Combine(dir, "panz.db");
+            CopyDatabase(sourceDb, copy);
+
+            // 临时库的规则全清：测的是推导算法本身，不是"用户已经教过它什么"。
+            // 目录树必须留着 —— 清了它 P1/P2 的递归判据全失效（内部 KidsOf 不回退枚举）。
+            var purged = PurgeRules(copy);
+
             AppPaths.Use(dir);
 
             Console.WriteLine($"隔离   数据目录 {dir}（库从 {sourceDb} 复制一份，日志/证据都落这里）");
+            Console.WriteLine($"       appmap_rules 已清空（本次删 {purged} 条；副本复用时会显示 0）；目录树与类别表保留");
         }
 
         var dbPath = tempMode || dataDirOpt is not null
@@ -73,6 +80,12 @@ internal static class Program
         var emitPath = Opt(args, "--emit");
         var noCollect = args.Contains("--no-collect");
         var printMode = Opt(args, "--print") ?? "all";
+
+        // 指纹条目默认禁用：那 283 条是出厂知识（c:\windows、c:\program files 这类路径的归属），
+        // 会让「推导没判出来」和「指纹直接给了答案」混在一起。要跑带指纹的对照就加 --fingerprint。
+        // 注意禁用的只是条目匹配；traits（安装区 / 缓存名单）走 Fingerprints.SharedTraits，
+        // 那是算法参数，不受影响 —— 跟 --no-fingerprint 的语义一致。
+        var useFingerprint = args.Contains("--fingerprint");
 
         if (casesPath.Length == 0 || !File.Exists(casesPath))
         {
@@ -88,7 +101,7 @@ internal static class Program
         Dictionary<string, IReadOnlyList<string>> tree;
         try
         {
-            (map, rules, tree) = LoadContext(dbPath);
+            (map, rules, tree) = LoadContext(dbPath, useFingerprint);
         }
         catch (Exception ex)
         {
@@ -130,7 +143,8 @@ internal static class Program
         Console.WriteLine($"夹具   {casesPath}（{cases.Count} 条，按文件顺序执行）");
         Console.WriteLine($"规则   {dbPath}");
         Console.WriteLine($"       {map.Categories.Count} 个类别 / {rules.Count} 条规则 / {map.DeclaredAppNames.Count} 个既有应用"
-                          + $"（指纹{(map.Traits.InstallAreas.Count > 0 ? "已加载" : "为空")}）");
+                          + $"（指纹条目{(useFingerprint ? "启用" : "禁用")}，"
+                          + $"算法参数 traits {map.Traits.InstallAreas.Count} 个安装区）");
         Console.WriteLine($"证据   {evidenceDir}");
         Console.WriteLine($"       卸载项 {evidence.LocExact.Count} / AppX {evidence.AppxByPkg.Count} / 快捷方式 {evidence.Shortcuts.Count}；{evidenceNote}");
         Console.WriteLine($"目录树 库里 dirs 表 {tree.Count} 个父目录（P1/P2 递归就靠它，生产同一份）");
@@ -385,7 +399,9 @@ internal static class Program
 
     // ---------------------------------------------------------------- 载入
 
-    private static (AppMap Map, List<RuleEntry> Rules, Dictionary<string, IReadOnlyList<string>> Tree) LoadContext(string dbPath)
+    private static (AppMap Map, List<RuleEntry> Rules, Dictionary<string, IReadOnlyList<string>> Tree) LoadContext(
+        string dbPath,
+        bool useFingerprint)
     {
         if (!File.Exists(dbPath))
             throw new FileNotFoundException($"库不存在：{dbPath}");
@@ -487,7 +503,7 @@ internal static class Program
             w.WriteEndObject();
         }
 
-        var map = AppMap.Load(tmpPath, Fingerprints.Shared);
+        var map = AppMap.Load(tmpPath, useFingerprint ? Fingerprints.Shared : null);
         return (map, rules, tree);
     }
 
@@ -495,6 +511,35 @@ internal static class Program
     /// 把库复制到隔离目录。目标比源新就跳过 —— 同一份夹具反复跑时省掉 343 MB 的重复写入，
     /// 源库真更新过（mtime 变了）才重拷。
     /// </summary>
+    /// <summary>
+    /// 清空临时库的规则，返回清掉的条数。
+    ///
+    /// 临时库的意义是「只留真实数据，不留人工结论」：规则是用户教过它的东西，
+    /// 留着就分不清某个候选是推导出来的还是规则已经写好的。类别表保留 ——
+    /// 它是候选合法性的判据（`E_CAT_UNKNOWN`），清掉整批候选都会被闸门拦下。
+    /// 目录树也保留，理由见 <see cref="LoadContext"/> 里那段。
+    /// </summary>
+    private static int PurgeRules(string dbPath)
+    {
+        using var conn = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = dbPath,
+            Pooling = false,
+        }.ToString());
+        conn.Open();
+
+        using var cmd = conn.CreateCommand();
+
+        cmd.CommandText = "SELECT COUNT(*) FROM appmap_rules";
+        var raw = cmd.ExecuteScalar();
+        var count = raw is null or DBNull ? 0 : Convert.ToInt32(raw);
+
+        cmd.CommandText = "DELETE FROM appmap_rules";
+        cmd.ExecuteNonQuery();
+
+        return count;
+    }
+
     private static void CopyDatabase(string source, string target)
     {
         if (File.Exists(target)
@@ -698,9 +743,11 @@ internal static class Program
               --cases <file>     夹具路径，默认 tools/Panz.DeriveCases/cases.local.json
               --db <file>        规则来源，默认 %LOCALAPPDATA%\Panz\panz.db（只读打开）
               --evidence <dir>   证据目录，默认 %LOCALAPPDATA%\Panz\evidence
-              --temp             隔离跑：库复制到 %TEMP%\panz-derive-test、证据在那里现采，
-                                 日志也不写生产目录。此时 --db 表示「复制哪份库」
+              --temp             隔离跑：库复制到 %TEMP%\panz-derive-test 并清空 appmap_rules，
+                                 证据在那里现采，日志也不写生产目录。此时 --db 表示「复制哪份库」
               --data-dir <dir>   同上，但临时目录换位置
+              --fingerprint      启用出厂指纹条目。默认禁用 —— 那 283 条会让「推导判出来」
+                                 和「指纹直接给答案」混在一起
               --no-collect       不刷新证据缓存，只用现有三个 json
               --print all|fail|none   打印粒度，默认 all
               --emit <file>      把当前实际结果导成夹具骨架（不给则正常比对）
