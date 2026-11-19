@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 推导层回归测试。**开发期工具，不发布、不进安装包。**
+       跑法见 Program.cs 的 Usage：dotnet run 项目路径。
+       夹具：cases.local.json（本机绝对路径，已 gitignore；模板见 cases.example.json）
+
+       必须覆盖仓库根 Directory.Build.props 的 NativeAOT 开关：测试项目以 apphost 形态跑，
+       SelfContained + RuntimeIdentifier 会让 restore 要求和 Panz.Core 的 RID 设置打架。 -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PublishAot>false</PublishAot>
+    <SelfContained>false</SelfContained>
+    <RuntimeIdentifier></RuntimeIdentifier>
+    <IsAotCompatible>false</IsAotCompatible>
+    <EnableAotAnalyzer>false</EnableAotAnalyzer>
+    <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Panz.Core\Panz.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 夹具是本机的，可能不存在（换台机器要自己建）—— 存在才拷，缺了由程序提示 -->
+    <Content Include="cases.local.json" Condition="Exists('cases.local.json')" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="cases.example.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

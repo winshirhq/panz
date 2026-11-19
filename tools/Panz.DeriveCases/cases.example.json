@@ -1,0 +1,43 @@
+{
+  "note": "推导层回归夹具模板。抄一份改名 cases.local.json，填本机真实路径。cases.local.json 已被 gitignore，不会进版本库。",
+  "cases": [
+    {
+      "path": "C:\\Program Files\\Tencent\\QQMusic",
+      "alloc": 800000000,
+      "why": "卸载项精确命中；这是最稳的一类，改别的层不该动它",
+      "expect": {
+        "kind": "app",
+        "app": "QQ音乐",
+        "confMin": 90,
+        "rule": "卸载项/精确"
+      }
+    },
+    {
+      "path": "C:\\Program Files (x86)\\InstallShield Installation Information",
+      "alloc": 50000000,
+      "why": "安装缓存 → 杂项，整棵封闭。装了 exe 也不认，这条专门防回退",
+      "expect": {
+        "kind": "nonapp",
+        "conf": 90,
+        "rule": "非应用/安装缓存"
+      }
+    },
+    {
+      "path": "C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application\\120.0.2210.91",
+      "alloc": 300000000,
+      "why": "布局目录（纯版本号）→ 杂项，归属交给上级",
+      "expect": {
+        "kind": "nonapp",
+        "rule": "非应用/布局目录"
+      }
+    },
+    {
+      "path": "C:\\Users\\Public\\Documents\\SomeRandomFolder",
+      "alloc": 5000000,
+      "why": "没有任何证据 → 跳过。这条用来确认「没有被新规则误抓」",
+      "expect": {
+        "skipped": true
+      }
+    }
+  ]
+}

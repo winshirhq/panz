@@ -23,6 +23,11 @@ logs/
 # 截图、测试种子、tsv/log 输出、自动生成的报告都是本地跑出来的过程产物，不入库。
 /benchmark/
 
+# ---- 本机推导回归夹具 ----
+# 里面全是本机绝对路径（C:\Users\<me>\…、各盘的目录），换台机器就失效。
+# 模板 cases.example.json 入库，cases.local.json 由各人自己建。
+cases.local.json
+
 # ---- 系统杂项 ----
 Thumbs.db
 desktop.ini
