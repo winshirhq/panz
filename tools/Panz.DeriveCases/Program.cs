@@ -39,12 +39,13 @@ internal static class Program
             return 0;
         }
 
-        // ---- 隔离模式：必须先定数据目录，再碰任何 AppPaths ----
+        // ---- 隔离：默认行为，--no-temp 才直接读生产库 ----
+        // 必须先定数据目录，再碰任何 AppPaths（Root 第一次读就定死）。
         // 不隔离时库是只读打开的，但 Deriver 内部的 ErrorLog.Note 会往 AppPaths.Logs 写
-        // derive/derive-accept 日志 —— 那是生产数据目录里的文件。隔离模式把它一起挪走。
-        var tempMode = args.Contains("--temp");
+        // derive/derive-accept —— 那是生产数据目录里的文件。
+        var isolated = !args.Contains("--no-temp");
         var dataDirOpt = Opt(args, "--data-dir");
-        if (tempMode || dataDirOpt is not null)
+        if (isolated)
         {
             var dir = dataDirOpt is { Length: > 0 }
                 ? dataDirOpt
@@ -71,9 +72,15 @@ internal static class Program
             Console.WriteLine($"隔离   数据目录 {dir}（库从 {sourceDb} 复制一份，日志/证据都落这里）");
             Console.WriteLine($"       appmap_rules 已清空（本次删 {purged} 条；副本复用时会显示 0）；目录树与类别表保留");
         }
+        else
+        {
+            Console.WriteLine("不隔离：直接读生产库（只读），derive 日志会写进生产 logs");
+            if (dataDirOpt is not null)
+                Console.WriteLine("--no-temp 与 --data-dir 同时给，按 --no-temp 走（--data-dir 已忽略）");
+        }
 
-        var dbPath = tempMode || dataDirOpt is not null
-            ? AppPaths.Db
+        var dbPath = isolated
+            ? AppPaths.Db          // 隔离：--db 已经被当成源库复制过了
             : Opt(args, "--db") ?? AppPaths.Db;
         var evidenceDir = Opt(args, "--evidence") ?? AppPaths.Evidence;
         var casesPath = Opt(args, "--cases") ?? FindDefaultCases();
@@ -736,18 +743,18 @@ internal static class Program
     private static void Usage()
     {
         Console.WriteLine("""
-            推导层回归测试（真实机器、真实规则、真实 exe 扫描）
+            推导层回归测试（真实目录树、真实证据、真实 exe 扫描；规则与指纹默认不参与）
 
               dotnet run --project tools/Panz.DeriveCases [选项]
 
               --cases <file>     夹具路径，默认 tools/Panz.DeriveCases/cases.local.json
-              --db <file>        规则来源，默认 %LOCALAPPDATA%\Panz\panz.db（只读打开）
-              --evidence <dir>   证据目录，默认 %LOCALAPPDATA%\Panz\evidence
-              --temp             隔离跑：库复制到 %TEMP%\panz-derive-test 并清空 appmap_rules，
-                                 证据在那里现采，日志也不写生产目录。此时 --db 表示「复制哪份库」
-              --data-dir <dir>   同上，但临时目录换位置
+              --db <file>        默认 %LOCALAPPDATA%\Panz\panz.db。隔离模式下表示「复制哪份库」
+              --no-temp          不隔离：直接读生产库（只读）、用生产证据与日志目录。
+                                 不加就是隔离跑，库复制到 %TEMP%\panz-derive-test 并清空 appmap_rules
+              --data-dir <dir>   隔离目录换位置（默认 %TEMP%\panz-derive-test）
               --fingerprint      启用出厂指纹条目。默认禁用 —— 那 283 条会让「推导判出来」
                                  和「指纹直接给答案」混在一起
+              --evidence <dir>   证据目录，默认隔离目录下的 evidence（生产库那份不碰）
               --no-collect       不刷新证据缓存，只用现有三个 json
               --print all|fail|none   打印粒度，默认 all
               --emit <file>      把当前实际结果导成夹具骨架（不给则正常比对）

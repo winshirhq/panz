@@ -9,12 +9,12 @@
 | --- | --- | --- |
 | 改 CSS / 小交互 / 量一个数字 | `Panz.exe --eval "<js>"` | ~3 s |
 | 单个功能点的回归 | 同一段 `--eval`，或临时写个脚本 | ~5 s |
-| **改推导规则（`Rules/Derive`）** | `dotnet run --project tools/Panz.DeriveCases -- --temp` | 3 s ~ 1 min |
+| **改推导规则（`Rules/Derive`）** | `dotnet run --project tools/Panz.DeriveCases` | 3 s ~ 1 min |
 | **准备交付** | `Panz.exe --smoke <目录>` 整套 | ~40 s |
 
 推导回归跑的是真实机器：库里的真实目录树与类别表、真实证据索引、真实 exe 版本资源扫描；**用户规则和出厂指纹条目默认都不参与**（见下）。夹具 `tools/Panz.DeriveCases/cases.local.json` 是本机绝对路径，**不进版本库**；换台机器抄 `cases.example.json`，只填 `path`，用 `--emit` 导出一份当前结果，再人工改掉明显不对的行 —— 那些行才是待修的规则。
 
-**`--temp` 是默认姿势**：库复制到 `%TEMP%\panz-derive-test` 并**清空 `appmap_rules`**，证据在那里现采，日志也落那里，一行不碰生产目录。不清库虽然只读，但 `Deriver` 内部的 `ErrorLog` 会往生产 `logs` 写 `derive-accept`。
+**默认就是隔离跑**：库复制到 `%TEMP%\panz-derive-test` 并**清空 `appmap_rules`**，证据在那里现采，日志也落那里，一行不碰生产目录。想直接读生产库加 `--no-temp` —— 那种跑法会往生产 `logs` 写 `derive-accept`。
 
 **指纹条目默认禁用**（`--fingerprint` 开对照）：那 283 条是出厂知识，留着会让「推导判出来」和「指纹直接给答案」混在一起。禁的只是条目匹配，`traits`（安装区 / 缓存名单）照常生效 —— 那是算法参数。
 
