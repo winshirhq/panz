@@ -9431,6 +9431,14 @@ function __dwMain(bootSnap) {
     };
   };
 
+  /* 秒 → 「6 分 51 秒」。只给扫描的「已用时间」用 —— 别处要格式走 fmt() 那套字节单位。 */
+  function scanSpanText(sec) {
+    sec = Math.max(0, Math.round(sec));
+    if (sec < 60) { return sec + ' 秒' }
+    var m = Math.floor(sec / 60), s = sec % 60;
+    return s > 0 ? (m + ' 分 ' + s + ' 秒') : (m + ' 分');
+  }
+
   window.__dwScanState = function (s) {
     if (!s) { return; }
     var sub = document.getElementById('headSub');
@@ -9445,7 +9453,13 @@ function __dwMain(bootSnap) {
       btn.disabled = true;
       btn.dataset.busy = '1';
       btn.textContent = '扫描中…';
-      if (sub) { sub.textContent = '正在扫描 ' + (s.root || 'C:') + ' … 完成前请不要关闭窗口'; }
+      /* 枚举阶段宿主拿不到任何进度，只能按点报「已扫多久」（s.elapsed 秒）。
+         机械盘整盘四到七分钟，只有一个不动的「扫描中…」看起来跟卡死一样
+         （2026-11-19 用户报的「扫描中状态自动取消」就是超时判错，顺带把这条补上）。 */
+      if (sub) {
+        var spent = Number(s.elapsed) > 0 ? '（已 ' + scanSpanText(Number(s.elapsed)) + '）' : ' ';
+        sub.textContent = '正在扫描 ' + (s.root || 'C:') + ' …' + spent + '完成前请不要关闭窗口';
+      }
     } else if (s.state === 'busy') {
       // 另一个盘还在扫：宿主直接拒了这次请求。按钮保持 disabled，
       // 否则用户会以为是自己没点到，反复点。

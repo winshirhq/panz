@@ -4590,7 +4590,7 @@ internal static class Program
                     var tPoll = Clock.ElapsedMilliseconds;
                     try
                     {
-                        ok = await PollHelperDoneAsync(host, db, helperProcess);
+                        ok = await PollHelperDoneAsync(host, db, scanRoot, helperProcess);
                     }
                     finally
                     {
@@ -4784,13 +4784,22 @@ internal static class Program
 
     /// <summary>
     /// Helper 提权扫描期间，watermark 轮询 snapshots.status（running → done）。
-    /// 同时盯着 Helper 进程本身：它退出却没写出 done 快照，必须立刻报错，
-    /// 否则界面会一直停在「扫描中」直到 10 分钟超时。
+    /// 同时盯着 Helper 进程本身：它退出却没写出 done 快照，必须立刻报错。
+    ///
+    /// **不按「等了多少秒」判超时**：唯一可靠的判据是进程还在不在
+    /// （<see cref="HelperLauncher.HasExited"/>，零超时 WaitForSingleObject）。
+    /// 旧实现写的是 600 次 × 400 ms —— 实际预算只有 238 秒，而注释写着「10 分钟余量」。
+    /// F 盘（机械盘，14.5 万目录 / 142 万文件）实测枚举要 4 分 45 秒到 6 分 51 秒，
+    /// 于是界面上报「扫描失败：扫描超时」，Helper 却还在跑；它跑完写出快照时
+    /// App 已经不再等、也没人收尾，用户只能重开应用才看到（2026-11-19 用户报的）。
+    ///
+    /// 两小时只是一个「Helper 真卡死」的兜底，正常路径永远由进程退出结束。
     ///
     /// 成功时**只返回 true**，界面刷新和「扫描完成」提示由 <see cref="RunScanCoreAsync"/>
     /// 统一做 —— 两条路径（提权 / 进程内）收尾必须一样，各写一遍迟早走味。
     /// </summary>
-    private static async Task<bool> PollHelperDoneAsync(WebViewHost host, string db, IntPtr helperProcess)
+    private static async Task<bool> PollHelperDoneAsync(
+        WebViewHost host, string db, string scanRoot, IntPtr helperProcess)
     {
         long beforeId;
         using (var store = Store.Open(db))
@@ -4799,8 +4808,11 @@ internal static class Program
         var buildNotified = false;
         _scanBuildStateSent = false;
 
-        // 机械盘冷态全盘最多 4 分钟（性能基线），给 10 分钟余量。
-        for (var i = 0; i < 600; i++)
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var nextElapsedAt = 30_000L;         // 每 30 秒把「已扫多久」推一次
+        var hardLimit = TimeSpan.FromHours(2);
+
+        for (var i = 0; ; i++)
         {
             // 前几秒用短间隔：Helper 若参数错 / 权限不足会立刻退出，不必等 1 秒。
             // 稳态用 400 ms 而不是 1 s：扫描动辄十几秒，平均每次白等 500 ms，
@@ -4832,7 +4844,7 @@ internal static class Program
             }
 
             // 到这里只有两种可能：还没建快照，或快照停在 running。
-            // 进程一旦退出就不会再有进展 —— 立刻报错，别让界面干转 10 分钟。
+            // 进程一旦退出就不会再有进展 —— 立刻报错，别让界面干转。
             // 2026-10-30：参数被转义吃掉，Helper 打 usage 退 2，界面「扫描中」空转到底。
             if (HelperLauncher.HasExited(helperProcess))
             {
@@ -4847,11 +4859,36 @@ internal static class Program
                     $"window.__dwScanState({{\"state\":\"error\",\"error\":\"{JsonEscape(msg)}\"}})");
                 return false;
             }
-        }
 
-        await host.ExecuteScriptAsync(
-            "window.__dwScanState({state:'error',error:'扫描超时（>10 分钟）'})");
-        return false;
+            /* 枚举阶段不写库、宿主拿不到任何进度，四到七分钟的「扫描中…」跟卡死没区别。
+               每 30 秒把已用秒数推给页面，副标题跟着长（页面自己格式化）。
+               build 阶段（status=running）不发 —— 那时按钮已经换成「整理归属…」。 */
+            if (!buildNotified && watch.ElapsedMilliseconds >= nextElapsedAt)
+            {
+                nextElapsedAt += 30_000;
+                /* 这一步是纯装饰（副标题里的「已扫多久」），失败绝不能中断等待 ——
+                   页面正好在重载时 ExecuteScriptAsync 会抛，抛出去就落到
+                   RunScanCoreAsync 的 catch 里，一次 6 分钟的扫描被一行文案搞成失败。 */
+                try
+                {
+                    await host.ExecuteScriptAsync(
+                        $"window.__dwScanState({{\"state\":\"scanning\",\"root\":\"{JsonEscape(scanRoot)}\","
+                        + $"\"elapsed\":{(long)watch.Elapsed.TotalSeconds}}})");
+                }
+                catch (Exception ex) { ErrorLog.Note("scan", $"进度推送失败（忽略）：{ex.Message}"); }
+            }
+
+            if (watch.Elapsed > hardLimit)
+            {
+                // 唯一能走到这儿的场景是 Helper 活着但再也不产出。不当作普通失败 —
+                // 它可能仍在写，只是慢到离谱；文案要说清"进程还在"，别让人以为是权限问题。
+                var stuck = $"扫描已超过 2 小时仍未完成（{scanRoot}），进程还在运行";
+                ErrorLog.Report("scan", stuck);
+                await host.ExecuteScriptAsync(
+                    $"window.__dwScanState({{\"state\":\"error\",\"error\":\"{JsonEscape(stuck)}\"}})");
+                return false;
+            }
+        }
     }
 
     /// <summary>降级路径：本进程普通权限扫描 + build（mode=normal）。返回「打不开句柄的文件数」。</summary>
