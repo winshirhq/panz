@@ -1396,13 +1396,19 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     color:var(--danger); background:color-mix(in srgb, var(--danger) 12%, transparent);
   }
   .rl-actions{display:flex; justify-content:flex-end; gap:8px; margin-top:16px}
-  .rl-toast{
-    position:fixed; left:50%; bottom:26px; transform:translateX(-50%); z-index:200;
+  /* 全应用统一的提示条：顶部居中，让开标题栏。
+     位置原本在 bottom —— 规则页底栏摆着「新增规则 / 保存」，提示压在那儿既挡手又像底栏的一部分
+     （2026-11-19 用户要求挪到顶部）。规则页、主页、设置面板共用这一个 #appToast，
+     别再各写一份：位置、字号、消失时间一旦分成两份，慢慢就分叉了。
+     z-index 要高过弹层（modal-mask 80 / limitMask 90），否则保存弹窗开着时提示被压在下面。 */
+  .app-toast{
+    position:fixed; left:50%; top:38px; transform:translateX(-50%); z-index:320;
+    max-width:min(760px, calc(100vw - 48px)); text-align:center;
     padding:8px 15px; border-radius:9px; font-size:12.5px; color:var(--fg);
     background:var(--surface); border:0.5px solid var(--border-soft); box-shadow:var(--shadow-panel);
   }
-  .rl-toast[hidden]{display:none}
-  .rl-toast[data-kind="err"]{color:var(--danger); border-color:var(--danger)}
+  .app-toast[hidden]{display:none}
+  .app-toast[data-kind="err"]{color:var(--danger); border-color:var(--danger)}
 
   .modal-mask{
     /* 从标题栏下沿开始：设置面板开着时，右上角的最小化/关闭仍然可点 */
@@ -1891,8 +1897,6 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
         <p class="rl-tip" id="rlFpTip" hidden></p>
       </div>
 
-      <div class="rl-toast" id="rlToast" role="status" hidden></div>
-
       <p class="rl-note">改动先攒在页面里（绿=新增、黄=修改、红=删除），点「保存」才写库。
         写库后还要<b>重建归属</b>才会反映到已经扫过的数据上 —— 重建只算归属，不重扫、不新增快照。</p>
     </section>
@@ -2283,6 +2287,20 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 
    由 C# 的 DashboardExport 产出，字段与老 build.ps1 完全同构。 */
 window.__dwVol = 'C';
+
+/* ---------- 全应用统一的提示条 ----------
+   规则页、主页、设置面板、扫描流程全走这一个 #appToast，别处不再自己造提示元素 ——
+   各写一份的最后结果是位置和字号慢慢分叉（2026-11-19 用户要求统一，并且放顶部）。
+   3.6 秒自动消失：结果本身（按钮态、列表）才是准信，提示只是即时反馈。 */
+window.__dwToast = function (text, kind) {
+  var box = document.getElementById('appToast');
+  if (!box || !text) { return }
+  box.textContent = text;
+  box.dataset.kind = kind || 'ok';
+  box.hidden = false;
+  if (window.__dwToastTimer) { clearTimeout(window.__dwToastTimer) }
+  window.__dwToastTimer = setTimeout(function () { box.hidden = true }, 3600);
+};
 
 /* 程序版本，宿主在导航前替换（WithUiState）。留成占位串而不是写死版本号 ——
    HTML 是嵌进 exe 的常量资源，写死的数字每发一版就过期。 */
@@ -8564,7 +8582,8 @@ function __dwMain(bootSnap) {
     var vol = S.vol;
     if (!snapId || !vol) { return }
     if (!window.__dwModelReady) {
-      toast('还没配模型：设置 → 模型配置，填接口地址 / 模型 / API Key', 'err');
+      // 这里在 __dwMain 的闭包里，没有规则页那个 toast()，直接走全局的
+      window.__dwToast('还没配模型：设置 → 模型配置，填接口地址 / 模型 / API Key', 'err');
       return;
     }
     if (typeof window.__dwOpenAiDialog !== 'function') { return }
@@ -9449,6 +9468,13 @@ function __dwMain(bootSnap) {
       if (window.__dwIdleLabel) { return window.__dwIdleLabel() }
       return '扫描 ' + L + ' 盘';
     };
+    /* 副标题（#headSub）只在单卷页顶部露出来，规则页 / 总览页压根没有它的位置 ——
+       扫描中的「在扫什么、扫了多久」在那儿一个字都看不见。所以同一句也写进按钮的
+       title：鼠标停在按钮上就能读到（2026-11-19 用户要求）。 */
+    var say = function (text) {
+      if (sub) { sub.textContent = text }
+      btn.title = text;
+    };
     if (s.state === 'scanning') {
       btn.disabled = true;
       btn.dataset.busy = '1';
@@ -9456,10 +9482,8 @@ function __dwMain(bootSnap) {
       /* 枚举阶段宿主拿不到任何进度，只能按点报「已扫多久」（s.elapsed 秒）。
          机械盘整盘四到七分钟，只有一个不动的「扫描中…」看起来跟卡死一样
          （2026-11-19 用户报的「扫描中状态自动取消」就是超时判错，顺带把这条补上）。 */
-      if (sub) {
-        var spent = Number(s.elapsed) > 0 ? '（已 ' + scanSpanText(Number(s.elapsed)) + '）' : ' ';
-        sub.textContent = '正在扫描 ' + (s.root || 'C:') + ' …' + spent + '完成前请不要关闭窗口';
-      }
+      var spent = Number(s.elapsed) > 0 ? '（已 ' + scanSpanText(Number(s.elapsed)) + '）' : ' ';
+      say('正在扫描 ' + (s.root || 'C:') + ' …' + spent + '完成前请不要关闭窗口');
     } else if (s.state === 'blocked') {
       /* 扫描 / 重建互斥（2026-11-19）：另一个任务还在跑，这次请求一步都没执行。
          按钮**保持可点** —— 没有任何回调会来解除它，disabled 只会逼用户重开应用。
@@ -9468,7 +9492,7 @@ function __dwMain(bootSnap) {
       btn.dataset.busy = '';
       btn.textContent = idle();
       if (window.__dwSyncScanBtn) { window.__dwSyncScanBtn(window.__dwScanVol || window.__dwVol || 'C'); }
-      if (sub) { sub.textContent = s.reason || '另一个任务正在进行，等它结束再试'; }
+      say(s.reason || '另一个任务正在进行，等它结束再试');
     } else if (s.state === 'busy') {
       // 另一个盘还在扫：宿主直接拒了这次请求。按钮保持 disabled，
       // 否则用户会以为是自己没点到，反复点。
@@ -9476,11 +9500,14 @@ function __dwMain(bootSnap) {
       btn.disabled = true;
       btn.dataset.busy = '1';
       btn.textContent = '扫描中…';
-      if (sub) { sub.textContent = '正在扫描 ' + other + ' 盘，等它跑完再扫这个'; }
+      say('正在扫描 ' + other + ' 盘，等它跑完再扫这个');
     } else if (s.state === 'done') {
       btn.disabled = false;
       btn.dataset.busy = '';
       btn.textContent = idle();
+      /* title 交回 syncScanBtn —— 不然鼠标停在按钮上一直显示「扫完了…」，
+         下次想扫码的人会以为上一次还没结束。 */
+      if (window.__dwSyncScanBtn) { window.__dwSyncScanBtn(L); }
       // 「N 个目录读不到」只算**整个目录打不开**的。还有一类是目录能列、单个文件
       // 打不开句柄，占用只能按簇估算 —— 不写出来的话，用户会觉得总量对不上又找不到原因。
       if (sub && s.unreadable > 0) {
@@ -9496,14 +9523,14 @@ function __dwMain(bootSnap) {
       btn.disabled = true;
       btn.dataset.busy = '1';
       btn.textContent = '整理归属…';
-      if (sub) { sub.textContent = '扫描完成，正在计算目录归属与待复核…'; }
+      say('扫描完成，正在计算目录归属与待复核…');
     } else if (s.state === 'autoclassify') {
       // 数据已经落库，正在决定「哪些候选不用问人」。首扫可能几秒（逐层剥），
       // 不说一声就成了「扫完卡住」。按钮保持 disabled —— 这期间点扫描会撞上写库。
       btn.disabled = true;
       btn.dataset.busy = '1';
       btn.textContent = '整理归属…';
-      if (sub) { sub.textContent = '正在把有把握的目录自动归类，剩下的留给你确认…'; }
+      say('正在把有把握的目录自动归类，剩下的留给你确认…');
     } else if (s.state === 'reload') {
       // 归类之后、新数据上屏之前：重算面板 + 构建首屏（实测 1.8 秒）。
       // 这一段原来算在「整理归属」里 —— 归类 0 ms 一轮时，用户看到「整理归属」停了两秒，
@@ -9511,21 +9538,19 @@ function __dwMain(bootSnap) {
       btn.disabled = true;
       btn.dataset.busy = '1';
       btn.textContent = '刷新界面…';
-      if (sub) { sub.textContent = '归属已整理完，正在重算面板与首屏…'; }
+      say('归属已整理完，正在重算面板与首屏…');
     } else if (s.state === 'cancelled') {
       // UAC 上点了「否」。宿主不会再降级跑一遍，所以这里必须把「什么都没扫」说清楚，
       // 不能只把按钮恢复原样 —— 那样看起来像扫描成功了。
       btn.disabled = false;
       btn.dataset.busy = '';
       btn.textContent = idle();
-      if (sub) {
-        sub.textContent = '已取消扫描：没有拿到管理员权限，这次没有扫（不会降级成普通权限再跑一遍）';
-      }
+      say('已取消扫描：没有拿到管理员权限，这次没有扫（不会降级成普通权限再跑一遍）');
     } else if (s.state === 'error') {
       btn.disabled = false;
       btn.dataset.busy = '';
       btn.textContent = idle();
-      if (sub) { sub.textContent = '扫描失败：' + (s.error || '未知错误'); }
+      say('扫描失败：' + (s.error || '未知错误'));
     }
   };
 
@@ -9928,17 +9953,10 @@ function __dwMain(bootSnap) {
     return null;
   }
 
-  /* ---------- 提示条：不要用 alert，会把 WebView 卡住 ---------- */
-  var toastTimer = null;
-  function toast(text, kind) {
-    var box = $('rlToast');
-    if (!box) { return }
-    box.textContent = text;
-    box.dataset.kind = kind || 'ok';
-    box.hidden = false;
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { box.hidden = true }, 3600);
-  }
+  /* ---------- 提示条：不要用 alert，会把 WebView 卡住 ----------
+     规则页只是调用方之一，提示条本身是全应用统一的（见 window.__dwToast）。
+     这里保留 `toast` 这个名字：规则页里几十处调用都写的是它，转一层不必挨个改。 */
+  function toast(text, kind) { window.__dwToast(text, kind) }
 
   /* ---------- 暂存统计 ---------- */
   function pending() {
@@ -11829,9 +11847,8 @@ function __dwMain(bootSnap) {
     /* 选了「保存并重建」而扫描 / 重建还在跑 → **什么都不做**，连规则都不保存。
        以前这里静默降级成「只保存」：规则确实存了，但「重建」没发生，回执又是一句
        绿色「已保存」，用户以为重建跑过了 —— 功能看起来就是坏的（2026-11-19 用户报的）。
-       规则不脏着走也没关系，改动还在页面上，等扫描结束再点保存就行。 */
+       **不关弹窗**：用户就在弹窗里，让他直接改成「先不重建」再保存，比重新点一遍保存省事。 */
     if (rb !== 'none' && heavyTaskBusy()) {
-      closeSave();
       toast('有正在进行的任务（扫描 / 重建），这次没有保存；等它结束再来，或选「先不重建」只保存规则', 'err');
       return;
     }
@@ -12016,5 +12033,9 @@ function __dwMain(bootSnap) {
   __dwBindOnce(window, 'dwTipResize', 'resize', hide);
 })();
 </script>
+
+<!-- 全应用统一的提示条。操作逻辑只有一处：window.__dwToast（见外壳脚本）。
+     放在 body 末尾、任何视图容器之外 —— 挂进规则页的话，切到别的视图它就跟着 hidden 了。 -->
+<div class="app-toast" id="appToast" role="status" hidden></div>
 </body>
 </html>

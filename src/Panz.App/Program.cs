@@ -2077,14 +2077,14 @@ internal static class Program
 
         await host.ExecuteScriptAsync("document.getElementById('rbOk').click()");
         // 重建只重算归属、不写规则：等 toast 出来就算跑完了（原来睡 1.8 s）
-        await c.WaitAsync("String((document.getElementById('rlToast')||{}).textContent||'')",
+        await c.WaitAsync("String((document.getElementById('appToast')||{}).textContent||'')",
             v => v is not null && v.Trim('"').Length > 0, 20000);
         long rulesAfterBuild;
         using (var probe = Store.Open(db))
             rulesAfterBuild = probe.CountAppMapRules("C");
         Log($"buildRun   = rules {rulesBeforeBuild}→{rulesAfterBuild}  (expect 不变)  "
             + $"toast={await host.ExecuteScriptAsync(
-                "String((document.getElementById('rlToast')||{}).textContent||'')")}");
+                "String((document.getElementById('appToast')||{}).textContent||'')")}");
 
         // 弹框必须真的关掉再点「新增」—— 遮罩还在时点是点在遮罩上，编辑弹窗不会打开。
         await c.WaitHasAsync("String(!document.getElementById('rebuildMask').hidden)", "false", 15000);
@@ -2318,7 +2318,7 @@ internal static class Program
                 "(function(){var q=document.getElementById('rlFilter');q.value='panzsmoke';"
                 + "q.dispatchEvent(new Event('input'));return (document.querySelector('#rlRows .rl-key')||{}).textContent||'';})()")}");
         Log($"saveRebuild = {await host.ExecuteScriptAsync(
-            "(function(){var t=document.getElementById('rlToast');"
+            "(function(){var t=document.getElementById('appToast');"
             + "return (t.hidden?'(已消失)':t.textContent);})()")}");
 
         // 删除刚加的那条 → 保存 → 回到原状
