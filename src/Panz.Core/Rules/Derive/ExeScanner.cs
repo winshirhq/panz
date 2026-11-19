@@ -55,13 +55,84 @@ public static class ExeScanner
     /// 仍然保留参数，因为 <see cref="Panz.Core.Llm.ReviewTools"/> 那种"给模型看几行就够"的场景要自己封顶。
     /// </param>
     public static ExeMetadata Scan(string path, int maxDepth = 3, int maxEntries = int.MaxValue, int maxExe = 300)
+        => ScanCore(path, maxDepth, maxEntries, maxExe,
+            CloudRoots.Detect(Path.GetPathRoot(path) ?? ("C:" + (char)92)));
+
+    /// <summary>
+    /// 一次遍历 maxDepth 层，**按目录分别**返回本层 exe 元数据（键 = 目录完整路径）。
+    ///
+    /// 为什么要有它：<see cref="Scan"/> 传 <c>maxDepth: 3</c> 时，三层的 exe 会汇总成**根目录那一份**
+    /// 元数据 —— `D:\Portable\Autoruns\autoruns.exe` 会被算成 `D:\Portable` 自己的 exe，
+    /// 于是四个便携软件的容器被判成「主体 Sysinternals autoruns」。
+    /// 预热要的恰恰相反：一次遍历覆盖多层，但每层各自持有本层的 exe。
+    ///
+    /// 与「对每个目录调一次 <see cref="Scan"/>(dir, 1)」的区别只在于
+    /// <see cref="CloudRoots.Detect"/> 只算一次 —— 它对每个目录都算一遍等于反复枚举 `<盘>\Users`。
+    /// </summary>
+    public static Dictionary<string, ExeMetadata> ScanPerDirectory(string path, int maxDepth = 3, int maxDirs = 256)
+    {
+        var result = new Dictionary<string, ExeMetadata>(StringComparer.OrdinalIgnoreCase);
+        var cloudRoots = CloudRoots.Detect(Path.GetPathRoot(path) ?? ("C:" + (char)92));
+
+        result[path] = ScanCore(path, 1, int.MaxValue, DefaultMaxExe, cloudRoots);
+
+        if (maxDepth <= 1 || result[path].Skipped == -1)
+            return result;
+
+        var frontier = new List<string> { path };
+        for (var depth = 1; depth < maxDepth; depth++)
+        {
+            var next = new List<string>();
+
+            foreach (var dir in frontier)
+            {
+                foreach (var sub in SafeSubdirs(dir))
+                {
+                    // 云同步根每一层都要挡：进去就是向云端请求数据
+                    if (IsCloudPath(sub, cloudRoots))
+                        continue;
+
+                    // 目录数上限：`D:\Develop` 这种全是代码目录的树，三层可能就是几千个目录，
+                    // 每条 pending 都这么展开会把预热变成全盘遍历。扫到多少算多少。
+                    if (result.Count >= maxDirs)
+                        return result;
+
+                    result[sub] = ScanCore(sub, 1, int.MaxValue, DefaultMaxExe, cloudRoots);
+                    next.Add(sub);
+                }
+            }
+
+            if (next.Count == 0)
+                break;
+
+            frontier = next;
+        }
+
+        return result;
+    }
+
+    private const int DefaultMaxExe = 300;
+
+    /// <summary>直接子目录；读不了返回空（junction / 权限）。</summary>
+    private static string[] SafeSubdirs(string dir)
+    {
+        try
+        {
+            return Directory.EnumerateDirectories(dir).ToArray();
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// <see cref="Scan"/> 的内核，云同步根由调用方算好传进来（见 <see cref="ScanPerDirectory"/>）。
+    /// </summary>
+    private static ExeMetadata ScanCore(
+        string path, int maxDepth, int maxEntries, int maxExe, IReadOnlyList<string> cloudRoots)
     {
         var result = new ExeMetadata();
-
-        // 云同步根（OneDrive / CrossDevice），按本盘实际路径算：
-        //   · <profile>\OneDrive        标准位置
-        //   · "OneDrive - 公司" 这类改名  靠路径段兜底（见 IsCloudPath）
-        var cloudRoots = CloudRoots.Detect(Path.GetPathRoot(path) ?? ("C:" + (char)92));
 
         // ⚠️ 末尾必须能匹配（不带尾部反斜杠的路径也要命中）
         if (IsCloudPath(path, cloudRoots))

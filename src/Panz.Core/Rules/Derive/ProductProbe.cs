@@ -191,16 +191,27 @@ public sealed class ProductProbe
     /// <see cref="Probe"/> 传 <c>allowExe: false</c> 时完全不看缓存（2026-11-19 收窄），
     /// 别再指望「预热过 ⇒ P1/P2 的 ② 能认出产品」。
     /// </summary>
-    public void Prefetch(string path)
+    public void Prefetch(string path, int maxDepth = 3)
     {
         var key = Normalize(path);
         if (key.Length == 0 || _exeCache.ContainsKey(key))
             return;
 
-        // 云同步目录 ExeScanner 自己会打 Skipped=-1，也要缓存下来，否则每条都去碰一次。
-        // 深度必须是 1：上面的注释写着「不递归、不看子目录」，而 Scan 的默认值是 3 ——
-        // 一直递归着扫，把子目录的产品算到了这条 pending 头上。
-        _exeCache[key] = ExeScanner.Scan(path, maxDepth: 1);
+        // 一次遍历 maxDepth 层，但**每个目录各存各的本层 exe**（ScanPerDirectory）。
+        //
+        // 这里踩过一个坑：早先用 Scan(path, maxDepth: 3) 把三层结果汇总进根目录这一个键，
+        // 于是 `D:\Portable` 的元数据里混着 `D:\Portable\Autoruns\autoruns.exe`，
+        // 被判成「主体 Sysinternals autoruns」—— 而它明明是四个便携软件的容器。
+        // 当时把深度改成 1 压住了症状，但根因是「三层汇总到根键」这件事本身。
+        //
+        // 现在根目录只含本层 exe（通常 0 个），子目录、孙目录各含各自的本层 exe。
+        // 下一轮它们作为 pending 浮上来时，P2 的 ③ 直接命中，不用再扫。
+        foreach (var (dir, meta) in ExeScanner.ScanPerDirectory(path, maxDepth))
+        {
+            var k = Normalize(dir);
+            if (k.Length > 0)
+                _exeCache.TryAdd(k, meta);
+        }
     }
 
     /// <summary>L1 + L2：不碰磁盘的两层。</summary>

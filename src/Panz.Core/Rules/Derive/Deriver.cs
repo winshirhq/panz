@@ -99,6 +99,10 @@ public static class Deriver
         // 预热这批目录的 exe 元数据：首次扫一个新卷时 pending 能到 51 条，
         // 串行扫 exe 实测吃掉 16.4 秒（2026-11-15 日志），并行 6 路压到 3 秒内。
         //
+        // 深度 3 层，但**按目录分别缓存**（`ExeScanner.ScanPerDirectory`）：根目录那份只含
+        // 本层 exe，子目录各存各的。2026-11-16 曾因为「三层汇总进根键」把 `D:\Portable`
+        // 判成 Sysinternals autoruns，当时是把深度压到 1 压住症状，2026-11-19 才修根因。
+        //
         // 消费者只有 P2 的 ③（`ProductProbe.MetadataCached`）。P1/P2 的 ② 传
         // `allowExe: false`，2026-11-19 起完全不看缓存 —— 别照旧注释以为预热能让 ② 认出产品。
         //
