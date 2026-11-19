@@ -4587,7 +4587,11 @@ internal static class Program
     /// <summary>owner 里的开始时间（<c>yyyy-MM-dd HH:mm:ss</c>）→ 已经过去多少秒。解析不出来给 0。</summary>
     private static long ElapsedSince(string startedAt)
     {
-        if (DateTime.TryParse(startedAt, out var started))
+        /* TryParseExact + InvariantCulture：owner 是 Helper 用固定格式写的，按区域设置猜
+           在某些语言下会解析失败 —— 那样「已扫多久」会静默变成 0 秒而不是报错。 */
+        if (DateTime.TryParseExact(startedAt, "yyyy-MM-dd HH:mm:ss",
+                System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var started))
         {
             var sec = (DateTime.Now - started).TotalSeconds;
             return sec > 0 ? (long)sec : 0;
@@ -4728,6 +4732,13 @@ internal static class Program
         // 这一轮若降级成进程内扫描就不会再发「整理归属」提示了。
         _scanBuildStateSent = false;
 
+        /* 「已扫多久」的唯一基准。
+           页面从这一刻开始从 0 计；Helper 把它写进 .task.owner，App 重开时照它恢复；
+           轮询里的 30 秒校准也用它。以前三处各自起算：页面从发 scanning 算、轮询从
+           Helper 启动算、owner 从拿锁算 —— 中间隔着一次 UAC，重开后数字就会少几秒
+           （2026-11-19 用户报的）。 */
+        var scanStartedAt = DateTime.Now;
+
         await host.ExecuteScriptAsync(
             $"window.__dwScanState({{\"state\":\"scanning\",\"root\":\"{JsonEscape(scanRoot)}\"}})");
 
@@ -4750,7 +4761,10 @@ internal static class Program
                 // Helper 拿不到 --db，打 usage 退 2，界面却一直「扫描中」（2026-10-30 实测）。
                 var arguments =
                     $"--scan {QuoteArg(scanRoot)} --db {QuoteArg(db)}"
-                    + $" --min-kb {SettingsStore.ScanMinSizeKB}";
+                    + $" --min-kb {SettingsStore.ScanMinSizeKB}"
+                    // 写进 owner 的起始时刻。不带的话 Helper 只能按「自己拿到锁的那一秒」算，
+                    // 比用户点扫描晚一个 UAC 的时间
+                    + $" --started-at {QuoteArg(scanStartedAt.ToString("yyyy-MM-dd HH:mm:ss"))}";
 
                 // 归属口径必须跟主程序一致，否则 helper 按有指纹写库、界面按无指纹显示
                 if (_noFingerprint)
@@ -4771,7 +4785,7 @@ internal static class Program
                     var tPoll = Clock.ElapsedMilliseconds;
                     try
                     {
-                        ok = await PollHelperDoneAsync(host, db, scanRoot, helperProcess);
+                        ok = await PollHelperDoneAsync(host, db, scanRoot, helperProcess, scanStartedAt);
                     }
                     finally
                     {
@@ -4980,7 +4994,7 @@ internal static class Program
     /// 统一做 —— 两条路径（提权 / 进程内）收尾必须一样，各写一遍迟早走味。
     /// </summary>
     private static async Task<bool> PollHelperDoneAsync(
-        WebViewHost host, string db, string scanRoot, IntPtr helperProcess)
+        WebViewHost host, string db, string scanRoot, IntPtr helperProcess, DateTime startedAt)
     {
         long beforeId;
         using (var store = Store.Open(db))
@@ -5059,6 +5073,9 @@ internal static class Program
             if (!buildNotified && watch.ElapsedMilliseconds >= nextElapsedAt)
             {
                 nextElapsedAt += 30_000;
+                /* 校准值必须从**点扫描那一刻**算。用 watch（轮询自己的表）会让数字往回跳：
+                   watch 起步于 Helper 启动之后，比页面那个 0 晚一个 UAC 的时间。 */
+                var spent = (long)Math.Max(0, (DateTime.Now - startedAt).TotalSeconds);
                 /* 这一步是纯装饰（副标题里的「已扫多久」），失败绝不能中断等待 ——
                    页面正好在重载时 ExecuteScriptAsync 会抛，抛出去就落到
                    RunScanCoreAsync 的 catch 里，一次 6 分钟的扫描被一行文案搞成失败。 */
@@ -5066,7 +5083,7 @@ internal static class Program
                 {
                     await host.ExecuteScriptAsync(
                         $"window.__dwScanState({{\"state\":\"scanning\",\"root\":\"{JsonEscape(scanRoot)}\","
-                        + $"\"elapsed\":{(long)watch.Elapsed.TotalSeconds}}})");
+                        + $"\"elapsed\":{spent}}})");
                 }
                 catch (Exception ex) { ErrorLog.Note("scan", $"进度推送失败（忽略）：{ex.Message}"); }
             }

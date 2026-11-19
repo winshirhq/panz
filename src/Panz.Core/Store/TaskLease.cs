@@ -41,8 +41,11 @@ public sealed class TaskLease : IDisposable
     /// 拿到租约（独占），拿不到返回 null —— 说明另一个进程正在扫或重建。
     /// <paramref name="kind"/> 只有 <c>scan</c> / <c>rebuild</c> 两种，
     /// <paramref name="target"/> 是给人看的（"F:\" 或 "C"），只进 owner 文件。
+    /// <paramref name="startedAt"/> 是「用户点下扫描」的时刻，扫描由 Helper 执行 ——
+    /// 它自己拿到锁时已经晚了一个 UAC，拿那一刻当起点会让重开后少算几秒。
     /// </summary>
-    public static TaskLease? TryAcquire(string dbPath, string kind, string target)
+    public static TaskLease? TryAcquire(
+        string dbPath, string kind, string target, DateTime? startedAt = null)
     {
         var dir = DirOf(dbPath);
         FileStream handle;
@@ -58,8 +61,9 @@ public sealed class TaskLease : IDisposable
         var ownerPath = Path.Combine(dir, OwnerName);
         try
         {
+            var at = startedAt ?? DateTime.Now;
             File.WriteAllText(ownerPath,
-                kind + "|" + target + "|" + Environment.ProcessId + "|" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
+                kind + "|" + target + "|" + Environment.ProcessId + "|" + at.ToString("yyyy-MM-dd HH:mm:ss"),
                 new UTF8Encoding(false));
         }
         catch { /* 只影响文案精度，不能因为写不了提示文件就不让干活 */ }

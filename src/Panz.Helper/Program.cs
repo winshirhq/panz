@@ -81,7 +81,17 @@ internal static class Program
         // 扫描 / 重建互斥（2026-11-19）：App 被关掉后 _scanInFlight 就没了，上一个 Helper
         // 还可能在这一边扫；重开应用又点一次扫描，两个 Helper 各写一份一样的快照。
         // 出口码 7 = 撞车，专门让主程序把「撞车」和「真崩了」分开。
-        using var lease = TaskLease.TryAcquire(Path.GetFullPath(dbPath), "scan", root);
+        //
+        // started-at 是主程序**点下扫描的那一刻**：Helper 自己拿到锁时已经晚了一个 UAC，
+        // 拿那一刻当起点，App 重开后「已扫多久」就会少几秒（2026-11-19 用户报的）。
+        DateTime? startedAt = null;
+        var startedArg = Option(args, "--started-at");
+        if (startedArg is not null && DateTime.TryParseExact(startedArg, "yyyy-MM-dd HH:mm:ss",
+                System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var parsedStart))
+            startedAt = parsedStart;
+
+        using var lease = TaskLease.TryAcquire(Path.GetFullPath(dbPath), "scan", root, startedAt);
         if (lease is null)
         {
             ErrorLog.Note("helper",
