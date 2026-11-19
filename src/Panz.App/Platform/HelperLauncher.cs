@@ -90,6 +90,22 @@ internal static class HelperLauncher
     public static bool HasExited(IntPtr processHandle)
         => processHandle != IntPtr.Zero && WaitForSingleObject(processHandle, 0) == 0;
 
+    /// <summary>
+    /// 已经退出的进程的退出码；还活着 / 拿不到时返回 null。
+    /// 只为区分「撞上另一个任务（7）」和「自己崩了」—— 两者的提示文案不能一样。
+    /// </summary>
+    public static int? ExitCode(IntPtr processHandle)
+    {
+        if (processHandle == IntPtr.Zero) { return null; }
+        if (!GetExitCodeProcess(processHandle, out var code)) { return null; }
+        return code == StillActive ? null : (int)code;
+    }
+
+    private const uint StillActive = 259;    // STILL_ACTIVE
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetExitCodeProcess(IntPtr hProcess, out uint lpExitCode);
+
     /// <summary>关闭句柄。必须和 <see cref="Launch"/> 成对出现，否则泄漏一个内核句柄。</summary>
     public static void Release(IntPtr processHandle)
     {

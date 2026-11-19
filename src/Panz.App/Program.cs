@@ -2856,26 +2856,43 @@ internal static class Program
     ///
     /// 三档都不重扫、不新建快照：只把 <c>dir_attribution</c> 整份替换掉。
     /// 区别只是替换几份。历史快照的时间线不会被规则调整切碎。
+    ///
+    /// <c>Blocked</c> = 扫描（或另一次重建）还在跑，这次一步都没做 —— 调用方要用
+    /// 它决定是回一句 error 还是把「已保存、未重建」并进成功回执（2026-11-19）。
     /// </summary>
-    private static async Task<string?> RebuildAttributionAsync(string? dbPath, string? volume, string mode)
+    private static async Task<(string? Receipt, bool Blocked)> RebuildAttributionAsync(
+        string? dbPath, string? volume, string mode)
     {
         if (mode is not ("latest" or "all"))
-            return null;
-
-        // 归属马上要重算，缓存里那几份 JSON 立刻过期（快照 id 不变、内容变了）。
-        // 放在最前面而不是成功后：失败了也不该留着旧数据。
-        SnapCache.Clear();
-        SnapPartCache.Clear();
-        Panz.Core.Store.ViewCache.Clear();
-        _lastBoot = null;
+            return (null, false);
 
         try
         {
             var db = dbPath ?? DefaultDb();
             if (!File.Exists(db))
-                return null;
+                return (null, false);
 
             var vol = string.IsNullOrWhiteSpace(volume) ? "C" : volume!.Trim().TrimEnd(':', '\\').ToUpperInvariant();
+
+            /* 扫描 / 重建互斥（2026-11-19）：两者都写 dir_attribution、抢同一把 SQLite 写锁，
+               界面上又只有一颗 #scanBtn —— 重建会把「扫描中…」直接顶成「重建中…」。
+               拿不到就退回去让用户等，不排队也不静默跳过。
+               页面侧 openSave / openBuildDialog 也挡了一道，这里守的是跨进程那种情况：
+               App 重开后不知道上一个 Helper 还在扫（页面按钮上是空的）。 */
+            using var lease = TaskLease.TryAcquire(db, "rebuild", vol);
+            if (lease is null)
+            {
+                var busy = TaskLease.BusyWith(db) ?? "另一个任务";
+                ErrorLog.Note("rules", $"重建 {vol} 被拒：{busy}还没结束");
+                return ($"{busy}还没结束，本次没有重建；等它跑完再点「重建 {vol} 盘」", true);
+            }
+
+            // 归属马上要重算，缓存里那几份 JSON 立刻过期（快照 id 不变、内容变了）。
+            // 放在拿到租约之后：被扫描挡住时数据一个字都没动，清缓存只会让下次首屏白重建一遍。
+            SnapCache.Clear();
+            SnapPartCache.Clear();
+            Panz.Core.Store.ViewCache.Clear();
+            _lastBoot = null;
 
             // 先把要重算的 id 定下来（库只开一瞬间），真正重算在下一段，避免跨线程用同一个连接
             List<long> ids;
@@ -2899,7 +2916,7 @@ internal static class Program
             }
 
             if (ids.Count == 0)
-                return "这个卷还没有快照，没什么可重算的";
+                return ("这个卷还没有快照，没什么可重算的", false);
 
             var sw = System.Diagnostics.Stopwatch.StartNew();
 
@@ -2950,12 +2967,12 @@ internal static class Program
                 ? $"已重算最新 1 份快照（{dirs:N0} 个目录，{sw.ElapsedMilliseconds} ms）"
                 : $"已重算 {ids.Count} 份历史快照（{dirs:N0} 个目录，{sw.ElapsedMilliseconds} ms）";
 
-            return pendText.Length > 0 ? $"{head}；{pendText}" : head;
+            return (pendText.Length > 0 ? $"{head}；{pendText}" : head, false);
         }
         catch (Exception ex)
         {
             ErrorLog.Report("reclassify", ex);
-            return "重算失败：" + ex.Message;
+            return ("重算失败：" + ex.Message, false);
         }
     }
 
@@ -4010,12 +4027,13 @@ internal static class Program
                     {
                         // 改完规则按用户选的档重建归属 —— 不重扫、不新建快照。
                         // none 档就什么都不做，等下次扫描自然生效。
-                        var receipt = await RebuildAttributionAsync(dbPath, vol, rebuild);
+                        // 被扫描挡住时不重推详情（归属没变），但规则已经落库，回执里要说清。
+                        var (receipt, blocked) = await RebuildAttributionAsync(dbPath, vol, rebuild);
                         if (receipt is not null)
                         {
                             text += "；" + receipt;
-                            // 归属变了，页面手里那份详情数据已经过期，重新推一次
-                            await InjectDashboardAsync(host, dbPath, vol);
+                            if (!blocked)
+                                await InjectDashboardAsync(host, dbPath, vol);   // 归属变了，页面那份详情已过期
                         }
 
                         // 确认/丢弃会改 pending 数量，标题栏角标和盘符红点跟着变
@@ -4031,14 +4049,17 @@ internal static class Program
                     // 只重建归属，不写规则 —— 规则页右上角那颗「重建 X 盘」。
                     // 跟保存后的重建走同一个函数，差别只是这里一定有回执（用户点了就期待有结果）。
                     var mode = msg?["rebuild"]?.GetValue<string>() ?? "latest";
-                    var receipt = await RebuildAttributionAsync(dbPath, vol, mode);
-                    ErrorLog.Note("rules", $"rebuild vol={vol} mode={mode} {receipt}");
+                    var (receipt, blocked) = await RebuildAttributionAsync(dbPath, vol, mode);
+                    ErrorLog.Note("rules", $"rebuild vol={vol} mode={mode} blocked={blocked} {receipt}");
 
-                    if (receipt is not null)
+                    if (receipt is not null && !blocked)
                         await InjectDashboardAsync(host, dbPath, vol);
 
                     await InjectPendingCountAsync(host, dbPath);
-                    payload = RulesAdmin.BuildJson(dbPath, vol, msg: receipt ?? "这个卷还没有快照，没什么可重建的");
+                    // 被挡时用 error：这一步什么都没做，走绿色的「已成功」提示会误导。
+                    payload = blocked
+                        ? RulesAdmin.BuildJson(dbPath, vol, error: receipt)
+                        : RulesAdmin.BuildJson(dbPath, vol, msg: receipt ?? "这个卷还没有快照，没什么可重建的");
                 }
                 else
                 {
@@ -4470,11 +4491,84 @@ internal static class Program
 
         try
         {
+            /* 跨进程（2026-11-19）：上一个 Helper 或一次重建还在跑时不要再起一个。
+               App 被关掉时 _scanInFlight 就没了，重开的 App 不知道 Helper 仍在扫，
+               两个一起写库会落出两份数据一样的快照（F 盘 id 70 / 71 实测）。
+               放在弹 UAC 之前 —— 白让用户点一次「是」再被拒是最差的做法。
+               Helper 内部还会再拿一次锁（退出码 7），这里只是为了省那一次 UAC。 */
+            var busyInfo = TaskLease.Busy(db);
+            if (busyInfo is { } busy)
+            {
+                var who = TaskLease.BusyWith(db) ?? "另一个任务";
+                ErrorLog.Note("scan", $"被拒：{scanRoot} 请求时{who}还没结束");
+                await host.ExecuteScriptAsync(
+                    $"window.__dwScanState({{\"state\":\"blocked\",\"reason\":\"{JsonEscape(who + "还没结束，等它跑完再扫")}\"}})");
+                // 被拒之后别撒手：后台等那把锁放开，扫完自己把结果推上来（见方法注释）
+                _ = WaitForBusyThenRefreshAsync(host, db, scanRoot, busy);
+                return;
+            }
+
             await RunScanCoreAsync(host, db, scanRoot, elevate);
         }
         finally
         {
             _scanInFlight = null;
+        }
+    }
+
+    /// <summary>
+    /// 扫描被另一个任务挡住之后的收尾：等它把这把锁放开。
+    ///
+    /// 为什么要有：用户关掉应用时 Helper 还在扫，重开后再点扫描必然撞上自己上一个进程 ——
+    /// 如果只回一句「等它跑完」，用户还是要再关再开一次才看得到结果（2026-11-19 用户报的
+    /// 就是这个过程）。这里在后台等，扫完照常走 <see cref="NotifyScanDoneAsync"/>
+    /// （自动归类 + 刷新 + 弹「扫描完成」），用户不用做第二次操作。
+    ///
+    /// 只在「确实等到了新的一份 done 快照」时才弹：挡住我们的那一轮扫的是别的卷、
+    /// 或者它最后失败了，都不能冒充「你这卷扫完了」。
+    /// </summary>
+    private static async Task WaitForBusyThenRefreshAsync(
+        WebViewHost host, string db, string scanRoot, TaskLease.OwnerInfo busy)
+    {
+        long beforeId = LatestDoneIdOf(db, scanRoot);
+
+        // 上限跟 PollHelperDoneAsync 的兜底对齐（2 小时），2 秒探测一次 —— 代价是两次开文件。
+        for (var i = 0; i < 3600; i++)
+        {
+            await Task.Delay(2000);
+            if (TaskLease.Busy(db) is null) { break; }
+        }
+
+        // 等待期间用户自己又点了扫描 → 由那一条负责收尾，这里什么都不做
+        if (_scanInFlight is not null) { return; }
+
+        // 挡住的不是「本卷的一次扫描」（是别的卷、或一次重建）→ 只把页面刷新一遍，
+        // 别弹「扫描完成」—— 那会让人以为刚点的那一下其实生效了。
+        if (busy.Kind != "scan" || !string.Equals(busy.Target, scanRoot, StringComparison.OrdinalIgnoreCase))
+        {
+            try { await ReloadDashboardAsync(host, db, holdScreen: true); }
+            catch (Exception ex) { ErrorLog.Report("scan-wait", ex); }
+            return;
+        }
+
+        if (LatestDoneIdOf(db, scanRoot) <= beforeId) { return; }   // 那一轮没产出，别谎报完成
+
+        try { await NotifyScanDoneAsync(host, db, scanRoot, unreadable: 0); }
+        catch (Exception ex) { ErrorLog.Report("scan-wait", ex); }
+    }
+
+    /// <summary>某个卷根最新一份 done 快照的 id；没有就 0。</summary>
+    private static long LatestDoneIdOf(string db, string root)
+    {
+        try
+        {
+            using var store = Store.Open(db);
+            return store.LatestDoneByRoot().TryGetValue(root, out var hit) ? hit.Id : 0;
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("scan-wait", ex);
+            return 0;
         }
     }
 
@@ -4848,6 +4942,18 @@ internal static class Program
             // 2026-10-30：参数被转义吃掉，Helper 打 usage 退 2，界面「扫描中」空转到底。
             if (HelperLauncher.HasExited(helperProcess))
             {
+                // 7 = Helper 自己撞上了另一个任务（扫描 / 重建）没开扫 —— 那不是异常，
+                // 报「异常退出」会让用户去找一个不存在的 bug。
+                if (HelperLauncher.ExitCode(helperProcess) == 7)
+                {
+                    var busy = TaskLease.BusyWith(db) ?? "另一个任务";
+                    var busyMsg = $"本次扫描没有执行：{busy}还没结束，等它跑完再扫";
+                    ErrorLog.Note("scan", busyMsg);
+                    await host.ExecuteScriptAsync(
+                        $"window.__dwScanState({{\"state\":\"blocked\",\"reason\":\"{JsonEscape(busyMsg)}\"}})");
+                    return false;
+                }
+
                 var why = ErrorLog.Tail(3);
                 var msg = latest.id > beforeId
                     ? $"扫描进程中断（快照停在 {latest.status}）"

@@ -78,6 +78,17 @@ internal static class Program
             return 4;
         }
 
+        // 扫描 / 重建互斥（2026-11-19）：App 被关掉后 _scanInFlight 就没了，上一个 Helper
+        // 还可能在这一边扫；重开应用又点一次扫描，两个 Helper 各写一份一样的快照。
+        // 出口码 7 = 撞车，专门让主程序把「撞车」和「真崩了」分开。
+        using var lease = TaskLease.TryAcquire(Path.GetFullPath(dbPath), "scan", root);
+        if (lease is null)
+        {
+            ErrorLog.Note("helper",
+                $"另一个任务正在进行（{TaskLease.BusyWith(Path.GetFullPath(dbPath))}），本次不扫 {root}");
+            return 7;
+        }
+
         try
         {
             // 规则已落库（migration 005）：只补 18 个大类（幂等），规则由复核/推导累积。

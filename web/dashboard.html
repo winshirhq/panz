@@ -9460,6 +9460,15 @@ function __dwMain(bootSnap) {
         var spent = Number(s.elapsed) > 0 ? '（已 ' + scanSpanText(Number(s.elapsed)) + '）' : ' ';
         sub.textContent = '正在扫描 ' + (s.root || 'C:') + ' …' + spent + '完成前请不要关闭窗口';
       }
+    } else if (s.state === 'blocked') {
+      /* 扫描 / 重建互斥（2026-11-19）：另一个任务还在跑，这次请求一步都没执行。
+         按钮**保持可点** —— 没有任何回调会来解除它，disabled 只会逼用户重开应用。
+         具体是谁在跑由宿主给（它读锁旁边的 owner 文件），页面不猜也不编。 */
+      btn.disabled = false;
+      btn.dataset.busy = '';
+      btn.textContent = idle();
+      if (window.__dwSyncScanBtn) { window.__dwSyncScanBtn(window.__dwScanVol || window.__dwVol || 'C'); }
+      if (sub) { sub.textContent = s.reason || '另一个任务正在进行，等它结束再试'; }
     } else if (s.state === 'busy') {
       // 另一个盘还在扫：宿主直接拒了这次请求。按钮保持 disabled，
       // 否则用户会以为是自己没点到，反复点。
@@ -11722,9 +11731,27 @@ function __dwMain(bootSnap) {
     if (it && it.dataset.rb) { setRb(it.dataset.rb) }
   });
 
+  /* 扫描 / 重建还在跑吗？页面只知道 App 自己经手的那一份：
+     扫描中 #scanBtn 挂着 data-busy，重建中挂着 __dwRebuildBusy。
+     跨进程那种（App 重开后上一个 Helper 还在扫）页面看不出来，由宿主兜底拒绝。 */
+  function heavyTaskBusy() {
+    var b = document.getElementById('scanBtn');
+    return !!(window.__dwRebuildBusy || (b && b.dataset.busy === '1'));
+  }
+
   function openSave() {
     if (saving || !isDirty()) { return }
     var n = state.snapshots || 0;
+
+    /* 扫描 / 重建进行中：**不弹重建选择框**。
+       选了档位宿主也会拒（两边都写 dir_attribution、抢同一把 SQLite 写锁），
+       而弹出来这一下还会把「扫描中…」顶成「重建中…」（2026-11-19 用户报的）。
+       规则照常保存 —— 只写 rules 表，几毫秒，跟扫描不冲突；
+       重建留给扫描结束后右上角那颗「重建 X 盘」。 */
+    if (heavyTaskBusy()) {
+      postSave('none', '正在保存规则（扫描 / 重建进行中，这次不重建）');
+      return;
+    }
 
     rbMode = 'save';
     rbMask.dataset.mode = 'save';
@@ -11747,6 +11774,12 @@ function __dwMain(bootSnap) {
   // 没有未保存改动也允许 —— 「重建」本身就是一个独立动作。
   function openBuildDialog() {
     if (saving) { return }
+    /* 扫描 / 重建还在跑：这一步纯粹是重建，不该插队。
+       宿主那边还有一道（TaskLease），这里挡的是「页面自己知道」的那部分 —— 弹窗先别出现。 */
+    if (heavyTaskBusy()) {
+      toast('扫描 / 重建还没结束，等它跑完再重建', 'err');
+      return;
+    }
     // 有未保存改动时挡住：重建读的是库里的规则，跟页面上的暂存不是一个东西，
     // 而且重建回来的 payload 会把暂存冲掉 —— 说清楚比默默丢掉好
     if (isDirty()) {
@@ -11803,6 +11836,12 @@ function __dwMain(bootSnap) {
       return;
     }
 
+    postSave(rb);
+  }
+
+  /* 只保存规则、不重建。抽出来是因为「扫描 / 重建进行中」那条路也要走它 ——
+     那种时候不弹重建选择框，但规则本身该照常落库（只写 rules 表，不碰 dirs）。 */
+  function postSave(rbChoice, note) {
     var p = pending();
     if (!p.n) { closeSave(); return }
 
@@ -11810,7 +11849,7 @@ function __dwMain(bootSnap) {
       action: 'rules',
       op: 'apply',
       volume: state.volume,
-      rebuild: rb,
+      rebuild: rbChoice,
       rules: p.rules.map(function (r) {
         var out = {
           // 自动归档的「确认」对库来说就是原样重存一遍：内容一个字不改，只把 source
@@ -11840,13 +11879,13 @@ function __dwMain(bootSnap) {
 
     // 保存与重建拆成两条消息：这条只写库。重建等这条的回执到了再发（见 __dwRules），
     // 否则保存按钮要一直挂在「保存中…」等重建跑完，看起来像点没反应。
-    pendingRebuild = rb === 'all' ? 'all' : (rb === 'none' ? '' : 'latest');
+    pendingRebuild = rbChoice === 'all' ? 'all' : (rbChoice === 'none' ? '' : 'latest');
     payload.rebuild = 'none';
 
     saving = true;
     closeSave();
     syncSave();
-    toast('正在保存…', 'ok');
+    toast(note || '正在保存…', 'ok');
     post(payload);
 
     // 宿主没回音时别让按钮永远卡在「保存中」
