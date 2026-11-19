@@ -9458,19 +9458,31 @@ function __dwMain(bootSnap) {
     return s > 0 ? (m + ' 分 ' + s + ' 秒') : (m + ' 分');
   }
 
-  /* ---------- 「已扫多久」由页面自己走秒 ----------
+  /* ---------- 「已扫多久」按需算，不挂定时器 ----------
      宿主只在状态变化时推一次 elapsed（开始扫描 / 启动恢复 / 之后每 30 秒校准一次），
      两次推送之间数字是死的 —— 关掉应用再进才跳一下（2026-11-19 用户报的）。
-     这里只记一个基准：宿主给的秒数 + 收到它的时刻，显示时自己加差值。
-     宿主那 30 秒一次改当校准用：基准重设，定时器不重开。 */
+     这里只记一个基准：宿主给的秒数 + 收到它的时刻；真正用到时才加差值算一次
+     （2026-11-19 用户要求：页面不加定时任务，hover 时算一下就行）。 */
   var scanClock = null;          // { root, base, at }
-  var scanClockTimer = 0;
 
   function scanClockText() {
     var spent = scanClock.base + Math.floor((Date.now() - scanClock.at) / 1000);
     return '正在扫描 ' + scanClock.root + ' …（已 ' + scanSpanText(spent) + '）完成前请不要关闭窗口';
   }
 
+  /* 状态变化时只写副标题，**不碰 title**：鼠标正停在按钮上时写回 title，
+     下面那个 tooltip 委托已经把 title 摘掉了，这一写会让浏览器再弹一份原生提示 ——
+     自绘的 + 系统的一起出来（2026-11-19 用户截图报的）。 */
+  function paintScanSub() {
+    if (!scanClock) { return }
+    var sub = document.getElementById('headSub');
+    if (sub) { sub.textContent = scanClockText() }
+  }
+
+  /* hover 时才算一次秒数：副标题顺手同步，title 交给 document 上的 tooltip 委托
+     （它读完会立刻 removeAttribute('title')，所以不会叠出系统提示）。
+     绑 mouseover 而不是 mouseenter —— 委托走冒泡阶段，元素自己的监听先跑，
+     改完 title 它读到的就是最新值；反过来会先画一屏旧数字。 */
   function paintScanClock() {
     if (!scanClock) { return }
     var text = scanClockText();
@@ -9481,14 +9493,12 @@ function __dwMain(bootSnap) {
 
   function startScanClock(root, base) {
     scanClock = { root: root, base: Math.max(0, Number(base) || 0), at: Date.now() };
-    paintScanClock();
-    if (!scanClockTimer) { scanClockTimer = setInterval(paintScanClock, 1000) }
+    paintScanSub();
   }
 
-  function stopScanClock() {
-    scanClock = null;
-    if (scanClockTimer) { clearInterval(scanClockTimer); scanClockTimer = 0 }
-  }
+  function stopScanClock() { scanClock = null }
+
+  __dwBindOnce(btn, 'scanClockHover', 'mouseover', paintScanClock);
 
   window.__dwScanState = function (s) {
     if (!s) { return; }
