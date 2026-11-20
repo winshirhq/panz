@@ -473,7 +473,7 @@ ALTER TABLE pending_items ADD COLUMN confidence INTEGER NOT NULL DEFAULT 0;
 
 | 列 | 为什么要 |
 |---|---|
-| `cand_pattern` | AppX 层产的是通配规则。pending 行的 path 只是**样本目录**，不带 pattern 的话自动落盘只能给那一个包建精确规则，同系列下一个包又要重判 |
+| `cand_pattern` | AppX 层产的是通配规则。pending 行的 path 只是**样本目录**，不带 pattern 的话自动落盘只能给那一个包建精确规则，同系列下一个包又要重判。**2026-11-20 起人工确认也读它**（规则页给待复核行算的 `AppxKey.PatternOf`，见 PLAN §0.1） |
 | `cat_inferred` | FR-1 的 app 档判据要它（类别是猜的就别自动落） |
 | `name_review` | 同上（快捷方式名与卸载项名真冲突） |
 

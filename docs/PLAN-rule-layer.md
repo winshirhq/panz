@@ -36,6 +36,7 @@
 | 11-04 | `ce32ed8` | exe 层放开 Microsoft 门禁：系统路径已由 `traits.systemPrefixes` 先挡，`C:\Windows` 靠指纹兜底；别名加 `windows operating system → Windows 系统组件` |
 | 11-04 | `0c98cae` | exe 扫描去掉 `maxEntries` / 版本号目录跳过 / `bin` 跳过；归属 9972 行零差异，待复核仅 `C://ProgramData` 多一个 conf 75 错候选 |
 | 11-04 | `7380af9` | exe 扫描去掉逐条 `Directory.Exists`（改 `EnumerateFileSystemInfos` 读属性），顺手修掉 junction 让 `reclassify` 抛异常退出的问题；逐行等价已验证 |
+| 11-20 | `2bf1238` | AppX 包目录的规则键收敛到包名通配：`AppxKey` 收进 Core（`RuleAppx` 与 `RulesAdmin` 共用一份包名正则），待复核 payload 带出 `pattern`，**人工确认和打开编辑框都优先用它**；同一批 x64 + x86 归并成一条，形态或主体不一致整批打回；已有精确规则不自动改写 |
 
 ### 0.2 未完成
 
