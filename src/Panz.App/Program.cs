@@ -2943,9 +2943,13 @@ internal static class Program
                     dirTotal += r.DirCount;
                     appTotal = r.AppCount;
 
-                    /* 重建之后按**当前**指纹库重算命中表。
-                       指纹库随程序升级换过，而这张表只有扫描和重建会写（见 Store.ReplaceFingerprintHits）——
+                    /* 重建之后按**当前**指纹库重算命中表 —— 但**只在签名对不上时做**。
+                       指纹库随程序升级换过，而这张表只有扫描和重建会写：
                        用户不重新扫描、只重建时，库里的新条目也要能进规则页。
+
+                       签名一致就跳过：命中集合是同一份库、同一批目录算出来的，
+                       再算一遍是白跑 200 ms（2026-11-20 用户定）。
+
                        只对最新那份做：表是按卷存的，历史快照重算不影响它的口径。
                        失败只记日志，重建本身已经完成，不该因为一张展示用的表报错。 */
                     if (id == latestId)
@@ -2953,15 +2957,25 @@ internal static class Program
                         try
                         {
                             var lib = Panz.Core.Rules.Fingerprint.Fingerprints.Shared;
-                            var hitKeys = Panz.Core.Rules.Fingerprint.FingerprintHitScan.Scan(
-                                store.ReadSnapshotPaths(id), vol, lib);
-                            var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                            foreach (var e in lib.Entries) known.Add(e.Key);
+                            var rec = store.ReadFingerprintHits(vol);
 
-                            var (kept, written, pruned) =
-                                store.ReplaceFingerprintHits(vol, hitKeys, known, id, lib.Signature);
-                            ErrorLog.Note("fingerprint-hits",
-                                $"rebuild vol={vol} snap=#{id} 命中 {written} / 保留历史 {kept} / 清理孤儿 {pruned} / 库 {lib.Signature}");
+                            if (rec.Signature == lib.Signature && rec.Keys.Count > 0)
+                            {
+                                ErrorLog.Note("fingerprint-hits",
+                                    $"rebuild vol={vol} snap=#{id} 跳过：命中表已是这份库算的（{rec.Signature}）");
+                            }
+                            else
+                            {
+                                var hitKeys = Panz.Core.Rules.Fingerprint.FingerprintHitScan.Scan(
+                                    store.ReadSnapshotPaths(id), vol, lib);
+                                var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                                foreach (var e in lib.Entries) known.Add(e.Key);
+
+                                var (kept, written, pruned) =
+                                    store.ReplaceFingerprintHits(vol, hitKeys, known, id, lib.Signature);
+                                ErrorLog.Note("fingerprint-hits",
+                                    $"rebuild vol={vol} snap=#{id} 命中 {written} / 保留历史 {kept} / 清理孤儿 {pruned} / 库 {lib.Signature}（原 {rec.Signature}）");
+                            }
                         }
                         catch (Exception ex)
                         {
