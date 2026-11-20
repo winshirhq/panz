@@ -141,8 +141,10 @@ public static class ViewBuilder
         // 两段分开计时：读库（含 attr 解析）和建树。600 ms 到底是查得慢还是算得慢，
         // 不看这个就只能猜（2026-11-18 优化前加的）。
         var __sw = System.Diagnostics.Stopwatch.StartNew();
+        var __mem0 = Core.Diagnostics.ErrorLog.MemMb();
         var rows = store.ReadSnapshotDirs(snapshotId, orderById: true);
         var __tRead = __sw.ElapsedMilliseconds;
+        var __memRead = Core.Diagnostics.ErrorLog.MemMb();
 
         var apps = new Dictionary<string, AppAcc>(StringComparer.Ordinal);
         var cats = new Dictionary<string, CatAcc>(StringComparer.Ordinal);
@@ -265,7 +267,8 @@ public static class ViewBuilder
         }
 
         Core.Diagnostics.ErrorLog.Note("view-timing",
-            $"#{snapshotId} rows={rows.Count} read={__tRead} build={__sw.ElapsedMilliseconds - __tRead} ms");
+            $"#{snapshotId} rows={rows.Count} read={__tRead} build={__sw.ElapsedMilliseconds - __tRead} ms "
+            + $"mem={__mem0}→{__memRead}→{Core.Diagnostics.ErrorLog.MemMb()} MB");
 
         return new SnapshotView
         {

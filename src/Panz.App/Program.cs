@@ -3809,6 +3809,7 @@ internal static class Program
 
             // 内存里那棵树在主线程上取（SnapPartCache 不是线程安全的）
             var part = CachedPart(id);
+            long memRead = 0, memBuilt = 0;   // 只在 Task 内部写、await 之后读
             var (dirs, built, fromCache) = await Task.Run(() =>
             {
                 using var store = Store.Open(dbPath ?? DefaultDb());
@@ -3819,11 +3820,15 @@ internal static class Program
                 if (Panz.Core.Store.ViewCache.TryRead(key) is { } cached)
                 {
                     Panz.Core.Store.ViewCache.Hits++;
+                    memRead = ErrorLog.MemMb();
+                    memBuilt = memRead;   // 没有序列化这一步，报同一个数，别留 0 让人以为没量到
                     return (cached, (Panz.Core.Store.SnapshotPart?)null, true);
                 }
 
                 var view = part ?? DashboardExport.BuildPart(store, id);
+                memRead = ErrorLog.MemMb();
                 var text = DashboardExport.BuildDirsJson(view.View);
+                memBuilt = ErrorLog.MemMb();
                 Panz.Core.Store.ViewCache.Write(key, text);
                 return (text, part is null ? view : null, false);
             });
@@ -3845,7 +3850,8 @@ internal static class Program
                 await host.ExecuteScriptAsync($"window.__dwDirs({id}, {{{dirs}}})");
             }
             ErrorLog.Note("snap-dirs",
-                $"#{id} chars={dirs.Length} ms={sw.ElapsedMilliseconds} {(fromCache ? "disk-cache" : "build")}");
+                $"#{id} chars={dirs.Length} ms={sw.ElapsedMilliseconds} {(fromCache ? "disk-cache" : "build")} "
+                + $"mem={memRead}→{memBuilt}→{ErrorLog.MemMb()} MB");
             MemMark($"#{id} after-dirs");
             ScheduleHeapTrim();
         }

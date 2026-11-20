@@ -333,6 +333,7 @@ public static class DashboardExport
     public static SnapshotPart BuildPart(Store store, long snapshotId, bool fillVolume = false)
     {
         var __sw = System.Diagnostics.Stopwatch.StartNew();
+        var __mem0 = Core.Diagnostics.ErrorLog.MemMb();
         var view = ViewBuilder.Build(store, snapshotId);
         var __tView = __sw.ElapsedMilliseconds;
         var totals = store.ReadTotalsJson(snapshotId) ?? "{}";
@@ -465,7 +466,8 @@ public static class DashboardExport
         sb.Append('}');
         var __tBody = __sw.ElapsedMilliseconds;
         Core.Diagnostics.ErrorLog.Note("snap-build",
-            $"#{snapshotId} view={__tView} body={__tBody - __tView} ms  chars={head.Length + sb.Length}");
+            $"#{snapshotId} view={__tView} body={__tBody - __tView} ms  chars={head.Length + sb.Length} "
+            + $"mem={__mem0}→{Core.Diagnostics.ErrorLog.MemMb()} MB");
 
         return new SnapshotPart
         {
@@ -826,6 +828,7 @@ public static class DashboardExport
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var view = part.View;
+        var m0 = Core.Diagnostics.ErrorLog.MemMb();
 
         // 显式指定时按任意更早的那份算，否则退回同链上一份（缺省行为）。
         // 基线目录行只读一次：「新增 / 已删」和 delta 的重算都要它。
@@ -833,8 +836,10 @@ public static class DashboardExport
         // 只要 path → alloc：算差异不需要归属、文件数、云占位这些（见 ReadSnapshotAllocMap 的注释）
         var baseMap = baseline is null ? null : store.ReadSnapshotAllocMap(baseline.Value.Id);
         var tBase = sw.ElapsedMilliseconds;
+        var mBase = Core.Diagnostics.ErrorLog.MemMb();
 
         var deltas = baseMap is null ? null : DeltaMaps.Build(view.Tree, baseMap);
+        var mDelta = Core.Diagnostics.ErrorLog.MemMb();
 
         // 已删目录：收一次（含基线归属），三个用途共用 —— diff.gone 的行、apps 的 d、
         // 以及「只在基线里出现的主体」补行。
@@ -853,7 +858,9 @@ public static class DashboardExport
             baseline, baseMap, deltas);
         sb.Append(",\"diff\":").Append(diff);
         Core.Diagnostics.ErrorLog.Note("snap-build",
-            $"#{part.SnapshotId}/{compareId} base={tBase} delta={tDelta - tBase} apps={tApps - tDelta} diff={sw.ElapsedMilliseconds - tApps} ms chars={diff.Length}");
+            $"#{part.SnapshotId}/{compareId} base={tBase} delta={tDelta - tBase} apps={tApps - tDelta} "
+            + $"diff={sw.ElapsedMilliseconds - tApps} ms chars={diff.Length} "
+            + $"mem={m0}→{mBase}→{mDelta}→{Core.Diagnostics.ErrorLog.MemMb()} MB");
 
         return new DiffPart(sb.ToString(), baseline?.Id ?? 0);
     }

@@ -83,6 +83,15 @@ public static class ErrorLog
         => Path.Combine(LogDirectory, $"app-{DateTime.Now:yyyyMMdd}.log");
 
     /// <summary>
+    /// 当前 GC 已用堆（MB，**不触发回收**）。给「这一步分配了多少」打点用 ——
+    /// 切一份快照的瞬时峰值到底花在哪一段，只能一步一步量。
+    ///
+    /// 别拿它判断泄漏：这个数含还没回收的垃圾，只有强制回收之后的数才是活对象。
+    /// 也别在热路径上强制回收 —— 8.9 万节点的堆上做一次完整回收实测卡 1.9 s。
+    /// </summary>
+    public static long MemMb() => GC.GetTotalMemory(forceFullCollection: false) >> 20;
+
+    /// <summary>
     /// 唯一的写入点。带字节上限，超出就静默丢弃 —— 日志写不进去不能连累主流程，
     /// 也不能因为「写不进去」再写一条日志把自己套死。
     /// </summary>
