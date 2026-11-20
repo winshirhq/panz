@@ -2936,11 +2936,38 @@ internal static class Program
                 var synced = false;
                 using var store = Store.Open(db);
                 var map = LoadMap(store, vol);
+                var latestId = store.LatestDoneSnapshotIdForVolume(vol);
                 foreach (var id in ids)
                 {
                     var r = Reclassify.Run(store, id, map);
                     dirTotal += r.DirCount;
                     appTotal = r.AppCount;
+
+                    /* 重建之后按**当前**指纹库重算命中表。
+                       指纹库随程序升级换过，而这张表只有扫描和重建会写（见 Store.ReplaceFingerprintHits）——
+                       用户不重新扫描、只重建时，库里的新条目也要能进规则页。
+                       只对最新那份做：表是按卷存的，历史快照重算不影响它的口径。
+                       失败只记日志，重建本身已经完成，不该因为一张展示用的表报错。 */
+                    if (id == latestId)
+                    {
+                        try
+                        {
+                            var lib = Panz.Core.Rules.Fingerprint.Fingerprints.Shared;
+                            var hitKeys = Panz.Core.Rules.Fingerprint.FingerprintHitScan.Scan(
+                                store.ReadSnapshotPaths(id), vol, lib);
+                            var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                            foreach (var e in lib.Entries) known.Add(e.Key);
+
+                            var (kept, written, pruned) =
+                                store.ReplaceFingerprintHits(vol, hitKeys, known, id, lib.Signature);
+                            ErrorLog.Note("fingerprint-hits",
+                                $"rebuild vol={vol} snap=#{id} 命中 {written} / 保留历史 {kept} / 清理孤儿 {pruned} / 库 {lib.Signature}");
+                        }
+                        catch (Exception ex)
+                        {
+                            ErrorLog.Report("fingerprint-hits", ex);
+                        }
+                    }
 
                     if (r.PendingSkipReason.Length > 0)
                         continue;       // --all 里非最新那几份不同步，属正常

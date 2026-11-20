@@ -2928,8 +2928,10 @@ public sealed class Store : IDisposable
 
     /// <summary>
     /// 读某卷的指纹命中：<c>Signature</c> 是当时照着哪一版库算的（空串 = 没算过）。
-    /// 调用方拿它跟 <see cref="Rules.Fingerprint.FingerprintDb.Signature"/> 比，
-    /// 对不上说明程序换过指纹库，回退到实时算。
+    ///
+    /// **签名对不上不代表数据要重算**：程序换过指纹库但用户没重建时，当前快照的归属还是
+    /// 旧库算出来的，实时算一遍列出来的东西也不会更对，白烧 192 ms
+    /// （2026-11-20 用户定）。回填点只有两个：扫描（<see cref="BuildStep"/>）和重建。
     /// </summary>
     public (string Signature, IReadOnlyList<string> Keys) ReadFingerprintHits(string volume)
     {

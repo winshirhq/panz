@@ -276,9 +276,13 @@ internal static class RulesAdmin
     /// 每次打开这一页都读 8 万条目录路径现算是 192 ms，而两次扫描之间结果几乎不变。
     /// 表里也保留历史命中（目录这次没了、库还在的），用户要看得见。
     ///
-    /// 写这张表的地方只有一个：<see cref="Panz.Core.Store.BuildStep"/>。重建（Reclassify）
-    /// 不动它 —— 目录集合没变，命中也不会变。表里缺数据或者签名对不上（程序换过指纹库）时
-    /// 这里回退到实时算，不落库，等下次扫描回填。
+    /// 写这张表的地方只有两个：扫描（<see cref="Panz.Core.Store.BuildStep"/>）和
+    /// **重建**（`Program.RebuildAttributionAsync`）。重建也要写 —— 指纹库随程序升级换过时，
+    /// 目录集合没变但库变了，命中集合会变。
+    ///
+    /// 表为空时（新库、升级上来还没扫过）这里才实时算一次。**签名对不上不算空**：
+    /// 没重建的话当前快照的归属还是旧库算的，实时算一遍不会更对，只是白烧 192 ms
+    /// （2026-11-20 用户定）。
     ///
     /// 两条口径：
     ///   · 条目 <c>vol</c> 是 <c>any</c> 或 <c>sys</c>。<c>sys</c> 只在本机系统盘上生效。
@@ -330,19 +334,26 @@ internal static class RulesAdmin
                 }
 
                 var rec = store.ReadFingerprintHits(vol);
-                if (rec.Signature == lib.Signature && rec.Keys.Count > 0)
+                foreach (var k in rec.Keys) hitKeys.Add(k);
+
+                // 表是空的才现算：新库、或者升级上来还没扫过这个卷。
+                // **签名对不上不算「空」** —— 程序换过指纹库但用户没重建，当前快照的归属
+                // 还是旧库算出来的，这时回退实时算只是白烧 192 ms，列出来的东西也不会更对。
+                // 真正要回填的时机是重建（RebuildAttributionAsync），那里目录集合没变但库变了。
+                if (hitKeys.Count == 0)
                 {
-                    foreach (var k in rec.Keys) hitKeys.Add(k);
-                }
-                else
-                {
-                    // 兜底：现算一遍，**不落库** —— 下次扫描的 BuildStep 会整份回填。
                     var snap = store.LatestDoneSnapshotIdForVolume(vol);
                     if (snap is not null)
                     {
                         hitKeys = Panz.Core.Rules.Fingerprint.FingerprintHitScan.Scan(
                             store.ReadSnapshotPaths(snap.Value), vol, lib);
                     }
+                }
+                else if (rec.Signature.Length > 0 && rec.Signature != lib.Signature)
+                {
+                    // 只是留个线索：列表是按旧库算的，新库的条目要等下次扫描或重建才出现。
+                    Core.Diagnostics.ErrorLog.Note("rules-fplib",
+                        $"vol={vol} 命中表是旧指纹库算的（{rec.Signature} ≠ {lib.Signature}），先按表显示");
                 }
             }
 
