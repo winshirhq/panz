@@ -2462,6 +2462,82 @@ public sealed class Store : IDisposable
         return result;
     }
 
+    /// <summary>
+    /// 这些路径里，哪些在指定快照下有直接子目录。
+    ///
+    /// 只服务一件事：<c>diff.gone</c> 的每一行要告诉页面「它原来还能不能展开」。
+    /// 已删目录的子孙不在当前快照里，宿主不查库就没法回答，页面只能一律画成叶子。
+    /// </summary>
+    public HashSet<string> ReadPathsHavingChildren(long snapshotId, IReadOnlyList<string> paths)
+    {
+        var result = new HashSet<string>(StringComparer.Ordinal);
+        if (paths.Count == 0)
+            return result;
+
+        using var command = _connection.CreateCommand();
+        var names = new List<string>(paths.Count);
+        for (var i = 0; i < paths.Count; i++)
+        {
+            var name = "$p" + i;
+            names.Add(name);
+            command.Parameters.AddWithValue(name, paths[i]);
+        }
+
+        // EXISTS 那半截必须跟主查询同一个 snapshot_id：同一个路径在不同快照里挂的子目录不一样，
+        // 拿错一份就会出现「标着能展开、点开是空的」。
+        command.CommandText = $"""
+            SELECT DISTINCT p.path
+              FROM dirs p
+              JOIN dirs c ON c.parent_id = p.id
+              JOIN dir_metrics m ON m.dir_id = c.id AND m.snapshot_id = $snap
+             WHERE p.path IN ({string.Join(",", names)});
+            """;
+        command.Parameters.AddWithValue("$snap", snapshotId);
+
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            result.Add(reader.GetString(0));
+        return result;
+    }
+
+    /// <summary>
+    /// 某个目录在指定快照里的直接子目录（已删目录逐层展开用）。
+    /// 按占用降序 —— 已删子树的展开跟目录树一样，先看大的。
+    /// </summary>
+    public IReadOnlyList<(string Path, long Alloc, int Files, bool HasKids)> ReadChildrenInSnapshot(
+        long snapshotId, string parentPath)
+    {
+        var result = new List<(string, long, int, bool)>();
+
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            SELECT c.path, m.alloc, m.file_count,
+                   EXISTS(SELECT 1 FROM dirs g
+                            JOIN dir_metrics gm ON gm.dir_id = g.id AND gm.snapshot_id = m.snapshot_id
+                           WHERE g.parent_id = c.id) AS has_kids
+              FROM dirs p
+              JOIN dirs c ON c.parent_id = p.id
+              JOIN dir_metrics m ON m.dir_id = c.id AND m.snapshot_id = $snap
+             WHERE p.path = $path
+             ORDER BY m.alloc DESC;
+            """;
+        command.Parameters.AddWithValue("$snap", snapshotId);
+        command.Parameters.AddWithValue("$path", parentPath);
+
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            result.Add((
+                reader.GetString(0),
+                reader.GetInt64(1),
+                reader.GetInt32(2),
+                reader.GetInt64(3) != 0));
+        }
+
+        return result;
+    }
+
+    /// <summary>读一份快照的全部目录行（视图聚合 / 导出的入口）。</summary>
     /// <param name="orderById">
     /// 排序键。<c>false</c>（默认）= 按 path 字典序，<b>父先于子</b> —— 重建归属（Labeler）
     /// 依赖这个顺序，CLI 的 diff 输出也按路径顺眼。

@@ -726,6 +726,45 @@ public static class DashboardExport
         return sb.ToString();
     }
 
+    /// <summary>
+    /// 已删目录的一层子项：<c>{"__k":"gonekids","id":N,"bi":基线,"path":"…","rows":[[path,alloc,files,hasKids],…]}</c>
+    ///
+    /// 已删目录的子孙**不在当前快照里**，只能回基线那份查。基线由 (快照, 对比) 现解析，
+    /// 跟 <c>diff.gone</c> 用的是同一条链（<see cref="BaselineIdOf"/>），否则「行是这张表给的、
+    /// 展开时却说对不上」。
+    ///
+    /// 只回 4 个字段：占用 / 文件数 / 还能不能再展开。归属、形态由页面从父行继承 ——
+    /// 已删子树在页面上只是「原来这层有什么」，不参与按主体 / 按类别的分组求和，
+    /// 没必要为了 display 下标再查一次 attr 表。
+    /// </summary>
+    public static string BuildGoneKidsMessage(Store store, long snapshotId, long compareId, string parentPath)
+    {
+        var baselineId = BaselineIdOf(store, snapshotId, compareId);
+
+        var sb = new StringBuilder(1 << 12);
+        sb.Append("{\"__k\":\"gonekids\",\"id\":").Append(snapshotId)
+          .Append(",\"bi\":").Append(baselineId)
+          .Append(",\"path\":");
+        JsonWrite.AppendQuoted(sb, parentPath);
+        sb.Append(",\"rows\":[");
+
+        if (baselineId > 0)
+        {
+            var rows = store.ReadChildrenInSnapshot(baselineId, parentPath);
+            for (var i = 0; i < rows.Count; i++)
+            {
+                if (i > 0) sb.Append(',');
+                sb.Append('[').Append(J(rows[i].Path)).Append(',')
+                  .Append(rows[i].Alloc).Append(',')
+                  .Append(rows[i].Files).Append(',')
+                  .Append(rows[i].HasKids ? 1 : 0).Append(']');
+            }
+        }
+
+        sb.Append("]}");
+        return sb.ToString();
+    }
+
     /// <summary>上面两个入口共用的行循环。**行格式只在这里定义一次。**</summary>
     private static void AppendDirsBody(StringBuilder sb, SnapshotView view)
     {
@@ -913,8 +952,13 @@ public static class DashboardExport
         return new DiffPart(sb.ToString(), baseline?.Id ?? 0);
     }
 
-    /// <summary>已删目录（父仍在树里）+ 它在**基线**那份的归属。</summary>
-    private sealed record GoneEntry(string Path, long Alloc, string App, string Cat, string Form);
+    /// <summary>
+    /// 已删目录（父仍在树里）+ 它在**基线**那份的归属 + 它原来有没有子目录。
+    ///
+    /// <c>HasKids</c> 是给页面画那个「+」的：已删目录的子孙不在当前快照里，
+    /// 页面自己判不出来，一律画成叶子的话就永远点不开（2026-11-20）。
+    /// </summary>
+    private sealed record GoneEntry(string Path, long Alloc, string App, string Cat, string Form, bool HasKids = false);
 
     /// <summary>
     /// 收「基线有、这一份没有」的**顶层**目录，并补出「扩展后的 apps 列表」。
@@ -960,6 +1004,8 @@ public static class DashboardExport
         });
 
         var attr = store.ReadAttributionByPaths(baseline.Value.Id, found.Select(g => g.Path).ToList());
+        // 哪些已删目录原来还有子目录 —— 一次批量查，别在循环里逐条问库。
+        var withKids = store.ReadPathsHavingChildren(baseline.Value.Id, found.Select(g => g.Path).ToList());
 
         var existing = new HashSet<string>(apps.Select(a => a.App), StringComparer.Ordinal);
         var lostApp = new Dictionary<string, (string Cat, long Alloc)>(StringComparer.Ordinal);
@@ -969,7 +1015,7 @@ public static class DashboardExport
             attr.TryGetValue(path, out var pa);
             var app = pa.App ?? string.Empty;
             var cat = pa.Cat ?? string.Empty;
-            gone.Add(new GoneEntry(path, alloc, app, cat, pa.Form ?? string.Empty));
+            gone.Add(new GoneEntry(path, alloc, app, cat, pa.Form ?? string.Empty, withKids.Contains(path)));
 
             if (app.Length == 0 || existing.Contains(app)) continue;
             var prev = lostApp.TryGetValue(app, out var v) ? v : (string.Empty, 0L);
@@ -1370,7 +1416,9 @@ public static class DashboardExport
             var catIdx = new Dictionary<string, int>(StringComparer.Ordinal);
             for (var i = 0; i < view.Cats.Count; i++) catIdx[view.Cats[i].Cat] = i;
 
-            // 格式：[path, alloc, size, files, gone?, new?, subCatIdx, appIdx, catIdx, formIdx]
+            // 格式：[path, alloc, size, files, gone?, new?, subCatIdx, appIdx, catIdx, formIdx, hasKids]
+            // 第 11 项 hasKids 是 2026-11-20 加的（ViewCache.Format 10 → 11）：
+            // 已删目录的子孙不在当前快照里，不给这一项页面就只能一律画成叶子。
             for (var i = 0; i < gone.Count; i++)
             {
                 var g = gone[i];
@@ -1379,7 +1427,8 @@ public static class DashboardExport
                   .Append(",0,1,0,-1,")
                   .Append(g.App.Length > 0 && appIdx.TryGetValue(g.App, out var x) ? x : -1).Append(',')
                   .Append(g.Cat.Length > 0 && catIdx.TryGetValue(g.Cat, out var y) ? y : -1).Append(',')
-                  .Append(FormIdx(g.Form)).Append(']');
+                  .Append(FormIdx(g.Form)).Append(',')
+                  .Append(g.HasKids ? 1 : 0).Append(']');
             }
         }
         sb.Append(']');
