@@ -3718,6 +3718,11 @@ internal static class Program
 
                 ErrorLog.Note("snap-timing",
                     $"#{id}/{compareId} diff-only total={sw.ElapsedMilliseconds} ms chars={patch.Length}");
+                // 换基线也要收堆（2026-11-20）：这条分支只重算 diff，但 BuildTail 一样要
+                // 读一遍基线 alloc map + 建四个 8.8 万项的字典（实测 100 MB 上下），
+                // 不挂着收堆就会一直停在那个峰值上 —— 以前只有重建快照那条路才收。
+                MemMark($"#{id} after-diff");
+                ScheduleHeapTrim();
                 return;
             }
 
