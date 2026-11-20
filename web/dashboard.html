@@ -10920,7 +10920,10 @@ function __dwMain(bootSnap) {
   function undoPend(p) {
     if (!p) { return }
     if (p.o) {
-      p.key = p.o.key; p.pattern = !!p.o.pattern; p.form = p.o.form;
+      // 路径回到**扫描时那条**，不是 o.key —— 后者存的是通配键（判「原样确认」用的），
+      // 撤销 = 回到没处理的样子，显示的该是原始包目录。
+      p.key = p.path || p.o.key; p.pattern = false;
+      p.form = p.o.form;
       p.app = p.o.app; p.cat = p.o.cat; p.note = p.o.note;
     }
     p.st = '';
@@ -11230,7 +11233,13 @@ function __dwMain(bootSnap) {
   }
 
   function changedCell(r, field) {
-    return r.o && r.o[field] !== r[field] ? ' rl-chg' : '';
+    if (!r.o) { return '' }
+    // 待复核行的路径不标「改过」：确认时它会换成宿主算的通配键（AppX 包目录），
+    // 那不是用户的改动。而 o.key 里存的就是这个通配键（为了判「原样确认」），
+    // 拿来跟未处理行的原始路径比，每一行都会亮一条黄线（2026-11-20 用户报的）。
+    // 行级状态（已确认 / 已修改）已经说得够清楚，单元格这层对路径没额外信息。
+    if (r.kind === 'p' && field === 'key') { return '' }
+    return r.o[field] !== r[field] ? ' rl-chg' : '';
   }
 
   function renderRules() {
