@@ -2818,6 +2818,145 @@ public sealed class Store : IDisposable
     }
 
     /// <summary>
+    /// 把「本卷哪些出厂指纹落到了目录上」整份刷新进 <c>fingerprint_hits</c>。
+    ///
+    /// <para>
+    /// 只存键，不存 form / app / cat 的副本 —— 那些是出厂知识，永远从当前 fingerprints.json 读。
+    /// 存副本的话，库改了 app 名或分类，页面会一直显示旧值。
+    /// </para>
+    ///
+    /// <para>
+    /// 三件事一个事务：删掉当前库里已经不存在的键（库删过条目，那行就是查不到内容的孤儿）、
+    /// 本次命中的 upsert、记下这份命中照着哪一版库算的。目录这次不在了但库还在的**保留** ——
+    /// 那是历史命中，用户要看得见（2026-11-20 用户定）。
+    /// </para>
+    /// </summary>
+    /// <param name="knownKeys">当前指纹库的全部键，用来判孤儿。空集合 = 不做清理。</param>
+    public (int Kept, int Written, int Pruned) ReplaceFingerprintHits(
+        string volume,
+        IReadOnlyCollection<string> hitKeys,
+        IReadOnlySet<string> knownKeys,
+        long snapshotId,
+        string libSig)
+    {
+        var vol = (volume ?? string.Empty).TrimEnd(':', '\\').ToUpperInvariant();
+        if (vol.Length == 0) return (0, 0, 0);
+
+        var now = DateTimeOffset.UtcNow.ToString("o");
+        var pruned = 0;
+        var kept = 0;
+
+        using var tx = _connection.BeginTransaction();
+        try
+        {
+            using (var upsert = _connection.CreateCommand())
+            {
+                upsert.Transaction = tx;
+                upsert.CommandText = """
+                    INSERT INTO fingerprint_hits (volume, key, last_snapshot_id, last_seen_at)
+                    VALUES ($v, $k, $s, $t)
+                    ON CONFLICT(volume, key) DO UPDATE SET
+                        last_snapshot_id = excluded.last_snapshot_id,
+                        last_seen_at     = excluded.last_seen_at;
+                    """;
+                var pv = upsert.Parameters.Add("$v", SqliteType.Text);
+                var pk = upsert.Parameters.Add("$k", SqliteType.Text);
+                var ps = upsert.Parameters.Add("$s", SqliteType.Integer);
+                var pt = upsert.Parameters.Add("$t", SqliteType.Text);
+                pv.Value = vol;
+                ps.Value = snapshotId;
+                pt.Value = now;
+
+                foreach (var key in hitKeys)
+                {
+                    pk.Value = key;
+                    upsert.ExecuteNonQuery();
+                }
+            }
+
+            // 清孤儿放在 upsert **之后**：先删后写的话，刚删掉的行会被这次命中又加回来。
+            // 判据只有一条 —— 键不在当前指纹库里就是孤儿（库删过条目），
+            // 目录这次不在了但库还在的保留，那是历史命中。
+            if (knownKeys.Count > 0)
+            {
+                var existing = new List<string>();
+                using (var read = _connection.CreateCommand())
+                {
+                    read.Transaction = tx;
+                    read.CommandText = "SELECT key FROM fingerprint_hits WHERE volume = $v;";
+                    read.Parameters.AddWithValue("$v", vol);
+                    using var r = read.ExecuteReader();
+                    while (r.Read()) existing.Add(r.GetString(0));
+                }
+
+                foreach (var key in existing)
+                {
+                    if (knownKeys.Contains(key)) { kept++; continue; }
+
+                    using var del = _connection.CreateCommand();
+                    del.Transaction = tx;
+                    del.CommandText = "DELETE FROM fingerprint_hits WHERE volume = $v AND key = $k;";
+                    del.Parameters.AddWithValue("$v", vol);
+                    del.Parameters.AddWithValue("$k", key);
+                    del.ExecuteNonQuery();
+                    pruned++;
+                }
+            }
+
+            using (var meta = _connection.CreateCommand())
+            {
+                meta.Transaction = tx;
+                meta.CommandText = """
+                    INSERT INTO fingerprint_hits_meta (volume, lib_sig) VALUES ($v, $s)
+                    ON CONFLICT(volume) DO UPDATE SET lib_sig = excluded.lib_sig;
+                    """;
+                meta.Parameters.AddWithValue("$v", vol);
+                meta.Parameters.AddWithValue("$s", libSig);
+                meta.ExecuteNonQuery();
+            }
+
+            tx.Commit();
+        }
+        catch
+        {
+            try { tx.Rollback(); } catch (Exception) { /* 已经回滚过就别再抛 */ }
+            throw;
+        }
+
+        return (kept, hitKeys.Count, pruned);
+    }
+
+    /// <summary>
+    /// 读某卷的指纹命中：<c>Signature</c> 是当时照着哪一版库算的（空串 = 没算过）。
+    /// 调用方拿它跟 <see cref="Rules.Fingerprint.FingerprintDb.Signature"/> 比，
+    /// 对不上说明程序换过指纹库，回退到实时算。
+    /// </summary>
+    public (string Signature, IReadOnlyList<string> Keys) ReadFingerprintHits(string volume)
+    {
+        var vol = (volume ?? string.Empty).TrimEnd(':', '\\').ToUpperInvariant();
+        if (vol.Length == 0) return (string.Empty, Array.Empty<string>());
+
+        var sig = string.Empty;
+        using (var meta = _connection.CreateCommand())
+        {
+            meta.CommandText = "SELECT lib_sig FROM fingerprint_hits_meta WHERE volume = $v;";
+            meta.Parameters.AddWithValue("$v", vol);
+            if (meta.ExecuteScalar() is string s) sig = s;
+        }
+
+        var keys = new List<string>();
+        using (var cmd = _connection.CreateCommand())
+        {
+            cmd.CommandText = "SELECT key FROM fingerprint_hits WHERE volume = $v ORDER BY key;";
+            cmd.Parameters.AddWithValue("$v", vol);
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) keys.Add(r.GetString(0));
+        }
+
+        return (sig, keys);
+    }
+
+    /// <summary>
     /// 待复核路径的归一化键：小写、<c>/</c> → <c>\</c>、折叠重复反斜杠、去尾反斜杠。
     /// 跟规则 key 同一口径（<c>RulesAdmin.NormalizeKey</c>），两边对得上，删的时候才删得掉。
     /// </summary>

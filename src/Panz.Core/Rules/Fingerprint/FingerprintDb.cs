@@ -89,9 +89,51 @@ public sealed class FingerprintDb
         Traits = traits;
         _systemDrive = systemDrive;
         Source = source;
+        Signature = ComputeSignature(all);
     }
 
     public FingerprintTraits Traits { get; }
+
+    /// <summary>
+    /// 这份库的内容指纹：条目数 + 所有键的 FNV-1a。
+    ///
+    /// <para>
+    /// 用途只有一个：<c>fingerprint_hits</c> 表存的是「照着哪一版库算出来的命中」。
+    /// 程序升级换了指纹库（加/删/改名），签名对不上，那边就回退到实时算 ——
+    /// 否则新库里的条目要等到下次扫描才出现在规则页（2026-11-20 用户提的场景）。
+    /// </para>
+    /// <para>
+    /// 不是 json 里的 <c>v</c>：那个字段是手写的，加一条不一定会改；键的哈希骗不了人。
+    /// </para>
+    /// </summary>
+    public string Signature { get; }
+
+    /// <summary>算签名。顺序取 json 原序（<c>_all</c> 不做重排），同一份文件每次结果一样。</summary>
+    private static string ComputeSignature(IReadOnlyList<FingerprintEntry> all)
+    {
+        var hash = 2166136261u;
+        foreach (var e in all)
+        {
+            foreach (var ch in e.Key)
+            {
+                hash ^= ch;
+                hash *= 16777619u;
+            }
+            hash ^= (byte)'\n';
+            hash *= 16777619u;
+        }
+        return all.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + hash.ToString("x8");
+    }
+
+    /// <summary>
+    /// 条目的 <c>vol</c> 是不是对这个卷生效（<c>any</c> 恒真，<c>sys</c> 只认系统盘）。
+    /// 归户口径和规则页共用这一份 —— 别各写一段。
+    /// </summary>
+    public static bool VolumeApplies(string entryVolume, string volume, string systemDrive)
+        => entryVolume.Equals("any", StringComparison.Ordinal)
+           || (entryVolume.Equals("sys", StringComparison.Ordinal)
+               && systemDrive.Length > 0
+               && volume.Equals(systemDrive, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>全部条目（dump / 自检用，不参与匹配）。</summary>
     public IReadOnlyList<FingerprintEntry> Entries => _all;

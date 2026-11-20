@@ -287,9 +287,40 @@ public static class BuildStep
         }
 
         var tPending = swBuild.ElapsedMilliseconds;
+
+        // 指纹命中：对内存里这份完整目录列表算一遍，写进 fingerprint_hits 表。
+        // 规则页的指纹库一栏之后直接读表（一次小查询，4 ms），不再每次读 8 万条路径现算（192 ms）。
+        //
+        // 放在这里而不是归因（Labeler）里顺手记：那里父目录判成主体后整棵子树就封闭、
+        // 不再查指纹，深层条目会看父链有没有主体而时有时无 —— 跟「目录里有没有这个东西」
+        // 不是同一个集合。重建（Reclassify）不走这一步：目录集合没变，命中也不会变。
+        //
+        // 失败只记日志：这张表服务的是规则页的展示，不该让整次扫描作废。
+        try
+        {
+            var vol = root.Length >= 2 && root[1] == ':' ? root[..1].ToUpperInvariant() : "C";
+            var lib = Panz.Core.Rules.Fingerprint.Fingerprints.Shared;
+            var hitKeys = Panz.Core.Rules.Fingerprint.FingerprintHitScan.Scan(
+                dirs.Select(static d => d.Path), vol, lib);
+
+            var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var e in lib.Entries) known.Add(e.Key);
+
+            var (kept, written, pruned) =
+                store.ReplaceFingerprintHits(vol, hitKeys, known, snapshotId, lib.Signature);
+
+            Panz.Core.Diagnostics.ErrorLog.Note("fingerprint-hits",
+                $"vol={vol} snap=#{snapshotId} 命中 {written} / 保留历史 {kept} / 清理孤儿 {pruned} / 库 {lib.Signature}");
+        }
+        catch (Exception ex)
+        {
+            Panz.Core.Diagnostics.ErrorLog.Report("fingerprint-hits", ex);
+        }
+
+        var tFp = swBuild.ElapsedMilliseconds;
         Panz.Core.Diagnostics.ErrorLog.Note("timing",
-            $"build 总 {tPending} ms = 归属 {tLabel} + 写目录 {tDirs - tLabel} + 指标提交 {tMetrics - tDirs}"
-            + $" + 归属写 {tAttr - tMetrics} + pending/derive {tPending - tAttr}"
+            $"build 总 {tFp} ms = 归属 {tLabel} + 写目录 {tDirs - tLabel} + 指标提交 {tMetrics - tDirs}"
+            + $" + 归属写 {tAttr - tMetrics} + pending/derive {tPending - tAttr} + 指纹命中 {tFp - tPending}"
             + $"（{rows.Count} 行，pending {label.Pending.Count}）");
 
         // duration_ms 一直写死 0，和 totals 里的 scanSec 是两套口径：

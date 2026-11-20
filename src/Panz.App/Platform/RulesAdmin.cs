@@ -272,10 +272,13 @@ internal static class RulesAdmin
     /// 所以只列命中的 —— 278 条里大半在这台机器上根本没装，列出来只是噪音
     /// （2026-11-20 用户要求）。
     ///
-    /// 判定「命中」要拿本卷最新一份快照的目录集合来比：
-    ///   · 精确条目 → 拼上盘符查哈希表，O(1)；
-    ///   · 通配条目（63 条，全是 `program files\windowsapps\&lt;包名&gt;_*`）→ 取 <c>*</c> 之前的
-    ///     字面前缀，在排好序的路径表里二分定位，只扫落在前缀下的那几条。
+    /// 命中集合**读 <c>fingerprint_hits</c> 表**（migration 023），build 时算一次存好的：
+    /// 每次打开这一页都读 8 万条目录路径现算是 192 ms，而两次扫描之间结果几乎不变。
+    /// 表里也保留历史命中（目录这次没了、库还在的），用户要看得见。
+    ///
+    /// 写这张表的地方只有一个：<see cref="Panz.Core.Store.BuildStep"/>。重建（Reclassify）
+    /// 不动它 —— 目录集合没变，命中也不会变。表里缺数据或者签名对不上（程序换过指纹库）时
+    /// 这里回退到实时算，不落库，等下次扫描回填。
     ///
     /// 两条口径：
     ///   · 条目 <c>vol</c> 是 <c>any</c> 或 <c>sys</c>。<c>sys</c> 只在本机系统盘上生效。
@@ -303,10 +306,10 @@ internal static class RulesAdmin
             var byKey = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // 键（无盘符）-> 形态
             var drivePrefix = vol.ToLowerInvariant() + ":" + (char)92;
 
-            // 本卷最新一份快照的目录路径（小写、已排序）。判「这条指纹在本卷有没有落点」用。
-            // 没有快照（新库 / 没扫过这盘）时留空 —— 那时一条都不算命中，列表空着是对的。
-            List<string>? paths = null;
-            HashSet<string>? pathSet = null;
+            // 本卷命中了哪些指纹条目：读 build 时算好的那张表（migration 023）。
+            // 只在两种情况下回退到实时算：表是空的（新库 / 升级上来还没扫过），
+            // 或者程序换过指纹库（签名对不上，新加的条目要等下次扫描才对）。
+            var hitKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             var db = dbPath ?? DefaultDb();
             if (File.Exists(db))
@@ -326,11 +329,20 @@ internal static class RulesAdmin
                     byKey[rel] = rule.Form;
                 }
 
-                var snap = store.LatestDoneSnapshotIdForVolume(vol);
-                if (snap is not null)
+                var rec = store.ReadFingerprintHits(vol);
+                if (rec.Signature == lib.Signature && rec.Keys.Count > 0)
                 {
-                    paths = store.ReadSnapshotPaths(snap.Value);
-                    pathSet = new HashSet<string>(paths, StringComparer.Ordinal);
+                    foreach (var k in rec.Keys) hitKeys.Add(k);
+                }
+                else
+                {
+                    // 兜底：现算一遍，**不落库** —— 下次扫描的 BuildStep 会整份回填。
+                    var snap = store.LatestDoneSnapshotIdForVolume(vol);
+                    if (snap is not null)
+                    {
+                        hitKeys = Panz.Core.Rules.Fingerprint.FingerprintHitScan.Scan(
+                            store.ReadSnapshotPaths(snap.Value), vol, lib);
+                    }
                 }
             }
 
@@ -348,49 +360,6 @@ internal static class RulesAdmin
             string Flat(string key) => key.Replace(
                 Panz.Core.Rules.Fingerprint.PathCanon.UserToken, userName,
                 StringComparison.OrdinalIgnoreCase).ToLowerInvariant();
-
-            /* 这条指纹在本卷有没有落点。
-               精确条目查哈希表；通配条目取 * / ? 之前的字面前缀，在排好序的路径表里二分，
-               只扫落在前缀下的那几条 —— 63 条 AppX 通配的前缀精确到包名，候选通常 0~2 条。
-               直接拿 8.9 万个目录逐条 Match 是几百万次调用，这一页会从「几十毫秒」变成「几秒」。 */
-            bool Hits(string rel)
-            {
-                if (pathSet is null || paths is null || rel.Length == 0)
-                    return false;
-
-                var full = drivePrefix + rel;
-
-                // `{*}` 是 <c>PathCanon</c> 的 GUID 占位，**不是通配符**（见 FingerprintDb.HasWildcard）：
-                // 输入路径和条目键过同一套规范化，两边都变成字面 `{*}` 走精确字典。
-                // 但路径表里存的是真实 GUID，精确比对永远不中 —— 这里换成 `*` 当通配处理，
-                // 代价是会顺带吃掉同前缀的兄弟段。库里只有一条这种（intel package cache）。
-                var probe = full.Replace("{*}", "*", StringComparison.Ordinal);
-
-                var cut = probe.IndexOf('*');
-                var q = probe.IndexOf('?');
-                if (q >= 0 && (cut < 0 || q < cut)) cut = q;
-
-                if (cut < 0)
-                    return pathSet.Contains(full);
-
-                var prefix = cut == 0 ? drivePrefix : probe[..cut];
-
-                int lo = 0, hi = paths.Count;
-                while (lo < hi)
-                {
-                    var mid = (lo + hi) >> 1;
-                    if (string.CompareOrdinal(paths[mid], prefix) < 0) lo = mid + 1;
-                    else hi = mid;
-                }
-
-                for (var i = lo; i < paths.Count; i++)
-                {
-                    var p = paths[i];
-                    if (!p.StartsWith(prefix, StringComparison.Ordinal)) break;
-                    if (PathGlob.IsMatch(p, probe)) return true;
-                }
-                return false;
-            }
 
             var entryKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var entry in lib.Entries)
@@ -423,11 +392,13 @@ internal static class RulesAdmin
 
             foreach (var entry in lib.Entries)
             {
-                if (!VolumeApplies(entry.Volume, vol, lib.SystemDrive))
+                if (!FingerprintDb.VolumeApplies(entry.Volume, vol, lib.SystemDrive))
                     continue;
 
                 // 这台机器上没装的东西不列：出厂知识再有道理，目录不存在就是噪音。
-                if (!Hits(Flat(entry.Key)))
+                // 命中集合来自 fingerprint_hits（build 时算的），里面也可能有「目录这次没了、
+                // 历史上命中过」的键 —— 用户要看得见（2026-11-20 定：历史与本次同等待遇）。
+                if (!hitKeys.Contains(entry.Key))
                     continue;
 
                 hit++;
@@ -485,13 +456,6 @@ internal static class RulesAdmin
         sb.Append('}');
         return sb.ToString();
     }
-
-    /// <summary>指纹条目的 <c>vol</c> 是不是对这个卷生效（<c>any</c> 恒真，<c>sys</c> 只认系统盘）。</summary>
-    private static bool VolumeApplies(string entryVolume, string vol, string systemDrive)
-        => entryVolume.Equals("any", StringComparison.Ordinal)
-           || (entryVolume.Equals("sys", StringComparison.Ordinal)
-               && systemDrive.Length > 0
-               && vol.Equals(systemDrive, StringComparison.OrdinalIgnoreCase));
 
     private static string Str(JsonNode? node)
     {
