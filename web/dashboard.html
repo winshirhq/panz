@@ -281,6 +281,8 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* 趋势线末端的实时点：空心圈。填色用卡片底色，跟左边实心采样点区分开 ——
      它不代表一次采样，是「此刻」的读数 */
   #chart .dt-live{fill:var(--surface);stroke:var(--accent)}
+  /* 实时点的 hover 热区：视觉半径才 4 px，鼠标瞄不准。透明但可命中，不参与绘制 */
+  #chart .dt-hot{fill:transparent;pointer-events:all}
   #chart .dt-h{fill:var(--warn);stroke:var(--surface)}
   #chart .dt-r{fill:var(--chart-5);stroke:var(--surface)}
   #chart .gl{stroke:var(--border)}
@@ -2575,6 +2577,12 @@ window.__dwSnapDiff = function (id, cmp, patch) {
   var cardShownFree = Object.create(null);   // 每个盘「屏幕上正显示的那个可用字节数」
   var cardLastFree = Object.create(null);    // 每个盘上一次采信的值 + 时刻（用于压掉瞬时尖峰）
 
+  /* 屏幕上正显示的可用字节也给趋势图末端那个实时点用（见 liveTrendPoint）。
+     不共用的话，卡片被上面的 100 MB 死区挡住、折线却用最新读数，同一屏差几十 MB ——
+     看起来就是「两个地方的数据没同步」（2026-11-20 用户报的）。
+     **写在 window 上**：卡片这段和趋势图那段在两个闭包里，中间隔着一次 __dwMain。 */
+  window.__dwCardFree = window.__dwCardFree || Object.create(null);
+
   /* 只改数字和宽度，不换卡片节点。找不到对应卡片就返回 false，让调用方重建。
      阈值档位同时决定 条 / 百分比 / 盘符方块 三处 class —— 必须一起改，
      漏一处就是「方块红了、条还是灰」。 */
@@ -2594,9 +2602,6 @@ window.__dwSnapDiff = function (id, cmp, patch) {
       if (!card) { return false }
 
       var free = Math.max(0, v.free || 0);
-      var vu = Math.max(0, (v.total || 0) - free);
-      var p = v.total > 0 ? vu / v.total * 100 : 0;
-      var lv = volLevel(p);
 
       /* 瞬时文件只会让「已用」变大（可用变小）。1 秒内如果有过更小的已用，就用那一次 ——
          实测尖峰 60~75 ms 就回落，量级 57 MB ~ 140 MB 不固定，找不到具体文件
@@ -2610,6 +2615,13 @@ window.__dwSnapDiff = function (id, cmp, patch) {
         cardLastFree[letter] = { v: free, t: nowMs };
       }
 
+      /* 已用 / 百分比必须在压制之后算：三者用同一个 free，一张卡片里
+         「可用 310.72」和「已用 107.32」加起来才等于总数。原来算在压制之前，
+         一旦压制生效，卡片内部自己就对不上（2026-11-20 顺手修）。 */
+      var vu = Math.max(0, (v.total || 0) - free);
+      var p = v.total > 0 ? vu / v.total * 100 : 0;
+      var lv = volLevel(p);
+
       var chip = card.querySelector('.ov-letter');
       var lvShown = chip ? chip.className.replace('ov-letter', '').trim() : '';
       // 门槛内的变化不动它，除非阈值档位换了（那时必须重画条和颜色）
@@ -2619,6 +2631,7 @@ window.__dwSnapDiff = function (id, cmp, patch) {
         continue;
       }
       cardShownFree[letter] = free;
+      window.__dwCardFree[letter] = free;   // 趋势图末端的实时点跟这张卡片对齐
 
       var num = card.querySelector('.ov-num');
       if (num) { num.textContent = fmtSize(free); }
@@ -2660,6 +2673,7 @@ window.__dwSnapDiff = function (id, cmp, patch) {
         cards += cardHtml(v);
         var key = String(v.letter || '').toUpperCase();
         cardShownFree[key] = Math.max(0, v.free || 0);
+        window.__dwCardFree[key] = cardShownFree[key];   // 整排重建也要同步，否则趋势点还用旧卷的数
         cardLastFree[key] = { v: cardShownFree[key], t: Date.now() };
       });
       grid.innerHTML = cards;
@@ -3953,6 +3967,12 @@ function __dwMain(bootSnap) {
     // free 缺失或为负说明这一卷这次没读到，宁可不画也不给假点
     if (!v || !(v.total > 0) || typeof v.free !== 'number' || v.free < 0) { return null }
 
+    /* 用卡片上**正显示**的那个字节数，不用 v.free。卡片有 100 MB 死区和 1 秒尖峰压制
+       （见 CARD_DEAD_BAND / CARD_SPIKE_WINDOW），直接拿最新读数会跟卡片差几十 MB ——
+       同一屏两个数对不上，用户第一反应是「这里没刷新」（2026-11-20 报的）。 */
+    var shown = window.__dwCardFree ? window.__dwCardFree[letter] : null;
+    var free = (typeof shown === 'number' && shown >= 0) ? shown : v.free;
+
     var h = null;
     // 预留存储正常读得到（不需要管理员），读不到（-1）才退回上一份 ——
     // 否则这一条会在末端断掉，右轴量程跟着跳一下。
@@ -3965,8 +3985,8 @@ function __dwMain(bootSnap) {
 
     return {
       t: parseTime(v.at) || new Date(),
-      a: v.free,
-      u: Math.max(0, v.total - v.free),
+      a: free,
+      u: Math.max(0, v.total - free),
       k: 'live',
       m: '',            // 实时值跟采集权限无关，任何口径下都画（inTrendMode 只过滤 full）
       h: h,
@@ -4217,12 +4237,17 @@ function __dwMain(bootSnap) {
     }
 
     /* 实时点画成空心圈，跟左边那些实心采样点分开：右边这个是此刻读 Windows 拿的，
-       左边是扫描落库的。悬停给出已用 / 可用，免得有人拿它跟某份快照逐字节比。 */
+       左边是扫描落库的。
+       说明文字走页面自己的浮层（文件末尾那段接管 [title] 的脚本），不用 SVG 的
+       <title> 子元素 —— 那个是系统画的提示框，样式不跟主题走（2026-11-20 用户要求）。
+       热区另画一个 r=11 的透明圆：4 px 的点用鼠标瞄不准，它只负责接事件、不上色。 */
     if (live) {
-      svg += '<circle cx="' + xOf(live.t.getTime()).toFixed(1) +
-             '" cy="' + yOf(live.u).toFixed(1) +
-             '" r="4" class="dt-live" stroke-width="2">' +
-             '<title>现在（实时）已用 ' + fmt(live.u) + '，可用 ' + fmt(live.a) + '</title></circle>';
+      var lx = xOf(live.t.getTime()).toFixed(1);
+      var ly = yOf(live.u).toFixed(1);
+      svg += '<circle cx="' + lx + '" cy="' + ly + '" r="4" class="dt-live" stroke-width="2"/>';
+      svg += '<circle cx="' + lx + '" cy="' + ly + '" r="11" class="dt-hot"' +
+             ' title="现在（实时）&#10;已用 ' + fmt(live.u) + '，可用 ' + fmt(live.a) +
+             '&#10;隐藏、预留沿用最后一份快照"/>';
     }
 
     var startTime = new Date(minTime);
