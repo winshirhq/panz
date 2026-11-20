@@ -5393,6 +5393,12 @@ function __dwMain(bootSnap) {
   window.__dwDirs = function (id, payload) {
     if (window.__dwApplyDirs) { window.__dwApplyDirs(Number(id) || 0, payload); }
   };
+  /* 整条消息原样交进来（宿主 PostJson 那条路走不通时的退路）。
+     宿主缓存里存的就是整条 {"__k":"dirs","id":N,"payload":{…}}，拆包放在这里，
+     宿主那边就不用为了退路再复制一遍 15 MB 的串。 */
+  window.__dwDirsMsg = function (m) {
+    if (m && m.payload) { window.__dwDirs(Number(m.id) || 0, m.payload); }
+  };
 
   /* 「含子树变化」= 这条路径自己 + 所有子孙的自身变化之和。
      以前是对**当前可见的子树**递归累加，于是数字取决于树加载到哪一层：

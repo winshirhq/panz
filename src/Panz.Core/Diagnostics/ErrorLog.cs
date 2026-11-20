@@ -92,6 +92,17 @@ public static class ErrorLog
     public static long MemMb() => GC.GetTotalMemory(forceFullCollection: false) >> 20;
 
     /// <summary>
+    /// 当前线程**累计分配**了多少（MB，只增不减）。和 <see cref="MemMb"/> 是两件事：
+    ///
+    ///   · <c>MemMb</c> 是「堆里此刻有多少」，回收就掉，被 GC 时机干扰；
+    ///   · 这个是「这一步一共造了多少垃圾」，回收不影响，减一下就是这一步的真实代价。
+    ///
+    /// 所以「峰值为什么这么高」要用后者量 —— 前者只能说明「当时还没回收」。
+    /// 只在同一个线程上做差有意义（跨线程各算各的）。
+    /// </summary>
+    public static long AllocMb() => GC.GetAllocatedBytesForCurrentThread() >> 20;
+
+    /// <summary>
     /// 唯一的写入点。带字节上限，超出就静默丢弃 —— 日志写不进去不能连累主流程，
     /// 也不能因为「写不进去」再写一条日志把自己套死。
     /// </summary>

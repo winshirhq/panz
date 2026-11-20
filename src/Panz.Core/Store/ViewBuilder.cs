@@ -142,9 +142,11 @@ public static class ViewBuilder
         // 不看这个就只能猜（2026-11-18 优化前加的）。
         var __sw = System.Diagnostics.Stopwatch.StartNew();
         var __mem0 = Core.Diagnostics.ErrorLog.MemMb();
+        var __a0 = Core.Diagnostics.ErrorLog.AllocMb();
         var rows = store.ReadSnapshotDirs(snapshotId, orderById: true);
         var __tRead = __sw.ElapsedMilliseconds;
         var __memRead = Core.Diagnostics.ErrorLog.MemMb();
+        var __aRead = Core.Diagnostics.ErrorLog.AllocMb();
 
         var apps = new Dictionary<string, AppAcc>(StringComparer.Ordinal);
         var cats = new Dictionary<string, CatAcc>(StringComparer.Ordinal);
@@ -268,7 +270,8 @@ public static class ViewBuilder
 
         Core.Diagnostics.ErrorLog.Note("view-timing",
             $"#{snapshotId} rows={rows.Count} read={__tRead} build={__sw.ElapsedMilliseconds - __tRead} ms "
-            + $"mem={__mem0}→{__memRead}→{Core.Diagnostics.ErrorLog.MemMb()} MB");
+            + $"mem={__mem0}→{__memRead}→{Core.Diagnostics.ErrorLog.MemMb()} MB "
+            + $"alloc={__a0}→{__aRead}→{Core.Diagnostics.ErrorLog.AllocMb()} MB");
 
         return new SnapshotView
         {

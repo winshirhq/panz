@@ -3816,7 +3816,9 @@ internal static class Program
                 var key = Panz.Core.Store.ViewCache.Key(
                     store, Panz.Core.Store.ViewCache.Kind.Dirs, id, compareId: 0);
 
-                // 磁盘缓存优先于「内存里那棵树」：14 MB 的序列化（546 ms）比读文件（几十毫秒）贵得多
+                // 磁盘缓存优先于「内存里那棵树」：14 MB 的序列化（546 ms）比读文件（几十毫秒）贵得多。
+                // 缓存里存的是**整条消息**（含 __k / id / payload 外层），读出来直接发 ——
+                // 以前存的是 "dirs":[…] 片段，发之前要用 + 重新包一次，那一下就复制 15 MB（2026-11-20）。
                 if (Panz.Core.Store.ViewCache.TryRead(key) is { } cached)
                 {
                     Panz.Core.Store.ViewCache.Hits++;
@@ -3827,7 +3829,7 @@ internal static class Program
 
                 var view = part ?? DashboardExport.BuildPart(store, id);
                 memRead = ErrorLog.MemMb();
-                var text = DashboardExport.BuildDirsJson(view.View);
+                var text = DashboardExport.BuildDirsMessage(view.View, id);
                 memBuilt = ErrorLog.MemMb();
                 Panz.Core.Store.ViewCache.Write(key, text);
                 return (text, part is null ? view : null, false);
@@ -3839,15 +3841,16 @@ internal static class Program
             // 走 WebView2 原生消息通道：15 MB 一次传完，实测 718 ms → 396 ms
             //（ExecuteScript 要把数据拼成 JS 源码再让引擎解析，多出来的就是那 322 ms）。
             // 仍然包一层 try/catch 退回脚本注入 —— 万一某版运行时对消息大小有限制，
-            // 退回去只是慢一点，不会白屏。
+            // 退回去只是慢一点，不会白屏。退回时把整条消息交给页面自己拆（__dwDirsMsg），
+            // 理由同上：别在主线程上再复制一遍 15 MB。
             try
             {
-                host.PostJson("{\"__k\":\"dirs\",\"id\":" + id + ",\"payload\":{" + dirs + "}}");
+                host.PostJson(dirs);
             }
             catch (Exception ex)
             {
                 ErrorLog.Note("dirs-post", $"PostJson 失败（{ex.GetType().Name}: {ex.Message}），退回 ExecuteScript");
-                await host.ExecuteScriptAsync($"window.__dwDirs({id}, {{{dirs}}})");
+                await host.ExecuteScriptAsync($"window.__dwDirsMsg({dirs})");
             }
             ErrorLog.Note("snap-dirs",
                 $"#{id} chars={dirs.Length} ms={sw.ElapsedMilliseconds} {(fromCache ? "disk-cache" : "build")} "

@@ -632,6 +632,22 @@ public sealed class Store : IDisposable
     }
 
     /// <summary>
+    /// 一份快照的开始时间（显示用的时间标签就取自它）。找不到返回 null。
+    ///
+    /// **同样别用 <see cref="ListSnapshots"/> 取这一列** —— 那张表带着 <c>raw_json</c>，
+    /// 本机几十份合计三十几 MB，而 <c>BuildPart</c> 每切一份快照都要问一次时间。
+    /// 2026-11-20 用累计分配量量出来的：为了这一个字符串，切一份快照白分配 66 MB，
+    /// 是「一次切换 258 MB」里最大的一项。
+    /// </summary>
+    public string? StartedAtOf(long snapshotId)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = "SELECT started_at FROM snapshots WHERE id = $id";
+        command.Parameters.AddWithValue("$id", snapshotId);
+        return command.ExecuteScalar() as string;
+    }
+
+    /// <summary>
     /// 一份快照的卷级摘要 JSON（dirCount / fileCount / dirAlloc / cloudBytes / deniedCount /
     /// total / avail / used / cluster / scanSec）。面板的趋势线与概览卡读它。
     /// </summary>

@@ -333,11 +333,14 @@ public static class DashboardExport
     public static SnapshotPart BuildPart(Store store, long snapshotId, bool fillVolume = false)
     {
         var __sw = System.Diagnostics.Stopwatch.StartNew();
-        var __mem0 = Core.Diagnostics.ErrorLog.MemMb();
+        var __a0 = Core.Diagnostics.ErrorLog.AllocMb();
         var view = ViewBuilder.Build(store, snapshotId);
         var __tView = __sw.ElapsedMilliseconds;
+        var __aView = Core.Diagnostics.ErrorLog.AllocMb();
         var totals = store.ReadTotalsJson(snapshotId) ?? "{}";
-        var startedAt = store.ListSnapshots().FirstOrDefault(s => s.Id == snapshotId).StartedAt;
+        // 单列查一次就够。**别用 ListSnapshots().FirstOrDefault()** —— 那张表带着 raw_json，
+        // 几十份合计三十几 MB，为了一个时间字符串全读进来（2026-11-20 实测：66 MB/次）。
+        var startedAt = store.StartedAtOf(snapshotId) ?? string.Empty;
 
         // 卷级三个数：优先用快照里落的，缺了才用实时值兜底。
         var total = Num(totals, "total");
@@ -369,10 +372,13 @@ public static class DashboardExport
         //
         // latest 段实测 0.2 MB 以下：C 盘 89,008 节点 → 75,434 字符；没归类的卷更小（F 盘
         // 111,031 节点只有 1,841 字符，ownerRows 是空的）。差距全在 ownerRows 的行数上。
-        // 容量 1 << 24（16 M 字符 = 32 MB char 数组）是 ownerRows 还全量发、注释里写着
-        // 「一份 13.4 MB」的年代定的，现在远用不到 —— 没写到的页不占物理内存，所以留着没改。
-        // 别拿这个容量估任何东西，实际就是几十到几百 KB。（BuildDirsJson 那个 1 << 24 才是真 15 MB，别混。）
-        var sb = new StringBuilder(1 << 24);
+        //
+        // 容量给 1<<16（64 K 字符 = 128 KB），写完最多扩容一到两次。
+        // 原来写的是 1 << 24 —— 那是 ownerRows 还全量发（一份 13.4 MB）的年代定的，
+        // 现在实际只用 75 K，**每次切快照都白分配 32 MB 并直接进 LOH**，
+        // 是「切一份快照分配 258 MB」里的第二大项（2026-11-20 用 AllocatedBytes 量出来的）。
+        // 别拿这个容量估输出大小。（BuildDirsMessage 那个 1 << 24 是真的要写 15 MB，别混。）
+        var sb = new StringBuilder(1 << 16);
         sb.Append(",\"latest\":{");
         sb.Append("\"t\":").Append(J(IsoOf(startedAt)));
         sb.Append(",\"total\":").Append(total);
@@ -434,6 +440,7 @@ public static class DashboardExport
             AppendDirRow(sb, n, appIdx, catIdx, parents.Contains(n.Path));
         }
         sb.Append(']');
+        var __aTop = Core.Diagnostics.ErrorLog.AllocMb();
 
         // ---- ownerRows：按主体每组的顶层目录行 ----
         //
@@ -444,6 +451,7 @@ public static class DashboardExport
         //
         // 体量：只发「父不在同一组」的行，实测本机 1100 行上下 / 100 KB 左右。
         var ownerTops = BuildOwnerTops(view, appIdx);
+        var __aTops = Core.Diagnostics.ErrorLog.AllocMb();
         sb.Append(",\"ownerRows\":{");
         var firstGroup = true;
         foreach (var kv in ownerTops)
@@ -467,7 +475,8 @@ public static class DashboardExport
         var __tBody = __sw.ElapsedMilliseconds;
         Core.Diagnostics.ErrorLog.Note("snap-build",
             $"#{snapshotId} view={__tView} body={__tBody - __tView} ms  chars={head.Length + sb.Length} "
-            + $"mem={__mem0}→{Core.Diagnostics.ErrorLog.MemMb()} MB");
+            + $"alloc={__aView - __a0}(view)+{__aTop - __aView}(top)+{__aTops - __aTop}(owners)"
+            + $"+{Core.Diagnostics.ErrorLog.AllocMb() - __aTops}(rows) MB");
 
         return new SnapshotPart
         {
@@ -506,6 +515,16 @@ public static class DashboardExport
         SnapshotView view,
         IReadOnlyDictionary<string, int> appIdx)
     {
+        // 组名先按「下标 → 字符串」预生成一次。
+        // 以前是每个节点现拼 `"a:" + ai`：8.8 万个节点、内容只有一百来种，等于
+        // 白造 8.8 万个一模一样的短字符串（连同它们的对象头，几 MB 的纯垃圾）。
+        var appKeys = new string[appIdx.Count];
+        for (var i = 0; i < appKeys.Length; i++)
+            appKeys[i] = "a:" + i;
+
+        // FormIdx 只会回 0–4（app_cat / wide / nonapp / none / scatter），写死五个就够
+        string[] formKeys = ["f:0", "f:1", "f:2", "f:3", "f:4"];
+
         var group = new Dictionary<string, string>(view.Tree.Count, StringComparer.Ordinal);
 
         foreach (var n in view.Tree)
@@ -521,8 +540,10 @@ public static class DashboardExport
             // 一个永远展不开的「+」（2026-11-10 用户报的）。
             if (n.ParentPath.Length == 0) continue;
 
+            // appIdx 的下标是连续的（BuildPart 里按 view.Apps 的顺序填 0..N-1），
+            // 所以这里直接按下标取预生成的组名。
             var ai = n.AppId.Length > 0 && appIdx.TryGetValue(n.AppId, out var a) ? a : -1;
-            group[n.Path] = ai >= 0 ? "a:" + ai : "f:" + FormIdx(n.Form);
+            group[n.Path] = ai >= 0 ? appKeys[ai] : formKeys[FormIdx(n.Form)];
         }
 
         var tops = new Dictionary<string, List<DirNode>>(StringComparer.Ordinal);
@@ -672,19 +693,47 @@ public static class DashboardExport
     }
 
     /// <summary>
-    /// 全量目录行（<c>"dirs":[...]</c>，不带外层花括号），15 项、无 hasKids。
+    /// 全量目录行（<c>"dirs":[...]</c>，不带外层花括号）。**磁盘缓存与 CLI 走这个**。
     ///
     /// 目录树视图已经改成按需（<c>kids</c>），这一份留给「按主体 / 按类别」——
     /// 那两个视图要一次性按归属分组求和，没法一层层要。
+    ///
+    /// 行格式 17 项（15 项 + hasKids + selfDenied），与 top / kids / ownerRows 三条路径
+    /// 完全一致 —— 前端 fillNode 按 <c>entry[15]</c> / <c>entry[16]</c> 读，
+    /// 少一项不会报错，只会让无权限标记静默落错档（2026-11-18 踩过）。
     /// </summary>
     public static string BuildDirsJson(SnapshotView view)
+    {
+        var sb = new StringBuilder(1 << 24);
+        AppendDirsBody(sb, view);
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// 整条 <c>dirs</c> 消息：<c>{"__k":"dirs","id":N,"payload":{"dirs":[...]}}</c>。
+    ///
+    /// 宿主直接把它交给 <c>PostWebMessageAsJson</c>，**不再做字符串拼接** ——
+    /// 15 MB 的串外面再包一层就是一次 30 MB 的复制（UTF-16 字符），
+    /// 实测目录树展开那一下的峰值里有三分之一花在这个复制上（2026-11-20）。
+    /// 缓存按快照 id 分文件，同一条消息只服务同一个 id，所以整条存进缓存也成立。
+    /// </summary>
+    public static string BuildDirsMessage(SnapshotView view, long snapshotId)
+    {
+        var sb = new StringBuilder((1 << 24) + 64);
+        sb.Append("{\"__k\":\"dirs\",\"id\":").Append(snapshotId).Append(",\"payload\":{");
+        AppendDirsBody(sb, view);
+        sb.Append("}}");
+        return sb.ToString();
+    }
+
+    /// <summary>上面两个入口共用的行循环。**行格式只在这里定义一次。**</summary>
+    private static void AppendDirsBody(StringBuilder sb, SnapshotView view)
     {
         var appIdx = new Dictionary<string, int>(StringComparer.Ordinal);
         for (var i = 0; i < view.Apps.Count; i++) appIdx[view.Apps[i].App] = i;
         var catIdx = new Dictionary<string, int>(StringComparer.Ordinal);
         for (var i = 0; i < view.Cats.Count; i++) catIdx[view.Cats[i].Cat] = i;
 
-        var sb = new StringBuilder(1 << 24);
         sb.Append("\"dirs\":[");
         // 「按主体 / 按类别」拿这份建树，一样要 hasKids 与 selfDenied —— 行格式跟
         // top / kids / ownerRows 四条路径必须完全一致。这里以前只发 15 项，
@@ -704,7 +753,6 @@ public static class DashboardExport
             AppendDirRow(sb, n, appIdx, catIdx, parents.Contains(n.Path));
         }
         sb.Append(']');
-        return sb.ToString();
     }
 
 
@@ -828,7 +876,7 @@ public static class DashboardExport
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var view = part.View;
-        var m0 = Core.Diagnostics.ErrorLog.MemMb();
+        var a0 = Core.Diagnostics.ErrorLog.AllocMb();
 
         // 显式指定时按任意更早的那份算，否则退回同链上一份（缺省行为）。
         // 基线目录行只读一次：「新增 / 已删」和 delta 的重算都要它。
@@ -836,10 +884,10 @@ public static class DashboardExport
         // 只要 path → alloc：算差异不需要归属、文件数、云占位这些（见 ReadSnapshotAllocMap 的注释）
         var baseMap = baseline is null ? null : store.ReadSnapshotAllocMap(baseline.Value.Id);
         var tBase = sw.ElapsedMilliseconds;
-        var mBase = Core.Diagnostics.ErrorLog.MemMb();
+        var aBase = Core.Diagnostics.ErrorLog.AllocMb();
 
         var deltas = baseMap is null ? null : DeltaMaps.Build(view.Tree, baseMap);
-        var mDelta = Core.Diagnostics.ErrorLog.MemMb();
+        var aDelta = Core.Diagnostics.ErrorLog.AllocMb();
 
         // 已删目录：收一次（含基线归属），三个用途共用 —— diff.gone 的行、apps 的 d、
         // 以及「只在基线里出现的主体」补行。
@@ -860,7 +908,7 @@ public static class DashboardExport
         Core.Diagnostics.ErrorLog.Note("snap-build",
             $"#{part.SnapshotId}/{compareId} base={tBase} delta={tDelta - tBase} apps={tApps - tDelta} "
             + $"diff={sw.ElapsedMilliseconds - tApps} ms chars={diff.Length} "
-            + $"mem={m0}→{mBase}→{mDelta}→{Core.Diagnostics.ErrorLog.MemMb()} MB");
+            + $"alloc={a0}→{aBase}→{aDelta}→{Core.Diagnostics.ErrorLog.AllocMb()} MB");
 
         return new DiffPart(sb.ToString(), baseline?.Id ?? 0);
     }

@@ -51,8 +51,14 @@ public static class ViewCache
     /// <c>dirs</c> 加了第 17 项 <c>selfDenied</c>。不升版本的话页面读到的还是旧缓存，
     /// 标黄一个都不出现 —— 看上去像功能没做。
     /// </para>
+    /// <para>
+    /// v10（2026-11-20）：<see cref="Kind.Dirs"/> 存的不再是 <c>"dirs":[…]</c> 片段，
+    /// 而是整条消息 <c>{"__k":"dirs","id":N,"payload":{"dirs":[…]}}</c> ——
+    /// 宿主读出来直接交给 <c>PostWebMessageAsJson</c>，省掉 15 MB 串的二次复制。
+    /// 旧文件里是片段，发出去页面收不到，必须整批作废。
+    /// </para>
     /// </summary>
-    public const int Format = 9;
+    public const int Format = 10;
 
     public enum Kind
     {
@@ -62,7 +68,10 @@ public static class ViewCache
         /// <summary>单份快照（head + cmp + latest + apps/cats + diff）。</summary>
         Snap,
 
-        /// <summary>全量目录行（<c>"dirs":[…]</c>，不带外层花括号）。</summary>
+        /// <summary>
+        /// 整条 <c>dirs</c> 消息（<c>{"__k":"dirs","id":N,"payload":{"dirs":[…]}}</c>，
+        /// 15 MB）。宿主读出来直接交给 WebView2，不做二次拼接。
+        /// </summary>
         Dirs,
     }
 
