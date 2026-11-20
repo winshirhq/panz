@@ -3974,9 +3974,12 @@ function __dwMain(bootSnap) {
     var free = (typeof shown === 'number' && shown >= 0) ? shown : v.free;
 
     var h = null;
-    // 预留存储正常读得到（不需要管理员），读不到（-1）才退回上一份 ——
-    // 否则这一条会在末端断掉，右轴量程跟着跳一下。
-    var r = (typeof v.reserved === 'number' && v.reserved >= 0) ? v.reserved : null;
+    /* 预留存储正常读得到（不需要管理员），读不到（-1）才退回上一份 ——
+       否则这一条会在末端断掉，右轴量程跟着跳一下。
+       rLive 记的是「这个值是不是此刻读的」，只给浮层文案用：预留一般是实时的，
+       写死「隐藏、预留都沿用上一份」就是错的（2026-11-20 用户指出）。 */
+    var rLive = typeof v.reserved === 'number' && v.reserved >= 0;
+    var r = rLive ? v.reserved : null;
     // 从后往前找：h / r 各自取最后一份真正采到的
     for (var j = series.length - 1; j >= 0 && (h === null || r === null); j--) {
       if (h === null && series[j].h !== null) { h = series[j].h }
@@ -3990,7 +3993,8 @@ function __dwMain(bootSnap) {
       k: 'live',
       m: '',            // 实时值跟采集权限无关，任何口径下都画（inTrendMode 只过滤 full）
       h: h,
-      r: r
+      r: r,
+      rLive: rLive
     };
   }
 
@@ -4245,9 +4249,19 @@ function __dwMain(bootSnap) {
       var lx = xOf(live.t.getTime()).toFixed(1);
       var ly = yOf(live.u).toFixed(1);
       svg += '<circle cx="' + lx + '" cy="' + ly + '" r="4" class="dt-live" stroke-width="2"/>';
+
+      /* 只有真的沿用了上一份的那几项才写出来：隐藏一定沿用（不重扫拿不到），
+         预留正常是此刻读到的（读不到才回落）。 */
+      var reused = [];
+      if (live.h !== null) { reused.push('隐藏') }
+      if (live.r !== null && !live.rLive) { reused.push('预留') }
+      var reusedLine = reused.length
+        ? '&#10;' + reused.join('、') + '沿用最后一份快照'
+        : '';
+
       svg += '<circle cx="' + lx + '" cy="' + ly + '" r="11" class="dt-hot"' +
              ' title="现在（实时）&#10;已用 ' + fmt(live.u) + '，可用 ' + fmt(live.a) +
-             '&#10;隐藏、预留沿用最后一份快照"/>';
+             reusedLine + '"/>';
     }
 
     var startTime = new Date(minTime);
