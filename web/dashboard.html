@@ -3527,6 +3527,9 @@ function __dwMain(bootSnap) {
   // latest / diff / usedDelta 描述的是「当前展示的快照」，切换快照时整体换掉再重渲染。
 
   var latest = data.latest;
+  // 这份 latest 属于哪份快照。换基线时靠它判断「能不能把旧的全量 dirs 搬过来」
+  // （applySnapshot 里搬，见那里的注释）。
+  latest._snapId = Number(data.id) || 0;
   var meta = data.meta;
   var diff = data.diff;
   var usedDelta = diff ? diff.usedDelta : null;
@@ -8720,6 +8723,10 @@ function __dwMain(bootSnap) {
   // 换掉当前快照数据后重渲染。树相关的缓存必须清掉，
   // 否则会继续用上一份快照的目录树，明细里看到的还是旧数据。
   function applySnapshot(payload) {
+    // 换基线时要把上一份的 dirs 搬过来（见下面），先留个引用
+    var prevLatest = latest;
+    var prevSnapId = prevLatest && prevLatest._snapId;
+
     lastPayload = payload;
     latest    = withLists(payload.latest, payload);
     diff      = payload.diff || null;
@@ -8728,6 +8735,16 @@ function __dwMain(bootSnap) {
     currentCmpId = Number(payload.cmp) || 0;
     // 「已上屏」的那一份：第一行的「较 <时间>」只认它，不能拿用户刚点、数据还没到的那份凑。
     shownSnapId = Number(payload.id) || currentSnapId;
+    latest._snapId = shownSnapId;
+
+    /* 全量目录行只依赖「这份快照 + 规则表」，**跟对比基线无关** —— 换基线时宿主只回
+       diff / apps / cats 三块（__dwApplySnapPatch），不带 dirs。以前这一重建 latest，
+       手上那份 15 MB 的全量行就没了，于是又要问一次宿主（缓存命中也要 400 ms，
+       页面还得再解析一遍）。同一份快照（id 相同）就直接把旧引用挂过来。 */
+    if (!latest.dirs && prevLatest && prevLatest.dirs && prevLatest.dirs.length
+        && prevSnapId && prevSnapId === shownSnapId) {
+      latest.dirs = prevLatest.dirs;
+    }
 
     treeRoot    = null;
     nodeIndex   = null;
