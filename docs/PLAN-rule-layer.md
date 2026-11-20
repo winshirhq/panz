@@ -37,6 +37,7 @@
 | 11-04 | `0c98cae` | exe 扫描去掉 `maxEntries` / 版本号目录跳过 / `bin` 跳过；归属 9972 行零差异，待复核仅 `C://ProgramData` 多一个 conf 75 错候选 |
 | 11-04 | `7380af9` | exe 扫描去掉逐条 `Directory.Exists`（改 `EnumerateFileSystemInfos` 读属性），顺手修掉 junction 让 `reclassify` 抛异常退出的问题；逐行等价已验证 |
 | 11-20 | `2bf1238` | AppX 包目录的规则键收敛到包名通配：`AppxKey` 收进 Core（`RuleAppx` 与 `RulesAdmin` 共用一份包名正则），待复核 payload 带出 `pattern`，**人工确认和打开编辑框都优先用它**；同一批 x64 + x86 归并成一条，形态或主体不一致整批打回；已有精确规则不自动改写 |
+| 11-20 | `8d7aeff` | 通配落地即合并：页面上确认一条通配后，被它覆盖的其他待复核行立即隐藏、占用并入主行（撤销放出）；宿主保存时把 `pending_items` 里被本批通配盖住的行一起删掉 —— 否则「先不重建」会把这些已经有归属的行一直留在待办里 |
 
 ### 0.2 未完成
 
