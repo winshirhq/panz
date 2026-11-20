@@ -400,4 +400,16 @@ internal static class Win32Native
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     public static extern IntPtr ShellExecuteW(
         IntPtr hwnd, string? operation, string file, string? parameters, string? directory, int showCmd);
+
+    // ---------------- 内存 ----------------
+
+    /// <summary>
+    /// 把进程工作集里的页交还给系统。<c>(-1, -1)</c> = 全进程。
+    ///
+    /// 只在 GC 已经回收过之后调 —— 那时工作集里剩下的多是没人再读的空页，
+    /// 换出去是纯赚；下次要用的部分按需缺页调回来，代价几十毫秒。
+    /// **不能当日常定时任务做**：还在用的页被换出去，下一次操作全变成硬缺页。
+    /// </summary>
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool SetProcessWorkingSetSize(IntPtr process, IntPtr minimum, IntPtr maximum);
 }

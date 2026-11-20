@@ -3605,6 +3605,80 @@ internal static class Program
             SnapPartCache.RemoveAt(0);
     }
 
+    /// <summary>
+    /// 内存打点：**GC 活对象**与**进程占的页**分开记（2026-11-20）。
+    ///
+    /// 两个数差得远说明「已经回收、但没还给系统」（堆段保留 + LOH 碎片），
+    /// 这时候该做的是收堆（<see cref="ScheduleHeapTrim"/>），不是去找泄漏；
+    /// 两个数一起涨才说明真有东西被引用着。
+    /// 没有这一行，切几次快照看到 500 MB 只能靠猜是哪一类。
+    /// </summary>
+    private static void MemMark(string tag)
+    {
+        try
+        {
+            // 只读，不触发回收 —— 这个函数会出现在切快照的路径上，强制 GC 实测卡 1.9 s。
+            var live = GC.GetTotalMemory(forceFullCollection: false) >> 20;
+
+            using var p = System.Diagnostics.Process.GetCurrentProcess();
+            p.Refresh();
+            ErrorLog.Note("mem",
+                $"{tag} live={live} MB priv={p.PrivateMemorySize64 >> 20} MB "
+                + $"ws={p.WorkingSet64 >> 20} MB parts={SnapPartCache.Count}");
+        }
+        catch
+        {
+            // 打点失败不影响任何流程
+        }
+    }
+
+    /// <summary>
+    /// 空闲收堆（2026-11-20）。
+    ///
+    /// 实测（C 盘 8.9 万节点、连续切 8 份快照）：强制回收之后 GC 里真正活着的只有
+    /// **71 MB**（两份 <c>SnapshotPart</c> 的树），而进程私有字节停在 **320–560 MB**。
+    /// 差出来那 250 MB 以上全是「已经回收、但没还给系统」的空页 —— NativeAOT 的 GC
+    /// 回收后不缩段，切得越多堆顶越高，停下来之后一个字节都不回落。
+    ///
+    /// 所以最后一次切换之后静置 2.5 s 再收一次：
+    ///   1. <see cref="GC.Collect(int, GCCollectionMode, bool, bool)"/> 非阻塞后台回收
+    ///      （**不能 blocking**：在 320 MB 的堆上做完整回收实测卡住 UI 1.9 s）；
+    ///   2. 把空页换出工作集。
+    ///
+    /// 连续点快照时这个任务会被反复重置（Interlocked 守卫），只有停下来的那一轮才真正跑。
+    /// </summary>
+    private static int _trimScheduled;
+
+    private static void ScheduleHeapTrim()
+    {
+        if (Interlocked.Exchange(ref _trimScheduled, 1) == 1)
+            return;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(2500);   // 用户还在连点：等这一轮点完
+
+                GC.Collect(2, GCCollectionMode.Forced, blocking: false, compacting: false);
+                await Task.Delay(400);    // 后台 GC 跑完再换页，否则换出去的还是垃圾
+
+                using var p = System.Diagnostics.Process.GetCurrentProcess();
+                Platform.Win32Native.SetProcessWorkingSetSize(p.Handle, -1, -1);
+
+                MemMark("after-trim");
+            }
+            catch
+            {
+                // 收堆失败只是内存不降，不影响任何功能
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _trimScheduled, 0);
+            }
+        });
+    }
+
     /// <param name="haveId">
     /// 页面**当前已经显示**的快照 id（0 = 还没加载 / 不知道）。
     ///
@@ -3700,6 +3774,8 @@ internal static class Program
             ErrorLog.Note("snap-timing",
                 $"#{id}/{compareId} {(fromCache ? "disk-cache" : warm is null ? "build" : "warm-tree")} "
                 + $"push={sw.ElapsedMilliseconds} ms chars={json.Length}");
+            MemMark($"#{id} after-snap");
+            ScheduleHeapTrim();
 
             SnapCache.RemoveAll(x => x.Id == id && x.Cmp == compareId);
             SnapCache.Add((id, compareId, json));
@@ -3770,6 +3846,8 @@ internal static class Program
             }
             ErrorLog.Note("snap-dirs",
                 $"#{id} chars={dirs.Length} ms={sw.ElapsedMilliseconds} {(fromCache ? "disk-cache" : "build")}");
+            MemMark($"#{id} after-dirs");
+            ScheduleHeapTrim();
         }
         catch (Exception ex)
         {
