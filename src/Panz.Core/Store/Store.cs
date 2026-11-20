@@ -2782,6 +2782,42 @@ public sealed class Store : IDisposable
     }
 
     /// <summary>
+    /// 某份快照里所有目录的路径：**小写、按 <see cref="StringComparer.Ordinal"/> 排好**，
+    /// 只读 <c>dirs.path</c> 这一列。
+    ///
+    /// <para>
+    /// 给「指纹库在本卷命中了哪几条」用。那边的判据只是「这个路径在不在」，不需要
+    /// <c>dir_metrics</c> 的任何一个数字 —— 走 <see cref="ReadSnapshotDirs"/> 会把 8.9 万行
+    /// 连同归属字典一起读出来（几百毫秒），纯浪费。
+    /// </para>
+    ///
+    /// <para>
+    /// **排序必须在转小写之后做**（2026-11-20 踩过）：SQL 的 <c>ORDER BY d.path</c> 按原始
+    /// 大小写排，`C:\Program Files` 的 P 是 80，排在 `c:\a`（a=97）前面；转小写后位置反过来，
+    /// 调用方的二分就找不到前缀起点，命中数凭空少 50 条。所以 SQL 不排，这里排。
+    /// </para>
+    /// </summary>
+    public List<string> ReadSnapshotPaths(long snapshotId)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            SELECT d.path
+              FROM dir_metrics m
+              JOIN dirs d ON d.id = m.dir_id
+             WHERE m.snapshot_id = $snap;
+            """;
+        command.Parameters.AddWithValue("$snap", snapshotId);
+
+        var list = new List<string>(90000);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            list.Add(reader.GetString(0).ToLowerInvariant());
+
+        list.Sort(StringComparer.Ordinal);
+        return list;
+    }
+
+    /// <summary>
     /// 待复核路径的归一化键：小写、<c>/</c> → <c>\</c>、折叠重复反斜杠、去尾反斜杠。
     /// 跟规则 key 同一口径（<c>RulesAdmin.NormalizeKey</c>），两边对得上，删的时候才删得掉。
     /// </summary>

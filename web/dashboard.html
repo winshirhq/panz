@@ -10769,11 +10769,12 @@ function __dwMain(bootSnap) {
     tip.hidden = false;
     var meta = fpMeta || {};
     tip.textContent = '这是出厂指纹库，跨机器共用，不随本机改动。'
-      + '本卷已经有精确规则、或落在某条非容器精确规则下面的条目都不在上面 —— 那些你的规则优先级更高，指纹不再参与；容器（子目录各自判）不会吞掉它下面的条目。'
+      + '只列本卷目录真的有那几条 —— 库里有、这台机器上没装的不会出现在这里。'
+      + '本卷已经有精确规则、或落在某条非容器精确规则下面的条目也不列 —— 那些你的规则优先级更高，指纹不再参与；容器（子目录各自判）不会吞掉它下面的条目。'
       + '「提取到规则」把这一条抄成本机规则，弹出的表单里可以先改再存，点右上角「保存」才落库，'
       + '保存并重建之后这条就从这里消失。'
-      + '　指纹库共 ' + (meta.total || 0) + ' 条，' + state.volume + ' 盘适用 '
-      + (meta.applicable || 0) + ' 条，其中 ' + (meta.excluded || 0) + ' 条已有精确规则。';
+      + '　指纹库共 ' + (meta.total || 0) + ' 条，' + state.volume + ' 盘命中 '
+      + (meta.hit || 0) + ' 条，其中 ' + (meta.excluded || 0) + ' 条已有精确规则。';
   }
 
   $('rlFpRows').addEventListener('click', function (e) {
@@ -11502,8 +11503,9 @@ function __dwMain(bootSnap) {
     rows.forEach(function (r) {
       if (r.cat && r.st !== 'del') { used[r.cat] = (used[r.cat] || 0) + 1 }
     });
-    // 指纹库里还没固化成本卷规则的条目也算「本卷用得上」—— 它们确实参与归属，
-    // 只数规则表会让一个分类明明有几十条指纹却显示「本卷未用」。
+    // 指纹库里在本卷有目录命中、还没固化成本卷规则的条目也算「本卷用得上」——
+    // 它们确实参与归属，只数规则表会让一个分类明明有几十条指纹却显示「本卷未用」。
+    // fpItems 只含命中的那些（宿主那边按快照目录算过），所以这个数字跟着指纹页一致。
     for (var i = 0; i < fpItems.length; i++) {
       var it = fpItems[i];
       if (it.cat) { used[it.cat] = (used[it.cat] || 0) + 1 }
