@@ -10086,7 +10086,9 @@ function __dwMain(bootSnap) {
     return row;
   }
   /* 待复核行。key 就是扫描时那条路径（后面落规则时归一化成小写去尾反斜杠），
-     reason 是 build 给出的「为什么怀疑它」，放在路径下面当说明行。 */
+     reason 是 build 给出的「为什么怀疑它」，放在路径下面当说明行。
+     suggest 是宿主算好的**通配键**（AppX 包目录才有）：`windowsapps\Microsoft.DirectXRuntime_9.29.1977.0_x64__8wekyb3d8bbwe`
+     这种目录名带版本号和架构，按精确路径定规则，包一更新规则就失效。确认和打开编辑框都优先用它。 */
   function mkPend(p) {
     var row = {
       id: ++seq, kind: 'p',
@@ -10094,6 +10096,10 @@ function __dwMain(bootSnap) {
       // key 允许被编辑（用户可能顺手把路径改了），两者一混，删的就是一条不存在的行。
       path: p.key || '',
       key: p.key || '',
+      // 宿主给出的通配键，空串 = 这条就该落精确路径。**不直接覆盖 key**：
+      // 列表里要显示的是「哪条目录」，两个架构包都显示成同一个 `xxx_*` 会像重复行。
+      // 点确认 / 打开编辑器时才换过去。
+      suggest: p.pattern || '',
       pattern: false,
       // 空形态就是空 —— 显示「待定」。别在这里兜成 app：宿主的 payload 已经
       // 老老实实传了空串，页面再兜一层就等于把「还没判断」伪装成「已判定为应用」。
@@ -10112,7 +10118,11 @@ function __dwMain(bootSnap) {
       st: '',
       o: null
     };
+    // 「原值」按**将来会落的样子**算：有通配建议时 key 就是那个通配键。
+    // 不这么设的话，打开编辑器什么都不改、直接保存，会被判成「已修改」——
+    // 转通配是宿主按包名算的，不是用户的改动，回执该说「确认」。
     row.o = snapOf(row);
+    if (row.suggest) { row.o.key = row.suggest; row.o.pattern = true }
     return row;
   }
 
@@ -10891,7 +10901,9 @@ function __dwMain(bootSnap) {
       var size = fmtPendSize(p.alloc);
       return '<tr' + (st ? ' class="is-' + st + '"' : '') + '>'
         + '<td><div class="rl-key rl-open' + changedCell(p, 'key') + '"'
-        + ' data-open="' + esc(p.key) + '" title="点击在资源管理器里打开">'
+        // 打开的是**原始路径**：确认之后 key 已经换成带 * 的通配键，
+        // 拿它去 Shell 打开会被当成非法字符（2026-11-20）。
+        + ' data-open="' + esc(p.path || p.key) + '" title="点击在资源管理器里打开">'
         + esc(p.key) + badge + '</div>'
         + '<div class="rl-hint" title="' + esc(p.reason) + '">'
         + (size ? '<b>' + size + '</b> · ' : '') + esc(p.reason || '没有给出原因') + '</div></td>'
@@ -10908,7 +10920,7 @@ function __dwMain(bootSnap) {
   function undoPend(p) {
     if (!p) { return }
     if (p.o) {
-      p.key = p.o.key; p.form = p.o.form;
+      p.key = p.o.key; p.pattern = !!p.o.pattern; p.form = p.o.form;
       p.app = p.o.app; p.cat = p.o.cat; p.note = p.o.note;
     }
     p.st = '';
@@ -10936,7 +10948,12 @@ function __dwMain(bootSnap) {
         openEditor(a);
         return;
       }
-      if (a && a.st !== 'edit') { a.st = 'confirm' }
+      // 行内「确认」也换成通配键：跟打开编辑器确认走同一条口径，
+      // 否则同一件事两条路（点确认落精确、进编辑器落通配）结果不一样。
+      if (a && a.st !== 'edit') {
+        if (a.suggest) { a.key = a.suggest; a.pattern = true }
+        a.st = 'confirm'
+      }
       renderAll();
     } else if (btn.dataset.pedit !== undefined) {
       openEditor(pendById(btn.dataset.pedit));
@@ -11579,11 +11596,21 @@ function __dwMain(bootSnap) {
     // 从树上点铅笔时 row 是空的（走新增分支），标题写「新增规则」会让人以为在规则页手填
     $('ruleTitle').textContent = row ? '编辑规则'
       : (editorFromTree ? '给这条目录定规则' : '新增规则');
-    $('rfKey').value = src ? src.key : '';
+    // suggest 是宿主按 AppX 包名算好的通配键（只有待复核行带）。直接填进编辑框 ——
+    // 要让人看见「将来存的就是这个」；保存时才偷偷改写路径，比不转更糟。
+    // 已有规则行不带 suggest：编辑一条规则时不动它的形式（存量不动，2026-11-20 用户定），
+    // 想转通配就在路径末尾自己加 *。
+    var sug = src && src.suggest ? src.suggest : '';
+    // 已经换过（key 里带 *）就别再覆盖一次：用户可能刚把它改回原始路径。
+    var auto = !!sug && String(src.key).indexOf('*') < 0;
+    $('rfKey').value = auto ? sug : (src ? src.key : '');
     $('rfKey').disabled = lockKey;
     $('rfKeyHint').textContent = lockKey
       ? '路径来自指纹库，不可修改；保存时统一转小写、去掉尾随反斜杠。'
-      : '带 * 或 ? 自动按通配处理；保存时统一转小写、去掉尾随反斜杠。';
+      : (sug
+          ? 'AppX 包目录：已按包名转成通配，覆盖同一个包的所有版本和架构。'
+            + '改回原始路径可以只给这一个包定规则。'
+          : '带 * 或 ? 自动按通配处理；保存时统一转小写、去掉尾随反斜杠。');
     $('rfApp').value = src && src.app ? src.app : '';
     $('rfNote').value = src && src.note ? src.note : '';
     $('rfErr').hidden = true;

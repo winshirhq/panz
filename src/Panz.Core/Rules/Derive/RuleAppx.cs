@@ -2,9 +2,6 @@ using System.Text.RegularExpressions;
 
 namespace Panz.Core.Rules.Derive;
 
-/// <summary>AppX 目录名的解析结果。</summary>
-public readonly record struct AppxFolderName(bool Ok, string Package, string Version, string Arch, string Publisher);
-
 /// <summary>
 /// AppX 层：按 AppX 包归属应用。**移植 <c>derive_rules.ps1:633–716</c>**。
 ///
@@ -16,11 +13,8 @@ public readonly record struct AppxFolderName(bool Ok, string Package, string Ver
 /// ⚠️ 没有友好名的包（DisplayName 回退成包名）一律不建 app —— 那是 VCLibs / WidgetsPlatformRuntime
 /// 这类组件，名字长成 <c>Microsoft.xxx.yyy</c>，建出来就是垃圾应用。
 /// </summary>
-internal static partial class RuleAppx
+internal static class RuleAppx
 {
-    [GeneratedRegex(@"^(?<pkg>.+)_(?<ver>\d+(?:\.\d+){1,3})_(?<arch>[A-Za-z0-9]+)_(?<res>[^_]*)_(?<pub>[A-Za-z0-9]{13})$")]
-    private static partial Regex FolderNameRegex();
-
     // lint-exempt: AppX 安装根是位置常量（UWP 只装在这两个地方），entries 里没有也不该有对应条目
     private static readonly string WappsRoot = "c:\\program files\\windowsapps\\";
     private static readonly string PkgRoot = "c:\\users\\" + Environment.UserName.ToLowerInvariant() + "\\appdata\\local\\packages\\";   // lint-exempt: 同上
@@ -48,12 +42,14 @@ internal static partial class RuleAppx
             var leaf = path[WappsRoot.Length..];
             if (leaf.Length > 0 && leaf.IndexOf('\\') < 0)
             {
-                var parsed = ParseFolderName(leaf);
+                var parsed = AppxKey.Parse(leaf);
                 if (parsed.Ok)
                 {
                     var pkgKey = parsed.Package.ToLowerInvariant();
                     if (evidence.AppxByPkg.TryGetValue(pkgKey, out var found))
                         appxEntry = found;
+                    // 和规则页「自动转通配」用的是同一条口径（<see cref="AppxKey.PatternOf"/>），
+                    // 只是这里已经确认在 WindowsApps 根下，直接用解析出来的包名拼更快。
                     pattern = WappsRoot + pkgKey + "_*";
                     confidence = 92;
                     ruleName = "AppX/文件夹名";
@@ -136,19 +132,5 @@ internal static partial class RuleAppx
             Evidence: $"AppX {displayName} | {path}",
             Note: $"自动推导 · AppX：AppX 包「{displayName}」。",
             Alloc: alloc);
-    }
-
-    internal static AppxFolderName ParseFolderName(string name)
-    {
-        var match = FolderNameRegex().Match(name);
-        if (!match.Success)
-            return new AppxFolderName(false, string.Empty, string.Empty, string.Empty, string.Empty);
-
-        return new AppxFolderName(
-            true,
-            match.Groups["pkg"].Value,
-            match.Groups["ver"].Value,
-            match.Groups["arch"].Value,
-            match.Groups["pub"].Value);
     }
 }

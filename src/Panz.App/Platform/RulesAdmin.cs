@@ -218,7 +218,18 @@ internal static class RulesAdmin
             // 拿 app 冒充会让人以为「这条已经判定是应用了，直接点确认就行」，
             // 而实际上连应用名都没有，点确认必然被校验打回来。
             var form = p.Form ?? string.Empty;
+
+            // pattern = 这条待复核该落的通配键（空串 = 就该是精确路径）。
+            // 优先用推导给的 cand_pattern（AppX 层产的就是 `windowsapps\<包名>_*`）；
+            // 没有的话再按路径现算一次 —— 包名格式是死的，哪一层判出来的不重要。
+            // 少这一段的时候，页面上的「确认」只会落精确规则：包一更新规则就失效，
+            // 而自动归档那条路落的是通配，同一件事两个结果（2026-11-20 用户报的）。
+            var pattern = p.CandPattern.Length > 0
+                ? p.CandPattern
+                : Panz.Core.Rules.AppxKey.PatternOf(p.Path);
+
             sb.Append("{\"key\":").Append(JsonText.Quote(p.Path))
+              .Append(",\"pattern\":").Append(JsonText.Quote(pattern))
               .Append(",\"form\":").Append(JsonText.Quote(form))
               .Append(",\"app\":").Append(JsonText.Quote(p.App ?? string.Empty))
               .Append(",\"cat\":").Append(JsonText.Quote(p.Cat ?? string.Empty))
@@ -506,6 +517,10 @@ internal static class RulesAdmin
         return list;
     }
 
+    /// <summary>一条待复核的「形态/主体/分类」摘要，只用在报错文案里。</summary>
+    private static string PendLabel(PendChange p)
+        => $"{p.Form}/{p.App}/{p.Cat}";
+
     /// <summary>
     /// 把页面攒的一批改动一个事务写完。**校验全部通过才动手**，任何一条不过就整批不落库
     /// —— 半批写进去比一条没写更糟：界面已经 reload 成新数据，用户根本不知道哪几条生效了。
@@ -620,6 +635,38 @@ internal static class RulesAdmin
                     return (false, $"分类「{pc.Cat}」不在分类表里");
             }
 
+            // 多条待复核会收敛成同一条通配规则：同一个 AppX 包的 x64 / x86 两个目录，
+            // 转出来都是 `windowsapps\<包名>_*`。分两次 upsert 就是后写覆盖前写 ——
+            // 面板上点确认两条，规则表里只会剩一条，内容取决于写入顺序，静默出错。
+            // 所以先归并：内容一致就合成一条，不一致就在这里打回，让人自己改成一致。
+            var pendWrites = new List<PendChange>(pendChanges.Count);
+            var pendSlots = new Dictionary<string, PendChange>(StringComparer.Ordinal);
+            foreach (var pc in pendChanges)
+            {
+                pendWrites.Add(pc);
+                if (pc.St == "del")
+                    continue;
+
+                var slotKey = NormalizeKey(pc.Key) + "\u0001"
+                    + (LooksLikePattern(NormalizeKey(pc.Key)) ? "1" : "0");
+                if (!pendSlots.TryGetValue(slotKey, out var first))
+                {
+                    pendSlots[slotKey] = pc;
+                    continue;
+                }
+
+                // Note 不参与比较：两条待复核的备注本来就是各自推导写的，合并时留第一条的就行。
+                if (first.Form != pc.Form
+                    || !string.Equals(first.App, pc.App, StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(first.Cat, pc.Cat, StringComparison.Ordinal))
+                {
+                    return (false,
+                        $"有好几条待复核会合并成同一条通配规则，但「{NormalizeKey(pc.Key)}」上的"
+                        + $"形态或主体不一致（{PendLabel(first)} / {PendLabel(pc)}）——"
+                        + "先打开这两条改成一致，再一起确认");
+                }
+            }
+
             // ---- 写 ----
             var added = 0;
             var edited = 0;
@@ -696,7 +743,8 @@ internal static class RulesAdmin
                 // 待复核：确认 / 改过后确认 = 写一条规则 + 把这条从 pending 抹掉；
                 // 直接丢弃 = 只抹掉。两者必须在同一个事务里 —— 分开做会出现
                 // 「规则写进去了、待复核还挂着」或者相反，用户看两次都是错的。
-                foreach (var pc in pendChanges)
+                var writtenPend = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var pc in pendWrites)
                 {
                     // 按路径删、跨所有快照：同一条目录在每份快照里都有一行，
                     // 只删当期那份的话，下次合并读取它会再从旧快照里冒出来。
@@ -708,14 +756,22 @@ internal static class RulesAdmin
 
                     var pendKey = NormalizeKey(pc.Key);
                     var pendIsApp = pc.Form == "app";
-                    store.UpsertAppMapRuleInTransaction(
-                        tx, vol, pendKey, LooksLikePattern(pendKey), pc.Form,
-                        pendIsApp && pc.App.Length > 0 ? pc.App : null,
-                        pendIsApp && pc.Cat.Length > 0 ? pc.Cat : null,
-                        pc.Note.Length > 0 ? pc.Note : null);
 
+                    // 归并到同一条通配键的只写一次（上面已经校验过内容一致）。
+                    var slot = pendKey + "\u0001" + (LooksLikePattern(pendKey) ? "1" : "0");
+                    if (writtenPend.Add(slot))
+                    {
+                        store.UpsertAppMapRuleInTransaction(
+                            tx, vol, pendKey, LooksLikePattern(pendKey), pc.Form,
+                            pendIsApp && pc.App.Length > 0 ? pc.App : null,
+                            pendIsApp && pc.Cat.Length > 0 ? pc.Cat : null,
+                            pc.Note.Length > 0 ? pc.Note : null);
+                        pendConfirmed++;
+                    }
+
+                    // **合并掉的那条也要删**：规则不重写，但它的待办必须消掉 ——
+                    // 规则已经生效、列表里还挂着一条点不掉的项，用户只会以为保存失败。
                     store.DeletePendingByPathInTransaction(tx, pc.Path);
-                    pendConfirmed++;
                 }
 
                 // 分类跟着**主体**走，不是跟着某一条路径走：这一批里给了「主体 + 分类」的，
