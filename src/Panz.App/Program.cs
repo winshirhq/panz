@@ -3865,40 +3865,6 @@ internal static class Program
     }
 
     /// <summary>
-    /// 已删目录的一层子项（2026-11-20）。
-    ///
-    /// 已删目录的子孙**只存在于基线那份快照里**，所以这条路每次都要查库 ——
-    /// 量很小（实测本机全盘 114 条已删目录里 34 条有子，合计 162 行），一次几十毫秒。
-    /// 走 <c>ExecuteScript</c> 直接注入就够，没必要为几 KB 单开一条消息通道。
-    ///
-    /// 基线由 (快照 id, 对比 id) 现解析，跟 <c>diff.gone</c> 是同一条链
-    /// （<see cref="DashboardExport.BaselineIdOf"/>）—— 两边不一致就会「行显示得出、展开是空的」。
-    /// </summary>
-    private static async Task SendGoneKidsAsync(WebViewHost host, string? dbPath,
-        long id, long cmp, string path)
-    {
-        if (id <= 0 || path.Length == 0)
-            return;
-
-        try
-        {
-            var json = await Task.Run(() =>
-            {
-                using var store = Store.Open(dbPath ?? DefaultDb());
-                return DashboardExport.BuildGoneKidsMessage(store, id, cmp, path);
-            });
-
-            await host.ExecuteScriptAsync($"window.__dwGoneKids({json})");
-            ErrorLog.Note("gone-kids", $"#{id}/{cmp} {path} chars={json.Length}");
-        }
-        catch (Exception ex)
-        {
-            // 转圈由页面那边 3 秒兜底收掉，这里只留痕
-            ErrorLog.Report("gone-kids", ex);
-        }
-    }
-
-    /// <summary>
     /// 导航之后把档位下发给页面。必须在注入数据之前跑：__dwBoot 之前页面是空的，
     /// 这时候换肤用户看不见，等数据到了才是新主题 —— 不会闪。
     ///
@@ -4256,14 +4222,6 @@ internal static class Program
                 // 「按主体 / 按类别」要按归属分组求和，拿不到就分不了组 —— 进这两个视图时单独要一次。
                 await SendDirsAsync(host, dbPath,
                     msg?["id"]?.GetValue<long>() ?? 0);
-            }
-            else if (action == "gonekids")
-            {
-                // 展开一个**已删目录**：它的子孙不在当前快照里，要回基线那份按路径查。
-                await SendGoneKidsAsync(host, dbPath,
-                    msg?["id"]?.GetValue<long>() ?? 0,
-                    msg?["cmp"]?.GetValue<long>() ?? 0,
-                    msg?["path"]?.GetValue<string>() ?? string.Empty);
             }
             else if (action == "scrim")
             {

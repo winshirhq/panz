@@ -57,13 +57,8 @@ public static class ViewCache
     /// 宿主读出来直接交给 <c>PostWebMessageAsJson</c>，省掉 15 MB 串的二次复制。
     /// 旧文件里是片段，发出去页面收不到，必须整批作废。
     /// </para>
-    /// <para>
-    /// v11（2026-11-20）：<c>diff.gone</c> 的行加了第 11 项 <c>hasKids</c> ——
-    /// 已删目录要能展开，页面得先知道它原来有没有子目录。旧缓存里的行没这一项，
-    /// 页面会把它们全画成叶子（点不开），所以整批作废。
-    /// </para>
     /// </summary>
-    public const int Format = 11;
+    public const int Format = 10;
 
     public enum Kind
     {

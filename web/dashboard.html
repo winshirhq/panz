@@ -4641,21 +4641,18 @@ function __dwMain(bootSnap) {
       //   [6] appIdx  [7] catIdx  [14] formIdx  —— formIndexOf / catIndexOf 就按这两个下标取，
       //   拼成 10 项时 formIndexOf 取不到 [14] 会退回「2 = 杂项」，
       //   于是每个已删目录都挂着「杂项」标签，明明它上一份是「未归类」（2026-11-10 用户报的）。
-      //   导出里 gone 的字段序是 [path, alloc, size, files, gone, new, subCat, appIdx, catIdx, form, hasKids]，
-      //   所以 appIdx 取 g[7]、catIdx 取 g[8]、form 取 g[9]、hasKids 取 g[10]；不能拿 g[6]（subCat，恒 -1）当形态。
+      //   导出里 gone 的字段序是 [path, alloc, size, files, gone, new, subCat, appIdx, catIdx, form]，
+      //   所以 appIdx 取 g[7]、catIdx 取 g[8]、form 取 g[9]；不能拿 g[6]（subCat，恒 -1）当形态。
       // appIdx / catIdx 取上一份快照的归属 —— 不能拿 [4]（gone 标记，恒为 1）当 appIdx，
       // 那正是「已删目录全挂到 apps[1]」的老 bug。
       // 占用 / 大小 / 文件数一律记 0：它已经不占空间了，当前占用就是 0；
       // 「删掉了多少」由「变化」列（负数）表达，不要在这里重复显示上一份快照的旧值。
-      // 第 16 项 hasKids（2026-11-20）：它原来有没有子目录。已删子孙不在当前快照里，
-      // 不给这一项页面只能一律画成叶子，点不开。
-      var row = new Array(16);
-      for (var k = 0; k < 16; k++) { row[k] = 0; }
+      var row = new Array(15);
+      for (var k = 0; k < 15; k++) { row[k] = 0; }
       row[0] = g[0];
       row[6] = g.length > 7 ? g[7] : -1;      // 主体下标
       row[7] = g.length > 8 ? g[8] : -1;      // 类别下标
       row[14] = g.length > 9 ? g[9] : 3;      // 形态：缺省 3 = 未归类
-      row[15] = g.length > 10 ? (Number(g[10]) === 1 ? 1 : 0) : 0;
       entries.push(row);
     });
     var built = buildTree(entries);
@@ -4675,12 +4672,10 @@ function __dwMain(bootSnap) {
         if (!host) { return; }
         var node = makeNode(basenameOf(g[0]), g[0]);
         node.gone = true;
-        node.form = (g.length > 9) ? Number(g[9]) : 3;
+        node.form = 3;
         node.alloc = 0; node.size = 0; node.files = 0; node.cloud = 0;
         node.ownAlloc = 0; node.ownFiles = 0; node.ownCloud = 0; node.linkAlloc = 0; node.ownLink = 0;
-        // 原来有没有子目录：有就留着箭头，点开时向宿主问基线那一层（2026-11-20）。
-        node.hasKids = (g.length > 10) ? (Number(g[10]) === 1) : false;
-        node.kidsLoaded = false;
+        node.hasKids = false; node.kidsLoaded = true;
         node.parent = host;
         host.children.push(node);
         nodeIndex[key] = node;
@@ -4783,13 +4778,12 @@ function __dwMain(bootSnap) {
               : (ga < 0 && gf === fi);
       if (!hit) { return; }
 
-      var row = new Array(16);
-      for (var k = 0; k < 16; k++) { row[k] = 0; }
+      var row = new Array(15);
+      for (var k = 0; k < 15; k++) { row[k] = 0; }
       row[0] = g[0];
       row[6] = ga;          // 主体下标（基线归属）
       row[7] = gc;          // 类别下标（基线归属）
       row[14] = gf;         // 形态
-      row[15] = g.length > 10 ? (Number(g[10]) === 1 ? 1 : 0) : 0;   // 原来有没有子目录
       out.push({ row: row, alloc: Number(g[1]) || 0 });
     });
     return out;
@@ -4963,9 +4957,7 @@ function __dwMain(bootSnap) {
 
 
   /* 把一层子目录挂到节点上。两种来源共用：宿主回灌（kids）和本地全量 dirs 切片。 */
-  /* goneAllocs（可选）：路径 → 基线那份的占用。已删子树的每一层都靠它出「变化」列 ——
-     行里的 [2] 一律是 0（已经不占空间了），释放量只能从这里带。 */
-  function mountChildren(node, kids, goneRows, goneAllocs) {
+  function mountChildren(node, kids, goneRows) {
     var key = normKey(node.path);
     var gonePaths = {};
     (goneRows || []).forEach(function (row) { gonePaths[normKey(row[0])] = true; });
@@ -4976,19 +4968,7 @@ function __dwMain(bootSnap) {
 
     children.forEach(function (child) {
       child.parent = node;
-      var ck = normKey(child.path);
-      if (gonePaths[ck]) { child.gone = true; }
-
-      if (goneAllocs && goneAllocs[ck] != null) {
-        child.gone = true;
-        child.goneAlloc = goneAllocs[ck];
-        /* 父本身也是已删行 —— 它的「自身释放」要扣掉这一块，
-           否则父子两行都显示整块（用户报过「父 -309 MB、子又是 -287 MB」）。
-           父是当前树里的正常目录时不加：那种父的变化走 deltaMap，不用 goneChildAlloc。 */
-        if (node.gone) {
-          node.goneChildAlloc = (node.goneChildAlloc || 0) + goneAllocs[ck];
-        }
-      }
+      if (gonePaths[normKey(child.path)]) { child.gone = true; }
     });
 
     // 新节点的索引必须并进 nodeIndex —— 下一层展开、面包屑、搜索都要按路径找节点。
@@ -5027,55 +5007,9 @@ function __dwMain(bootSnap) {
     scrollTreeToBottom();
   }
 
-  /* 宿主回来的「已删目录的一层子项」：rows = [[path, 基线alloc, files, hasKids], …]。
-     行里 [2]（占用）一律填 0 —— 已经删掉的东西现在不占空间；释放量走 goneAllocs，
-     由 mountChildren 挂到节点的 goneAlloc 上，渲染时「变化」列取负显示。 */
-  function applyGoneKids(m) {
-    if (!m || !m.path) { return }
-
-    // 先查全量索引（按主体 / 按类别那两层的节点也在里面），没有再扫当前视图 ——
-    // 「按主体」是扁平行列表，findNodeInView 只看 children，找不到挂在主体下的那一层。
-    var key0 = normKey(String(m.path));
-    var node = (nodeIndex && nodeIndex[key0]) || findNodeInView(String(m.path));
-    if (!node) { return }      // 视图已经换掉 / 这一行被折叠重建过，这条回灌作废
-    clearLoading(node);
-    node.loading = false;
-
-    var rows = m.rows || [];
-    if (rows.length === 0) {
-      // 基线里这一层也没东西（或基线已被裁掉）→ 收掉箭头，别再让它可点
-      node.hasKids = false;
-      node.kidsLoaded = true;
-      renderTree(true);
-      return;
-    }
-
-    var kids = [];
-    var allocs = {};
-    for (var i = 0; i < rows.length; i++) {
-      var r = rows[i];
-      var row = new Array(16);
-      for (var k = 0; k < 16; k++) { row[k] = 0; }
-      row[0] = r[0];
-      row[3] = Number(r[2]) || 0;   // 文件数：上一份的
-      // 归属 / 形态继承父行 —— 已删子树只用来回答「原来这层有什么」，
-      // 不参与按主体 / 按类别的分组求和，没必要为它再查一次归属表。
-      row[6] = node.appIndex;
-      row[7] = node.catIndex;
-      row[14] = node.form;
-      row[15] = Number(r[3]) === 1 ? 1 : 0;
-      allocs[normKey(r[0])] = Number(r[1]) || 0;
-      kids.push(row);
-    }
-
-    mountChildren(node, kids, [], allocs);
-  }
-
-  // 每一次 __dwMain 重新挂，全局入口只转发（旧监听 / 旧闭包不碰内部状态）
-  window.__dwGoneKidsApply = applyGoneKids;
-
   // 从 node 一路往上找到顶层，再从那里重算「含子树变化」。
-  function recomputeDeltaUpward(node) {    var top = node;
+  function recomputeDeltaUpward(node) {
+    var top = node;
     while (top && top.parent) { top = top.parent; }
     if (top) { computeSubtreeDelta(top); }
   }
@@ -5190,12 +5124,11 @@ function __dwMain(bootSnap) {
       var gp = parentOf(String(g[0]));
       if (gp === null || normKey(gp) !== key) { continue; }
       if (goneSeen[normKey(g[0])]) { continue; }
-      var row15 = new Array(16);
-      for (var k = 0; k < 16; k++) { row15[k] = (g.length > k) ? g[k] : 0; }
+      var row15 = new Array(15);
+      for (var k = 0; k < 15; k++) { row15[k] = (g.length > k) ? g[k] : 0; }
       row15[6] = g.length > 7 ? g[7] : -1;
       row15[7] = g.length > 8 ? g[8] : -1;
       row15[14] = g.length > 9 ? g[9] : 3;
-      row15[15] = g.length > 10 ? (Number(g[10]) === 1 ? 1 : 0) : 0;
       gone.push(row15);
     }
 
@@ -5224,24 +5157,6 @@ function __dwMain(bootSnap) {
     if (latest.dirs && latest.dirs.length) { return }
     dirsPending = true;
     post({ action: 'dirs', id: currentSnapId });
-  }
-
-  /* 已删目录的一层子项（2026-11-20）。
-     子孙不在当前快照里 —— latest.dirs 切不出来，只能回基线那份查，所以要过一次宿主。
-     量很小（一层几十行），比整份 15 MB 的 dirs 便宜两个数量级。 */
-  function requestGoneKids(node) {
-    if (!node || !node.path) { return }
-    var want = String(node.path);
-    armLoading(node, want, true);
-
-    post({ action: 'gonekids', id: currentSnapId, cmp: wantCmp(), path: want });
-
-    // 兜底：基线被裁掉、库忙、或这一行已经被换掉时宿主不会回，
-    // 别让转圈一直挂在屏幕上（宿主那边 catch 之后也不会主动回）。
-    setTimeout(function () {
-      var cur = findNodeInView(want);
-      if (cur && cur.loading) { cur.loading = false; renderTree(true); }
-    }, 3000);
   }
 
   function applyDirs(snapId, payload) {
@@ -6693,10 +6608,6 @@ function __dwMain(bootSnap) {
          判错最多是「该拉的没拉」，用户再点一次就恢复（全量在手后判据换成切片）。
          反过来若拿它当「能不能展开」的依据，判错就是「点了没反应」。 */
       if (!target.hasKids) { return }
-
-      /* 已删目录：子孙不在当前快照里（latest.dirs 切不出来），只能问宿主回基线那份查。
-         必须排在 expandFromDirs 之前 —— 否则会切出 0 条、静默 return，用户看到「点了没反应」。 */
-      if (target.gone) { requestGoneKids(target); return }
 
       // 全量 dirs 在本地 → 直接切片，这是唯一正常的路径
       if (latest && latest.dirs && latest.dirs.length) { expandFromDirs(target); return; }
@@ -8490,10 +8401,6 @@ function __dwMain(bootSnap) {
 
   window.__dwApplyDirs = function (snapId, payload) {
     if (typeof applyDirs === 'function') { applyDirs(snapId, payload); }
-  };
-  /* 已删目录的一层子项（宿主走 ExecuteScript 注入整条消息对象，量小，不必走 PostJson）。 */
-  window.__dwGoneKids = function (m) {
-    if (window.__dwGoneKidsApply) { window.__dwGoneKidsApply(m); }
   };
   window.__dwKids = function () { };
   window.__dwOwnerKids = function () { };
