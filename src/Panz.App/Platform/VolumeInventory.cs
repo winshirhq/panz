@@ -9,8 +9,10 @@ namespace Panz.App.Platform;
 /// <summary>
 /// 首屏总览要的卷清单。两路数据拼起来：
 ///
-///   · 容量 / 卷标 / 簇大小 / 型号 / 总线 / 介质 —— 直接问 Windows，实测 4 个卷合计 0.5 ms
+///   · 容量 / 可用 / 预留存储 / 卷标 / 簇大小 / 型号 / 总线 / 介质 —— 直接问 Windows，实测 4 个卷合计 0.5 ms
 ///     （见 <see cref="VolumeInfo.Describe"/>），不需要管理员权限，也不用 WMI。
+///     这一路同时是趋势图末端那个「现在」的点的数据源：页面用它补一个实时点，
+///     不必为了一个数字去全盘扫一遍。
 ///   · 文件数 / 目录数 / 无权限 / 上次扫描耗时 —— 该卷最新一份 done 快照的 totals。
 ///     没扫过的卷这几项给 null，页面显示「—」，绝不编数。
 ///
@@ -23,7 +25,7 @@ internal static class VolumeInventory
         /* **先量卷，再碰自己的库**。打开 SQLite（WAL 模式）会在同一块盘上建 -wal / -shm，
            那一瞬间读到的「已用」比稳定时高一块 —— 顺序反了就是「卡片数字无端涨一截，
            等一下又自己回去」（2026-11-17 用户报的）。GetSpace 是纯内核调用，先取它不影响谁。 */
-        var space = new Dictionary<string, (long Total, long Free)>(StringComparer.OrdinalIgnoreCase);
+        var space = new Dictionary<string, (long Total, long Free, long Reserved)>(StringComparer.OrdinalIgnoreCase);
         try
         {
             foreach (var d in DriveInfo.GetDrives())
@@ -35,15 +37,22 @@ internal static class VolumeInventory
                 if (r.Length < 2 || r[1] != ':')
                     continue;
 
-                var (t, f, _, _) = VolumeInfo.GetSpace(r);
+                // 保留存储跟 total/free 同一次读数，趋势图末端的实时点要用它 ——
+                // 这个点跟卡片一样是「此刻问 Windows」，不是上次扫描的快照。
+                var (t, f, rv, _) = VolumeInfo.GetSpace(r);
                 if (t > 0)
-                    space[r] = (t, f);
+                    space[r] = (t, f, rv);
             }
         }
         catch (Exception ex)
         {
             ErrorLog.Report("volumes", ex);
         }
+
+        /* 这批读数的时刻。趋势图末端那个「现在」的点按它排 x 坐标 ——
+           用页面收到消息的 Date.now() 也行，但那还多一次传输延迟，且跟卡片数字对不上。 */
+        var sampledAt = DateTimeOffset.Now.ToString("yyyy-MM-dd'T'HH:mm:sszzz",
+            System.Globalization.CultureInfo.InvariantCulture);
 
         IReadOnlyDictionary<string, (long Id, string StartedAt, int DurationMs, string? Totals)> byRoot;
         try
@@ -85,7 +94,7 @@ internal static class VolumeInventory
                 var letter = root[..1].ToUpperInvariant();      // "C"
                 if (!space.TryGetValue(root, out var sp) || sp.Total <= 0)
                     continue;
-                var (total, free) = sp;
+                var (total, free, reserved) = sp;
 
                 // 记录每次读数之间的变化：卡片上那点无端浮动到底是「真写盘」还是「我们自己的
                 // 库/缓存」，靠这行日志分辨。只记变化超过 1 MB 的，免得每次切卷都刷一行。
@@ -102,6 +111,11 @@ internal static class VolumeInventory
                 sb.Append(",\"label\":").Append(Json(drive.VolumeLabel));
                 sb.Append(",\"total\":").Append(total);
                 sb.Append(",\"free\":").Append(free);
+                // 预留存储（-1 = 没读到）。页面拿它画趋势图末端的实时点，
+                // 免得为了一个点去全盘扫一遍。隐藏占用没法这样拿，那项沿用上一份快照。
+                sb.Append(",\"reserved\":").Append(reserved);
+                // 这次读数的时刻：趋势图要按时间放点，不能用「页面渲染的时刻」冒充。
+                sb.Append(",\"at\":").Append(Json(sampledAt));
                 sb.Append(",\"model\":").Append(Json(model));
                 sb.Append(",\"bus\":").Append(Json(bus));
                 sb.Append(",\"hdd\":").Append(isHdd ? "true" : "false");

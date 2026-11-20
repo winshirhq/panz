@@ -278,6 +278,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   #chart .ln-h{stroke:var(--warn)}
   #chart .ln-r{stroke:var(--chart-5)}
   #chart .dt-u{fill:var(--accent);stroke:var(--surface)}
+  /* 趋势线末端的实时点：空心圈。填色用卡片底色，跟左边实心采样点区分开 ——
+     它不代表一次采样，是「此刻」的读数 */
+  #chart .dt-live{fill:var(--surface);stroke:var(--accent)}
   #chart .dt-h{fill:var(--warn);stroke:var(--surface)}
   #chart .dt-r{fill:var(--chart-5);stroke:var(--surface)}
   #chart .gl{stroke:var(--border)}
@@ -499,8 +502,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .ov-num{font-size:24px;font-weight:700;letter-spacing:-.8px;line-height:1.1;
     color:var(--fg);font-variant-numeric:tabular-nums}
   .ov-unit{font-size:11.5px;font-weight:600;color:var(--muted)}
-  /* 「实时」小标：卡片上的容量 / 可用是 Windows 当场读到的，趋势图那条线是上次扫描时的快照。
-     两个数摆在同一屏，差值是真时间差 —— 不标一句，下次还会有人来问「为什么对不上」。 */
+  /* 「实时」小标：卡片上的容量 / 可用是 Windows 当场读到的。趋势图末端也有一个
+     同样来源的实时点，但更早的那些点是上次扫描时落库的，两处仍可能差一点 ——
+     不标一句，下次还会有人来问「为什么对不上」。 */
   .ov-live{margin-left:auto;align-self:center;flex:none;
     font-size:9.5px;font-weight:600;letter-spacing:.04em;color:var(--meta);
     border:1px solid var(--border-soft);border-radius:3px;padding:1px 4px}
@@ -2538,7 +2542,8 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     /* GetDiskFreeSpaceEx 报的 free **已经扣掉 NTFS 保留簇**（保留簇不是空闲簇，
        fsutil 的「可用群集」也不含它），所以 total − free 就是物理已用，
        跟趋势图那份快照口径一致，不用再补一刀。
-       卡片和折线末端的数字会差几 GB，那是「现在」和「上次扫描」的时间差，不是口径差。 */
+       折线末端那个实时点跟这张卡片是同一批读数（同一次 GetSpace）；
+       卡片另有 100 MB 的抖动死区（见 CARD_DEAD_BAND），所以它可能比那个点落后一点。 */
     var free = Math.max(0, v.free || 0);
     var vu = Math.max(0, (v.total || 0) - free);
     var p = v.total > 0 ? vu / v.total * 100 : 0;
@@ -2710,6 +2715,11 @@ window.__dwSnapDiff = function (id, cmp, patch) {
 
     renderOverview();
     if (window.__dwChrome) { window.__dwChrome(); }   // 顶部按钮跟着真实卷重建
+
+    /* 趋势图末端的实时点也是这一批数据（已用 / 可用 / 预留 + 采样时刻），
+       顺手重画一次 —— 否则切回来焦点刷新时卡片数字变了、线末端还停在上次的值。
+       首屏 __dwMain 还没跑过时这个函数不存在，跳过即可（随后 renderChart 会自己带点）。 */
+    if (window.__dwApi && window.__dwApi.applyLivePoint) { window.__dwApi.applyLivePoint(); }
   };
 
   /* 让宿主重推一次卷清单：卡片上的容量 / 可用是读 Windows 的当前值，
@@ -3927,6 +3937,43 @@ function __dwMain(bootSnap) {
     });
   }
 
+  /* 趋势线末端那个「现在」的点。
+     已用 / 可用 / 预留 是刚才读 Windows 拿到的实时值 —— 跟总览卡片同一个来源、
+     同一个刷新时机（`__dwVolumes`），所以卡片上的数和线末端那个点是同一刻的。
+     隐藏占用不重扫拿不到（= 卷级已用 − 目录树合计），按用户口径沿用上一份快照的值，
+     图上表现为「隐藏」那条线水平延到当前时刻。
+     实时点不进 series：series 是落库的采样点，这个每次重画现算。 */
+  function liveTrendPoint() {
+    var vols = window.DW_VOLUMES || [];
+    var letter = String(window.__dwVol || '').toUpperCase();
+    var v = null;
+    for (var i = 0; i < vols.length; i++) {
+      if (String(vols[i].letter || '').toUpperCase() === letter) { v = vols[i]; break }
+    }
+    // free 缺失或为负说明这一卷这次没读到，宁可不画也不给假点
+    if (!v || !(v.total > 0) || typeof v.free !== 'number' || v.free < 0) { return null }
+
+    var h = null;
+    // 预留存储正常读得到（不需要管理员），读不到（-1）才退回上一份 ——
+    // 否则这一条会在末端断掉，右轴量程跟着跳一下。
+    var r = (typeof v.reserved === 'number' && v.reserved >= 0) ? v.reserved : null;
+    // 从后往前找：h / r 各自取最后一份真正采到的
+    for (var j = series.length - 1; j >= 0 && (h === null || r === null); j--) {
+      if (h === null && series[j].h !== null) { h = series[j].h }
+      if (r === null && series[j].r !== null) { r = series[j].r }
+    }
+
+    return {
+      t: parseTime(v.at) || new Date(),
+      a: v.free,
+      u: Math.max(0, v.total - v.free),
+      k: 'live',
+      m: '',            // 实时值跟采集权限无关，任何口径下都画（inTrendMode 只过滤 full）
+      h: h,
+      r: r
+    };
+  }
+
   /* 权限口径切换。两档是同一批快照的不同视角，不是两套数据 —— 切它只重画图，
      不动快照选择、不动当前看的是哪一份。
      「这一卷在另一档下压根没扫过」是常态（一开始都是普通权限扫的），所以空态要说清
@@ -4031,6 +4078,11 @@ function __dwMain(bootSnap) {
       document.getElementById('trendTag').textContent = '—';
       return;
     }
+
+    /* 末端补一个实时点。**它不属于 series** —— series 只放落库的采样点，
+       这个点是「此刻」的读数，每次重画都重新取。points 是 filter 出来的新数组，push 不会污染 series。 */
+    var live = liveTrendPoint();
+    if (live) { points.push(live); }
 
     var width = 1040, height = 300;
     // marginTop 留够「GB」单位标签与最高刻度之间的空隙，两者贴在一起会重叠；
@@ -4164,6 +4216,15 @@ function __dwMain(bootSnap) {
       svg += '<circle cx="' + cx + '" cy="' + cy + '" r="3.5" class="dt-u" stroke-width="1.5"/>';
     }
 
+    /* 实时点画成空心圈，跟左边那些实心采样点分开：右边这个是此刻读 Windows 拿的，
+       左边是扫描落库的。悬停给出已用 / 可用，免得有人拿它跟某份快照逐字节比。 */
+    if (live) {
+      svg += '<circle cx="' + xOf(live.t.getTime()).toFixed(1) +
+             '" cy="' + yOf(live.u).toFixed(1) +
+             '" r="4" class="dt-live" stroke-width="2">' +
+             '<title>现在（实时）已用 ' + fmt(live.u) + '，可用 ' + fmt(live.a) + '</title></circle>';
+    }
+
     var startTime = new Date(minTime);
     var endTime = new Date(maxTime);
     var pad = function (n) { return n < 10 ? '0' + n : String(n); };
@@ -4185,14 +4246,24 @@ function __dwMain(bootSnap) {
     container.innerHTML = svg;
 
     // 标题给出区间涨跌：端点就是折线两端，跟上面选的两个快照对得上。
+    // 末端有实时点时把终点写成「现在」、涨跌算到此刻 —— 点数只数快照，跟上面列表对得上。
     var head = points[0];
     var tail = points[points.length - 1];
     var spanDelta = (head && tail) ? (tail.u - head.u) : 0;
+    var snapCount = live ? points.length - 1 : points.length;
     var scopeTxt = effectiveScope() === 'normal' ? '普通权限' : '管理员权限';
     document.getElementById('trendTag').textContent =
-      timeText(head.t) + ' → ' + timeText(tail.t) + ' · ' + points.length +
+      timeText(head.t) + ' → ' + (live ? '现在' : timeText(tail.t)) + ' · ' + snapCount +
       ' 个点 · ' + scopeTxt + '已用 ' + signed(spanDelta);
   }
+
+  /* 卷清单重推之后重画趋势图：末端那个实时点读的是 Windows 的当前值，不重画就停在旧数上。
+     触发点是页面自己的 requestVolumeRefresh（焦点 / 点卡片 / 加载，1.5 s 节流），
+     跟卡片数字同一批数据、同一时刻。
+     **每次 __dwMain 重新挂**：绑死闭包会把 series / renderChart 锁在第一个盘的闭包里（铁律 3）。 */
+  __dwApi.applyLivePoint = function () {
+    if (document.getElementById('chart')) { renderChart(); }
+  };
 
   // ---------- 差异列表 ----------
   // 容器本身限制了高度，条目多时在块内滚动，因此直接列出全部，不再折叠。
