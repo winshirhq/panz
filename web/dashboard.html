@@ -8380,8 +8380,16 @@ function __dwMain(bootSnap) {
      （2026-11-18 用户拍板）。kids / ownerKids 两个入口留空壳，只是为了让旧宿主
      或残留调用不至于抛「不是函数」。 */
   /* 宿主走 PostWebMessageAsJson 发过来的消息（目前只有 dirs 试过这条路）。
-     收到的是**已解析的对象**，不用 JSON.parse。 */
-  if (window.chrome && window.chrome.webview) {
+     收到的是**已解析的对象**，不用 JSON.parse。
+
+     **必须幂等绑定**（2026-11-20）：这段在 __dwMain 里，而 __dwMain 每次注入数据 /
+     切卷都会重跑一遍。addEventListener 不去重，跑 N 次就有 N 个监听器 ——
+     一条 dirs 消息进来，applyDirs 被执行 N 次，每次都重建 8.9 万节点的全量树
+     （单次 320 ms）。实测切十几次之后一条消息能把主线程连续占住 4 秒，
+     表现就是「展开目录树整个 UI 卡死」。handler 里只转发到 window.__dwApplyDirs，
+     由每次 __dwMain 重新覆盖，所以旧监听器不会用到旧闭包的状态。（铁律 3） */
+  if (window.chrome && window.chrome.webview && !window.__dwMsgBound) {
+    window.__dwMsgBound = 1;
     window.chrome.webview.addEventListener('message', function (e) {
       var d = e && e.data;
       if (!d || !d.__k) { return; }
