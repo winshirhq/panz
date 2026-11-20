@@ -10115,6 +10115,11 @@ function __dwMain(bootSnap) {
       reason: p.reason || '',
       alloc: p.alloc || 0,
       files: p.files || 0,
+      // 被另一条通配规则吃掉时记主行的 id（0 = 自己就是主行或没被吃）。
+      // 被吃掉的仍留在 pends 里 —— 撤销要能放出来，只是渲染时跳过。
+      mergedInto: 0,
+      coverCount: 0,      // 这一条通配顺带盖住了几条别的待复核
+      coverAlloc: 0,      // 它们的占用合计，显示时并进这一行
       st: '',
       o: null
     };
@@ -10518,7 +10523,9 @@ function __dwMain(bootSnap) {
       + (n ? ' · ' + n + ' 处改动待保存' : '');
     $('rlCount').textContent = live;
     $('rlCatCount').textContent = cats.filter(function (c) { return c.st !== 'del' }).length;
-    $('rlPendCount').textContent = pends.filter(function (p) { return p.st !== 'del' }).length;
+    $('rlPendCount').textContent = pends.filter(function (p) {
+      return p.st !== 'del' && !p.mergedInto;   // 被通配并掉的不算独立的一条
+    }).length;
     $('rlAutoCount').textContent = rows.filter(function (r) {
       return r.src === 'auto' && r.st !== 'del';
     }).length;
@@ -10840,11 +10847,68 @@ function __dwMain(bootSnap) {
 
   function filteredPends() {
     var q = trim($('rlFilter').value).toLowerCase();
-    var list = !q ? pends : pends.filter(function (p) {
-      return (p.key + ' ' + p.app + ' ' + p.cat + ' ' + p.note + ' ' + p.reason)
+    // 被通配吃掉的先剔掉：它们在页面上已经没有自己的行，只是等撤销时放回来。
+    var list = pends.filter(function (p) {
+      if (p.mergedInto) { return false }
+      return !q || (p.key + ' ' + p.app + ' ' + p.cat + ' ' + p.note + ' ' + p.reason)
         .toLowerCase().indexOf(q) >= 0;
     });
     return list.slice().sort(function (a, b) { return cmpKey(a.key || a.path, b.key || b.path) });
+  }
+
+  /* 通配匹配。跟 Core 的 `PathGlob` 同一套语义：只认 * 和 ?，没有字符类。
+     页面这份只用来判断「这条待复核会不会被刚确认的通配吃掉」，不参与任何落库口径 ——
+     落库那边判据仍只有一份（`RulesAdmin.LooksLikePattern`）。 */
+  function globMatch(s, pat) {
+    var si = 0, pi = 0, star = -1, mark = 0;
+    while (si < s.length) {
+      if (pi < pat.length && (pat.charAt(pi) === '?' || pat.charAt(pi) === s.charAt(si))) {
+        si++; pi++; continue;
+      }
+      if (pi < pat.length && pat.charAt(pi) === '*') { star = pi; mark = si; pi++; continue }
+      if (star >= 0) { pi = star + 1; mark++; si = mark; continue }
+      return false;
+    }
+    while (pi < pat.length && pat.charAt(pi) === '*') { pi++ }
+    return pi === pat.length;
+  }
+
+  /* 一条待复核被确认成通配之后，把当前页面上被它盖住的其他行吃掉：
+     立即隐藏、占用并到这一行，让人一眼看见「这几条已经是同一条规则了」。
+     **只动页面状态，不写库** —— 真正确认被覆盖项作废是宿主保存时做的
+     （见 RulesAdmin.ApplyBatch），否则刷新一次它们又冒出来。
+
+     判据用**原始路径**（p.path），不用它自己的 key：那条 key 可能也已经被换成通配了。 */
+  function absorbCovered(main) {
+    releaseCovered(main);
+    if (!main || main.kind !== 'p' || !main.pattern || main.st === 'del') { return 0 }
+
+    var key = trim(main.key).toLowerCase();
+    if (!key) { return 0 }
+
+    var n = 0;
+    for (var i = 0; i < pends.length; i++) {
+      var o = pends[i];
+      if (o === main || o.mergedInto || o.st === 'del') { continue }
+      var p = trim(o.path).toLowerCase();
+      if (!p || !globMatch(p, key)) { continue }
+      o.mergedInto = main.id;
+      o.st = '';          // 它已经被这条通配代表，不该再单独提交
+      main.coverCount++;
+      main.coverAlloc += (o.alloc || 0);
+      n++;
+    }
+    return n;
+  }
+
+  /* 反过来：主行不再是通配（撤销 / 改回精确路径 / 删掉）时，把吃掉的放出来。 */
+  function releaseCovered(main) {
+    if (!main) { return }
+    main.coverCount = 0;
+    main.coverAlloc = 0;
+    for (var i = 0; i < pends.length; i++) {
+      if (pends[i].mergedInto === main.id) { pends[i].mergedInto = 0 }
+    }
   }
 
   function renderPending() {
@@ -10898,7 +10962,10 @@ function __dwMain(bootSnap) {
           + '<button type="button" class="rl-mini danger" data-pdel="' + p.id + '">删除</button>';
       }
 
-      var size = fmtPendSize(p.alloc);
+      // 被这条通配吃掉的目录，占用并进来一起显示 —— 它自己的行已经没了，
+      // 不并过来的话那几十上百 MB 在页面上就凭空消失了。
+      var merged = (p.coverCount || 0) > 0;
+      var size = fmtPendSize((p.alloc || 0) + (p.coverAlloc || 0));
       return '<tr' + (st ? ' class="is-' + st + '"' : '') + '>'
         + '<td><div class="rl-key rl-open' + changedCell(p, 'key') + '"'
         // 打开的是**原始路径**：确认之后 key 已经换成带 * 的通配键，
@@ -10906,7 +10973,9 @@ function __dwMain(bootSnap) {
         + ' data-open="' + esc(p.path || p.key) + '" title="点击在资源管理器里打开">'
         + esc(p.key) + badge + '</div>'
         + '<div class="rl-hint" title="' + esc(p.reason) + '">'
-        + (size ? '<b>' + size + '</b> · ' : '') + esc(p.reason || '没有给出原因') + '</div></td>'
+        + (size ? '<b>' + size + '</b> · ' : '')
+        + (merged ? '已并入 ' + p.coverCount + ' 条被这条通配覆盖的目录 · ' : '')
+        + esc(p.reason || '没有给出原因') + '</div></td>'
         + '<td><span class="rl-form ' + esc(p.form) + '">'
         + esc(p.form ? (FORM_NAME[p.form] || p.form) : '待定') + '</span></td>'
         + '<td' + (changedCell(p, 'app') ? ' class="rl-chg"' : '') + '>'
@@ -10926,6 +10995,8 @@ function __dwMain(bootSnap) {
       p.form = p.o.form;
       p.app = p.o.app; p.cat = p.o.cat; p.note = p.o.note;
     }
+    // 撤销 = 这条不再是通配：它并进来的那些行要放出来，各自回到列表里
+    releaseCovered(p);
     p.st = '';
   }
 
@@ -10957,12 +11028,14 @@ function __dwMain(bootSnap) {
         if (a.suggest) { a.key = a.suggest; a.pattern = true }
         a.st = 'confirm'
       }
+      // 确认完立刻把被这条通配盖住的行并进来：不等保存、不等重建。
+      if (a) { absorbCovered(a) }
       renderAll();
     } else if (btn.dataset.pedit !== undefined) {
       openEditor(pendById(btn.dataset.pedit));
     } else if (btn.dataset.pdel !== undefined) {
       var b = pendById(btn.dataset.pdel);
-      if (b) { b.st = 'del' }
+      if (b) { b.st = 'del'; releaseCovered(b) }
       renderAll();
     } else if (btn.dataset.pundo !== undefined) {
       undoPend(pendById(btn.dataset.pundo));
@@ -11909,6 +11982,9 @@ function __dwMain(bootSnap) {
       // 待复核行被编辑过，就等于「改过后确认」——改回原样就退成普通的确认
       if (r.kind === 'p') {
         r.st = sameAs(r, r.o) ? 'confirm' : 'edit';
+        // 在编辑器里也可能把它改成通配（或者从通配改回精确路径）——
+        // 吃进 / 放出的关系每次重算一遍，别依赖点确认那个入口。
+        absorbCovered(r);
       } else if (r.st !== 'new') {
         // 新加的行一直算新增；库里本来就有的，改回原样就把标记清掉
         r.st = sameAs(r, r.o) ? '' : 'edit';

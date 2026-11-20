@@ -677,7 +677,51 @@ internal static class RulesAdmin
             var catDeleted = 0;
             var pendConfirmed = 0;
             var pendDropped = 0;
+            var coveredDropped = 0;   // 被本批落下的通配规则盖住、顺手清掉的待复核行
             var synced = 0;
+
+            // 本批要落下的通配规则会把 pending 里一批行变成「已经有归属」——
+            // 不清的话，「先不重建」这条路上它们会一直挂着：页面上明明并掉了，
+            // 重开一次又原样冒出来，点确认还会撞上同一条规则（2026-11-20 用户定）。
+            //
+            // **必须在开事务之前算**：ReadPendingAll 不带事务参数，
+            // 事务内调它会抛「command requires a transaction」。
+            var wild = new List<string>();
+            foreach (var pc in pendWrites)
+            {
+                if (pc.St == "del") continue;
+                var k = NormalizeKey(pc.Key);
+                if (LooksLikePattern(k)) wild.Add(k);
+            }
+            foreach (var r in ruleChanges)
+            {
+                if (r.St == "del" || !r.IsPattern) continue;
+                wild.Add(r.Key);
+            }
+
+            var coveredPaths = new List<string>();
+            if (wild.Count > 0)
+            {
+                // 本批点过名的路径不再参与下面的匹配：删第二次是 0 行，
+                // 留着只会让「并入 N 条」这个数字虚高。
+                var touched = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var pc in pendWrites)
+                    if (pc.Path.Length > 0) touched.Add(pc.Path);
+
+                foreach (var row in store.ReadPendingAll())
+                {
+                    // pending_items 没有卷列，按盘符前缀筛 —— 跟 AutoClassify.PendingOf 同口径
+                    if (row.Path.Length < 2 || row.Path[1] != ':') continue;
+                    if (char.ToUpperInvariant(row.Path[0]) != vol[0]) continue;
+                    if (touched.Contains(row.Path)) continue;
+
+                    var low = row.Path.ToLowerInvariant();
+                    foreach (var w in wild)
+                    {
+                        if (Panz.Core.Rules.PathGlob.IsMatch(low, w)) { coveredPaths.Add(row.Path); break; }
+                    }
+                }
+            }
 
             using var tx = store.Connection.BeginTransaction();
             try
@@ -774,6 +818,10 @@ internal static class RulesAdmin
                     store.DeletePendingByPathInTransaction(tx, pc.Path);
                 }
 
+                // 被这批通配盖住的待复核行：跟规则写入同一个事务，要么都生效要么都不生效。
+                foreach (var path in coveredPaths)
+                    coveredDropped += store.DeletePendingByPathInTransaction(tx, path);
+
                 // 分类跟着**主体**走，不是跟着某一条路径走：这一批里给了「主体 + 分类」的，
                 // 把其他卷 / 其他路径上同名主体的规则一起改过来。不改的话，同一个应用
                 // 在面板上会同时出现在两个类别里，看着像数据错了。
@@ -826,6 +874,7 @@ internal static class RulesAdmin
             if (catDeleted > 0) parts.Add($"删分类 {catDeleted}");
             if (pendConfirmed > 0) parts.Add($"确认 {pendConfirmed}");
             if (pendDropped > 0) parts.Add($"丢弃待复核 {pendDropped}");
+            if (coveredDropped > 0) parts.Add($"并入 {coveredDropped} 条被通配覆盖的待复核");
 
             return (true, "已保存：" + (parts.Count > 0 ? string.Join(" / ", parts) : "无实际变化"));
         }
