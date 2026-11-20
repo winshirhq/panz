@@ -2943,12 +2943,13 @@ internal static class Program
                     dirTotal += r.DirCount;
                     appTotal = r.AppCount;
 
-                    /* 重建之后按**当前**指纹库重算命中表 —— 但**只在签名对不上时做**。
+                    /* 重建之后按**当前**指纹库重算命中表 —— 但只在「表非空且签名对不上」时做。
                        指纹库随程序升级换过，而这张表只有扫描和重建会写：
                        用户不重新扫描、只重建时，库里的新条目也要能进规则页。
 
-                       签名一致就跳过：命中集合是同一份库、同一批目录算出来的，
-                       再算一遍是白跑 200 ms（2026-11-20 用户定）。
+                       表为空不补：那说明这个卷从没扫过（重建本身没有快照可算），
+                       或者扫描时一条指纹都没命中 —— 两种都不该在这里现算（2026-11-20 用户定）。
+                       签名一致也不补：同一份库、同一批目录，命中集合不会变。
 
                        只对最新那份做：表是按卷存的，历史快照重算不影响它的口径。
                        失败只记日志，重建本身已经完成，不该因为一张展示用的表报错。 */
@@ -2959,10 +2960,11 @@ internal static class Program
                             var lib = Panz.Core.Rules.Fingerprint.Fingerprints.Shared;
                             var rec = store.ReadFingerprintHits(vol);
 
-                            if (rec.Signature == lib.Signature && rec.Keys.Count > 0)
+                            if (rec.Keys.Count == 0 || rec.Signature == lib.Signature)
                             {
                                 ErrorLog.Note("fingerprint-hits",
-                                    $"rebuild vol={vol} snap=#{id} 跳过：命中表已是这份库算的（{rec.Signature}）");
+                                    $"rebuild vol={vol} snap=#{id} 跳过："
+                                    + (rec.Keys.Count == 0 ? "表为空" : $"命中表已是这份库算的（{rec.Signature}）"));
                             }
                             else
                             {

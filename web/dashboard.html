@@ -10690,7 +10690,8 @@ function __dwMain(bootSnap) {
       empty.hidden = false;
       empty.textContent = fpItems.length
         ? '没有匹配的路径 / 主体 / 分类'
-        : ('指纹库里没有适用于 ' + state.volume + ' 盘、且还没提取成规则的条目'
+        : (state.volume + ' 盘还没有指纹命中 —— 要么还没扫过这个卷，'
+           + '要么扫过了但一条出厂指纹都没落到目录上（列表只读扫描时记下的结果，不现场算）'
            + (fpMeta && fpMeta.error ? '（' + fpMeta.error + '）' : ''));
       tip.hidden = true;
       return;

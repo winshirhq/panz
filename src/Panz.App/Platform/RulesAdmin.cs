@@ -276,12 +276,11 @@ internal static class RulesAdmin
     /// 每次打开这一页都读 8 万条目录路径现算是 192 ms，而两次扫描之间结果几乎不变。
     /// 表里也保留历史命中（目录这次没了、库还在的），用户要看得见。
     ///
-    /// 写这张表的地方只有两个：扫描（<see cref="Panz.Core.Store.BuildStep"/>）和
-    /// **重建**（`Program.RebuildAttributionAsync`）。重建也要写 —— 指纹库随程序升级换过时，
-    /// 目录集合没变但库变了，命中集合会变。
+    /// 写这张表的地方只有两个：扫描（<see cref="Panz.Core.Store.BuildStep"/>，每次都写）
+    /// 和**重建**（`Program.RebuildAttributionAsync`，只在表非空且签名对不上时写）。
     ///
-    /// 表为空时（新库、升级上来还没扫过）这里才实时算一次。**签名对不上不算空**：
-    /// 没重建的话当前快照的归属还是旧库算的，实时算一遍不会更对，只是白烧 192 ms
+    /// **这一栏任何时候都不实时算**。表为空就空着 —— 那只可能是「这个卷从没扫过」
+    /// 或者「本卷目录一条指纹都没命中」，两种情况现算一遍都是白烧 192 ms，结果一样
     /// （2026-11-20 用户定）。
     ///
     /// 两条口径：
@@ -333,23 +332,14 @@ internal static class RulesAdmin
                     byKey[rel] = rule.Form;
                 }
 
+                // 命中集合读 build 时算好的那张表（migration 023）。
+                // **这里不做任何实时算**，表空就空着 —— 表为空只有两种可能：
+                // 这个卷从没扫过（那确实没有命中），或者本卷目录确实一条指纹都没命中。
+                // 两种情况现算一遍都是白烧 192 ms，结果一样（2026-11-20 用户定）。
                 var rec = store.ReadFingerprintHits(vol);
                 foreach (var k in rec.Keys) hitKeys.Add(k);
 
-                // 表是空的才现算：新库、或者升级上来还没扫过这个卷。
-                // **签名对不上不算「空」** —— 程序换过指纹库但用户没重建，当前快照的归属
-                // 还是旧库算出来的，这时回退实时算只是白烧 192 ms，列出来的东西也不会更对。
-                // 真正要回填的时机是重建（RebuildAttributionAsync），那里目录集合没变但库变了。
-                if (hitKeys.Count == 0)
-                {
-                    var snap = store.LatestDoneSnapshotIdForVolume(vol);
-                    if (snap is not null)
-                    {
-                        hitKeys = Panz.Core.Rules.Fingerprint.FingerprintHitScan.Scan(
-                            store.ReadSnapshotPaths(snap.Value), vol, lib);
-                    }
-                }
-                else if (rec.Signature.Length > 0 && rec.Signature != lib.Signature)
+                if (rec.Keys.Count > 0 && rec.Signature != lib.Signature)
                 {
                     // 只是留个线索：列表是按旧库算的，新库的条目要等下次扫描或重建才出现。
                     Core.Diagnostics.ErrorLog.Note("rules-fplib",
