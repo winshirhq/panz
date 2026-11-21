@@ -30,7 +30,7 @@
 | `ADR-001-desktop-stack.md` | .NET 10 + NativeAOT + 纯 Win32 窗口 + WebView2。为什么不是 WPF、不是 Tauri、不是 Electron |
 | `ADR-002-storage-insert-only-sqlite.md` | SQLite，只追加不变量。快照不可变、迁移单向 |
 | `ADR-003-uac-helper-ipc.md` | 权限模型：主程序 `asInvoker`，提权 Helper 做存储的唯一写者 |
-| `ADR-004-llm-integration.md` | AI 复核三档：纯本地手工 / BYOK / 内置云端。提示词、额度、审计 |
+| `ADR-004-llm-integration.md` | AI 复核两档：纯本地手工 / BYOK。脱敏单一入口、结果校验、网络出口 |
 | `ADR-005-license-and-open-source.md` | 全量开源，Apache-2.0。为什么是它而不是 MIT 或 AGPL |
 | `OPEN-DECISIONS.md` | 未决清单。每条带 slug 和解除条件 |
 

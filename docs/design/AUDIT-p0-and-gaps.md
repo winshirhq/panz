@@ -107,7 +107,7 @@
 | 2 UAC 被拒（继续扫 + 动态 N + denied 清单可展开） | `states/interaction-states.md` §2 + `pages/02-scanning.md`「UAC 被拒的插入位置」 | 已完成，符合 AC-10 |
 | 3 两条权限序列并存 + 提权差额解释 | **本轮新增** `pages/08-...` §1.2 / §2 | 原零覆盖，已补齐 |
 | 4 空状态（无任何快照） | `states/interaction-states.md` §3 + `pages/07-first-run.md` | 已完成；关键设计是「不是没有数据，而是有 `GetDiskFreeSpaceEx` 给的真实容量 + 一句人话」 |
-| 5 复核三档入口（含「不保证复核质量」明示、网络默认关） | `pages/05-review-queue.md` + `pages/06-settings.md` ④ | 已完成 |
+| 5 复核两档入口（含「不保证复核质量」明示、网络默认关） | `pages/05-review-queue.md` + `pages/06-settings.md` ④ | 已完成 |
 
 ---
 
@@ -122,7 +122,7 @@
 | R-5 | 复核队列排序是否加「开发者工具路径家族优先」（调研 C5） | 规则层的事，建议 PM + 架构定；UI 已按占用降序设计，不受影响 |
 | R-6 | 「第二次扫描显著更快」能否写进 UI | **未定**，未实测前不写（不许编数据） |
 
-**沿用前一轮的未定项 U-1 ~ U-6**（见 `README.md` 表），本轮不新增未定项。
+**沿用前一轮的未定项 U-1 ~ U-5**（见 `README.md` 表），本轮不新增未定项。
 
 ---
 

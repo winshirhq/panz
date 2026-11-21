@@ -15,7 +15,7 @@
 | `pages/02-scanning.md` | 扫描中（首屏进行时态） | 前端必读 |
 | `pages/03-dirtree.md` | 目录树 | 前端必读 |
 | `pages/04-bigfiles.md` | 大文件 | 前端必读 |
-| `pages/05-review-queue.md` | 复核队列（三档 + 网络出口二次确认） | 前端必读 |
+| `pages/05-review-queue.md` | 复核队列（两档 + 「不保证复核质量」明示） | 前端必读 |
 | `pages/06-settings.md` | 设置（5 组） | 前端必读 |
 | `pages/07-first-run.md` | 首次运行引导（3 步，可跳过） | 前端必读 |
 | `pages/08-trend-and-elevation-delta.md` | **趋势面板（两条权限序列 + engine 台阶）+ NFR-7 提权差额解释 + keycap 组件**（2026-10-28 补缺口，原为零覆盖） | 前端必读 |
@@ -37,9 +37,8 @@
 | U-1 | 类别总数到底是 18 还是现行 12+2（UI 已按动态渲染设计，不硬编码） | 类别下拉与图标映射表 |
 | U-2 | 停止扫描时「保留已扫部分」是否落为 `mode=partial` 快照 | NFR-6 delta 可比性 |
 | U-3 | 宿主能否读到 Win11 系统文本缩放 `TextScaleFactor` 并注入 CSS | 是否用系统值当默认密度档 |
-| U-4 | 内置云端服务的**域名**与**留存策略** | 二次确认对话框必须显示，未定时显示「未定」，不得省略 |
-| U-5 | Lucide 锁定版本里 `recycle` / `triangle-alert` / `circle-help` 是否存在 | 图标名映射（DESIGN.md §4 已给新旧双名） |
-| U-6 | 是否接受「内容区用 Lucide、宿主菜单用系统图标」这一对 Fluent 规范的偏离 | 平台一致性 |
+| U-4 | Lucide 锁定版本里 `recycle` / `triangle-alert` / `circle-help` 是否存在 | 图标名映射（DESIGN.md §4 已给新旧双名） |
+| U-5 | 是否接受「内容区用 Lucide、宿主菜单用系统图标」这一对 Fluent 规范的偏离 | 平台一致性 |
 
 ## 2026-10-28 接手增补（不改任何已锁定项）
 
