@@ -95,6 +95,19 @@ public sealed class ReviewTools
     private string? _decision;
     private string? _undecidedNote;
 
+    /// <summary>
+    /// 主体名 → 类别。**decide 用它纠正类别冲突。**
+    ///
+    /// 为什么要纠正：模型看得到 15 个大类名，看不到「这个主体在库里已经属于哪一类」。
+    /// 它按字面意思重选，结果同一个主体出现两个类别（2026-11-21：夸克 10,920 个目录
+    /// 已归到「云盘与同步」，模型按卸载项字面给了「浏览器」），报表直接分裂。
+    ///
+    /// 两个来源，规则表优先：
+    ///   · <c>appmap_rules</c> —— 用户手写 / 确认过的
+    ///   · 指纹库 <c>entries</c> —— 出厂条目里带主体的那批（<c>Common\quark → 夸克 / 云盘与同步</c>）
+    /// </summary>
+    private readonly Dictionary<string, string> _appCat;
+
     public ReviewTools(Store.Store store, long snapshotId, string pendingPath, string? evidenceDir = null)
     {
         _store = store;
@@ -106,6 +119,35 @@ public sealed class ReviewTools
         // 提示词的类别清单和 decide.cat 的 enum 都得跟这张表走，不能跟种子表走。
         var cats = store.ReadAppMapCategories();
         _categories = cats.Count > 0 ? cats : AppMapSeed.DefaultCategories;
+
+        _appCat = BuildAppCategories(store);
+    }
+
+    /// <summary>
+    /// 建「主体 → 类别」映射。指纹库先铺底，规则表覆盖 —— 用户手写的比出厂条目权威。
+    /// </summary>
+    private static Dictionary<string, string> BuildAppCategories(Store.Store store)
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        try
+        {
+            foreach (var e in Rules.Fingerprint.FingerprintDb.Load().Entries)
+            {
+                if (e.Form == "app" && e.App.Length > 0 && e.Category.Length > 0)
+                    map.TryAdd(e.App, e.Category);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or Rules.Fingerprint.FingerprintLoadException)
+        {
+            // 指纹库读不到不该让复核挂掉：退化成只有规则表这一层
+            Diagnostics.ErrorLog.Note("review-appcat", "指纹库加载失败：" + ex.Message);
+        }
+
+        foreach (var kv in store.ReadAppMapAppCats())
+            map[kv.Key] = kv.Value;
+
+        return map;
     }
 
     /// <summary>当前库的大类表。提示词和工具声明都从这里取，别各读各的。</summary>
@@ -884,13 +926,30 @@ public sealed class ReviewTools
             return Fail($"cat「{cat}」不在 {AppMapSeed.DefaultCategories.Length} 类里。可选：{string.Join(" / ", AppMapSeed.DefaultCategories)}");
         }
 
+        // 类别冲突：同一个主体在库里只能有一个类别，而模型不知道已有的那个。
+        //
+        // 直接改而不打回重试 —— 收尾轮只有一次请求（ReviewRunner 的 FinalRound 不是循环），
+        // 打回就没有第二次机会，这条复核会以「轮数用完、没下结论」收场。冲突有唯一正确
+        // 答案（库里已有那个），让模型再猜一遍没有信息增量。
+        // 代价是模型不知道自己被改了，所以写进 note，并在返回里给 cat_corrected_from。
+        var correctedFrom = string.Empty;
+        if (form == "app" && cat.Length > 0
+            && _appCat.TryGetValue(app, out var known) && !string.Equals(known, cat, StringComparison.Ordinal))
+        {
+            correctedFrom = cat;
+            cat = known;
+            note += $"（类别按库里既有归因从「{correctedFrom}」纠正为「{known}」）";
+        }
+
         var sb = new StringBuilder(320);
         sb.Append("{\"ok\":true,\"path\":").Append(Q(PendingPath))
           .Append(",\"form\":").Append(Q(form))
           .Append(",\"app\":").Append(Q(app))
           .Append(",\"cat\":").Append(Q(cat))
-          .Append(",\"note\":").Append(Q(note))
-          .Append('}');
+          .Append(",\"note\":").Append(Q(note));
+        if (correctedFrom.Length > 0)
+            sb.Append(",\"cat_corrected_from\":").Append(Q(correctedFrom));
+        sb.Append('}');
 
         _decision = sb.ToString();
         return (true, _decision, $"form={form} app={app} cat={cat}");
