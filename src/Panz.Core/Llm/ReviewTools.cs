@@ -50,6 +50,25 @@ public sealed class ReviewTools
     /// <summary>超过这个耗时要记一笔（不中断，但审计里要看得出来）。</summary>
     public const int SlowCallMs = 3000;
 
+    /// <summary>
+    /// binary_grep 的限量。不递归之后这几个数都不大，但必须有 ——
+    /// 单层也可能上千个文件（<c>System32</c> 光这一层就 5000+）。
+    /// </summary>
+    private const int MaxGrepPatterns = 8;
+    private const int MaxGrepFiles = 40;
+    private const int MaxGrepHits = 12;
+    private const int MaxGrepFileBytes = 4 * 1024 * 1024;
+    private const int MaxGrepTotalBytes = 32 * 1024 * 1024;
+
+    /// <summary>
+    /// 只扫可执行 / 库文件。文档、图片、数据库一律不碰 —— 既省 IO，
+    /// 也避免把用户的私有内容读出来发给模型。
+    /// </summary>
+    private static readonly HashSet<string> GrepExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".exe", ".dll", ".node", ".sys", ".ocx", ".cpl", ".drv",
+    };
+
     private static readonly string[] Tlds = ["com", "org", "net", "io", "cn", "app", "top", "me", "dev", "co"];
 
     /// <summary>
@@ -203,6 +222,7 @@ public sealed class ReviewTools
                     ReviewToolSpecs.UninstallLookup => UninstallLookup(root),
                     ReviewToolSpecs.NameHints => NameHints(root),
                     ReviewToolSpecs.ShortcutInfo => ShortcutInfoTool(root),
+                    ReviewToolSpecs.BinaryGrep => BinaryGrep(root),
                     ReviewToolSpecs.Decide => Decide(root),
                     ReviewToolSpecs.Undecided => UndecidedTool(root),
                     _ => Fail($"未知工具 {name}。可用：{string.Join(" / ", ReviewToolSpecs.All.Select(s => s.Name))}"),
@@ -514,7 +534,306 @@ public sealed class ReviewTools
         return (true, sb.ToString(), $"{hits.Count} 条快捷方式");
     }
 
-    /// <summary>⑦ 落结论。**校验比工具本身重要** —— 模型最容易在这里编。</summary>
+    /// <summary>
+    /// ⑦ 扫当前目录可执行文件里的字符串。
+    ///
+    /// 为什么需要它：版本资源、卸载项、快捷方式全都空手而归时，模型只剩「看目录名猜」和
+    /// 「判杂项」两条路。而原生模块（.node）、共享组件、加壳程序里往往留着编译路径、
+    /// 版权串、依赖 DLL 名 —— 这是唯一还能用的线索。2026-11-21 那个 XDrive 的 node 模块
+    /// 就是靠编译路径里的 quark-desktop-app 才认出是夸克的，前六个工具全部无收获。
+    ///
+    /// **不递归**：深层目录让模型先 list_dir 看有什么，再对着具体目录扫。递归会把
+    /// Program Files 整个读一遍，而且模型也说不清命中的是哪个子目录的文件。
+    ///
+    /// 输出**只是线索**，不做任何判断 —— 同一个词可能是编译路径（强），也可能只是依赖名（弱），
+    /// 权重由模型看片段结构自己定。硬编码厂商词表在这里是错的：误报会让整批判定带偏。
+    /// </summary>
+    private (bool Ok, string Json, string Note) BinaryGrep(JsonElement args)
+    {
+        if (!TryPath(args, out var path, out var why))
+            return FailOut(why);
+
+        var patterns = new List<string>(MaxGrepPatterns);
+        if (args.TryGetProperty("patterns", out var pe) && pe.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in pe.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.String) continue;
+                var s = item.GetString()?.Trim();
+                if (s is { Length: >= 3 } && patterns.Count < MaxGrepPatterns)
+                    patterns.Add(s);
+            }
+        }
+
+        if (patterns.Count == 0)
+            return Fail($"patterns 至少要一个关键词（3 个字符以上），最多 {MaxGrepPatterns} 个");
+
+        var info = new DirectoryInfo(FsPath(path));
+        if (!info.Exists)
+            return Fail($"目录不存在或不可访问：{path}");
+
+        var files = new List<FileInfo>(32);
+        var skipped = 0;
+        try
+        {
+            var options = new EnumerationOptions
+            {
+                IgnoreInaccessible = true,
+                RecurseSubdirectories = false,
+                AttributesToSkip = 0,
+            };
+
+            foreach (var f in info.EnumerateFiles("*", options))
+            {
+                if (!GrepExtensions.Contains(f.Extension))
+                {
+                    skipped++;
+                    continue;
+                }
+                files.Add(f);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return Fail("目录不可访问");
+        }
+
+        // 大的在前：编译路径、版本资源、导入表都在前部，但文件越大越可能带齐这些东西
+        files.Sort((a, b) => b.Length.CompareTo(a.Length));
+
+        var hits = new List<(string File, string Pattern, string Context)>(MaxGrepHits);
+        var hitPatterns = new HashSet<string>(StringComparer.Ordinal);
+        var readTotal = 0L;
+        var scanned = 0;
+
+        foreach (var f in files)
+        {
+            if (scanned >= MaxGrepFiles || hits.Count >= MaxGrepHits) break;
+            if (readTotal >= MaxGrepTotalBytes) break;
+
+            var buf = ReadHead(f, out var bytes);
+            if (buf is null) continue;
+
+            scanned++;
+            readTotal += bytes;
+
+            foreach (var pattern in patterns)
+            {
+                if (hits.Count >= MaxGrepHits) break;
+
+                var lower = pattern.ToLowerInvariant();
+
+                // 同一个词在文件里可能命中几十处（依赖名、变量名、编译路径…）。只报第一处
+                // 会漏掉最有用的那条 —— 编译路径常在靠后位置，而它恰恰是唯一能把
+                // 「这个文件」和「某个产品」绑起来的证据。2026-11-21 实测：先命中的是
+                // quark.dll（弱），真正的证据 quark-desktop-app 那条路径排在后面。
+                // 所以每处都看一眼，优先取上下文里带路径分隔符的。
+                var hit = BestHit(buf, lower, utf16: false);
+                if (hit.At < 0) hit = BestHit(buf, lower, utf16: true);
+                if (hit.At < 0) continue;
+
+                hitPatterns.Add(pattern);
+                hits.Add((f.Name, pattern, hit.Ctx));
+            }
+        }
+
+        var sb = new StringBuilder(1024);
+        sb.Append("{\"path\":").Append(Q(path))
+          .Append(",\"scanned\":").Append(scanned)
+          .Append(",\"skipped\":").Append(skipped)
+          .Append(",\"files\":[");
+
+        // 按文件分组：同一文件的命中放一起，模型才好判断「这个文件是什么」
+        var byFile = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var h in hits)
+        {
+            if (!byFile.TryGetValue(h.File, out var list))
+            {
+                list = new List<string>(3);
+                byFile[h.File] = list;
+            }
+            list.Add("{\"p\":" + Q(h.Pattern) + ",\"c\":" + Q(h.Context) + "}");
+        }
+
+        var first = true;
+        foreach (var kv in byFile)
+        {
+            if (!first) sb.Append(',');
+            first = false;
+            sb.Append("{\"n\":").Append(Q(kv.Key)).Append(",\"hits\":[")
+              .Append(string.Join(',', kv.Value)).Append("]}");
+        }
+
+        sb.Append(']');
+
+        // 零命中的词单独报一句：模型据此知道「这条线索断了」，不必再换着法子搜同一个词
+        var missed = patterns.Where(p => !hitPatterns.Contains(p)).ToList();
+        if (missed.Count > 0)
+            sb.Append(",\"miss\":[").Append(string.Join(',', missed.Select(Q))).Append(']');
+
+        sb.Append('}');
+
+        var note = hits.Count == 0
+            ? $"扫了 {scanned} 个文件，{patterns.Count} 个关键词全无命中"
+            : $"扫了 {scanned} 个文件，命中 {hits.Count} 条";
+        return (true, sb.ToString(), note);
+    }
+
+    /// <summary>读文件头部。超大文件只读前 <see cref="MaxGrepFileBytes"/> —— 要找的东西都在前部。</summary>
+    private static byte[]? ReadHead(FileInfo f, out int bytes)
+    {
+        bytes = 0;
+        try
+        {
+            var take = (int)Math.Min(f.Length, MaxGrepFileBytes);
+            if (take <= 0) return null;
+
+            using var fs = new FileStream(f.FullName, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite, 64 * 1024, FileOptions.SequentialScan);
+
+            var buf = new byte[take];
+            var read = 0;
+            while (read < take)
+            {
+                var n = fs.Read(buf, read, take - read);
+                if (n <= 0) break;
+                read += n;
+            }
+
+            bytes = read;
+            return read == take ? buf : buf[..read];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 在字节流里忽略 ASCII 大小写找一个 needle（needle 已转小写）。
+    ///
+    /// 定位首字节时必须**大小写两种形态各找一次取最小**：只找小写会漏掉全大写的串
+    /// （`ALIBABA (CHINA)...` 的 'A' 是 0x41，拿 0x61 去找永远不命中 —— 2026-11-21 实测踩到）。
+    ///
+    /// 先用 IndexOf 定位候选再逐字节验证 —— 直接双重循环在 4 MB × 8 个词上太慢。
+    /// </summary>
+    private static int FindAscii(ReadOnlySpan<byte> hay, ReadOnlySpan<byte> needleLower)
+    {
+        if (needleLower.Length == 0 || hay.Length < needleLower.Length) return -1;
+
+        var firstLower = needleLower[0];
+        var firstUpper = UpperAscii(firstLower);
+
+        var start = 0;
+        while (start <= hay.Length - needleLower.Length)
+        {
+            var tail = hay[start..];
+            var lower = tail.IndexOf(firstLower);
+            var upper = lower == 0 || firstUpper == firstLower ? lower : tail.IndexOf(firstUpper);
+
+            int rel;
+            if (lower < 0) rel = upper;
+            else if (upper < 0) rel = lower;
+            else rel = Math.Min(lower, upper);
+
+            if (rel < 0) return -1;
+
+            var at = start + rel;
+            var ok = true;
+            for (var j = 1; j < needleLower.Length; j++)
+            {
+                if (LowerAscii(hay[at + j]) != needleLower[j]) { ok = false; break; }
+            }
+            if (ok) return at;
+
+            start = at + 1;
+        }
+        return -1;
+    }
+
+    /// <summary>
+    /// 一个词在一份文件里挑一条最有价值的命中：优先上下文里带路径分隔符的
+    /// （编译路径、安装路径），都没有就取第一处。最多看 6 处，避免在长文件里空转。
+    /// </summary>
+    private static (int At, string Ctx) BestHit(byte[] buf, string patternLower, bool utf16)
+    {
+        var needle = utf16
+            ? Encoding.Unicode.GetBytes(patternLower)
+            : Encoding.UTF8.GetBytes(patternLower);
+        var width = utf16 ? patternLower.Length * 2 : patternLower.Length;
+        var step = utf16 ? 2 : 1;
+
+        var span = buf.AsSpan();
+        (int At, string Ctx) best = (-1, string.Empty);
+        var pos = 0;
+
+        for (var seen = 0; seen < 6; seen++)
+        {
+            if (pos >= span.Length) break;
+
+            var at = FindAscii(span[pos..], needle);
+            if (at < 0) break;
+            at += pos;
+
+            var ctx = GrepContext(buf, at, width, utf16);
+            if (best.At < 0 || (HasPathSep(ctx) && !HasPathSep(best.Ctx)))
+                best = (at, ctx);
+
+            pos = at + step;
+        }
+
+        return best;
+    }
+
+    private static bool HasPathSep(string s)
+        => s.IndexOf('\\') >= 0 || s.IndexOf('/') >= 0;
+
+    private static byte LowerAscii(byte b) => b is >= (byte)'A' and <= (byte)'Z' ? (byte)(b + 32) : b;
+
+    private static byte UpperAscii(byte b) => b is >= (byte)'a' and <= (byte)'z' ? (byte)(b - 32) : b;
+
+    /// <summary>
+    /// 命中点前后各 40 字节，只留可见字符 —— 二进制里命中点周围常是控制字节，
+    /// 原样输出会让模型看到满屏 <c>\0</c>。可见字符太少就当读不到，别让它瞎猜。
+    /// </summary>
+    private static string GrepContext(byte[] buf, int at, int len, bool utf16)
+    {
+        var unit = utf16 ? 2 : 1;
+        var pad = 40 * unit;
+        var from = Math.Max(0, at - pad);
+        var to = Math.Min(buf.Length, at + len + pad);
+
+        if (utf16)
+        {
+            if ((from & 1) != 0) from--;                // 对齐到宽字符边界，否则会解出半个字
+            if (((to - from) & 1) != 0) to--;
+        }
+
+        var sb = new StringBuilder(120);
+        if (utf16)
+        {
+            var text = Encoding.Unicode.GetString(buf, from, to - from);
+            foreach (var c in text)
+            {
+                if (c is >= (char)0x20 and < (char)0x7f) sb.Append(c);
+                else if (sb.Length > 0 && sb[sb.Length - 1] != ' ') sb.Append(' ');
+            }
+        }
+        else
+        {
+            for (var i = from; i < to; i++)
+            {
+                var b = buf[i];
+                if (b is >= 0x20 and < 0x7f) sb.Append((char)b);
+                else if (sb.Length > 0 && sb[sb.Length - 1] != ' ') sb.Append(' ');
+            }
+        }
+
+        var s = sb.ToString().Trim();
+        return s.Length >= 6 ? s : "(上下文不可读)";
+    }
+
+    /// <summary>⑧ 落结论。**校验比工具本身重要** —— 模型最容易在这里编。</summary>
     private (bool Ok, string Json, string Note) Decide(JsonElement args)
     {
         if (_decision is not null)

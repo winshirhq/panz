@@ -9,7 +9,7 @@ namespace Panz.Core.Llm;
 public sealed record ReviewToolSpec(string Name, string Title, string Description, string ParametersJson);
 
 /// <summary>
-/// 七个工具的声明。**每个都对应 <c>ai_review_prompt.md</c>「取证」那一节的一条**，
+/// 八个工具的声明。**每个都对应 <c>ai_review_prompt.md</c>「取证」那一节的一条**，
 /// 不是拍脑袋加的：多一个工具就多一条外泄面和一次预算消耗。
 ///
 /// ⚠️ <see cref="Decide"/> 的 <c>ParametersJson</c> 里 <c>%CAT_ENUM%</c> 是**占位符**，
@@ -23,6 +23,7 @@ public static class ReviewToolSpecs
     public const string UninstallLookup = "uninstall_lookup";
     public const string NameHints = "name_hints";
     public const string ShortcutInfo = "shortcut_info";
+    public const string BinaryGrep = "binary_grep";
     public const string Decide = "decide";
 
     /// <summary>
@@ -66,6 +67,15 @@ public static class ReviewToolSpecs
             + "名称优先级里快捷方式排在前面，卸载项缺失时只有这条能用。",
             """{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}"""),
 
+        new(BinaryGrep, "扫文件内容",
+            "扫这个目录下 exe / dll / node / sys / ocx / cpl / drv 里的**字符串**，按你给的关键词找命中，"
+            + "返回命中前后的片段。用来看编译路径、版权串、依赖 DLL 名。"
+            + "版本资源为空、没有卸载项和快捷方式时，这是最后一条线索。"
+            + "**只扫这一层不递归** —— 要看深层先 list_dir 进去，再对那个子目录调它。"
+            + "结果只是线索：同一个词可能是编译路径（强证据），也可能只是依赖名（弱），"
+            + "强弱要你看片段结构自己判断，别看到某个词就下结论。",
+            """{"type":"object","properties":{"path":{"type":"string"},"patterns":{"type":"array","items":{"type":"string"},"description":"1-8 个关键词，字面量不是正则，不区分大小写。最具体的放前面（quark-desktop-app 比 quark 强）"}},"required":["path","patterns"]}"""),
+
         new(Decide, "落结论",
             "对这条待复核目录下结论。form 只有三种：app（主体，要 app + cat）/ wide（容器）/ nonapp（杂项，app 与 cat 都留空）。"
             + "主体不限于应用 —— 整棵归一个产品、一套驱动、一块系统设施都算。"
@@ -87,7 +97,7 @@ public static class ReviewToolSpecs
     /// 收尾轮的工具清单：给结论，或者明确说给不了（并写清楚为什么）。
     ///
     /// 轮次或取证额度用完之后，<see cref="ReviewRunner"/> 会再问一次 —— 这一问不需要
-    /// 再查东西，所以六个取证工具一个都不发。
+    /// 再查东西，所以七个取证工具一个都不发。
     /// </summary>
     public static readonly IReadOnlyList<string> FinalRoundTools = [Decide, Undecided];
 

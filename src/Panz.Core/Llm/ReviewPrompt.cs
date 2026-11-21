@@ -140,6 +140,12 @@ public static class ReviewPrompt
         路径猜不出产品时**不要硬猜**：先 path_facts，再 list_dir / exe_meta / uninstall_lookup / name_hints / shortcut_info。
         反域名目录（com.xxx.yyy）优先 name_hints —— MuiCache 能反查到装在其他盘的可执行文件。
 
+        上面这些全空手而归时（版本资源空、无卸载项、无快捷方式），才试 **binary_grep**：
+        自己组织 3-8 个关键词（目录名、可能的厂商），它扫这个目录下 exe / dll / node 里的字符串。
+        只扫这一层，要看深层先 list_dir 进去再对那个子目录扫。
+        命中的片段**只是线索**：编译路径里带工程名是强证据，依赖 DLL 名是弱证据，
+        两者在输出里长得差不多，强不强要你自己看片段结构判断。别看到一个词就定名。
+
         取证有额度：**这一轮最多 %ROUND% 次，整条复核最多 %TOTAL% 次**（decide 不算）。被拒绝的调用也占额度。
         每次工具返回的最前面有 `_left:{"round":N,"total":M}`，那是「这次用完之后还剩多少」：
         - `round` 归零 → 这一轮别再要工具了，用手上证据下结论，或者写清为什么定不了
