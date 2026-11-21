@@ -191,7 +191,11 @@ public sealed class LlmClient
             body.Append(",\"tools\":").Append(ReviewToolSpecs.ToOpenAiToolsJson(categories, onlyTools))
                 .Append(",\"tool_choice\":\"auto\"");
 
-        // temperature 0：同一份证据跑两次应该给同一个结论，否则审计没法复核
+        // temperature 0：只压低随机性，**不保证可复现**。MoE 路由、模型版本漂移、厂商实现
+        // 差异、以及 BYOK 下用户各配各的模型，都会让同一条证据得出不同结论 —— 这是生成式
+        // 模型的固有性质，不是参数能解决的。审计靠 review_calls 记「这一轮模型到底看了什么」，
+        // 不靠「两次跑出同一答案」。官方通道的意义在于指纹库命中后判定由规则给出（确定性），
+        // 而不是靠这个字段。另：deepseek-flash 的 thinking 模式下本字段无效。
         body.Append(",\"temperature\":0");
         if (maxTokens > 0)
             body.Append(",\"max_tokens\":").Append(maxTokens);
