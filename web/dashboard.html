@@ -6149,6 +6149,37 @@ function __dwMain(bootSnap) {
     return base + share;
   }
 
+  // 四个无主桶的说明，挂在**名字**那一格上（占用格另有一套 allocTipOf）。
+  //
+  // 两个视图各建一份同名的行：按主体视图是 BUCKETS，按类别视图是「无主 × 形态」
+  // 那层 CAT_FORM_ROWS，标签逐字相同。所以这里靠「形态 + 名字」双条件命中 ——
+  // 只看形态会把普通目录里恰好判成杂项 / 零散的那些也带上说明，那些是有真实路径的。
+  //
+  // 顺带修一个老问题：桶行的 path 是 'app:-3' / 'cat:-1/form:3' 这种内部键，
+  // 原来 title 直接输出 node.path，悬停显示出来是一串看不懂的字符串。
+  var BUCKET_TIPS = {
+    3: { label: '未归类', tip: '这些目录还没判断出属于哪个主体。\n到「规则 → 待复核」里给它们写一条规则，也可以让 AI 判。' },
+    1: { label: '容器', tip: '装着多个主体的文件夹，比如 AppData、Program Files。\n里面的内容已经分别算给各自的主体了。' },
+    2: { label: '杂项', tip: '不属于任何主体的目录。\n系统临时文件、卸载残留多半落在这里。' },
+    4: { label: '零散目录', tip: '一堆小目录凑成的地方，每个都不到 1 MB。\n单独列出来没有意义，所以合成一行。' }
+  };
+
+  var VOLUME_ROOT_TIP = '直接放在磁盘最外层、不属于任何文件夹的文件。\n' +
+                        '虚拟内存、休眠文件这类系统文件在这里，不要手动删。';
+
+  function rowTipOf(node) {
+    var form = (node.bucketForm !== undefined) ? node.bucketForm
+             : (node.formIdx !== undefined ? node.formIdx : -1);
+    var spec = BUCKET_TIPS[form];
+    if (spec && String(node.name) === spec.label) { return spec.tip; }
+
+    // 卷根：'c:\' 或 'c:' 都认。它是个真实路径，说明之后仍然把路径缀上。
+    if (/^[a-z]:\\?$/i.test(String(node.path || ''))) {
+      return VOLUME_ROOT_TIP + '\n' + node.path;
+    }
+    return node.path;
+  }
+
   // ---------- 树渲染 ----------
 
   // 记下当前视图的滚动位置。renderTree 是 innerHTML 整体替换，画完必须还原，
@@ -6532,7 +6563,7 @@ function __dwMain(bootSnap) {
           '" style="padding-left:' + indent + 'px">' +
           '<span class="tw' + (hasChildren ? '' : ' leaf') + '" data-toggle="1">' + caret + '</span>' +
           '<span class="tl">' +
-            '<span class="tnm' + formCls + '' + '" title="' + esc(node.path) + '">' +
+            '<span class="tnm' + formCls + '' + '" title="' + esc(rowTipOf(node)) + '">' +
               catDot + '<span class="tnm-t">' + esc(displayName) + '</span>' + badges +
             '</span>' +
             '<span class="tbar"><i class="' + barCls + '" style="width:' + barWidth.toFixed(1) + '%"></i></span>' +
