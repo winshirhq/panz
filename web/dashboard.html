@@ -6130,8 +6130,7 @@ function __dwMain(bootSnap) {
     var link = node.linkAlloc || 0;
     var base;
     if (node.isApp || node.isCat) {
-      base = '属于它的所有目录加起来 ' + fmt(node.alloc) + '\n'
-           + '每个子项只算自己那一份，不重复计';
+      base = '属于它的所有目录加起来 ' + fmt(node.alloc);
     }
     else if (node.ownOnly) {
       base = '这一层文件夹自己和下面几层里没人认领的零碎文件，共 ' + fmt(node.alloc) + '\n'
