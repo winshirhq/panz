@@ -3360,6 +3360,12 @@ internal static class Program
     /// 规则和待复核里的路径是「当时扫到过的目录」，可能早被删了 —— 直接 explorer 一个
     /// 不存在的路径会弹系统错误框，所以这里自己往上找第一个还存在的祖先。
     /// 只认 <c>X:\</c> 形态：UNC 和相对路径一律拒，不把一个字符串变成「打开任意位置」。
+    ///
+    /// **安全边界：这里只打开目录，永远不执行文件。**
+    /// 两条守卫保证了这一点 —— 只认 <c>X:\</c> 形态，且逐级上溯到第一个存在的目录。
+    /// 传进来的哪怕是 <c>C:\Windows\System32\cmd.exe</c>，也会变成打开 System32 文件夹。
+    /// 如果将来要让它「打开选中的文件」，必须另做校验（路径在快照树内 + 不是可执行文件），
+    /// 否则这个函数就成了「任意路径交给 ShellExecute」的入口。
     /// </summary>
     private static (bool Ok, string Error) RevealInExplorer(string path)
     {

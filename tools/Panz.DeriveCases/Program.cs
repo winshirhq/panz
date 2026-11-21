@@ -88,7 +88,7 @@ internal static class Program
         var noCollect = args.Contains("--no-collect");
         var printMode = Opt(args, "--print") ?? "all";
 
-        // 指纹条目默认禁用：那 283 条是出厂知识（c:\windows、c:\program files 这类路径的归属），
+        // 指纹条目默认禁用：那批出厂知识（c:\windows、c:\program files 这类路径的归属），
         // 会让「推导没判出来」和「指纹直接给了答案」混在一起。要跑带指纹的对照就加 --fingerprint。
         // 注意禁用的只是条目匹配；traits（安装区 / 缓存名单）走 Fingerprints.SharedTraits，
         // 那是算法参数，不受影响 —— 跟 --no-fingerprint 的语义一致。
@@ -752,7 +752,7 @@ internal static class Program
               --no-temp          不隔离：直接读生产库（只读）、用生产证据与日志目录。
                                  不加就是隔离跑，库复制到 %TEMP%\panz-derive-test 并清空 appmap_rules
               --data-dir <dir>   隔离目录换位置（默认 %TEMP%\panz-derive-test）
-              --fingerprint      启用出厂指纹条目。默认禁用 —— 那 283 条会让「推导判出来」
+              --fingerprint      启用出厂指纹条目。默认禁用 —— 那批条目会让「推导判出来」
                                  和「指纹直接给答案」混在一起
               --evidence <dir>   证据目录，默认隔离目录下的 evidence（生产库那份不碰）
               --no-collect       不刷新证据缓存，只用现有三个 json

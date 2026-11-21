@@ -413,7 +413,7 @@ ALTER TABLE pending_items ADD COLUMN confidence INTEGER NOT NULL DEFAULT 0;
 ### 9.6 出厂预置规则 —— **已完成（2026-11-04）**
 
 原条目问「要不要在首扫时顺带预置一批通用规则」。答：已经做了，就是指纹库
-（`SPEC-path-fingerprint.md`），283 条出厂基线随安装包分发，走 `AppMap.Match` 第 3 层。
+（`SPEC-path-fingerprint.md`），出厂基线随安装包分发，走 `AppMap.Match` 第 3 层。
 
 判据定义跟 ADR-004 §5.5 当初写的 `(末级目录名 + 父链 + 子树特征)` 不同 —— 实测完整规范化路径
 零碰撞，不需要子树特征参与匹配，理由见 `SPEC-path-fingerprint.md` §3.2。

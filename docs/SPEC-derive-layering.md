@@ -546,7 +546,7 @@ Foo\Bar           Bar vs Prd（都是拉丁）                              → 
 再往后的实测发现固定 200 在数据目录扎堆的轮次里不够，见 `SPEC-firstscan-autoclassify.md` §9.5）。
 实测全量 60 条 pending 1.2 s（改前 1.0 s）。
 
-**`--no-fingerprint` 不关 traits。** 它关的是「283 条出厂条目」的匹配，不是推导的算法参数。
+**`--no-fingerprint` 不关 traits。** 它关的是「出厂条目」的匹配，不是推导的算法参数。
 `installAreas` / `cacheLeafKeys` / `systemPrefixes` 是判据输入，走 `Fingerprints.SharedTraits`
 单独加载（`FingerprintDb.LoadTraits`，只解析 traits 段不建条目索引）。
 两者放同一个文件只是省一个文件，语义上是两回事。

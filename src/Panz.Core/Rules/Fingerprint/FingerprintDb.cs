@@ -165,7 +165,7 @@ public sealed class FingerprintDb
     /// <summary>
     /// 只读 <c>traits</c> 段，**不建条目索引**。
     ///
-    /// 用途：<c>--no-fingerprint</c> 关掉的是「283 条出厂条目」的匹配，
+    /// 用途：<c>--no-fingerprint</c> 关掉的是「出厂条目」的匹配，
     /// 不该连「哪些目录算安装区、哪些名字算缓存」一起关 ——
     /// 那是推导自己的算法参数（<see cref="ContainerCheck"/> 用），不是出厂知识。
     /// 两者放在同一个文件里只是省一个文件，语义上是两回事。

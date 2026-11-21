@@ -148,4 +148,6 @@ Apache-2.0，见 `LICENSE`。
 
 ## 联系
 
-问题、建议、合作：`liwenxiang@winshir.com`。也可以在仓库开 issue —— 报 bug 时带上 `report.txt` 和扫描口径（管理员 / 普通权限），能省一轮来回。
+- **报 bug、提建议**：直接开 issue，附一张出问题时的界面截图。截图里有版本、快照时间和你看到的数字，比文字描述省事
+- **合作、咨询**：hello@winshir.com
+- **安全漏洞**：security@winshir.com，请不要开公开 issue —— 公开的漏洞报告会在修复前先被利用

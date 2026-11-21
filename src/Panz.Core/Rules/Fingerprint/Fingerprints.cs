@@ -22,7 +22,7 @@ public static class Fingerprints
     /// <summary>
     /// 只含 <c>traits</c> 的那一半，**不受 <c>--no-fingerprint</c> 影响**。
     ///
-    /// `--no-fingerprint` 的语义是「不看 283 条出厂条目」，不是「连推导的算法参数也关掉」。
+    /// `--no-fingerprint` 的语义是「不看出厂条目」，不是「连推导的算法参数也关掉」。
     /// 安装区 / 缓存名单是 <see cref="ContainerCheck"/> 的判据输入，跟条目匹配是两回事。
     /// </summary>
     private static readonly Lazy<FingerprintTraits> TraitsLazy = new(
