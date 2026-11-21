@@ -16,9 +16,13 @@ public static class ReviewPrompt
     public static string OverridePath => AppPaths.ReviewPromptFile;
 
     /// <param name="categories">
-    /// 当前库的大类表。**必须传运行时的那张**：用户在分类页增删的类别存在库里，
-    /// 模板里的“%CATS%”要跟着变，否则模型看到的是建库时的旧名单（2026-11-03 用户问出来的）。
-    /// 传空则退回种子表。
+    /// 当前库的大类表。**内置模板已不使用它** —— 类别清单挪到了用户消息末尾
+    /// （见 <see cref="ReviewRunner.UserPrompt"/>），目的是让系统提示词成为固定前缀，
+    /// 命中上游的上下文缓存。DeepSeek 缓存命中与未命中差 50 倍，这是单条成本的最大单项。
+    ///
+    /// 保留参数只为**用户覆盖文件**：老模板里可能还写着 <c>%CATS%</c> / <c>%CATCOUNT%</c>，
+    /// 传进来就照旧替换。覆盖文件一旦含这两个占位符，前缀就随类别变，缓存自然失效 ——
+    /// 那是用户自己选的模板，不替他改。传空则退回种子表。
     /// </param>
     public static string System(IReadOnlyList<string>? categories = null)
     {
@@ -99,8 +103,10 @@ public static class ReviewPrompt
         - form：**只有三种** —— app（主体：整棵子树归一个具名主体，合并成一行）/ wide（容器：子目录各自判，本层不归属）/ nonapp（杂项：不归任何主体，整棵进「无主」）
           「主体」不限于软件。`C:\Windows` 归的是「Windows 系统组件」这个主体，硬件驱动、回收站、还原点同样是主体。
           判据是**这棵子树有没有单一主人**，不是「它是不是一个应用」。整棵是一个产品、一套驱动、一块系统设施，都算 app。
+          **wide 是最后手段，不要轻易用。** 判 wide 会让它下面每个子目录都浮上来单独复核，用户得一条条确认 ——
+          这是所有结论里最贵的一种。只有子目录之间确实各归各的主，才判 wide。
         - app：主体名，**仅 form=app**。wide / nonapp 必须留空 —— 挂了名字会把整棵子树封给这个主体。
-        - cat：%CATCOUNT% 大类之一（%CATS%）
+        - cat：大类之一。**候选清单在本次用户消息末尾给出**，只能从那里选，不许自己造。
           **只有 form=app 才填 cat**。杂项没有类别（它的 category 是空的，报表里归「无主」那一档）—— 没有 catonly 这种形态，
           写 nonapp 再指定「系统组件」会被拒绝（存下来也会被丢掉）。
 
@@ -108,13 +114,27 @@ public static class ReviewPrompt
         1. 判据只有两样：**本目录的客观证据**（路径、占用、文件名、exe 版本资源、卸载项、快捷方式、MuiCache）。
            不许拿「别的目录以前怎么归的」当依据。
         2. 容器形态是结构事实：AppData 系列（AppData / Local / Roaming / LocalLow / Local\Programs / Local\Microsoft / Local\Packages）一律 wide。
-        3. 缓存 / 配置 / 日志先看主人：能唯一指向某个**已登记的主体**就归那个主体，否则 nonapp。
+           这是结构公理，不受第 3 条影响 —— 那些子目录确实各归各的主。
+        3. **整棵同质的目录给主体，不给容器。** 先看子目录之间是不是「同一类东西的不同实例」：
+           是 → 整棵一个主体；不是（各归各的主）→ 才判 wide。
+           下面这些**不要**判 wide：
+           - 开发仓库根（Develops / code / repos / projects / workspace / src）：主体「开发仓库」
+           - 下载目录（Downloads / 下载 / BT / 迅雷下载）：主体「下载」
+           - 媒体库（Movies / Music / Pictures / 视频 / 音乐 / 照片 / DCIM）：主体「媒体资源」
+           - 游戏库（SteamLibrary / Games / 游戏 / WeGameApps）：主体「游戏资源」
+           - 备份归档（Backup / Archive / 备份）：主体「备份归档」
+           主体名**只能**从这张表取，或直接用目录名本身：
+           `开发仓库` / `下载` / `媒体资源` / `游戏资源` / `备份归档` / `项目文件` / `安装包`
+           看不出共同主题（文件太杂、子目录名毫无规律）→ 归 **nonapp**，不要退而求其次判 wide。
+        4. 缓存 / 配置 / 日志先看主人：能唯一指向某个**已登记的主体**就归那个主体，否则 nonapp。
            「已登记」= 卸载项 / AppX 包目录 / 开始菜单快捷方式 / **MuiCache 反查到的 exe**，任一成立即可。
            便携版（装在 D:\Portable 之类、没有安装程序）只有 MuiCache 能给证据：name_hints 命中一条
            exe、显示名又跟目录名对得上，就认那个主体 —— 别再用「没有卸载项」把它压成 nonapp。
-        4. 「有开始菜单快捷方式」≠「独立产品」。判容器必须有 component=false 的卸载项或 AppX 支撑。
-        5. 命名只靠本目录证据，要唯一：快捷方式名 > 卸载项 DisplayName > exe ProductName > MuiCache 显示名 > 目录名。
+        5. 「有开始菜单快捷方式」≠「独立产品」。判容器必须有 component=false 的卸载项或 AppX 支撑。
+        6. 命名只靠本目录证据，要唯一：快捷方式名 > 卸载项 DisplayName > exe ProductName > MuiCache 显示名 > 目录名。
            不靠 Publisher 推名，不直译、不联想、不补中文官名。
+           **例外**：第 3 条那类整棵同质的数据目录没有产品名可依，允许从那张固定词表取，或直接用目录名 ——
+           这是唯一允许「不靠产品证据起名」的情形。
 
         ## 取证
         路径猜不出产品时**不要硬猜**：先 path_facts，再 list_dir / exe_meta / uninstall_lookup / name_hints / shortcut_info。
@@ -128,6 +148,8 @@ public static class ReviewPrompt
 
         ## 什么时候下结论
         - 证据强（卸载项精确指向该目录 / AppX 包目录 / exe 版本资源明确 / 结构公理直接命中）→ decide
+        - 想判 wide 之前先自问：这下面**每个**子目录，是不是真的都要分开算给不同的主？
+          只要它们能并进一个共同主题，就整棵给主体。
         - 证据弱、名字含糊、拿不准 → **不要调 decide**，直接在回复里写清「查到了什么、为什么定不了」，留给人工
         - 一轮只能下一个结论；改判请等下一轮
 

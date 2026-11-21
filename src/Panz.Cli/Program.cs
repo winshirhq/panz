@@ -1282,9 +1282,12 @@ internal static class Program
     }
 
     /// <summary>
-    /// 打印**模型实际看到的**系统提示词（有 %LOCALAPPDATA%\Panz\review_prompt.md 时打那一份）。
-    /// 提示词里的预算数字和类别清单都是从常量 / 库注入的，这里能看到注入后的结果 ——
-    /// 排查「模型说 8 次」「模型填了个不存在的类」这类不一致时，第一步就是看它收到的原文。
+    /// 打印系统提示词（有 %LOCALAPPDATA%\Panz\review_prompt.md 时打那一份）。
+    /// 预算数字仍是从常量注入的，这里能看到注入后的结果 —— 排查「模型说 8 次」这类不一致时，
+    /// 第一步就是看它收到的原文。
+    ///
+    /// **类别清单不在这份里**：它挂在用户消息末尾（系统提示词要当固定前缀命中上游缓存），
+    /// 所以下面单独打一遍，别让人以为类别丢了。
     ///
     /// <c>--db</c> 指定读哪个库的类别表，不传就用正式库。
     /// </summary>
@@ -1296,9 +1299,12 @@ internal static class Program
         Console.WriteLine(File.Exists(overridePath)
             ? $"（来自覆盖文件 {overridePath}，{text.Length} 字）"
             : $"（内置，{text.Length} 字）");
-        Console.WriteLine($"（大类 {cats.Count} 个，来自{source}）");
+        Console.WriteLine($"（大类 {cats.Count} 个，来自{source}；清单在用户消息末尾，不在本提示词里）");
         Console.WriteLine();
         Console.WriteLine(text);
+        Console.WriteLine();
+        Console.WriteLine("—— 用户消息末尾附带的类别清单 ——");
+        Console.WriteLine(string.Join(" / ", cats));
         return 0;
     }
 
@@ -1416,11 +1422,39 @@ internal static class Program
         var db = OptionValue(args, "--db") ?? DefaultDb();
         using var store = Store.Open(db);
 
+        var failures = 0;
+        void Check(string name, bool ok, string detail)
+        {
+            Console.WriteLine($"  {(ok ? "OK  " : "FAIL")} {name} — {detail}");
+            if (!ok) failures++;
+        }
+
+        // 不依赖待复核数据的检查放最前：空库也能跑得到，别让它随「还没扫过盘」一起被跳过。
+        var sys = Panz.Core.Llm.ReviewPrompt.Builtin;
+
+        // 系统提示词要能当**固定前缀**用：不许掺类别清单。类别随用户增删分类而变，
+        // 掺进 system 会让上游的上下文缓存整段失效（DeepSeek 命中与未命中差 50 倍）。
+        // 类别挂在用户消息末尾 —— 见 ReviewRunner.UserPrompt。
+        Check("系统提示词不含类别占位符",
+            !sys.Contains("%CATS%", StringComparison.Ordinal)
+            && !sys.Contains("%CATCOUNT%", StringComparison.Ordinal),
+            "类别清单应在用户消息里");
+
+        // 提示词里的预算数字必须跟常量一致。曾经写死「每轮最多 8 次」：常量改成 3/12
+        // 之后提示词没跟着变，模型在推理里原样复述了那个过期数字，按错的额度规划取证（2026-11-01 实测）。
+        Check("提示词预算与常量一致",
+            sys.Contains("最多 " + Panz.Core.Llm.ReviewTools.MaxCallsPerRound + " 次", StringComparison.Ordinal)
+            && sys.Contains("最多 " + Panz.Core.Llm.ReviewTools.MaxEvidenceCalls + " 次", StringComparison.Ordinal)
+            && !sys.Contains("%ROUND%", StringComparison.Ordinal)
+            && !sys.Contains("%TOTAL%", StringComparison.Ordinal),
+            $"round={Panz.Core.Llm.ReviewTools.MaxCallsPerRound} total={Panz.Core.Llm.ReviewTools.MaxEvidenceCalls}");
+
         var pending = store.ReadPendingAll();
         if (pending.Count == 0)
         {
-            Console.WriteLine("待复核为空，跳过（先扫一次盘）");
-            return 0;
+            Console.WriteLine();
+            Console.WriteLine("待复核为空，后续用例跳过（先扫一次盘）");
+            return failures == 0 ? 0 : 1;
         }
 
         var sample = pending[0];
@@ -1430,13 +1464,6 @@ internal static class Program
 
         Console.WriteLine($"样本 = {sample.Path}（{sample.Alloc / 1048576} MB）snapshot={snapshotId}");
         Console.WriteLine();
-
-        var failures = 0;
-        void Check(string name, bool ok, string detail)
-        {
-            Console.WriteLine($"  {(ok ? "OK  " : "FAIL")} {name} — {detail}");
-            if (!ok) failures++;
-        }
 
         var tools = new Panz.Core.Llm.ReviewTools(store, snapshotId, sample.Path);
 
@@ -1451,17 +1478,6 @@ internal static class Program
 
         // ①-1 返回体里必须带余额（模型靠它决定还要不要继续查）
         Check("返回体带余额", (facts.Json ?? "").Contains("\"_left\":{\"round\":"), facts.Json ?? "");
-
-        // ①-2 提示词里的预算数字必须跟常量一致。
-        // 曾经写死「每轮最多 8 次」：常量改成 3/12 之后提示词没跟着变，模型在推理里
-        // 原样复述了那个过期数字，按错的额度规划取证（2026-11-01 实测）。
-        var sys = Panz.Core.Llm.ReviewPrompt.Builtin;
-        Check("提示词预算与常量一致",
-            sys.Contains("最多 " + Panz.Core.Llm.ReviewTools.MaxCallsPerRound + " 次", StringComparison.Ordinal)
-            && sys.Contains("最多 " + Panz.Core.Llm.ReviewTools.MaxEvidenceCalls + " 次", StringComparison.Ordinal)
-            && !sys.Contains("%ROUND%", StringComparison.Ordinal)
-            && !sys.Contains("%TOTAL%", StringComparison.Ordinal),
-            $"round={Panz.Core.Llm.ReviewTools.MaxCallsPerRound} total={Panz.Core.Llm.ReviewTools.MaxEvidenceCalls}");
 
         // ② 父目录：允许（判 wide 要看同级兄弟）
         tools.BeginRound();

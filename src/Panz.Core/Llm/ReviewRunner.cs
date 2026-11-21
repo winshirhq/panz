@@ -65,7 +65,7 @@ public static class ReviewRunner
         var messages = new List<string>(8)
         {
             LlmClient.Message("system", ReviewPrompt.System(tools.Categories)),
-            LlmClient.Message("user", UserPrompt(item, tools.PendingPath)),
+            LlmClient.Message("user", UserPrompt(item, tools.PendingPath, tools.Categories)),
         };
 
         var promptTokens = 0;
@@ -256,12 +256,16 @@ public static class ReviewRunner
     /// <summary>
     /// 告诉模型「判哪条」。客观数据给全，derive 的建议标注成「建议，不是证据」——
     /// 否则模型会把上一层的结论当事实照抄。
+    ///
+    /// <paramref name="categories"/> 放这里而不是系统提示词：系统提示词要当固定前缀用，
+    /// 一旦掺进随库变化的类别表，上游的上下文缓存就整段失效（缓存命中价差 50 倍）。
+    /// 用户消息本来就逐条不同，类别挂在这儿不额外损失什么。
     /// </summary>
-    public static string UserPrompt(PendingRow item, string path)
+    public static string UserPrompt(PendingRow item, string path, IReadOnlyList<string>? categories = null)
     {
         static string Mb(long bytes) => (bytes / 1048576.0).ToString("F1");
 
-        var sb = new StringBuilder(512);
+        var sb = new StringBuilder(768);
         sb.Append("待判目录：").Append(path).Append('\n');
         sb.Append("占用：").Append(Mb(item.Alloc)).Append(" MB（按路径口径，含硬链接）")
           .Append("；自身：").Append(Mb(item.OwnAlloc)).Append(" MB")
@@ -287,6 +291,15 @@ public static class ReviewRunner
         {
             sb.Append("\n上一步（确定性推导）的建议，**只是建议不是证据**，可以推翻：\n  ")
               .Append(string.Join("；", suggestion)).Append('\n');
+        }
+
+        // 类别清单挂在用户消息里，不挂系统提示词 —— 系统提示词要当固定前缀用（见方法注释）。
+        // 数量也一起给：模型拿到「共 N 个」就不会以为自己看到了全部而漏选。
+        if (categories is { Count: > 0 })
+        {
+            sb.Append("\n可选的 cat（共 ").Append(categories.Count)
+              .Append(" 个，只能从这里选，不许自己造）：\n  ")
+              .Append(string.Join(" / ", categories)).Append('\n');
         }
 
         sb.Append("\n结论拿不准就不要调 decide，把查到的东西写清楚留给人工。");
