@@ -6129,28 +6129,38 @@ function __dwMain(bootSnap) {
     return /^[a-z]:\\system volume information$/i.test(String(node.path));
   }
 
+  // 占用列的悬停说明。**分三层**：第一层是人话（这是什么），第二层是口径（数字怎么算的），
+  // 第三层是硬链接。层之间用 \n 隔开 —— #dwTip 是 white-space:pre-wrap，直接换行。
+  //
+  // 为什么不再全塞一行：原文案是一份口径说明书，非技术用户只读得到开头那个数字，
+  // 「自身 + 子容器的散文件」「已归到别的主体 / 类别」这类说法他解析不了。口径不能删
+  // （A-B 对账要靠它核对），但必须排在人话之后。
   function allocTipOf(node) {
     var link = node.linkAlloc || 0;
     var base;
     if (node.isApp || node.isCat) {
-      base = '名下所有目录自身占用之和 ' + fmt(node.alloc) + '（已扣除其下单独列出的子项）';
+      base = '属于它的所有目录加起来 ' + fmt(node.alloc) + '\n'
+           + '每个子项只算自己那一份，不重复计';
     }
     else if (node.ownOnly) {
-      base = '自身 + 子容器的散文件 ' + fmt(node.alloc) +
-             '（容器不是主体；已归到别的主体 / 类别的目录不算在内，展开只列下一层容器。' +
-             '文件数与云占位同一口径）';
+      base = '这一层文件夹自己和下面几层里没人认领的零碎文件，共 ' + fmt(node.alloc) + '\n'
+           + '里面的已归类主体目录分别算给各自的主体行了，所以这里只剩这点\n'
+           + '（口径：已归到别的主体的目录不算在内，展开只列下一层容器）';
     }
     else {
-      base = '含整棵子树 ' + fmt(node.alloc) + '　·　自身净占用 ' + fmt(ownAllocOf(node)) +
-             '（类别合计用的是自身净占用）';
+      base = '连同下面所有内容一共 ' + fmt(node.alloc) + '\n'
+           + '其中这一层自己的文件 ' + fmt(ownAllocOf(node));
     }
-    var tail = '· 已按硬链接去重，不是「大小」；按路径口径 = 去重后 + 硬链接，那个数才与资源管理器「占用空间」一致';
-    if (link > 0) {
-      return '去重后 ' + fmt(node.alloc) + '　·　按路径 ' + fmt((node.alloc || 0) + link) +
-             '（= 去重后 + 其中硬链接 ' + fmt(link) + '）　·　' + base +
-             '　·　硬链接是同一份数据挂在另一条路径，删这条不释放空间' + tail;
-    }
-    return base + '　·　无硬链接共享' + tail;
+
+    var share = link > 0
+      ? '\n去重后 ' + fmt(node.alloc) + ' · 按路径 ' + fmt((node.alloc || 0) + link) +
+        '（= 去重后 + 其中硬链接 ' + fmt(link) + '）' +
+        '\n硬链接是同一份数据挂在另一条路径，删这条不释放空间'
+      : '\n无硬链接共享';
+
+    return base + share +
+           '\n已按硬链接去重，不是「大小」；按路径口径 = 去重后 + 硬链接，' +
+           '那个数才与资源管理器「占用空间」一致';
   }
 
   // ---------- 树渲染 ----------
