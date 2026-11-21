@@ -6128,9 +6128,8 @@ function __dwMain(bootSnap) {
   // （A-B 对账要靠它核对），但必须排在人话之后。
   function allocTipOf(node) {
     var link = node.linkAlloc || 0;
-    // 总占用那一句统一补「已去重」：数字看着比资源管理器小，用户第一反应是算错了，
-    // 这句先把这个疑问按下去，后面的硬链接段再讲差在哪。
-    var dedupe = '，硬链接不会重复占空间，已去重';
+    // 只有真有硬链接才提这茬：没有硬链接的行去解释一条并不存在的规则，是纯噪音。
+    var dedupe = link > 0 ? '，硬链接不会重复占空间，已去重' : '';
     var base;
     if (node.isApp || node.isCat) {
       base = '属于它的所有目录加起来 ' + fmt(node.alloc) + dedupe;
@@ -6145,7 +6144,7 @@ function __dwMain(bootSnap) {
 
     var share = link > 0
       ? '\n加上硬链接后占用 ' + fmt((node.alloc || 0) + link) + '，才是资源管理器显示的「占用空间」'
-      : '\n无硬链接共享';
+      : '';
 
     return base + share;
   }
