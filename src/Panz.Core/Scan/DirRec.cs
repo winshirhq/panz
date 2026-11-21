@@ -40,6 +40,21 @@ public struct DirRec
     /// </summary>
     public long Size;
 
+    /// <summary>
+    /// 判「这个目录大不大」用的量：逻辑大小与去重占用取**大者**。
+    ///
+    /// 两个都必须看：
+    ///   · 只看去重占用 → 云占位目录（Size 12 GB、Alloc 近 0）会被当成小目录；
+    ///   · 只看逻辑大小 → 小文件堆（Size 900 KB、簇对齐后 Alloc 1.2 MB）会被当成小目录，
+    ///     于是「零散目录」里冒出 1.2 MB 的行，跟界面上写的「每个都不到 1 MB」直接矛盾。
+    ///
+    /// 用它的判据只有两处，都在「要不要问人」这一侧：<c>Labeler</c> 的零散判定、
+    /// <c>PendingScan</c> 的待复核门槛，两者必须共用同一个量，否则会出现
+    /// 「判成未归类、但不在待复核列表里」的孤儿。**采集门槛（扫多细）不走这里** ——
+    /// 那边按 Size 判是有意的：云占位也要采到。
+    /// </summary>
+    public readonly long Bulk => Math.Max(Size, Alloc - Link);
+
     /// <summary>本目录直属散文件的逻辑大小合计，不含子目录。</summary>
     public long SelfSize;
 

@@ -282,7 +282,11 @@ public static class Labeler
             //
             // 门槛跟待复核那条共用（1 MB），不跟采集门槛走 —— 两件事：
             // 一个决定「扫多细」，一个决定「多小就不必问人」。
-            else if (dir.Size < PendingScan.MinPendingBytes
+            //
+            // 比的是 Bulk（Size 与去重占用取大者），**不是裸 Size**：界面「零散目录」这一栏
+            // 显示的是占用，按 Size 判会让 1.2 MB 的目录混进来，跟悬停写的「每个都不到 1 MB」
+            // 自相矛盾（2026-11-21 用户报的）。用 Bulk 而不是裸 Alloc，是为了不漏掉云占位目录。
+            else if (dir.Bulk < PendingScan.MinPendingBytes
                      && ParentAllowsScatter(parent, formOf))
                 form = "scatter";
             else

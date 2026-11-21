@@ -71,7 +71,10 @@ internal static class PendingScan
 
             // 太小：不进待复核，但**记成封闭** —— 子孙只会更小，没必要再判一遍。
             // denied 的留着（Size 恒为 0，但正是用户想知道的「哪里读不到」）。
-            if (dir.Size < MinPendingBytes && !dir.Denied)
+            //
+            // 门槛用 Bulk（Size 与去重占用取大者），跟 <c>Labeler</c> 的零散判定共用同一个量。
+            // 两边不一致会出现「判成未归类、但不在待复核列表里」的孤儿 —— 用户永远处理不到它。
+            if (dir.Bulk < MinPendingBytes && !dir.Denied)
             {
                 reported[path] = true;
                 continue;
