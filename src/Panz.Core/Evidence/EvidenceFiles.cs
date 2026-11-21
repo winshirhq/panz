@@ -25,7 +25,7 @@ public static class EvidenceFiles
     public const string ShortcutsName = "shortcuts.json";
 
     /// <summary>
-    /// 桌面端固定放在 <c>%LOCALAPPDATA%\Panz\evidence\</c>。PS 版是
+    /// 桌面端固定放在 <c>%LOCALAPPDATA%\Winshir\Panz\evidence\</c>。PS 版是
     /// <c>data\evidence\</c>（<c>DataDir</c> 的上一级），两边都遵循「机器级只有一份」。
     /// </summary>
     public static string DefaultDirectory => AppPaths.Evidence;

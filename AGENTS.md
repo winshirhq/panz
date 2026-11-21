@@ -35,7 +35,7 @@ Panz.exe --data-dir %TEMP%\panz-test --eval "<js>"
 set PANZ_DATA_DIR=%TEMP%\panz-test
 ```
 
-优先级：`--data-dir` > `PANZ_DATA_DIR` > `%LOCALAPPDATA%\Panz`。
+优先级：`--data-dir` > `PANZ_DATA_DIR` > `%LOCALAPPDATA%\Winshir\Panz`。
 覆盖 `panz.db` / `logs` / `evidence` / `summaries` / `native` / `cache` / `WebView2` / `settings.json` / `review_prompt.md` / `summary_prompt.md`。路径唯一出口是 `Panz.Core.AppPaths`，代码里不许再拼 `Path.Combine(LocalApplicationData, "Panz", ...)`。
 
 这不是洁癖：2026-11-01 用 `--db` 指向库副本跑 `store prune`，它按副本的快照列表清孤儿概述，而概述目录是写死的全局路径——正式库里当天生成的概述被当成孤儿删了。

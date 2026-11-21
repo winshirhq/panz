@@ -285,7 +285,7 @@ public static class SummaryDigest
 }
 
 /// <summary>
-/// 概述的落盘位置：<c>%LOCALAPPDATA%\Panz\summaries\&lt;卷&gt;\&lt;当前快照id&gt;_&lt;对比快照id&gt;.json</c>。
+/// 概述的落盘位置：<c>%LOCALAPPDATA%\Winshir\Panz\summaries\&lt;卷&gt;\&lt;当前快照id&gt;_&lt;对比快照id&gt;.json</c>。
 /// 一个文件装全部（正文 + 生成时间 + 模型名 + 对比区间）—— 页面 paintSummary 正好要这几样。
 /// 不放库里：概述是「对着某一份快照写的一篇文章」，重生成直接覆盖，不需要版本历史。
 ///
@@ -295,7 +295,7 @@ public static class SummaryDigest
 /// </summary>
 public static class SummaryStore
 {
-    /// <summary>概述的根目录：<c>%LOCALAPPDATA%\Panz\summaries</c>，下面按卷分目录。</summary>
+    /// <summary>概述的根目录：<c>%LOCALAPPDATA%\Winshir\Panz\summaries</c>，下面按卷分目录。</summary>
     public static string BaseDir => AppPaths.Summaries;
 
     public static string DirOf(string volume)

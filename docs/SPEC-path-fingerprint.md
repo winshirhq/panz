@@ -351,8 +351,8 @@ program files (x86)\ccbcomponents
 | 文件 | 位置 | 谁写 | 优先级 | 1.0 |
 |---|---|---|---|---|
 | 出厂基线 | 嵌入程序集 `rules/fingerprints.json` | 发版 | 低 | ✅ |
-| ~~本机提炼~~ | ~~`%LOCALAPPDATA%\Panz\fingerprints.local.json`~~ | — | — | ❌ 不做（§10.2） |
-| 服务端下发 | `%LOCALAPPDATA%\Panz\fingerprints.json` | 同步流程 | **高** | 只留位置，不实现 |
+| ~~本机提炼~~ | ~~`%LOCALAPPDATA%\Winshir\Panz\fingerprints.local.json`~~ | — | — | ❌ 不做（§10.2） |
+| 服务端下发 | `%LOCALAPPDATA%\Winshir\Panz\fingerprints.json` | 同步流程 | **高** | 只留位置，不实现 |
 
 外部文件存在就覆盖嵌入基线 —— 跟 `summary_prompt.md` 的覆盖机制一致（已有先例）。
 

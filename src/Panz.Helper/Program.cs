@@ -167,7 +167,7 @@ internal static class Program
 
             // 证据采集入口同上：pending 非空才强制重采，否则吃 7 天缓存。
             // Helper 是提权进程，但同一用户 profile —— evidence 落在同一个
-            // %LOCALAPPDATA%\Panz\evidence\，App 和 Helper 共用一份。
+            // %LOCALAPPDATA%\Winshir\Panz\evidence\，App 和 Helper 共用一份。
             var summary = BuildStep.Run(store, dirs, map, previousAlloc, mode: "elevated", engine: "ntquery",
                 evidenceDir: Panz.Core.Evidence.EvidenceFiles.DefaultDirectory,
                 scanSec: (int)Math.Round(tScan / 1000.0),

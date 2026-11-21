@@ -7,7 +7,7 @@ namespace Panz.Core.Llm;
 /// 完整判据里有大量踩出来的细则（公共规则第几节、合并前缀、后缀白名单……），
 /// 硬编码进代码既难维护也跟不上迭代，所以留了一个覆盖入口：
 ///
-///   <c>%LOCALAPPDATA%\Panz\review_prompt.md</c> 存在就整份用它当系统提示词。
+///   <c>%LOCALAPPDATA%\Winshir\Panz\review_prompt.md</c> 存在就整份用它当系统提示词。
 ///
 /// 这样用户可以把 PS 版那份文档直接拷过去，行为和 PS 版对齐；没有就用内置的能跑起来。
 /// </summary>

@@ -5,7 +5,7 @@ namespace Panz.App.Platform;
 /// <summary>
 /// 客户端配置：主题档位 + 窗口位置记忆，一个文件装完。
 ///
-/// 位置 <c>%LOCALAPPDATA%\Panz\settings.json</c>：
+/// 位置 <c>%LOCALAPPDATA%\Winshir\Panz\settings.json</c>：
 /// <code>
 /// { "theme": "dark",
 ///   "startPage": "overview",

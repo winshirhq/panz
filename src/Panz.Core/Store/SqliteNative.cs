@@ -10,7 +10,7 @@ namespace Panz.Core.Store;
 /// <c>&lt;EmbeddedResource Include="$(SqliteNativeSource)" LogicalName="native/e_sqlite3.dll" /&gt;</c>），
 /// 所以这里用 <c>Assembly.GetEntryAssembly()</c> 而不是 GetExecutingAssembly（那是 Core 自己）。
 ///
-/// 落盘位置 <c>%LOCALAPPDATA%\Panz\native\</c>（安装到 Program Files 时 exe 目录无写权限）。
+/// 落盘位置 <c>%LOCALAPPDATA%\Winshir\Panz\native\</c>（安装到 Program Files 时 exe 目录无写权限）。
 /// 幂等：同进程重复调用只解压一次、加载一次；加载后的句柄不释放（模块必须常驻）。
 /// </summary>
 public static class SqliteNative

@@ -748,7 +748,7 @@ internal static class Program
               dotnet run --project tools/Panz.DeriveCases [选项]
 
               --cases <file>     夹具路径，默认 tools/Panz.DeriveCases/cases.local.json
-              --db <file>        默认 %LOCALAPPDATA%\Panz\panz.db。隔离模式下表示「复制哪份库」
+              --db <file>        默认 %LOCALAPPDATA%\Winshir\Panz\panz.db。隔离模式下表示「复制哪份库」
               --no-temp          不隔离：直接读生产库（只读）、用生产证据与日志目录。
                                  不加就是隔离跑，库复制到 %TEMP%\panz-derive-test 并清空 appmap_rules
               --data-dir <dir>   隔离目录换位置（默认 %TEMP%\panz-derive-test）

@@ -97,7 +97,7 @@ tools\publish_all.bat
 3. **UI 线程上不许 `.GetAwaiter().GetResult()`。** WebView2 创建 controller 时要向宿主窗口发消息并等回应，阻塞唯一能泵消息的线程就是死锁。
 4. **`GetFunctionPointerForDelegate` 拿到的窗口过程，委托必须用 `static readonly` 字段钉住**，否则被 GC 回收后指针悬空——这类崩溃不报错、位置随机。
 
-还有两条跟打包有关：`SQLitePCL.Batteries_V2.Init()` 不能省（已收进 `Core/Store/SqliteRuntime.EnsureInitialized()`，不要绕开它直接开连接）；原生库一律 `EmbeddedResource` 嵌进 exe，不旁挂。两个原生库都**从 NuGet 包取、仓库里不放二进制**：`WebView2Loader.dll` 来自 `Microsoft.Web.WebView2`（`WebView2LoaderSource`），`e_sqlite3.dll` 来自 `sqlite/3.53.4`（`SqliteNativeSource`）。版本都写死在 `Panz.App.csproj`，包一升级构建立刻报错。运行时由 `NativeLibs.EnsureSqlite()` 解到 `%LOCALAPPDATA%\Panz\native\` 再 `NativeLibrary.Load`。
+还有两条跟打包有关：`SQLitePCL.Batteries_V2.Init()` 不能省（已收进 `Core/Store/SqliteRuntime.EnsureInitialized()`，不要绕开它直接开连接）；原生库一律 `EmbeddedResource` 嵌进 exe，不旁挂。两个原生库都**从 NuGet 包取、仓库里不放二进制**：`WebView2Loader.dll` 来自 `Microsoft.Web.WebView2`（`WebView2LoaderSource`），`e_sqlite3.dll` 来自 `sqlite/3.53.4`（`SqliteNativeSource`）。版本都写死在 `Panz.App.csproj`，包一升级构建立刻报错。运行时由 `NativeLibs.EnsureSqlite()` 解到 `%LOCALAPPDATA%\Winshir\Panz\native\` 再 `NativeLibrary.Load`。
 
 ## 命令行
 
@@ -112,7 +112,7 @@ panzcli.exe label appmap.json --dirs dirs.tsv                  # 整表归属，
 
 `label` 输入 dirs 表的 7 列（`path / size / alloc / files / cloud / denied / link`），输出 `path / app / cat / sub / label`，末尾是 `# gone` / `# pending` / `# totals`。加 `--previous` 才算已删路径。**回归判据按名字比，不按下标**——下标依赖排序，名字才是真结果。
 
-测试时用 `--data-dir <临时目录>`，别碰 `%LOCALAPPDATA%\Panz` 里的正式数据。
+测试时用 `--data-dir <临时目录>`，别碰 `%LOCALAPPDATA%\Winshir\Panz` 里的正式数据。
 
 ## 验证
 
@@ -126,7 +126,7 @@ cat "$TEMP/panz-selftest.txt"   # 期望 OK: title=PANZ_SELFTEST_OK
 
 它初始化 WebView2 → 导航 → 用 `ExecuteScriptAsync` 读回 `document.title` → 比对锚点。退出码 0/1。因为是 `WinExe` 没有控制台，结论同时落盘到 `%TEMP%\panz-selftest.txt`。
 
-**单文件验证**：把 `Panz.exe` 单独拷到一个空目录，删掉 `%LOCALAPPDATA%\Panz\native\` 再跑自检。能打出 `sqlite = 3.53.4` 才说明 `e_sqlite3.dll` 是从 exe 里解出来的，不是在旁边捡到的。
+**单文件验证**：把 `Panz.exe` 单独拷到一个空目录，删掉 `%LOCALAPPDATA%\Winshir\Panz\native\` 再跑自检。能打出 `sqlite = 3.53.4` 才说明 `e_sqlite3.dll` 是从 exe 里解出来的，不是在旁边捡到的。
 
 扫描口径的对账方法见 `docs/impl/scan-baseline.md`。
 

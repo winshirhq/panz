@@ -7,7 +7,7 @@ namespace Panz.Core.Llm;
 /// <summary>
 /// 模型配置。<c>%USERPROFILE%\.panz\model.json</c>。
 ///
-/// 为什么放家目录而不是 <c>%LOCALAPPDATA%\Panz\</c>：这是用户的明确要求 ——
+/// 为什么放家目录而不是 <c>%LOCALAPPDATA%\Winshir\Panz\</c>：这是用户的明确要求 ——
 /// 家目录下这一份是「跟人走」的，换机器拷过去就能用；<c>settings.json</c> 那套是「跟这台机器走」。
 /// 代价是它不在 App 的清理范围内，卸载不会删（连同 key 一起留着，这是有意的：
 /// 卸载程序不该偷偷删用户的密钥文件）。

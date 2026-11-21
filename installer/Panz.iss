@@ -23,7 +23,7 @@ AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 ; 显示在「应用和功能」里，域名或公司名都行
 AppPublisher=leevec
-DefaultDirName={localappdata}\Programs\Panz
+DefaultDirName={localappdata}\Programs\Winshir\Panz
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 DisableDirPage=yes
@@ -134,7 +134,7 @@ begin
   end;
 
   Result := False;
-  DataDir := ExpandConstant('{localappdata}\Panz');
+  DataDir := ExpandConstant('{localappdata}\Winshir\Panz');
 
   // 440x250：内容到 190，按钮在 212。之前给 340 高，下面空一大片。
   Form := CreateCustomForm(ScaleX(340), ScaleY(250), False, True);
@@ -223,7 +223,7 @@ begin
   if not DeleteDataChosen then
     Exit;
 
-  DataDir := ExpandConstant('{localappdata}\Panz');
+  DataDir := ExpandConstant('{localappdata}\Winshir\Panz');
   if not DirExists(DataDir) then
     Exit;
 

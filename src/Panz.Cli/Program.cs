@@ -39,7 +39,7 @@ internal static class Program
         }
 
         // 数据根必须在任何 Store / ErrorLog / SummaryStore 之前定下来。
-        // 不给就用默认的 %LOCALAPPDATA%\Panz；测试请自己指到临时目录。
+        // 不给就用默认的 %LOCALAPPDATA%\Winshir\Panz；测试请自己指到临时目录。
         AppPaths.Use(OptionValue(args, "--data-dir"));
 
         // 提权跑的时候进程在另一个控制台窗口里，输出读不到 —— 用 --out 落到文件。
@@ -698,7 +698,7 @@ internal static class Program
               --version          打印版本（含 git 提交号与 exe 路径）
               --help             打印本页
 
-            数据目录默认 %LOCALAPPDATA%\Panz。测试用 --data-dir 或 PANZ_DATA_DIR 指到临时目录 ——
+            数据目录默认 %LOCALAPPDATA%\Winshir\Panz。测试用 --data-dir 或 PANZ_DATA_DIR 指到临时目录 ——
             日志、概述、证据、WebView2 缓存都跟着走，正式数据一个字节都不碰。
             """);
     }
@@ -1282,7 +1282,7 @@ internal static class Program
     }
 
     /// <summary>
-    /// 打印系统提示词（有 %LOCALAPPDATA%\Panz\review_prompt.md 时打那一份）。
+    /// 打印系统提示词（有 %LOCALAPPDATA%\Winshir\Panz\review_prompt.md 时打那一份）。
     /// 预算数字仍是从常量注入的，这里能看到注入后的结果 —— 排查「模型说 8 次」这类不一致时，
     /// 第一步就是看它收到的原文。
     ///

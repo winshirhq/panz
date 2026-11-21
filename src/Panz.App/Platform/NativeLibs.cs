@@ -10,7 +10,7 @@ namespace Panz.App.Platform;
 /// **管不到 NuGet 包的 native asset**（SPIKE-RESULTS §4 实测），所以 e_sqlite3.dll
 /// 走的是和 WebView2Loader 一样的路：EmbeddedResource 嵌进 exe，启动时解到用户目录再加载。
 ///
-/// 落盘位置：<c>%LOCALAPPDATA%\Panz\native\</c>。不写在 exe 同目录 ——
+/// 落盘位置：<c>%LOCALAPPDATA%\Winshir\Panz\native\</c>。不写在 exe 同目录 ——
 /// 安装到 Program Files 时那里没有写权限。
 ///
 /// 幂等：同一个进程里重复调用只会解压一次、加载一次。加载后的句柄**不释放**，

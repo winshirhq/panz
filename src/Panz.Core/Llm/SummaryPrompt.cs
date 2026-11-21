@@ -2,7 +2,7 @@ namespace Panz.Core.Llm;
 
 /// <summary>
 /// 「快照概述」的写作约定。与 <see cref="ReviewPrompt"/> 同一套路：内置一份精简版，
-/// <c>%LOCALAPPDATA%\Panz\summary_prompt.md</c> 存在就整份替换
+/// <c>%LOCALAPPDATA%\Winshir\Panz\summary_prompt.md</c> 存在就整份替换
 /// （PS 版 <c>data/vol_C/summaries/_prompt.md</c> 可以直接拷过去）。
 ///
 /// 和复核提示词的区别：这里没有工具、没有多轮，只有一段材料 + 一次输出。
