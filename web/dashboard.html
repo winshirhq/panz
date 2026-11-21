@@ -6107,15 +6107,6 @@ function __dwMain(bootSnap) {
   }
 
 
-  // 目录行的「占用」是含整棵子树的量，类别 / 应用行的量只算自身净占用（已扣除子项），
-  // 两个数不是一个口径，鼠标悬停时写清楚，免得被当成算错。
-  function ownAllocOf(node) {
-    var childSum = 0;
-    node.children.forEach(function (child) { childSum += child.alloc; });
-    var own = node.alloc - childSum;
-    return own > 0 ? own : 0;
-  }
-
   // 占用列显示的值。**数据里的 alloc 已经是去重后的**（build 输出时减过硬链接），
   // 这里保留函数只是为了给所有调用点一个统一入口，避免有人再写一遍减法。
   function uniqAllocOf(node) {
@@ -6147,14 +6138,11 @@ function __dwMain(bootSnap) {
            + '里面的已归类主体目录分别算给各自的主体行了，所以这里只剩这点';
     }
     else {
-      base = '连同下面所有内容一共 ' + fmt(node.alloc) + '\n'
-           + '其中这一层自己的文件 ' + fmt(ownAllocOf(node));
+      base = '连同下面所有内容一共 ' + fmt(node.alloc);
     }
 
     var share = link > 0
-      ? '\n去重后 ' + fmt(node.alloc) + ' · 按路径 ' + fmt((node.alloc || 0) + link) +
-        '（= 去重后 + 其中硬链接 ' + fmt(link) + '）' +
-        '\n硬链接是同一份数据挂在另一条路径，删这条不释放空间'
+      ? '\n加上硬链接后占用 ' + fmt((node.alloc || 0) + link) + '，才是资源管理器显示的「占用空间」'
       : '\n无硬链接共享';
 
     return base + share;
