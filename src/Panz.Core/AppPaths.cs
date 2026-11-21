@@ -24,20 +24,19 @@ public static class AppPaths
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
 
     /// <summary>
-    /// 正式的默认位置。**两层：发布者 \ 产品**，不是 <c>%LOCALAPPDATA%\Panz</c>。
+    /// 正式的默认位置。**两层：发布者 \ 产品**。
     ///
-    /// 为什么加这一层：单层目录名跟别的软件撞上时没有任何隔离手段 —— Windows 不管
-    /// 目录归属，后装的那个直接往里写，两边的配置互相覆盖、卸载一个可能删掉整个目录
-    /// （指纹库里 <c>utforpc</c> 就是这类单层名，靠「名字够怪」在赌）。换成
-    /// <c>Winshir\Panz</c> 之后，这个名字不可能被别人用到。
+    /// 为什么加这一层：发布者（Winshir）和产品（Panz）是两回事，将来出第二个产品时它应该
+    /// 和 Panz 并排，而不是各占 <c>%LOCALAPPDATA%</c> 下面一个名字。
+    ///
+    /// **没有迁移逻辑**：从 <c>%LOCALAPPDATA%\Panz</c> 换过来时还没有用户，数据是手动搬的。
+    /// 以后真要加，注意两条 —— 新路径已存在时不能覆盖、旧目录被别的进程锁住时不能搬一半
+    /// 就撒手（那时还不能写日志，因为 Root 正在解析中）。
     ///
     /// <see cref="Root"/> 被覆盖后仍然返回它 —— 安装包的卸载器要拿这个路径问用户
     /// 「要不要连数据一起删」。
     /// </summary>
     public static string DefaultRoot => Path.Combine(LocalAppData, "Winshir", "Panz");
-
-    /// <summary>改两层之前的位置。只给 <see cref="MigrateLegacyRoot"/> 用。</summary>
-    private static string LegacyRoot => Path.Combine(LocalAppData, "Panz");
 
     private static string? _root;
 
@@ -51,40 +50,8 @@ public static class AppPaths
             if (_root is not null) return _root;
 
             var env = Environment.GetEnvironmentVariable(EnvVar);
-            _root = string.IsNullOrWhiteSpace(env)
-                ? MigrateLegacyRoot()
-                : Path.GetFullPath(env);
+            _root = string.IsNullOrWhiteSpace(env) ? DefaultRoot : Path.GetFullPath(env);
             return _root;
-        }
-    }
-
-    /// <summary>
-    /// 把 <c>%LOCALAPPDATA%\Panz</c> 搬到 <c>%LOCALAPPDATA%\Winshir\Panz</c>，只搬一次。
-    ///
-    /// 触发条件：新路径不存在、旧路径存在。新路径已在就什么都不做 —— 所以重复启动、
-    /// 新旧版本交替装都不会重复搬。
-    ///
-    /// 同卷 <see cref="Directory.Move"/> 是原子重命名，不会「搬了一半」。跨卷理论上会复制，
-    /// 但这两个路径都在 <c>%LOCALAPPDATA%</c> 下，同一卷。
-    ///
-    /// 搬不动（文件被另一个进程锁着）就用旧目录继续跑：路径不干净是小问题，数据丢了
-    /// 才是大问题。这时还不能写日志 —— Root 本身正在解析中。
-    /// </summary>
-    private static string MigrateLegacyRoot()
-    {
-        var target = DefaultRoot;
-        if (Directory.Exists(target) || !Directory.Exists(LegacyRoot))
-            return target;
-
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            Directory.Move(LegacyRoot, target);
-            return target;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return LegacyRoot;
         }
     }
 
