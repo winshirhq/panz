@@ -119,7 +119,15 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
        整页没有任何地方读它，2026-11-22 删掉 —— 留一个没人用的值，下一个人改主题时
        会以为还有一层纵向要跟着调。 */
     --bg:#14161B;
-    --fg:#e7e9ee; --fg-2:#B9C0CB; --muted:#8A929E;
+    /* 三级文字色（2026-11-22 整体提亮一档，用户反馈表格和列表读着费劲）。
+       深色底 #1C1F26 上：--muted 从 4.3:1 提到 6.4:1，--fg-2 从 8:1 提到 10:1。
+       两级之间仍留差距，不能提成一样 —— 否则「次要说明」和「正文」分不开，
+       整页反而更吵。 */
+    --fg:#e7e9ee; --fg-2:#C6CDD8; --muted:#9AA3B0;
+    /* 四级：时间戳、倍率这类最次要的信息。**这个变量以前从来没定义过** ——
+       .ov-role / .snap-* 那几处 color:var(--meta) 一直是无效声明，实际在继承父级色，
+       所以那几处看起来和周围一样亮（2026-11-22 补）。 */
+    --meta:#8A93A2;
 
     /* 面板底：**半透明**（2026-11-22）。
        整窗渐变铺上之后，不透明面板在左上紫区比背景暗 7 个明度点（背景叠膜后约 L*33，
@@ -231,7 +239,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   html[data-theme="light"]{
     color-scheme:light;
     --bg:#F4F5F7;
-    --fg:#1A1D21; --fg-2:#434A53; --muted:#5F6771;
+    /* 浅色下「提高对比度」是加深，方向和深色相反（2026-11-22 同批调的）。 */
+    --fg:#1A1D21; --fg-2:#3A4049; --muted:#545C66;
+    --meta:#6A7280;
     /* 浅色面板**保持不透明白**（2026-11-22）。跟深色不同，这里不是偷懒：
        浅色背景本身就在 rgb(195..250) 之间，右下角已经接近纯白，卡片再叠半透明白
        就直接消失了（算过：.72 白叠在 #E0DCF3 上，和背景只差 6 个色阶）。
@@ -749,15 +759,17 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .ov-cfoot .pct.danger{color:var(--danger)}
   .ov-card.on .ov-cfoot .pct:not(.warn):not(.danger){color:var(--accent)}
   .ov-list{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:7px}
-  .ov-list li{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:var(--fg-2)}
+  .ov-list li{display:flex;justify-content:space-between;gap:10px;font-size:12.5px;color:var(--fg-2)}
   /* 卡片只有 250px 宽，名字必须先截断再省略，否则「Windows 系统组件」会被折成两行把卡片撑高 */
   .ov-list li span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .ov-list li b{font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums;flex:none}
 
-  .ov-table table{width:100%;border-collapse:collapse;font-size:12.5px}
+  .ov-table table{width:100%;border-collapse:collapse;font-size:13px}
   /* 上下 padding 必须相等：原来写的是「上 0 / 下 9」，文字就被顶到行顶、下面空一截，
-     看着像没垂直居中。跟 td 的 9px 对齐取 8，行高落在同一档。 */
-  .ov-table th{text-align:left;font-weight:600;color:var(--muted);font-size:11.5px;
+     看着像没垂直居中。跟 td 的 9px 对齐取 8，行高落在同一档。
+     表头 11.5 → 12.5、muted → fg-2（2026-11-22）：8 列的表头挤在一起，
+     原来是全页最淡的一行字，扫列时几乎看不见。 */
+  .ov-table th{text-align:left;font-weight:600;color:var(--fg-2);font-size:12.5px;
     padding:6px 10px;border-bottom:1px solid var(--border-soft);white-space:nowrap;
     vertical-align:middle}
   .ov-table td{padding:6px 10px;border-bottom:1px solid var(--border-soft);
@@ -877,10 +889,12 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 
   .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
   .card{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:16px 18px}
-  .card .k{font-size:12px;color:var(--muted);letter-spacing:.3px}
+  /* 卡片上的标签和注释（2026-11-22）：12 → 12.5，标签从 muted 改 fg-2。
+     主数字 26px 不动 —— 四个字加两位小数已经吃满 250px 卡宽，再大就换行。 */
+  .card .k{font-size:12.5px;color:var(--fg-2);letter-spacing:.3px}
   .card .v{font-size:26px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
   .card .v small{font-size:13px;font-weight:600;color:var(--fg-2);margin-left:3px}
-  .card .n{font-size:12px;color:var(--muted);margin-top:2px}
+  .card .n{font-size:12.5px;color:var(--muted);margin-top:2px}
   /* 异常状态直接标在卡片的说明行上：琥珀 = 需要留意，红 = 数据不可信 */
   .card .n.warn{color:var(--warn)}
   .card .n.bad{color:var(--danger)}
@@ -1121,7 +1135,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .cat-sys{background:var(--cat-sys)}   .cat-dev{background:var(--cat-dev)}
   .cat-media{background:var(--cat-media)} .cat-net{background:var(--cat-net)}
   .cat-game{background:var(--cat-game)} .cat-other{background:var(--cat-other)}
-  .tree-row .tn{text-align:right;font-variant-numeric:tabular-nums;color:var(--fg-2);font-weight:600;font-size:12.5px}
+  /* 树里的数字列（2026-11-22 跟着整体加大半档）：
+     主列 13 没动，数字列 12 → 12.5、占用列 12.5 → 13。
+     数字加 tabular-nums 等宽，列宽 84/82 装得下，不用同步加宽。 */
+  .tree-row .tn{text-align:right;font-variant-numeric:tabular-nums;color:var(--fg-2);font-weight:600;font-size:13px}
   /* 容器行（主体 / 类别下）的占用 = 自身 + 子容器散文件，跟「容器」标记同色，一眼能认出来 */
   .tree-row .tn.tn-cont{color:var(--violet)}
   /* 「无主」那四行的名字上色，按主体 / 按类别两个视图共用一套：
@@ -1132,7 +1149,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .tree-row .tnm.fm-cont{color:var(--violet)}
   .tree-row .tnm.fm-nonapp,.tree-row .tnm.fm-scatter{color:var(--neutral)}
   .tree-row .tnm.fm-none{color:var(--warn)}
-  .tree-row .to{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted);font-weight:500;font-size:12px}
+  .tree-row .to{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted);font-weight:500;font-size:12.5px}
   /* 无权限的数字分两级，用两个色相，不是同一色的深浅：
        .den-sub 只有子目录读不到 —— 琥珀（--warn）。树里绝大多数标记是这一档
        .den     自身读不到 —— 红（--danger）。数据是从残缺的部分算出来的，
@@ -1140,12 +1157,12 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .tree-row .tn.den,.tree-row .to.den{color:var(--danger)}
   .tree-row .tn.den-sub{color:var(--warn)}
   /* 硬链接列：偏次要色，避免和「占用」抢注意力；它是被扣掉的那部分，不是实际新增占用 */
-  .tree-row .tlk{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted);font-weight:400;font-size:12px}
-  .tree-row .tc{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted);font-size:12px}
-  .tree-row .td{text-align:right;font-variant-numeric:tabular-nums;font-size:12px;font-weight:600}
+  .tree-row .tlk{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted);font-weight:400;font-size:12.5px}
+  .tree-row .tc{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted);font-size:12.5px}
+  .tree-row .td{text-align:right;font-variant-numeric:tabular-nums;font-size:12.5px;font-weight:600}
   .tree-row .td.zero{color:var(--border-hover);font-weight:400}
-  .tree-row .td.sub{color:var(--muted);font-weight:400;font-size:11.5px}  /* 已删除以外、自身无变化时的降级显示 */
-  .tree-row .tdn{text-align:right;font-variant-numeric:tabular-nums;font-size:12px;font-weight:600}
+  .tree-row .td.sub{color:var(--muted);font-weight:400;font-size:12px}  /* 已删除以外、自身无变化时的降级显示 */
+  .tree-row .tdn{text-align:right;font-variant-numeric:tabular-nums;font-size:12.5px;font-weight:600}
   .tree-row .tdn.zero{color:var(--border-hover);font-weight:400}
   .tree-row .tcp{
     text-align:center;color:var(--border-hover);cursor:pointer;font-size:12px;
@@ -1195,7 +1212,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .t-pen:hover{background:var(--accent-soft);color:var(--accent)}
   .t-undo:hover{background:var(--warn-soft);color:var(--warn)}
 
-  .tree-head{border-bottom:1px solid var(--border-soft);color:var(--fg-2);font-weight:600;font-size:12px;padding-bottom:5px}
+  .tree-head{border-bottom:1px solid var(--border-soft);color:var(--fg-2);font-weight:600;font-size:12.5px;padding-bottom:5px}
   .tree-head:hover{background:transparent}
   .tree-head .tw{visibility:hidden}
   .tree-head .sd{cursor:pointer;user-select:none;padding:1px 5px;border-radius:5px;white-space:nowrap}
@@ -1455,9 +1472,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .rl-tab:hover{color:var(--fg-2)}
   .rl-tab.is-on{color:var(--fg); border-bottom-color:var(--accent)}
 
-  .rl-table{width:100%; border-collapse:collapse; font-size:12.5px; table-layout:fixed}
+  /* 字号 13（2026-11-22 从 12.5 加）：整屏表格是逐行扫的，12.5 在高 DPI 下偏小。
+     表头从 --muted 改 --fg-2 —— 表头是导航，不是注释，不该比正文淡那么多。 */
+  .rl-table{width:100%; border-collapse:collapse; font-size:13px; table-layout:fixed}
   .rl-table th{
-    text-align:left; font-weight:600; color:var(--muted); padding:7px 10px;
+    text-align:left; font-weight:600; color:var(--fg-2); padding:7px 10px;
     border-bottom:0.5px solid var(--border); white-space:nowrap;
   }
   .rl-table td{padding:6px 10px; border-bottom:0.5px solid var(--border); vertical-align:top;
@@ -1468,8 +1487,8 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .rl-table th:nth-child(3),.rl-table td:nth-child(3){width:22%}
   .rl-table th:nth-child(4),.rl-table td:nth-child(4){width:16%}
   /* 操作列最宽的一行是待复核的「确认 编辑 AI取证 删除」——四颗同时在。
-     132px 时第三颗就被截成「…」了。按 12px 字号 + 2×6 padding 算，
-     四颗合计约 170px，加单元格左右 10px 要 190 打底，给 200 留一点余量。 */
+     200px 是按 12px 字号算的（四颗合计约 170 + 单元格左右 10）。字号加到 13 之后
+     四颗约 184，仍在 200 内；再往上加就得同步加宽这一列。 */
   .rl-table th:nth-child(5),.rl-table td:nth-child(5){width:200px}
   /* 待复核的操作列比规则多两个按钮（「确认 编辑 AI取证 删除」，复核中会变成
      「取证中…」），132px 装不下，最后一个按钮会被 ellipsis 吃掉显示成「…」。
@@ -1482,7 +1501,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     margin-top:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
   }
   .rl-key{
-    font-family:ui-monospace,Consolas,monospace; font-size:11.5px; color:var(--fg);
+    font-family:ui-monospace,Consolas,monospace; font-size:12.5px; color:var(--fg);
     word-break:break-all;
   }
   /* 路径可点，点了在资源管理器里打开。下划线走 border-bottom 而不是 text-decoration：
@@ -1640,7 +1659,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   }
   .rl-combo-item:hover,.rl-combo-item.is-active{background:var(--surface-hover)}
   .rl-combo-empty{padding:8px 9px; font-size:12px; color:var(--muted)}
-  .rl-hint{margin:6px 0 0; font-size:11.5px; line-height:1.6; color:var(--muted)}
+  /* 说明行（「1.2 MB · 未归入任何应用」、规则推导理由、弹窗里那句提示）。
+     2026-11-22：11.5 → 12，muted → fg-2。它是每行第二个信息层，不是脚注 ——
+     原来比表头还淡，整张表读下来第一眼只看到路径。 */
+  .rl-hint{margin:6px 0 0; font-size:12px; line-height:1.6; color:var(--fg-2)}
   .rl-err{
     margin-top:12px; padding:8px 10px; border-radius:8px; font-size:12.5px;
     color:var(--danger); background:color-mix(in srgb, var(--danger) 12%, transparent);
