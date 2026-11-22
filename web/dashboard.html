@@ -179,6 +179,23 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     --danger:#F0705F; --danger-soft:#3a1f1d;
     --success:#4fc882; --success-soft:#14301f;
     --neutral:#9aa1ac; --neutral-soft:#272b33;
+    /* 弹窗底（2026-11-22）。#1A1822 比 --surface-solid 的 #1C1F26 更偏紫一点，
+       带 6% 的透 —— 背后还有 --scrim 那层遮罩，透不出内容，只是不再是一块死色。 */
+    /* 弹窗底（2026-11-22 用户定 .76）。这个值同时决定两件事：
+       「背后内容能透出多少」和「backdrop-filter 的模糊能看出多少」——
+       底色越实，模糊越看不见（.97 等于没加）。
+       .76 是毛玻璃质感明显、文字仍然压得住的一档。 */
+    --modal-bg:rgba(26,24,34,.76);
+    /* AI 弹窗里那两个「块」（路径 / 日志框，2026-11-22 用户要求调深）。
+       必须是**实色**，不能用 rgba 黑叠上去：弹窗本身 .76 半透明，叠在同位置不同亮度的
+       背景上会得到不同结果（实测同一块 rgba(0,0,0,.16)，顶部那块 (35,33,43)、
+       中部那块 (23,24,31)，差 12 个色阶）。实色之后两块一致，也不随背后内容漂。
+       #18171F 比弹窗平均底色 (30,28,38) 深 6 个色阶，读作「挖进去的一块」——
+       和弹窗里那些「比底色亮一档」的输入框方向相反，这是有意的：那两块是内容不是控件。 */
+    --ai-block-bg:#18171F;
+    /* 噪点图。整页那层（body::after）和弹窗那层（.modal::after）共用一张，
+       免得两份 SVG 各自漂移 —— 那串 feComponentTransfer 的含义见 body::after 上面的长注释。 */
+    --noise-svg:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='nz'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='gamma' amplitude='1' exponent='2.16' offset='0'/%3E%3CfeFuncG type='gamma' amplitude='1' exponent='2.16' offset='0'/%3E%3CfeFuncB type='gamma' amplitude='1' exponent='2.16' offset='0'/%3E%3CfeFuncA type='linear' slope='0' intercept='1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23nz)'/%3E%3C/svg%3E");
     /* 规则页次要按钮的底（2026-11-22）。原来直接用 --neutral-soft，那是实色中性灰，
        面板改成半透明之后它比面板还暗一档，读作一块煤。这里用半透明白跟着面板走，
        和输入框同一套逻辑：比所在面板亮一档，边界交给边框。 */
@@ -189,7 +206,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
        值挑得让它叠在实色面板 #1C1F26 上刚好约等于原来的 #272b33：
        28+0.06×227 ≈ 42，和 #272b33 的 39 差 3 个色阶。
        快照下拉条（.snap-btn）也用这一对 —— 它直接坐在渐变上，半透明让它跟着背景走。 */
-    --input-bg:rgba(255,255,255,.06); --input-border:rgba(255,255,255,.12);
+    /* 输入框底（2026-11-22 从 .06 收到 .03）：弹窗改成 .76 半透明之后，
+       .06 那层白在弹窗里比底色亮出 14 个色阶，像一块块亮砖。.03 只剩 7 个，
+       靠 .12 的边框认边界就够了。禁用态没有单独样式，跟着一起变。 */
+    --input-bg:rgba(255,255,255,.03); --input-border:rgba(255,255,255,.12);
     /* 整窗一块的 2D 渐变（2026-11-22 定）：左上紫，右上 / 左下 / 右下蓝。
        CSS 没有 mesh gradient，这是四层 radial-gradient 叠出来的 —— 每个角一团该角色的
        径向渐变，向外淡出到透明，透明处露下面几层，中间混成过渡色。
@@ -275,6 +295,8 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     --danger:#C4402F; --danger-soft:#FDECEA;
     --success:#1E7A46; --success-soft:#e9f7ef;
     --neutral:#6b7280; --neutral-soft:#f0f1f3;
+    --modal-bg:#ffffff;    /* 浅色弹窗保持不透明白 */
+    --ai-block-bg:#F7F8FA;   /* 浅色下是灰，比白弹窗只暗一点点（2026-11-22 从 #F1F2F5 提亮） */
     --btn-soft:#f0f1f3;   /* 浅色保持原值：白面板上再提亮就没边了 */
     /* 浅色下按钮文字别用 --fg（#1A1D21，近纯黑）。灰底上的纯黑读起来像标题、
        比旁边的说明文字还重，而这只是一颗次要按钮 —— 降到 --fg-2。
@@ -525,7 +547,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     inset:28px 0 0 0;
     z-index:-1;
     pointer-events:none;
-    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='nz'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='gamma' amplitude='1' exponent='2.16' offset='0'/%3E%3CfeFuncG type='gamma' amplitude='1' exponent='2.16' offset='0'/%3E%3CfeFuncB type='gamma' amplitude='1' exponent='2.16' offset='0'/%3E%3CfeFuncA type='linear' slope='0' intercept='1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23nz)'/%3E%3C/svg%3E");
+    background-image:var(--noise-svg);
     opacity:.40;
     mix-blend-mode:soft-light;
   }
@@ -1812,9 +1834,29 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
        穿过标题栏，看着像标题栏缺了一条边（2026-11-05 报的）。
        竖排 flex + overflow:hidden，头固定、身体滚。 */
     display:flex; flex-direction:column; overflow:hidden;
-    /* 弹窗必须实色：它盖在页面内容上，半透明会让背后的表格和目录树透出来。 */
-    background:var(--surface-solid); border:0.5px solid var(--border); border-radius:14px;
+    position:relative;   /* 给 ::after 那层噪点做定位基准 */
+    /* 底色改 --modal-bg（2026-11-22 用户要求，深色 #1A1822 + 6% 透）。
+       原来这里写的是「必须实色，否则背后的表格会透出来」——实测 94% 不透明
+       加上 --scrim 那层遮罩，透出来的只是更暗的一片，看不出任何内容。 */
+    background:var(--modal-bg, var(--surface-solid));
+    border:0.5px solid var(--border); border-radius:14px;
     box-shadow:var(--shadow-panel);
+    /* 模糊挂在弹窗自己身上（2026-11-22 修正）：挂到 .modal-mask 上是整屏都在糊，
+       而用户要的是只有弹窗这一块糊。挂在 .modal 上，采样范围就只有它这块面积 ——
+       既省（面积从整屏降到 520×700）又只糊弹窗底下那部分。 */
+    backdrop-filter:blur(12px);
+    -webkit-backdrop-filter:blur(12px);
+  }
+  /* 弹窗表面的噪点（2026-11-22 用户要求，和整页那层同一张图）。
+     整页那层靠 z-index:-1 躲在内容下面，弹窗里没有这个位置（底色是它自己画的），
+     所以直接盖在最上层 + pointer-events:none。soft-light 对白字增益小，
+     0.22 比整页的 0.40 再低一档 —— 弹窗面积小、又压在暗底上，同档强度会更显眼。 */
+  .modal::after{
+    content:""; position:absolute; inset:0; pointer-events:none;
+    border-radius:inherit;
+    background-image:var(--noise-svg);
+    opacity:.22;
+    mix-blend-mode:soft-light;
   }
   .modal-head{
     display:flex; align-items:center; justify-content:space-between; gap:12px;
@@ -1823,7 +1865,16 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     /* 兜底：只对「没有 .modal-body、自己就是滚动容器」的弹窗（AI 复核）生效。
        上了 .modal-body 的，头根本不在滚动区里，这条没什么可粘的。 */
     position:sticky; top:0; z-index:3;
-    background:var(--surface-solid); border-radius:14px 14px 0 0;
+    /* 标题栏和内容用同一块底（2026-11-22 用户要求）：这里写 transparent，直接透出
+       .modal 的 --modal-bg，两边才是同一个颜色。
+       注意别写成 var(--modal-bg) —— 那是 .76 的 alpha，在 .modal 上再叠一层会变成 .94，
+       标题栏反而比内容更实，正好反了。
+
+       这条 position:sticky 是历史兜底，现在**没有弹窗真的需要它**：
+       AI 复核那个弹窗看着像「容器自己滚」，实际滚的是中间的 .ai-log（固定高度 44vh），
+       容器只有在窗口矮到整个弹窗放不下、.ai-modal 的 overflow:auto 真的生效时才会滚。
+       那种极端情况下标题栏会有一点穿透，不值得为它单独加一条实色例外。 */
+    background:transparent; border-radius:14px 14px 0 0;
   }
   .modal-head h2{margin:0; font-size:15px; font-weight:700; color:var(--fg)}
   .modal-x{
@@ -1840,14 +1891,14 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .modal.ai-modal{width:min(720px, calc(100vw - 48px)); overflow:auto}
   .ai-path{
     margin:14px 18px 0; padding:9px 11px; border-radius:8px;
-    background:var(--neutral-soft); border:0.5px solid var(--border-soft);
+    background:var(--ai-block-bg); border:0.5px solid var(--border-soft);
     font-family:ui-monospace,Consolas,monospace; font-size:11.5px; color:var(--fg-2);
     overflow-wrap:anywhere;
   }
   .ai-log{
     margin:10px 18px 0; padding:10px 12px;
     height:min(44vh, 340px); overflow:auto;
-    border:0.5px solid var(--border-soft); border-radius:8px; background:var(--surface-raised);
+    border:0.5px solid var(--border-soft); border-radius:8px; background:var(--ai-block-bg);
     font-size:12px; line-height:1.72; color:var(--fg-2);
     white-space:pre-wrap; overflow-wrap:anywhere;
   }
