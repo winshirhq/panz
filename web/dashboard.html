@@ -206,19 +206,23 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     /* 浅色下必须白底 + 实边：原来 #f0f1f3 底配 #eef0f4 边框，摆进白卡片里
        就是一块没有边的浅灰砖，看着像 disabled。 */
     --input-bg:#ffffff; --input-border:#c6ccd7;
-    /* 浅色：同一套四层径向渐变，配色换成蓝白（2026-11-22）。
-       四角从左上到右下逐级变浅 —— 左上最蓝、右下接近白，整体读成一道斜向的
-       蓝→白过渡，而不是四个各管一块的色团。蓝色取强调色 #1A6CB8 那一族，
-       只是彩度压得很低，铺满一屏也不会跟卡片 / 数字抢眼睛。
+    /* 浅色：同一套四层径向渐变，配色换成蓝紫（2026-11-22）。
+       四角从左上到右下逐级变浅 —— 左上最浓、右下接近白，整体读成一道斜向的
+       蓝紫→白过渡，而不是四个各管一块的色团。
 
-       基色比纯白暗一档（#F3F7FC）：卡片是 #ffffff，底要是也白，卡片就浮不出来。
+       **明度是按原来那套蓝白渐变逐角对齐的**（HSL 的 L 不动，只换色相和彩度）：
+       原蓝 #A3CBF2 → #AAACEB、#CBE2F8 → #D3D1F2、#D6E8F9 → #E0DCF3、#F0F6FC → #F5F3F9。
+       换色相容易，难的是别把整体压深 —— 紫色同样的饱和度看起来比蓝色重，
+       所以 S 从 .75 一路降到 .32。
+
+       基色比纯白暗一档（#F4F3FA）：卡片是 #ffffff，底要是也白，卡片就浮不出来。
        白膜 --bg-veil 跟着降 alpha —— 浅色本来彩度就低，压太狠渐变就看不见了。 */
     --bg-2d:
-      radial-gradient(ellipse 75% 75% at 0% 0%,    rgba(163,203,242,1) 0%, rgba(163,203,242,0) 100%),
-      radial-gradient(ellipse 72% 72% at 100% 0%,  rgba(203,226,248,1) 0%, rgba(203,226,248,0) 100%),
-      radial-gradient(ellipse 72% 72% at 0% 100%,  rgba(214,232,249,1) 0%, rgba(214,232,249,0) 100%),
-      radial-gradient(ellipse 75% 75% at 100% 100%,rgba(240,246,252,1) 0%, rgba(240,246,252,0) 100%);
-    --bg-base:#F3F7FC;
+      radial-gradient(ellipse 75% 75% at 0% 0%,    rgba(170,172,235,1) 0%, rgba(170,172,235,0) 100%),
+      radial-gradient(ellipse 72% 72% at 100% 0%,  rgba(211,209,242,1) 0%, rgba(211,209,242,0) 100%),
+      radial-gradient(ellipse 72% 72% at 0% 100%,  rgba(224,220,243,1) 0%, rgba(224,220,243,0) 100%),
+      radial-gradient(ellipse 75% 75% at 100% 100%,rgba(245,243,249,1) 0%, rgba(245,243,249,0) 100%);
+    --bg-base:#F4F3FA;
     --bg-veil:rgba(255,255,255,.22);
     --titlebar-line:rgba(20,32,52,.07);
     --bg-noise:none;
