@@ -300,7 +300,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      inline-flex 是为扫描中的转圈留位：伪元素当图标用，不改文本节点 ——
      扫描流程里 btn.textContent 会被反复改写，塞 <i> 进去会被冲掉。 */
   .scan-btn{
-    flex:0 0 auto; height:34px; padding:0 14px; border-radius:9px; cursor:pointer;
+    flex:0 0 auto; height:30px; padding:0 12px; border-radius:8px; cursor:pointer;
     display:inline-flex; align-items:center; justify-content:center; gap:7px;
     background:var(--accent-soft); border:0.5px solid var(--accent); color:var(--accent);
     font:600 13px/1 "Segoe UI",system-ui,-apple-system,sans-serif;
@@ -385,7 +385,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     color:var(--fg);
     font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
     height:calc(100vh - 28px); margin-top:28px; overflow:hidden;
-    font-size:14px; line-height:1.65; padding:26px 20px 0;
+    font-size:14px; line-height:1.65; padding:14px 20px 0;
     -webkit-font-smoothing:antialiased;
     /* 拖一下就把整片数字刷成蓝色 —— 桌面应用不该有这种网页行为（2026-11-18）。
        目录树里的路径不用靠选中复制：每行右边有 ⧉ 按钮，见 data-copy。 */
@@ -412,12 +412,12 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      三个视图共用：Header 下面那一整块。**只保留顶上那条分隔线**（2026-11-17）——
      原来的四边 1px 框 + 14px 内边距让正文比顶栏（卷切换 + 扫描）左右各窄 15px，
      看着像整块缩进了一圈。现在左右从 body 的 20px 内边距起步、跟顶栏齐平，
-     顶线留着把顶栏和正文分开，下面垫 14px。 */
+     顶线留着把顶栏和正文分开，下面垫 10px。 */
   .view-shell{
     flex:1 1 auto; min-height:0;
     /* 左右各探出 10px（整块比顶栏宽 20px），再让内部 padding 把内容拉回原位 ——
        内容一个像素都不动，多出来的这 10px 正好给滚动条，滑块就不用贴着卡片边框。 */
-    margin:0 -10px 18px;
+    margin:0 -10px 12px;
     border-radius:6px;   /* 规则页那块底色要用 */
   }
   /* 顶栏和正文之间那条分隔线：单独画（外壳比顶栏宽 20px，边框线跟着外壳走就长出一截）。
@@ -428,19 +428,19 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   }
   .view-shell:not([hidden]){display:flex; flex-direction:column}
   /* 总览：整块滚 */
-  /* 总览页的滚动区就是外壳自己，::before 在里面 —— 顶部的 14px 间距得由它自己带，
-     不能再给容器加 padding-top，否则线被推下去 14px、而卡片还贴着线。
+  /* 总览页的滚动区就是外壳自己，::before 在里面 —— 顶部的 10px 间距得由它自己带，
+     不能再给容器加 padding-top，否则线被推下去 10px、而卡片还贴着线。
      另两页的间距由下面第一块内容（快照条 / 规则面板）的 margin 或 padding 给。 */
   #viewOverview:not([hidden]){overflow-y:auto; padding:0 4px 0 10px; scrollbar-gutter:stable}
   /* 左右不能再缩 10px：这一页的 padding 已经在容器自己身上（外壳=滚动区），
      ::before 只在外壳的 padding 盒里排，再给 margin 就比别的页窄 20px。 */
-  #viewOverview::before{margin:0 0 14px}
+  #viewOverview::before{margin:0 0 10px}
   /* 单卷详情：快照列表钉在上面，下面另开一个滚动区 */
   #viewVolume:not([hidden]){overflow:hidden}
   /* 快照条和下面的正文都跟顶栏齐平：横向内边距一律 0，纵向留出顶线到内容的距离 */
   /* 快照条下面那条线也是同一个问题：外壳比顶栏宽 20px，用 border-bottom 会跟着宽出去。
      改成绝对定位的 1px，左右各缩 10px，落回顶栏宽度。 */
-  #viewVolume > .snap-panel{flex:0 0 auto; margin:0; padding:14px 10px 12px; position:relative}
+  #viewVolume > .snap-panel{flex:0 0 auto; margin:0; padding:10px 10px 8px; position:relative}
   #viewVolume > .snap-panel::after{
     content:''; position:absolute; left:10px; right:10px; bottom:0; height:1px;
     background:var(--border);
@@ -451,12 +451,12 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      留道之后内容右边界恒定 = 外壳右边缘 − 10(padding) − 6(滚动条)，线也跟着缩同样的数（见下条）。 */
   /* 右内边距 4 + 滚动条 6 = 10，正好是线那 10px 的缩进 —— 线不用动，内容也跟它对上。
      留 gutter 是因为滚动条出现/消失时那 6px 得一直占着，否则内容右边界会跳。 */
-  #viewVolume > .vol-scroll{flex:1 1 auto; min-height:0; overflow-y:auto; padding:14px 4px 0 10px;
+  #viewVolume > .vol-scroll{flex:1 1 auto; min-height:0; overflow-y:auto; padding:10px 4px 0 10px;
     scrollbar-gutter:stable}
-  /* 跟规则页那块面板一个做法：顶线下面留 14px 再放盒子。
+  /* 跟规则页那块面板一个做法：顶线下面留 10px 再放盒子。
      原来这儿是 margin-top:0，空态那块灰底直接贴住分隔线，看着像线长在盒子上。 */
   #viewVolume > .vol-loading,
-  #viewVolume > .vol-empty{margin:14px 10px}
+  #viewVolume > .vol-empty{margin:10px 10px}
   /* 规则：面板头 / 页签固定，表格区自己滚 */
   #viewRules:not([hidden]){overflow:hidden}
   #viewRules > .rl-panel{flex:1 1 auto; min-height:0}
@@ -472,12 +472,12 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      取代原来那行「磁盘空间监控 / 最新全量快照」大标题。左边是卷切换，右边是扫描按钮。
      圆点是各卷的状态色，跟下面总览卡片里的卷字母同色系。 */
   /* flex:0 0 auto：header 不许被下面的内容容器挤扁，滚动全在容器里 */
-  .head.vol-head{align-items:center;margin-bottom:14px;padding-bottom:12px;flex:0 0 auto}
+  .head.vol-head{align-items:center;margin-bottom:8px;padding-bottom:8px;flex:0 0 auto}
   .head-left{display:flex;align-items:center;gap:10px;min-width:0;flex-wrap:wrap}
   /* 返回：只在规则页显示（其余视图 hidden）。样式跟旁边那排盘符一个高度，
      不写死高度会跟 .vol-switch 差半个像素，看着别扭。 */
   .rl-back{
-    display:inline-flex; align-items:center; gap:4px; height:32px; padding:0 10px 0 7px;
+    display:inline-flex; align-items:center; gap:4px; height:28px; padding:0 9px 0 6px;
     cursor:pointer; color:var(--fg-2); background:transparent;
     border:1px solid transparent; border-radius:10px;
     font:600 12.5px/1 "Segoe UI",system-ui,-apple-system,sans-serif;
@@ -489,7 +489,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .rl-back svg{width:15px; height:15px}
   .vol-switch{
     display:flex;align-items:center;gap:4px;
-    background:var(--surface-2);border:1px solid var(--border-soft);border-radius:10px;padding:4px;
+    background:var(--surface-2);border:1px solid var(--border-soft);border-radius:10px;padding:3px;
   }
   /* 作者样式里的 display:flex 会盖掉 UA 的 [hidden]{display:none}，必须显式写一条 ——
      规则页要藏这条切换器，不写它 hidden 等于没用。 */
@@ -508,7 +508,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     font:inherit;font-size:12.5px;font-weight:600;line-height:1;
     display:flex;align-items:center;gap:7px;
     color:var(--fg-2);background:transparent;border:1px solid transparent;
-    border-radius:7px;padding:7px 12px;cursor:pointer;
+    border-radius:7px;padding:5px 11px;cursor:pointer;
     transition:color .12s,background .12s,border-color .12s;
   }
   .vol-pill:hover{color:var(--fg);background:var(--surface-hover)}
@@ -526,23 +526,23 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     clip:rect(0 0 0 0);white-space:nowrap;border:0}
 
   /* ---------- 总览页（版式先做出来，数字是占位，接数据时整段换） ---------- */
-  .ov-stack{display:flex;flex-direction:column;gap:14px}
-  .ov-panel{background:var(--surface);border:1px solid var(--border-soft);border-radius:6px;padding:18px 20px}
+  .ov-stack{display:flex;flex-direction:column;gap:10px}
+  .ov-panel{background:var(--surface);border:1px solid var(--border-soft);border-radius:6px;padding:12px 16px}
   /* 卡片里的占比条吃的是这条的底色 / 圆角 / overflow，高度和间距由 .ov-card .ov-bar 覆盖 */
   .ov-bar{height:8px;border-radius:5px;background:var(--border);overflow:hidden;margin-top:18px}
   .ov-bar i{display:block;height:100%;background:var(--accent);border-radius:5px}
 
   /* 列数不写死：auto-fit 兜底，实际由 layoutVolumeCards() 按「盘数 + 可用宽度」写行内样式。
      写死 4 列时，3 块盘会留一格空，窗口一窄又整排塌成 2 列 —— 两种都不看盘数。 */
-  .ov-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+  .ov-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
   /* 卡片组 + 趋势面板。分组本身不画边框 —— 只有趋势面板有框。
-     两者之间留 14px：未选中的卡片是「待选项」，跟面板贴死了边框会叠成一条粗线。 */
-  .ov-trend-group{display:flex;flex-direction:column;gap:14px}
+     两者之间留 10px：未选中的卡片是「待选项」，跟面板贴死了边框会叠成一条粗线。 */
+  .ov-trend-group{display:flex;flex-direction:column;gap:10px}
   .trend-block{
     background:var(--surface);
     border:1px solid var(--border-soft);
     border-radius:6px;
-    padding:16px 20px 12px;
+    padding:12px 16px 8px;
     position:relative;
     z-index:0;
   }
@@ -552,7 +552,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      主数字是「可用」而不是「已用」：「已用 / 总容量」要在脑子里减一次才知道剩多少。 */
   .ov-card{
     background:var(--surface);border:1px solid var(--border-soft);border-radius:6px;
-    padding:16px 16px 15px;cursor:pointer;
+    padding:13px 14px 12px;cursor:pointer;
     /* border-color 不进过渡：切选中时底边框颜色从「隐形」渐变回 --border-soft，
        那 120ms 里就是一道会闪的线。宁可瞬间变，也不要渐变。 */
     transition:background .12s,transform .12s;
@@ -588,7 +588,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .ov-tier.hdd .tdot{background:var(--warn)}
   .ov-tier.ext .tdot{background:var(--neutral)}
 
-  .ov-hero{margin-top:13px;display:flex;align-items:baseline;gap:6px}
+  .ov-hero{margin-top:11px;display:flex;align-items:baseline;gap:6px}
   .ov-num{font-size:24px;font-weight:700;letter-spacing:-.8px;line-height:1.1;
     color:var(--fg);font-variant-numeric:tabular-nums}
   .ov-unit{font-size:11.5px;font-weight:600;color:var(--muted)}
@@ -622,9 +622,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* 上下 padding 必须相等：原来写的是「上 0 / 下 9」，文字就被顶到行顶、下面空一截，
      看着像没垂直居中。跟 td 的 9px 对齐取 8，行高落在同一档。 */
   .ov-table th{text-align:left;font-weight:600;color:var(--muted);font-size:11.5px;
-    padding:8px 10px;border-bottom:1px solid var(--border-soft);white-space:nowrap;
+    padding:6px 10px;border-bottom:1px solid var(--border-soft);white-space:nowrap;
     vertical-align:middle}
-  .ov-table td{padding:9px 10px;border-bottom:1px solid var(--border-soft);
+  .ov-table td{padding:6px 10px;border-bottom:1px solid var(--border-soft);
     color:var(--fg-2);font-variant-numeric:tabular-nums;white-space:nowrap}
   .ov-table tr:last-child td{border-bottom:0}
   .ov-table td:first-child{color:var(--fg);font-weight:600}
@@ -640,11 +640,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .ov-media.ssd{color:var(--accent)}
   .ov-media.hdd{color:var(--warn)}
   .ov-media.ext{color:var(--muted)}
-  .ov-note{margin:14px 0 0;font-size:12px;color:var(--muted);line-height:1.7}
+  .ov-note{margin:10px 0 0;font-size:12px;color:var(--muted);line-height:1.7}
 
   /* 详情页的加载提示：数据是点盘才拉的，空窗期别让人对着空白等 */
-  .vol-loading{display:flex;align-items:center;gap:10px;margin:0 0 14px;
-    padding:12px 16px;border-radius:6px;background:var(--surface);
+  .vol-loading{display:flex;align-items:center;gap:10px;margin:0 0 10px;
+    padding:10px 14px;border-radius:6px;background:var(--surface);
     border:1px solid var(--border-soft);color:var(--fg-2);font-size:13px}
   .vol-loading b{color:var(--fg)}
   .vol-loading[hidden]{display:none}
@@ -657,7 +657,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      必须连「加载中」也算 —— 否则点 F 盘的头几百毫秒里，DOM 里还留着上一个卷
      （C）的内容，看起来就是「点了 F 闪出 C 的数据」。 */
   #viewVolume.is-blank > *:not(#volEmpty):not(#volLoading){display:none}
-  .vol-empty{padding:46px 24px;text-align:center;background:var(--surface);
+  .vol-empty{padding:34px 24px;text-align:center;background:var(--surface);
     border:1px dashed var(--border-soft);border-radius:6px}
   .vol-empty[hidden]{display:none}
   .ve-title{font-size:15px;font-weight:700;color:var(--fg)}
@@ -673,7 +673,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     /* 顶边蓝条直接加粗边框：叠 inset 阴影会在圆角处出现双线，铺直的 ::before 会切直角。
        多出的 1px 用 padding-top 抵掉，卡片总高和内容位置都不变。 */
     border-top:2px solid var(--accent);
-    padding-top:15px;
+    padding-top:12px;
     /* 不含 transform：hover 抬起那 1px 要瞬间归位，走 120ms 的话下滑途中底边会露面板边框 */
     transition:background .12s;
   }
@@ -682,7 +682,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     border-bottom-color:var(--surface);
     border-bottom-left-radius:0;
     border-bottom-right-radius:0;
-    margin-bottom:-15px;   /* 14 间隙 + 面板 1px 上边框；负边距不进布局，行高不变 */
+    margin-bottom:-11px;   /* 10 间隙 + 面板 1px 上边框；负边距不进布局，行高不变 */
     z-index:1;
   }
   /* 选中卡不跟 hover 走：变底会跟面板断开，抬起会在底边露出 1px 缝 */
@@ -699,16 +699,16 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 
   h2{font-size:16px;font-weight:700;margin:30px 0 12px;display:flex;align-items:center;gap:8px}
   /* 没有标题栏的区块（概览 / 增减 / 占用明细）：间距改由这里给，原来这段距离是 h2 的 margin。
-     26px 在整屏看太松（2026-11-17 用户觉得两块之间空太多），收到 14px，
-     跟卡片之间的 14px 归成一档。 */
-  .sec-bare{margin-top:14px}
+     26px 在整屏看太松（2026-11-17 用户觉得两块之间空太多），收到 10px，
+     跟卡片之间的 10px 归成一档。 */
+  .sec-bare{margin-top:10px}
   /* 标题搬进卡片的那一块（快照概述）：h2 不再是页面级标题，而是卡头 ——
      去掉它的外边距，垫 14/20 的内边距，下面一条 separator 跟正文分开。 */
   .sec-card .panel{margin:0}
-  .sec-card .sec-head{margin:0;padding:13px 20px;font-size:14px;
+  .sec-card .sec-head{margin:0;padding:9px 16px;font-size:14px;
     border-bottom:1px solid var(--border-soft);border-radius:6px 6px 0 0}
   .sec-card .sec-head:hover{background:var(--surface-2)}
-  .sec-card .sec-body > .pad{padding:16px 20px}
+  .sec-card .sec-body > .pad{padding:12px 16px}
   /* 收起时那条分隔线不该还挂着，否则卡片看起来被切成两半 */
   .sec-card.collapsed .sec-head{border-bottom-color:transparent;border-radius:6px}
   .tag{font-size:11px;font-weight:600;color:var(--fg-2);background:var(--neutral-soft);border-radius:20px;padding:2px 9px;white-space:nowrap}
@@ -730,7 +730,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .sec.collapsed .sec-body{display:none}
   h3{font-size:13px;font-weight:700;color:var(--fg-2);margin:0 0 10px;letter-spacing:.2px}
 
-  .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
   .card{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:16px 18px}
   .card .k{font-size:12px;color:var(--muted);letter-spacing:.3px}
   .card .v{font-size:26px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
@@ -743,14 +743,14 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .cbar{height:4px;background:var(--border-soft);border-radius:3px;margin-top:9px;overflow:hidden;display:flex}
   .cbar i{display:block;height:100%;border-radius:3px;flex:none}
   /* 次要指标：同一套卡片，只是更小、一行四张 */
-  .cards.sub{grid-template-columns:repeat(5,1fr);margin-top:10px}
+  .cards.sub{grid-template-columns:repeat(5,1fr);margin-top:8px}
   /* 概览两行：第一行 4 张（容量现状），第二行 6 张（变化与口径），卡片统一用小号 */
   .cards.ov-row4{grid-template-columns:repeat(4,1fr)}
-  .card.sm{padding:12px 14px}
+  .card.sm{padding:9px 12px}
   .card.sm .k{font-size:11.5px}
-  .card.sm .v{font-size:18px;margin-top:2px}
+  .card.sm .v{font-size:17px;margin-top:1px}
   .card.sm .v small{font-size:11.5px}
-  .card.sm .n{font-size:11.5px;margin-top:3px;line-height:1.5}
+  .card.sm .n{font-size:11.5px;margin-top:2px;line-height:1.45}
   .up{color:var(--danger)} .down{color:var(--success)}
   /* 卡片数值后面的变化徽标：比主数值小一档，颜色沿用 .up/.down（增长红、减少绿） */
   .v .dl{font-size:14px;font-weight:700;margin-left:8px;vertical-align:2px;letter-spacing:0}
@@ -764,24 +764,24 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .recon-note .warn{color:var(--warn)}
 
   .panel{background:var(--surface);border:1px solid var(--border);border-radius:6px;overflow:hidden}
-  .panel + .panel{margin-top:14px}
-  .cols .panel + .panel{margin-top:0}    /* 差异双栏：纵向堆叠的 14px 间距不能套到横排右栏，否则右栏比左栏低一截 */
-  .pad{padding:18px 20px}
-  /* 两栏没有标题行了，表格直接顶到 panel 上沿；给 6px 别让表头咬住边框。 */
-  .diff-body{padding-top:6px}
+  .panel + .panel{margin-top:10px}
+  .cols .panel + .panel{margin-top:0}    /* 差异双栏：纵向堆叠的 10px 间距不能套到横排右栏，否则右栏比左栏低一截 */
+  .pad{padding:12px 16px}
+  /* 两栏没有标题行了，表格直接顶到 panel 上沿；给 4px 别让表头咬住边框。 */
+  .diff-body{padding-top:4px}
 
   /* tabs 是「下划线页签」：文字 + 底部一条线，选中项加粗并显示强调色下划线。 */
-  .tabs{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;align-items:center;
+  .tabs{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap;align-items:center;
     border-bottom:0.5px solid var(--border-soft)}
   /* 「全部折叠」挂在 tabs 行的最右：它作用于当前视图，跟着视图切换走，
      单独一行工具条只剩一个按钮不值得占那 30px（2026-11-18 用户要求）。 */
   .tabs .btn{margin-left:auto;background:transparent;border:0.5px solid var(--border);
-    border-radius:8px;padding:5px 14px;font-size:13px;color:var(--fg-2);
+    border-radius:8px;padding:4px 12px;font-size:13px;color:var(--fg-2);
     cursor:pointer;font-family:inherit}
   .tabs .btn:hover{border-color:var(--border-hover);color:var(--fg)}
   .tab{
     background:transparent;border:0;border-bottom:2.5px solid transparent;
-    border-radius:0;padding:7px 12px 8px;font-size:13px;color:var(--fg-2);
+    border-radius:0;padding:5px 10px 6px;font-size:13px;color:var(--fg-2);
     cursor:pointer;font-family:inherit;
   }
   .tab:hover{color:var(--fg)}
@@ -803,9 +803,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   table{width:100%;border-collapse:collapse}
   th{
     background:var(--surface-2);font-size:12px;color:var(--fg-2);font-weight:600;
-    text-align:left;padding:10px 18px;border-bottom:1px solid var(--border);letter-spacing:.2px;
+    text-align:left;padding:7px 14px;border-bottom:1px solid var(--border);letter-spacing:.2px;
   }
-  td{padding:8px 18px;border-bottom:1px solid var(--border-soft);font-size:13px;vertical-align:top}
+  td{padding:5px 14px;border-bottom:1px solid var(--border-soft);font-size:13px;vertical-align:top}
   tr:last-child td{border-bottom:none}
   td.sz{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
   .path{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace;font-size:12.5px;color:var(--fg);word-break:break-all}
@@ -839,13 +839,13 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* 合到一张卡里的两栏：不要 gap，中间改一条竖线，两侧各自留内边距。
      窄屏塌成一列时竖线换成横线，否则会变成一条挂在天花板上的竖条。 */
   .cols-split{gap:0;padding:0}
-  .cols-split > :first-child{padding:14px 16px 14px 18px}
-  .cols-split > :nth-child(2){padding:14px 18px 14px 16px;
+  .cols-split > :first-child{padding:10px 14px}
+  .cols-split > :nth-child(2){padding:10px 14px;
     border-left:1px solid var(--border-soft)}
   @media (max-width:860px){
     .cols-split > :nth-child(2){border-left:0;border-top:1px solid var(--border-soft);
-      padding:14px 18px}
-    .cols-split > :first-child{padding:14px 18px}
+      padding:10px 14px}
+    .cols-split > :first-child{padding:10px 14px}
   }
   @media (max-width:860px){
     .cols{grid-template-columns:1fr}
@@ -936,7 +936,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .tree-body{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable}
   .tree-row{
     display:grid;grid-template-columns:18px minmax(0,1fr) 84px 82px 84px 82px 62px 76px 24px;
-    align-items:center;gap:8px;padding:5px 8px;border-radius:6px;font-size:13px;
+    align-items:center;gap:8px;padding:3px 8px;border-radius:6px;font-size:13px;
   }
   .tree-row:hover{background:var(--surface-hover)}
   .tree-row .tw{
@@ -1047,7 +1047,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .t-pen:hover{background:var(--accent-soft);color:var(--accent)}
   .t-undo:hover{background:var(--warn-soft);color:var(--warn)}
 
-  .tree-head{border-bottom:1px solid var(--border-soft);color:var(--fg-2);font-weight:600;font-size:12px;padding-bottom:6px}
+  .tree-head{border-bottom:1px solid var(--border-soft);color:var(--fg-2);font-weight:600;font-size:12px;padding-bottom:5px}
   .tree-head:hover{background:transparent}
   .tree-head .tw{visibility:hidden}
   .tree-head .sd{cursor:pointer;user-select:none;padding:1px 5px;border-radius:5px;white-space:nowrap}
@@ -1080,7 +1080,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .sum-body b{font-weight:600}
   .sum-body code{background:var(--neutral-soft);border:1px solid var(--border);border-radius:4px;
     padding:1px 5px;font-size:12px;color:var(--fg-2);overflow-wrap:anywhere}
-  .tree-more{padding:3px 8px 3px 34px;font-size:12px;color:var(--accent);cursor:pointer;user-select:none}
+  .tree-more{padding:2px 8px 2px 34px;font-size:12px;color:var(--accent);cursor:pointer;user-select:none}
   .tree-more:hover{text-decoration:underline}
 
   /* 差异双栏：限制块高度，条目多时在块内滚动，不把页面无限顶长 */
@@ -1094,7 +1094,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .diff-scroll td.path{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal}
   /* 空态留在表体里（不换成 div）：表头照旧保留，提示文案在数据区居中。
      左右两栏一张空一张有数据时，两张表宽度和列位才对得上。 */
-  .diff-scroll td.diff-empty{text-align:center;color:var(--muted);padding:22px 18px}
+  .diff-scroll td.diff-empty{text-align:center;color:var(--muted);padding:16px 14px}
   .diff-scroll th{position:sticky;top:0;z-index:1}
   .diff-scroll::-webkit-scrollbar{width:8px;height:8px}
   .diff-scroll::-webkit-scrollbar-thumb{background:var(--scrollbar);border-radius:4px}
@@ -1103,14 +1103,14 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   #grownBox .tree-more,#shrunkBox .tree-more{padding-left:8px;border-top:1px solid var(--border-soft);text-align:center}
   .tree-empty-row{padding:6px 8px 6px 34px;font-size:12px;color:var(--muted)}
 
-  .legend{display:flex;flex-wrap:wrap;gap:16px;margin-bottom:10px;font-size:12px;color:var(--fg-2)}
+  .legend{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:8px;font-size:12px;color:var(--fg-2)}
   .legend span{display:flex;align-items:center;gap:5px}
   /* 作者样式里的 display:flex 会盖掉 UA 的 [hidden]{display:none}（.vol-switch 踩过同一个坑）。
      图例按「这一卷到底有没有这条线」逐项显隐，不写这条 hidden 等于没用。 */
   .legend span[hidden]{display:none}
   /* 趋势顶部一行：图例在左、权限口径切换在右。图例的 margin-bottom 在这里交出去，
      否则上下两行之间多出 10px，跟切换钮对不齐。 */
-  .trend-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:10px}
+  .trend-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:8px}
   .trend-top .legend{margin-bottom:0;flex:1 1 auto}
   /* 口径切换走 aria-checked（跟启动页那组一个写法）。
      不能学主题那组按 html[data-theme-mode] 推导 —— 那套是为换肤路径省样式失效的，
@@ -1130,7 +1130,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      直接浮在页面背景上。套了卡片会跟上面折叠起来的趋势标题黏成一块，
      看起来像「趋势」的下级内容（2026-10-18 用户指出）。
      间距也按「三个平行块」来给：趋势标题 → 28px → 工具条 → 30px → 概览。 */
-  .snap-panel{margin:16px 0 0;overflow:visible}
+  .snap-panel{margin:10px 0 0;overflow:visible}
   .snap-wrap{position:relative}
   .snap-bar{display:flex;align-items:stretch;gap:10px}
   /* 当前快照那个下拉选择条。用输入框那套色（--input-bg /
@@ -1140,7 +1140,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .snap-btn{
     flex:1 1 auto;min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr) 16px;
     align-items:center;gap:12px;width:100%;
-    background:var(--input-bg);border:1px solid var(--input-border);border-radius:8px;padding:9px 14px;
+    background:var(--input-bg);border:1px solid var(--input-border);border-radius:8px;padding:6px 12px;
     font-family:inherit;font-size:13px;color:var(--fg);cursor:pointer;text-align:left;
   }
   .snap-btn:hover{border-color:var(--muted)}
@@ -1177,7 +1177,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      底色用 --neutral-soft 而不用 th 的 --surface-2：浅色下 --surface-2(#fafbfc) 跟白底几乎同色，带子会消失。 */
   .snap-menu tbody tr.grp{cursor:default}
   .snap-menu tbody tr.grp td{
-    background:var(--neutral-soft);padding:7px 18px;
+    background:var(--neutral-soft);padding:6px 14px;
     font-size:12px;color:var(--muted);letter-spacing:.2px;
   }
   /* 上一条规则必须排在上面那条 :hover 之后 —— 特异性打平，靠顺序赢 */
@@ -1193,7 +1193,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .snap-menu tbody tr.grp .g-note{margin-left:10px;font-size:11.5px;color:var(--fg-2)}
   /* 「较上次」后面的时间间隔：差值不分间隔，读法会错（见 renderSnapshots 里的注释） */
   .delta-span{color:var(--muted);font-size:12px;font-weight:400}
-  .snap-status{margin-top:8px;font-size:12px;color:var(--muted)}
+  .snap-status{margin-top:6px;font-size:12px;color:var(--muted)}
   .snap-status.err{color:var(--danger)}
 
   /* ---------- 「对比」开关 + 第二行对比快照选择器 ---------- */
@@ -1202,7 +1202,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .snap-toggle{
     flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;
     background:var(--input-bg);border:1px solid var(--input-border);border-radius:8px;
-    padding:9px 16px;font-family:inherit;font-size:13px;color:var(--fg);
+    padding:6px 14px;font-family:inherit;font-size:13px;color:var(--fg);
     cursor:pointer;white-space:nowrap;
   }
   .snap-toggle:hover{border-color:var(--muted)}
@@ -1210,7 +1210,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* 只有一份快照时没得比：灰掉，title 里说明原因 */
   .snap-toggle[disabled]{opacity:.45;cursor:not-allowed}
   /* 第二行：对比快照。跟上面那行贴 8px —— 视觉上是一组，不是两块 */
-  .cmp-wrap{margin-top:8px}
+  .cmp-wrap{margin-top:6px}
   /* 「重置」是次要动作：外形跟上行的「对比 / 收起」一模一样（宽度才对得齐），
      只把字色压暗一档，别抢那颗开关的注意力 */
   .snap-toggle.sec{color:var(--fg-2)}
@@ -1230,7 +1230,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      左右各缩 10px：外壳比顶栏宽 20px，缩回来才跟顶栏对齐。 */
   #viewRules > .rl-panel{
     flex:1 1 auto; min-height:0; display:flex; flex-direction:column;
-    margin:14px 10px 0;
+    margin:10px 10px 0;
   }
   #viewRules .rl-head,
   #viewRules .rl-tabs{flex:0 0 auto}
@@ -1251,7 +1251,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   }
   .rl-panel{
     background:var(--surface); border:0.5px solid var(--border); border-radius:6px;
-    padding:16px 18px 14px; margin-top:14px;
+    padding:12px 16px 10px; margin-top:10px;
   }
   .rl-head{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
   .rl-title{display:flex; align-items:baseline; gap:9px}
@@ -1290,7 +1290,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .rl-btn:disabled:hover{background:var(--neutral-soft); border-color:var(--border-soft)}
   .rl-btn.primary:disabled:hover{background:var(--accent); border-color:transparent}
 
-  .rl-tabs{display:flex; gap:4px; margin:14px 0 10px; border-bottom:0.5px solid var(--border)}
+  .rl-tabs{display:flex; gap:4px; margin:10px 0 8px; border-bottom:0.5px solid var(--border)}
   .rl-tab{
     font:inherit; font-size:12.5px; font-weight:600; color:var(--muted);
     background:transparent; border:0; border-bottom:2px solid transparent;
