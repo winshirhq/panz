@@ -417,22 +417,25 @@ internal sealed unsafe class AppWindow : IDisposable
         0x00312318u, 0x00322418u, 0x00312418u, 0x00332418u,
     };
 
-    /// <summary>左侧竖边的纵向 16 段：上紫、下蓝。</summary>
+    /// <summary>
+    /// 左侧竖边的纵向 16 段。**第 0 段专管标题栏那一段（逻辑 4→32）**，1..15 段覆盖内容区 ——
+    /// 因为设置面板的遮罩是 <c>inset:28px</c>，从标题栏下沿才开始压暗，那一段不能被混进去。
+    /// </summary>
     private static readonly uint[] DarkLeftStops =
     {
-        0x003F2325u, 0x003D2325u, 0x003A2223u, 0x00382021u,
-        0x00351F1Fu, 0x00331F1Du, 0x00311E1Cu, 0x002F1E1Au,
-        0x002E1E19u, 0x002C1E17u, 0x002B1E16u, 0x002B1E15u,
-        0x002C1F15u, 0x002E2016u, 0x002F2116u, 0x00302116u,
+        0x00412627u, 0x003F2326u, 0x003C2224u, 0x00392122u,
+        0x00362020u, 0x00341F1Eu, 0x00321E1Cu, 0x00301E1Bu,
+        0x002E1E19u, 0x002D1E18u, 0x002C1E16u, 0x002B1E15u,
+        0x002C1F15u, 0x002E2015u, 0x002F2116u, 0x00302116u,
     };
 
-    /// <summary>右侧竖边的纵向 16 段：上和左侧同一片蓝，越往下越沉。</summary>
+    /// <summary>右侧竖边，分段同上。</summary>
     private static readonly uint[] DarkRightStops =
     {
-        0x00312115u, 0x00302116u, 0x002F2015u, 0x002D1F15u,
-        0x002C1E15u, 0x002B1D14u, 0x00291D14u, 0x00281C13u,
+        0x00332518u, 0x00312216u, 0x002F2116u, 0x002E2015u,
+        0x002C1F15u, 0x002B1E14u, 0x002A1D14u, 0x00291C14u,
         0x00281B13u, 0x00271B13u, 0x00261A12u, 0x00261A12u,
-        0x00261A11u, 0x00271A11u, 0x00271A11u, 0x00281A11u,
+        0x00261A11u, 0x00261A11u, 0x00271A11u, 0x00281A11u,
     };
 
     /// <summary>底部横边的横向 32 段：左端接左侧最后一段，右端接右侧最后一段。</summary>
@@ -463,16 +466,16 @@ internal sealed unsafe class AppWindow : IDisposable
 
     private static readonly uint[] LightLeftStops =
     {
-        0x00F6DEC6u, 0x00F7DFC8u, 0x00F7E2CCu, 0x00F8E4D1u,
-        0x00F9E6D4u, 0x00F9E8D8u, 0x00FAEADBu, 0x00FAEBDEu,
-        0x00FAEDE1u, 0x00FAEEE3u, 0x00FBF0E5u, 0x00FBF1E7u,
+        0x00F6DFC7u, 0x00F7DEC6u, 0x00F7E0CAu, 0x00F8E3CFu,
+        0x00F8E5D3u, 0x00F9E7D7u, 0x00F9E9DAu, 0x00FAEBDDu,
+        0x00FAECE0u, 0x00FAEEE3u, 0x00FBEFE5u, 0x00FBF1E7u,
         0x00FBF1E8u, 0x00FBF1E7u, 0x00FBF0E5u, 0x00FAEFE4u,
     };
 
     private static readonly uint[] LightRightStops =
     {
-        0x00FBECDEu, 0x00FBEDE0u, 0x00FBEEE2u, 0x00FCF0E4u,
-        0x00FCF0E6u, 0x00FCF2E8u, 0x00FCF3EAu, 0x00FCF4ECu,
+        0x00FAECDEu, 0x00FBECDFu, 0x00FBEEE1u, 0x00FBEFE3u,
+        0x00FCF0E5u, 0x00FCF1E7u, 0x00FCF2EAu, 0x00FCF4ECu,
         0x00FDF5EEu, 0x00FDF6F0u, 0x00FDF7F2u, 0x00FDF8F4u,
         0x00FDF9F5u, 0x00FDF9F5u, 0x00FDF8F4u, 0x00FDF8F3u,
     };
@@ -503,8 +506,12 @@ internal sealed unsafe class AppWindow : IDisposable
     private static IntPtr[] _edgeRight = Array.Empty<IntPtr>();
     private static IntPtr[] _edgeBottom = Array.Empty<IntPtr>();
 
-    // 设置面板开着时，边框条与页面一起压暗用的刷子；没开就是 IntPtr.Zero
-    private static IntPtr _scrimBrush;
+    // 设置面板开着时，四边和底色一起按遮罩压暗。
+    // 这里存的是**遮罩本色和 alpha**，不是混合后的结果 —— 四边是分段的，
+    // 每段都要各算一次，一个单色盖不住（那正是 2026-11-22 那圈黑边的来源）。
+    private static uint _scrimRgb;
+    private static double _scrimAlpha;
+    private static bool _darkTheme = true;
     private static bool _loggedBand;
     private static int _eraseCount;
 
@@ -514,27 +521,45 @@ internal sealed unsafe class AppWindow : IDisposable
     /// **不要用 <c>SetClassLongPtr(GCLP_HBRBACKGROUND)</c>**：那条路会替换窗口类的背景刷子，
     /// 既要处理「第一次返回的是系统共享刷子不能删」，又要处理「返回值和自己的字段是同一个句柄」，
     /// 稍不留神就重复 DeleteObject —— 句柄被回收再分配后，FillRect 拿到废刷子，画面直接不更新。
-    /// 反正 WM_ERASEBKGND 是自己画的，类刷子只在启动那一瞬间兜底，这里只管自己这两个。
+    /// 反正 WM_ERASEBKGND 是自己画的，类刷子只在启动那一瞬间兜底，这里只管自己这几个。
     /// </summary>
     private static void ApplyBackgroundBrush(bool dark)
+    {
+        _darkTheme = dark;
+        RebuildFrameBrushes();
+    }
+
+    /// <summary>
+    /// 按「当前主题 + 当前遮罩状态」重建整套边框刷子。切主题和开关设置面板都走这里。
+    ///
+    /// 遮罩打开时不是换一块单色，而是把每段色值按 alpha 混向遮罩色 ——
+    /// 页面那边是「整窗渐变 + 一层遮罩」，四边必须跟着是「分段渐变 + 同一层遮罩」。
+    /// </summary>
+    private static void RebuildFrameBrushes()
     {
         var window = _current;
         if (window is null)
             return;
 
+        var dark = _darkTheme;
+        var a = _scrimAlpha;
+
         // 整窗底色 = 2D 渐变叠完膜之后的基色。启动时 WebView 还没起来那 400ms 露的就是它，
         // 所以不能直接用 CSS 里的 --bg-base（那是渐变**之前**的颜色）。
-        var pageColor = dark ? DarkBaseColor : LightBaseColor;
+        var pageColor = Tint(dark ? DarkBaseColor : LightBaseColor, a);
 
         var pageBrush = Win32Native.CreateSolidBrush(pageColor);
         if (pageBrush == IntPtr.Zero)
             return;
 
         // 深浅两套形状一样，只是色表不同。浅色不再有「单色标题栏」那条特例。
+        //
+        // **顶部条和左右第 0 段不参与混合**：设置面板的遮罩是 inset:28px，从标题栏下沿
+        // 才开始压暗，那两条正好落在标题栏里。混进去就会在窗口上沿和左右上角各露一条暗边。
         var top = MakeBrushes(dark ? DarkTopStops : LightTopStops);
-        var left = MakeBrushes(dark ? DarkLeftStops : LightLeftStops);
-        var right = MakeBrushes(dark ? DarkRightStops : LightRightStops);
-        var bottom = MakeBrushes(dark ? DarkBottomStops : LightBottomStops);
+        var left = MakeBrushes(TintFrom(dark ? DarkLeftStops : LightLeftStops, a, 1));
+        var right = MakeBrushes(TintFrom(dark ? DarkRightStops : LightRightStops, a, 1));
+        var bottom = MakeBrushes(Tint(dark ? DarkBottomStops : LightBottomStops, a));
 
         // 任何一批没建齐就整批回滚。留半套比干脆不画难看得多。
         if (top is null || left is null || right is null || bottom is null)
@@ -584,6 +609,52 @@ internal sealed unsafe class AppWindow : IDisposable
         // 父窗口只负责擦四周那几根窄条（WM_ERASEBKGND 里也只画这些）。
         Win32Native.RedrawWindow(window.Handle, IntPtr.Zero, IntPtr.Zero,
             Win32Native.RDW_INVALIDATE | Win32Native.RDW_ERASE | Win32Native.RDW_UPDATENOW);
+    }
+
+    /// <summary>
+    /// 把一个色值按遮罩 alpha 混向遮罩色（COLORREF 0x00BBGGRR）。a = 0 时原样返回。
+    ///
+    /// 页面那边的遮罩是 <c>background: rgba(...)</c> 叠在整窗渐变上，等价于
+    /// <c>结果 = 底色 × (1 − a) + 遮罩色 × a</c>，这里照着算。数学上精确，
+    /// 所以不需要为「面板打开」再采一遍图。**别改成在页面上量颜色** ——
+    /// body 是透明的，量出来是 rgba(0,0,0,0)，2026-11-22 那圈黑边就是这么来的。
+    /// </summary>
+    private static uint Tint(uint color, double a)
+    {
+        if (a <= 0)
+            return color;
+
+        var k = 1 - a;
+        var r = (uint)Math.Round((color & 0xFF) * k + (_scrimRgb & 0xFF) * a);
+        var g = (uint)Math.Round(((color >> 8) & 0xFF) * k + ((_scrimRgb >> 8) & 0xFF) * a);
+        var b = (uint)Math.Round(((color >> 16) & 0xFF) * k + ((_scrimRgb >> 16) & 0xFF) * a);
+        return (b << 16) | (g << 8) | r;
+    }
+
+    private static uint[] Tint(uint[] colors, double a)
+    {
+        if (a <= 0)
+            return colors;
+
+        var result = new uint[colors.Length];
+        for (var i = 0; i < colors.Length; i++)
+            result[i] = Tint(colors[i], a);
+        return result;
+    }
+
+    /// <summary>
+    /// 只混 <paramref name="from"/> 及之后的段。左右竖边用它：第 0 段是标题栏那一段，
+    /// 页面遮罩从标题栏下沿才开始，那一段不该被压暗。
+    /// </summary>
+    private static uint[] TintFrom(uint[] colors, double a, int from)
+    {
+        if (a <= 0)
+            return colors;
+
+        var result = (uint[])colors.Clone();
+        for (var i = from; i < result.Length; i++)
+            result[i] = Tint(result[i], a);
+        return result;
     }
 
     /// <summary>建一批单色刷子。任何一个失败就整批删掉并返回 null。</summary>
@@ -645,17 +716,8 @@ internal sealed unsafe class AppWindow : IDisposable
         // （启动后约 400 毫秒）那块是「从未绘制」的 —— DWM 给它的是白色。最大化启动时
         // 就是整屏白闪一下。铺一层底色，那 400 毫秒里看到的就是基色。
         //
-        // 设置面板开着时用单色 scrim 覆盖全部：页面那边被整片压暗了，边缘跟着压暗就行，
-        // 不用再按渐变细分。
-        if (_scrimBrush != IntPtr.Zero)
-        {
-            yield return (new Win32Native.Rect
-            {
-                left = 0, top = 0, right = rc.right, bottom = rc.bottom,
-            }, _scrimBrush);
-            yield break;
-        }
-
+        // 设置面板开着时这层底色已经按遮罩混过了（见 Tint），四边同理 —— 不再有
+        // 「整窗盖一块单色然后 yield break」那条路，那正是浅色下露出一圈黑边的原因。
         if (_bgBrush == IntPtr.Zero)
             yield break;
 
@@ -685,35 +747,88 @@ internal sealed unsafe class AppWindow : IDisposable
             }, _edgeTop[i]);
         }
 
-        // ② / ③ 左右两条竖边：纵向 16 段，分段方式必须和采样时一致
-        var innerH = rc.bottom - b * 2;
-
+        // ② / ③ 左右两条竖边：**第 0 段单独覆盖标题栏那一段**，1..15 段覆盖内容区。
+        // 分界放在 bandBottom 上不是随便挑的：设置面板的遮罩是 inset:28px，从标题栏下沿
+        // 才开始压暗，混过去的段会横跨明暗两边，左上/右上就各出一块 6px 宽的黑斑。
         var ln = _edgeLeft.Length;
-        for (var i = 0; i < ln; i++)
-        {
-            var y0 = b + (int)((long)innerH * i / ln);
-            var y1 = b + (int)((long)innerH * (i + 1) / ln);
-            if (y1 <= y0)
-                continue;
-
-            yield return (new Win32Native.Rect
-            {
-                left = 0, top = y0, right = b, bottom = y1,
-            }, _edgeLeft[i]);
-        }
-
         var rn = _edgeRight.Length;
-        for (var i = 0; i < rn; i++)
-        {
-            var y0 = b + (int)((long)innerH * i / rn);
-            var y1 = b + (int)((long)innerH * (i + 1) / rn);
-            if (y1 <= y0)
-                continue;
 
+        if (ln > 0 && bandBottom > b && bandBottom < rc.bottom - b)
+        {
             yield return (new Win32Native.Rect
             {
-                left = rc.right - b, top = y0, right = rc.right, bottom = y1,
-            }, _edgeRight[i]);
+                left = 0, top = b, right = b, bottom = bandBottom,
+            }, _edgeLeft[0]);
+
+            if (rn > 0)
+            {
+                yield return (new Win32Native.Rect
+                {
+                    left = rc.right - b, top = b, right = rc.right, bottom = bandBottom,
+                }, _edgeRight[0]);
+            }
+
+            var contentTop = bandBottom;
+            var contentH = rc.bottom - b - contentTop;
+            var lRest = ln - 1;
+            var rRest = rn - 1;
+
+            for (var i = 0; i < lRest; i++)
+            {
+                var y0 = contentTop + (int)((long)contentH * i / lRest);
+                var y1 = contentTop + (int)((long)contentH * (i + 1) / lRest);
+                if (y1 <= y0)
+                    continue;
+
+                yield return (new Win32Native.Rect
+                {
+                    left = 0, top = y0, right = b, bottom = y1,
+                }, _edgeLeft[i + 1]);
+            }
+
+            for (var i = 0; i < rRest; i++)
+            {
+                var y0 = contentTop + (int)((long)contentH * i / rRest);
+                var y1 = contentTop + (int)((long)contentH * (i + 1) / rRest);
+                if (y1 <= y0)
+                    continue;
+
+                yield return (new Win32Native.Rect
+                {
+                    left = rc.right - b, top = y0, right = rc.right, bottom = y1,
+                }, _edgeRight[i + 1]);
+            }
+        }
+        else
+        {
+            // 窗口太矮、bandBottom 不成立：退化成整条均分，至少不会漏画。
+            var innerH = rc.bottom - b * 2;
+
+            for (var i = 0; i < ln; i++)
+            {
+                var y0 = b + (int)((long)innerH * i / ln);
+                var y1 = b + (int)((long)innerH * (i + 1) / ln);
+                if (y1 <= y0)
+                    continue;
+
+                yield return (new Win32Native.Rect
+                {
+                    left = 0, top = y0, right = b, bottom = y1,
+                }, _edgeLeft[i]);
+            }
+
+            for (var i = 0; i < rn; i++)
+            {
+                var y0 = b + (int)((long)innerH * i / rn);
+                var y1 = b + (int)((long)innerH * (i + 1) / rn);
+                if (y1 <= y0)
+                    continue;
+
+                yield return (new Win32Native.Rect
+                {
+                    left = rc.right - b, top = y0, right = rc.right, bottom = y1,
+                }, _edgeRight[i]);
+            }
         }
 
         // ④ 底部横条：横向 32 段
@@ -994,37 +1109,46 @@ internal sealed unsafe class AppWindow : IDisposable
     public event Action<bool>? MaximizedChanged;
 
     /// <summary>
-    /// 设置面板遮罩的颜色（<c>#rrggbb</c>，null = 面板关了）。
+    /// 设置面板遮罩：<paramref name="hex"/> 是遮罩**本色**（<c>#rrggbb</c>，空 = 面板关了），
+    /// <paramref name="alpha"/> 是它的不透明度。
     ///
-    /// 页面自己算好「页面底色 + 遮罩 alpha」的混合结果报过来，宿主照抄给边框条上色 ——
-    /// 不在这里猜颜色，免得两边的 alpha 规则对不上。
+    /// 传本色 + alpha 而不是「混合好的单色」，是因为四边是分段的：每段底色不同，
+    /// 各混一次才是页面上的样子。早先传单色的版本有两个毛病 ——
+    /// 一来页面拿 body 的背景色去混，而 body 是透明的，算出来是近黑的 #060810；
+    /// 二来就算算对，一个色也盖不住 32 / 16 段的渐变。
     /// </summary>
-    public static void SetScrimColor(string? hex)
+    public static void SetScrimColor(string? hex, double alpha)
     {
         var window = _current;
         if (window is null)
             return;
 
-        var brush = IntPtr.Zero;
-        if (!string.IsNullOrEmpty(hex) && hex.Length == 7 && hex[0] == '#')
+        var rgb = 0u;
+        var a = 0.0;
+
+        if (!string.IsNullOrEmpty(hex) && hex.Length == 7 && hex[0] == '#' && alpha > 0 && alpha <= 1)
         {
             try
             {
                 var r = Convert.ToInt32(hex.Substring(1, 2), 16);
                 var g = Convert.ToInt32(hex.Substring(3, 2), 16);
                 var b = Convert.ToInt32(hex.Substring(5, 2), 16);
-                brush = Win32Native.CreateSolidBrush((uint)(b << 16 | g << 8 | r));   // COLORREF 0x00BBGGRR
+                rgb = (uint)(b << 16 | g << 8 | r);   // COLORREF 0x00BBGGRR
+                a = alpha;
             }
             catch
             {
-                brush = IntPtr.Zero;
+                rgb = 0;
+                a = 0;
             }
         }
 
-        var old = _scrimBrush;
-        _scrimBrush = brush;
-        if (old != IntPtr.Zero)
-            Win32Native.DeleteObject(old);
+        if (_scrimRgb == rgb && Math.Abs(_scrimAlpha - a) < 0.001)
+            return;
+
+        _scrimRgb = rgb;
+        _scrimAlpha = a;
+        RebuildFrameBrushes();
 
         Win32Native.RedrawWindow(window.Handle, IntPtr.Zero, IntPtr.Zero,
             Win32Native.RDW_INVALIDATE | Win32Native.RDW_ERASE | Win32Native.RDW_UPDATENOW);

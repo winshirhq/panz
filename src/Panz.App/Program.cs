@@ -4279,10 +4279,15 @@ internal static class Program
             }
             else if (action == "scrim")
             {
-                // 设置面板开关时上报：边框条要跟着遮罩一起压暗，否则浅色下露一圈白边
+                // 设置面板开关时上报：四边要跟着遮罩一起压暗，否则浅色下露一圈白边。
+                // 传的是遮罩**本色 + alpha**，不是混合好的单色 —— 四边是分段的，每段各混一次。
                 var scrim = msg?["color"]?.GetValue<string>();
-                AppWindow.SetScrimColor(scrim);
-                ErrorLog.Note("scrim", string.IsNullOrEmpty(scrim) ? "off" : scrim);
+                var scrimAlpha = msg?["alpha"]?.GetValue<double>() ?? 0;
+                AppWindow.SetScrimColor(scrim, scrimAlpha);
+                ErrorLog.Note("scrim",
+                    string.IsNullOrEmpty(scrim) || scrimAlpha <= 0
+                        ? "off"
+                        : $"{scrim} a={scrimAlpha:F2}");
             }
             else if (action == "theme")
             {

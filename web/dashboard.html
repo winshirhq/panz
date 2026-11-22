@@ -9270,23 +9270,28 @@ function __dwMain(bootSnap) {
   /* 分段控件的选中态由 CSS 从 html[data-theme-mode] 推导，不需要写 DOM。 */
 
   /* ---------- 设置面板 ---------- */
-  /* 遮罩只盖住 WebView 那块；窗口四周还有 6px 是宿主用页面底色画的边框条。
-     遮罩一开，页面内容被压暗而那一圈还是原底色 —— 浅色主题下就成了一圈明显的白边。
-     这里把「压暗后的实际颜色」算出来报给宿主，让它给边框条换同色。 */
-  function scrimColor() {
-    if (!mask || mask.hidden) { return '' }
-    var bg = (getComputedStyle(document.body).backgroundColor || '').match(/[\d.]+/g);
+  /* 遮罩只盖住 WebView 那块；窗口四周还有 6px 是宿主画的边框条。
+     这里把遮罩的**本色和 alpha** 报给宿主，宿主自己按段混 —— 因为边框条是分段的
+     （顶部 32 / 左右 16 / 底部 32），每段底色不同，一个混合好的单色盖不住。
+
+     **不要在这里算混合结果**：body 是 background:transparent（为了让整窗渐变透上来），
+     getComputedStyle(body).backgroundColor 读出来是 rgba(0,0,0,0)，混完是近黑的
+     #060810 —— 浅色下就成了窗口四周一圈黑边（2026-11-22 修）。 */
+  function scrimParams() {
+    if (!mask || mask.hidden) { return null }
     var fg = (getComputedStyle(mask).backgroundColor || '').match(/[\d.]+/g);
-    if (!bg || !fg || bg.length < 3 || fg.length < 3) { return '' }
+    if (!fg || fg.length < 3) { return null }
     var a = fg.length > 3 ? parseFloat(fg[3]) : 1;
-    if (!(a >= 0 && a <= 1)) { a = 0 }
-    function mix(i) { return Math.round(Number(bg[i]) * (1 - a) + Number(fg[i]) * a) }
-    function hex(v) { var s = v.toString(16); return s.length < 2 ? '0' + s : s }
-    return '#' + hex(mix(0)) + hex(mix(1)) + hex(mix(2));
+    if (!(a > 0 && a <= 1)) { return null }
+    function hex(v) { var s = Math.round(Number(v)).toString(16); return s.length < 2 ? '0' + s : s }
+    return { color: '#' + hex(fg[0]) + hex(fg[1]) + hex(fg[2]), alpha: a };
   }
 
   function syncScrim() {
-    try { post({ action: 'scrim', color: scrimColor() }); } catch (e) { }
+    try {
+      var p = scrimParams();
+      post({ action: 'scrim', color: p ? p.color : '', alpha: p ? p.alpha : 0 });
+    } catch (e) { }
   }
 
   function openSettings(open) {
