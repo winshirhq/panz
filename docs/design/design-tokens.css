@@ -18,18 +18,22 @@
 
   /* Surface */
   --bg: #14161B;
-  /* 内容区顶部那一档。标题栏的纵向压暗收到这里，body 再从这里渐变回 --bg。 */
-  --bg-top: #1A1C26;
-  --surface: #1C1F26;
-  --surface-2: #23272F;
-  --surface-3: #2B303A;
+  /* --bg-top 已删（2026-11-22）：它是「标题栏压暗 → 内容区」那套纵向三级的中段，
+     2D 渐变接管整窗背景之后没有任何地方读它。 */
+  /* 面板底是**半透明**的（2026-11-22）：整窗渐变以后，不透明面板在左上紫区比背景
+     暗 7 个明度点，看着像挖进去的坑。半透明白让渐变透上来，面板永远比所在位置的
+     背景亮一档，颜色跟着背景走。
+     **浮层 / 吸顶表头 / 「拿面板色擦边框」用 --surface-solid** —— 那几处必须吃掉背后。 */
+  --surface: rgba(255,255,255,.045);
+  --surface-solid: #1C1F26;
+  --surface-2: rgba(255,255,255,.03);
+  --surface-3: rgba(255,255,255,.06);
 
   /* 实现的层次比设计稿多两档：表头那种「比卡片略沉」的底，
      和标题栏选中块那种「比悬停更实」的底。名字沿用 surface 家族。 */
   --surface-raised: #23272f;   /* 实心块：chip / tag / 表头按钮 */
-  --surface-hover: #262b34;    /* 行悬停 */
-  --surface-page: #1d2027;     /* 整屏表格页的底（比 --bg 亮一档，行才不飘） */
-  --surface-active: rgba(255,255,255,.10);  /* 标题栏选中/悬停：渐变底上用提亮，不用压暗 */
+  --surface-hover: rgba(255,255,255,.06);  /* 行悬停 */
+  --surface-active: rgba(255,255,255,.08); /* 标题栏选中/悬停：渐变底上用提亮，不用压暗 */
 
   /* Foreground */
   --fg: #E7E9EE;
@@ -38,10 +42,11 @@
   --meta: #767E8A;
   --fg-gone: #6d7480;      /* 已删除的行：灰字 + 删除线 */
 
-  /* Border */
-  --border: #2F343D;
-  --border-soft: #242830;
-  --border-hover: #48505d; /* 边框悬停 */
+  /* Border：全部走半透明（2026-11-22）。中性灰压在蓝紫渐变和半透明面板上发闷；
+     面板透了以后实色边框还会成为整块面板里最实的一圈，把透感切断。 */
+  --border: rgba(255,255,255,.085);
+  --border-soft: rgba(255,255,255,.05);
+  --border-hover: rgba(255,255,255,.16); /* 边框悬停 */
   --icon-muted: #3d444f;   /* 折叠箭头这类只起指示作用的小图标 */
 
   /* Accent（单一强调色，每屏可见使用 <= 2 处） */
@@ -85,8 +90,9 @@
   --scrollbar: #343A44;
   --scrollbar-hover: #48505D;
 
-  /* 输入框：深色下比卡片略亮（像凹进去的槽），边框要看得见 */
-  --input-bg: #272b33; --input-border: #3a404b;
+  /* 输入框：半透明黑压出来的凹槽（2026-11-22）。原来 #272b33 是比卡片亮的中性灰，
+     压在渐变上像贴了张不干胶 —— 快照下拉条也用这一对色，整条浮在渐变上时尤其明显。 */
+  --input-bg: rgba(0,0,0,.26); --input-border: rgba(255,255,255,.11);
   /* 标题栏底：**已废弃（2026-11），别照它改代码**。
      标题栏现在是透明的一层，整窗背景由 dashboard.html 的 --bg-2d 承担（四层径向渐变），
      窗口边缘那 6px 由宿主按采样值分段填，见 AppWindow.Dark*/Light*Stops。
@@ -117,14 +123,16 @@
   color-scheme: light;
 
   --bg: #F4F5F7;
-  --bg-top: #F4F5F7;   /* 浅色不做渐变，两档同值 */
+  /* 浅色面板**保持不透明白**（2026-11-22）：背景本身在 rgb(195..250) 之间，
+     右下角已接近纯白，卡片再叠半透明白就直接消失了。
+     浅色跟渐变融合走的是「边框和阴影带色相」，不是「透」。 */
   --surface: #FFFFFF;
+  --surface-solid: #FFFFFF;
   --surface-2: #F7F8FA;
-  --surface-3: #EFF1F4;
+  --surface-3: #f0f1f3;
   --surface-raised: #ffffff;
   --surface-hover: #f7f8fa;
-  --surface-page: #ffffff;
-  --surface-active: #e9ecf1;
+  --surface-active: rgba(28,32,40,.06);
 
   --fg: #1A1D21;
   --fg-2: #434A53;
@@ -132,9 +140,9 @@
   --meta: #858C96;
   --fg-gone: #9aa0b4;
 
-  --border: #E2E5EA;
-  --border-soft: #EDEFF3;
-  --border-hover: #c8ccd4;
+  --border: rgba(20,32,52,.12);
+  --border-soft: rgba(20,32,52,.07);
+  --border-hover: rgba(20,32,52,.24);
   --icon-muted: #cfd4dc;
 
   --accent: #1A6CB8;
@@ -169,13 +177,17 @@
   --scrollbar: #D5D9E0;
   --scrollbar-hover: #BCC2CC;
   --input-bg: #ffffff; --input-border: #c6ccd7;
-  /* 浅色不做渐变：深紫的标题栏压在浅色内容区上太怪 */
-  --titlebar-fill: var(--input-bg);
+  /* 标题栏浅色下也是**透明**的（2026-11-22 起和深色同一套）：整窗渐变从窗口最上沿
+     开始铺，标题栏只是它上面一层没底色的内容。试过 rgba(255,255,255,.62) —— 62% 白
+     叠在淡蓝渐变上出来就是白，截图里跟纯白横带没区别。分界靠 --titlebar-line 那条淡线。 */
+  --titlebar-fill: transparent;
   --scrim: rgba(20, 24, 31, 0.32);
 
   --shadow-menu: 0 8px 24px rgba(20, 24, 31, 0.16), 0 0 0 1px var(--border);
   --shadow-modal: 0 16px 48px rgba(20, 24, 31, 0.24), 0 0 0 1px var(--border);
-  --shadow-panel: 0 10px 26px rgba(20, 24, 31, 0.14), 0 2px 6px rgba(20, 24, 31, 0.06);
+  /* 阴影带一点蓝紫调（2026-11-22）：纯中性黑投在淡蓝紫底上会发灰，
+     白卡片配发灰的阴影，下沿那圈看着像脏了。 */
+  --shadow-panel: 0 10px 26px rgba(40,36,78,.14), 0 2px 6px rgba(40,36,78,.06);
   --tooltip-bg: #ffffff; --tooltip-fg: #1c2024;
   --tooltip-border: #dfe3ea;
   --tooltip-shadow: 0 6px 18px rgba(20, 24, 31, 0.12);

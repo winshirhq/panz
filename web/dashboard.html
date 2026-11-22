@@ -114,20 +114,51 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      color-scheme 让滚动条、原生控件跟着变。 */
   :root{
     color-scheme:dark;
-    /* --bg-top 是内容区顶部那一档，比 --bg 亮几个值。标题栏的纵向压暗收到这里为止，
-       再由 body 自己的纵向渐变继续降到底色 —— 三级（紫 → 深蓝灰 → 黑）比两级耐看，
-       而且不需要靠一条 0.5px 的分割线去划界。
-       亮到和卡片撞色就过量了：卡片是 #1C1F26，这里最多到 #1A1C26。 */
-    --bg:#14161B; --bg-top:#1A1C26; --surface:#1C1F26; --border:#2f343d; --border-soft:#242830;
+    /* --bg 只剩兜底一个用途：--bg-base 缺失时的基色、body::before 的 background-color。
+       原来还有 --bg-top 当中段（标题栏压暗 → 深蓝灰 → 黑的纵向三级），2D 渐变接管之后
+       整页没有任何地方读它，2026-11-22 删掉 —— 留一个没人用的值，下一个人改主题时
+       会以为还有一层纵向要跟着调。 */
+    --bg:#14161B;
     --fg:#e7e9ee; --fg-2:#B9C0CB; --muted:#8A929E;
-    --surface-raised:#23272f; --surface-2:#23272F; --surface-hover:#262b34; --border-hover:#48505d;
-    /* 只有规则页用：它是整屏表格，铺一层比页面略亮的底，表格行才不飘。 */
-    --surface-page:#1d2027;
+
+    /* 面板底：**半透明**（2026-11-22）。
+       整窗渐变铺上之后，不透明面板在左上紫区比背景暗 7 个明度点（背景叠膜后约 L*33，
+       卡片 #1C1F26 是 L*26），一整片卡片看着像挖进去的坑。原来注释把这条写成「这套做法
+       本身的取舍」，其实是底色没跟上背景的症状。
+       改成半透明白之后：渐变自己透上来，面板永远比它所在位置的背景亮一档，颜色跟着
+       背景走 —— 左上紫、右下青各自成立，不用给每个角落配一个卡片色。
+
+       **三类地方不能用这个值**，见 --surface-solid。 */
+    --surface:rgba(255,255,255,.045);
+    /* 实色面板。用到它的一律是「背后有东西、必须吃掉」的场合：
+       弹窗 / 快照下拉 / 提示条 / 引导气泡 / 吸顶表头 / 「拿面板色擦掉一条边框」。
+       最后那种尤其不能给半透明 —— alpha 会叠两次，擦不掉反而多一条亮线。
+       值就是改半透明之前的 --surface。 */
+    --surface-solid:#1C1F26;
+
+    --surface-raised:#23272f;
+    /* 面板内部再抬一档（区块表头、分段控件）。半透明白叠在面板上，整页统一 +3%。 */
+    --surface-2:rgba(255,255,255,.03);
+    /* 行 / 按钮悬停。原来 #262b34 是比卡片亮 6 的**中性灰**，放进紫底上的半透明面板里
+       会反过来比面板暗 —— 悬停变「凹」是反的，所以改提亮。 */
+    --surface-hover:rgba(255,255,255,.06);
+    /* 小色块（盘符方块）的底。这个变量以前只有 .ov-letter 在读、从来没定义过，
+       取出来是空串 → 方块一直是透明底，只有 warn / danger 态才有色（2026-11-22 补）。 */
+    --surface-3:rgba(255,255,255,.06);
+
+    /* 边框全部改半透明（2026-11-22）。原来是一组中性灰（#2f343d / #242830），压在
+       蓝紫渐变和半透明面板上发闷、发脏 —— 中性灰在彩底上永远是「外来」的；
+       而且面板透了以后，实色边框会成为整块面板里最实的一圈，把透感当场切断。
+       半透明白在任何底色上都成立。 */
+    --border:rgba(255,255,255,.085);
+    --border-soft:rgba(255,255,255,.05);
+    --border-hover:rgba(255,255,255,.16);
     --icon-muted:#3d444f; --fg-gone:#6d7480;
     /* 滚动条 / 标题栏同用这一对。带一点蓝的灰，和整体的冷色调一致
        （试过纯中性的 #2c2c2c，和这页偏蓝的深色搭不上） */
     --scrollbar:#343a44; --scrollbar-hover:#48505d;
-    /* 遮罩：深色下压到 45% 才够把内容推后；浅色 45% 会变成一圈深灰，压到 20% 即可分出前后。 */
+    /* 遮罩：深色 60% 才够把内容推后（45% 时弹窗背后那层渐变还在抢注意力）；
+       浅色 32% 即可分出前后 —— 再低压不住，再高整页就成灰板。 */
     --scrim:rgba(8, 10, 14, 0.60);
     --accent:#59A7E8; --accent-soft:#1B2A38;
     --warn:#e0a53a; --warn-soft:#33290f;
@@ -136,8 +167,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     --danger:#F0705F; --danger-soft:#3a1f1d;
     --success:#4fc882; --success-soft:#14301f;
     --neutral:#9aa1ac; --neutral-soft:#272b33;
-    /* 输入框单独一对色：深色下比卡片略亮（像凹进去的槽），边框要看得见 */
-    --input-bg:#272b33; --input-border:#3a404b;
+    /* 输入框：半透明黑压出来的**凹槽**，不是一块浅灰砖。
+       原来 #272b33 是比卡片亮的中性灰，压在渐变上像贴了两张不干胶 —— 快照下拉条
+       (.snap-btn) 也用这一对色，整条浮在渐变上时尤其明显。
+       压暗之后它读作「背景凹下去一块」，边框必须提亮才看得见（黑的边在暗底上没有对比）。 */
+    --input-bg:rgba(0,0,0,.26); --input-border:rgba(255,255,255,.11);
     /* 整窗一块的 2D 渐变（2026-11-22 定）：左上紫，右上 / 左下 / 右下蓝。
        CSS 没有 mesh gradient，这是四层 radial-gradient 叠出来的 —— 每个角一团该角色的
        径向渐变，向外淡出到透明，透明处露下面几层，中间混成过渡色。
@@ -145,8 +179,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
        标题栏在这套里是**透明**的（见下面的 --titlebar-fill），和背景一起读，
        所以标题栏和内容区之间没有分界线。
 
-       **代价**：中心区是四层半透明混出来的，不是精确插值；卡片 #1C1F26 在左上紫区
-       比背景暗，会显得「凹进去」—— 这是这套做法本身的取舍，不是 bug。
+       **代价**：中心区是四层半透明混出来的，不是精确插值 —— 中间那圈是三层淡出叠加
+       的结果，色相不会严格按角度线性过渡。
+       （这里原来写着「卡片 #1C1F26 在左上紫区比背景暗，会凹进去，是这套做法本身的取舍」，
+       那是面板底没跟上的症状，2026-11-22 面板改半透明后已经消除。）
 
        宿主 AppWindow 要按同一套公式填窗口边缘那 6px（页面盖不到的地方）：
        **四边都按段填**，色值是在本机渲染后逐像素采出来的 —— 见 AppWindow.DarkTopStops /
@@ -165,17 +201,20 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     --bg-veil:rgba(10,12,17,.40);
     /* 标题栏底边那条亮线。深色靠「提亮」分界，浅色得反过来压暗一点才看得见 */
     --titlebar-line:rgba(255,255,255,.09);
-    /* 整窗噪点。不是为了质感 —— 是为了打断 8bit 色带：深色渐变铺满一屏，
-       平均十几像素才差一个色调，人眼能看出同心椭圆的台阶（用户报的「太阳纹」）。
-       噪点必须叠在渐变这一层（html 的 background-image 最上层），
-       放在 body::before 配 z-index:-1 会被 html 背景盖掉，实测一点效果都没有。
-       深色才有；浅色 --bg-noise 置 none。 */
-    --bg-noise:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='nz'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23nz)' opacity='.5'/%3E%3C/svg%3E");
+    /* 整页噪声：**没有这一层**。
+       这里原来有个 --bg-noise 变量（为了打断 8bit 色带铺满一屏时的同心椭圆台阶，
+       也就是用户报的「太阳纹」），但它从头到尾没被任何 background-image 读过 ——
+       真正消掉台阶的是 body::before 的 blur(42px)（见下面那段的注释：实测去掉它，
+       相邻像素跳 2 个值的对从 0 涨到 195/972）。
+       留一个没生效的噪声变量，只会让下一个改主题的人以为它在起作用。2026-11-22 删。
+       目前唯一还在跑的噪声是 .titlebar::after，只盖标题栏那 28px。 */
     /* 标题栏深色下透明 —— 让整窗渐变直接透上来，和内容区连成一块 */
     --titlebar-fill:transparent;
-    /* 标题栏上的选中/悬停块。底是彩色渐变，固定深色块压上去像挖了个洞，
-       所以这里改用「提亮」：半透明白叠在任意底色上都成立。 */
-    --surface-active:rgba(255,255,255,.10);
+    /* 标题栏上的选中 / 悬停块。底是彩色渐变，固定深色块压上去像挖了个洞，
+       所以这里改用「提亮」：半透明白叠在任意底色上都成立。
+       .10 收到 .08（2026-11-22）：面板改半透明后整页再没有实色参照，
+       .10 在渐变上会跳成一块发灰的亮斑（实测比旁边面板还亮一档）。 */
+    --surface-active:rgba(255,255,255,.08);
     --violet:#a898f3; --violet-soft:#26203e;
     --series-alloc:#44d1a2; --series-alloc-soft:#0f2e26;
     /* 类别 6 族色相：只着类别行名字前那个方块，不做行底色、不做大色块。 */
@@ -191,11 +230,23 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   }
   html[data-theme="light"]{
     color-scheme:light;
-    --bg:#F4F5F7; --bg-top:#F4F5F7; --surface:#ffffff; --border:#E2E5EA; --border-soft:#EDEFF3;
+    --bg:#F4F5F7;
     --fg:#1A1D21; --fg-2:#434A53; --muted:#5F6771;
-    --surface-raised:#ffffff; --surface-2:#F7F8FA; --surface-hover:#f7f8fa; --border-hover:#c8ccd4;
-    /* 浅色下规则页铺的就是卡片那档白：浅灰底 + 白卡片，在整屏表格里反而糊。 */
-    --surface-page:#ffffff;
+    /* 浅色面板**保持不透明白**（2026-11-22）。跟深色不同，这里不是偷懒：
+       浅色背景本身就在 rgb(195..250) 之间，右下角已经接近纯白，卡片再叠半透明白
+       就直接消失了（算过：.72 白叠在 #E0DCF3 上，和背景只差 6 个色阶）。
+       所以浅色走的是「边框和阴影带色相」这条路，不是「透」。 */
+    --surface:#ffffff;
+    /* 和 --surface 同值 —— 浅色没有「实色 / 半透明」的区别，但名字必须留着，
+       否则用 --surface-solid 的那些地方（弹窗 / 吸顶表头）在浅色下会取不到值。 */
+    --surface-solid:#ffffff;
+    --surface-raised:#ffffff; --surface-2:#F7F8FA; --surface-hover:#f7f8fa;
+    --surface-3:#f0f1f3;
+    /* 边框改半透明蓝黑（2026-11-22）。原来 #E2E5EA 是中性灰 —— 压在白卡片上还行，
+       一旦卡片边缘切进淡蓝紫渐变区，灰边就发闷。半透明让底色参与决定最终色。 */
+    --border:rgba(20,32,52,.12);
+    --border-soft:rgba(20,32,52,.07);
+    --border-hover:rgba(20,32,52,.24);
     --icon-muted:#cfd4dc; --fg-gone:#9aa0b4;
     --scrollbar:#d5d9e0; --scrollbar-hover:#bcc2cc;
     --scrim:rgba(20, 24, 31, 0.32);
@@ -223,7 +274,6 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     --bg-base:#F4F3FA;
     --bg-veil:rgba(255,255,255,.22);
     --titlebar-line:rgba(20,32,52,.07);
-    --bg-noise:none;
     /* 标题栏浅色下也完全透明，和深色同一套：整窗渐变从窗口最上沿开始铺，
        标题栏只是它上面的一层**没有底色**的内容。
        试过 rgba(255,255,255,.62) 半透明白 —— 62% 白叠在淡蓝渐变上出来就是白，
@@ -236,7 +286,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     --series-alloc:#1d9e75; --series-alloc-soft:#e1f5ee;
     --cat-sys:#5a687c; --cat-dev:#2c6f8f; --cat-media:#8a6a2a;
     --cat-net:#1f7566; --cat-game:#95455c; --cat-other:#6b7280;
-    --shadow-panel:0 10px 26px rgba(20,24,31,.14),0 2px 6px rgba(20,24,31,.06);
+    /* 阴影带一点蓝紫调。纯中性黑（原来 rgba(20,24,31)）投在淡蓝紫底上会发灰 ——
+       卡片是白的、阴影却偏灰，下沿那一圈看着像脏了。 */
+    --shadow-panel:0 10px 26px rgba(40,36,78,.14),0 2px 6px rgba(40,36,78,.06);
     /* 浅色下必须是白底 —— 原生提示在这里还是黑的，跟整页反差太大 */
     --tooltip-bg:#ffffff; --tooltip-fg:#1c2024; --tooltip-border:#dfe3ea;
     --tooltip-shadow:0 6px 18px rgba(20,24,31,.12);
@@ -372,6 +424,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      且它走右轴，量程与已用 / 可用完全不同，颜色区分比靠位置更可靠 */
   #chart .ln-h{stroke:var(--warn)}
   #chart .ln-r{stroke:var(--chart-5)}
+  /* 采样点的描边、空心点的填充都取 --surface。
+     面板改半透明之后这里**不用**换成 --surface-solid：.trend-block 的底就是这个同一个
+     alpha 的白，描边叠上去等于「卡片色 + 4.5% 白」，肉眼分辨不出；换成实色 #1C1F26
+     反而会在每一个点上描出一圈比卡片暗的深边（实测截图能看见）。 */
   #chart .dt-u{fill:var(--accent);stroke:var(--surface)}
   /* 趋势线末端的实时点：空心圈。填色用卡片底色，跟左边实心采样点区分开 ——
      它不代表一次采样，是「此刻」的读数 */
@@ -726,8 +782,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     transition:background .12s;
   }
   .ov-card.on.connect{
-    /* 底边留 1px 但染成卡片底色 —— 去掉会让高度/基线跳 1px，染同色既看不见又盖得住面板上边框 */
-    border-bottom-color:var(--surface);
+    /* 底边留 1px（去掉会让高度 / 基线跳 1px），但**染色方式变了**（2026-11-22）：
+       卡片和面板现在都是半透明，alpha 叠不出遮挡 —— 底边染成任何卡片色都会在接缝处
+       多出一道亮线。所以底边直接透明，让下面的面板背景透上来（和卡片背景同一个 alpha，
+       看不出来）；面板那 1px 上边框由 .has-connect 关掉，否则它会从这条透明底边露出来。 */
+    border-bottom-color:transparent;
     border-bottom-left-radius:0;
     border-bottom-right-radius:0;
     margin-bottom:-9px;   /* 8 间隙 + 面板 1px 上边框；负边距不进布局，行高不变 */
@@ -739,11 +798,17 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     border-color:var(--border-soft);
     border-top:2px solid var(--accent);   /* 简写会连顶边一起改掉，这里补回来 */
   }
-  .ov-card.on.connect:hover{border-bottom-color:var(--surface)}
+  .ov-card.on.connect:hover{border-bottom-color:transparent}
   /* 面板顶角：卡片边缘和面板边缘重合时拉平。否则卡片的直边框接在面板圆角上，
      露出一个 12px 的弧。按实际边缘判断，不按 index。 */
   .trend-block.edge-first{border-top-left-radius:0}
   .trend-block.edge-last{border-top-right-radius:0}
+  /* 有卡片「长」进来时，面板的上边框必须让位（2026-11-22 起）。
+     半透明叠不出遮挡：卡片底边压在这条 1px 上，边框会透出来成一道比周围亮的线。
+     关掉之后那 1px 露出的是面板自己的背景（background-clip 默认到 border-box），
+     和卡片背景同一个 alpha，接缝彻底消失。
+     .has-connect 由 syncTrendConnect 维护，跟 .on.connect 同一次算。 */
+  .trend-block.has-connect{border-top-color:transparent}
 
   h2{font-size:16px;font-weight:700;margin:30px 0 12px;display:flex;align-items:center;gap:8px}
   /* 没有标题栏的区块（概览 / 增减 / 占用明细）：间距改由这里给，原来这段距离是 h2 的 margin。
@@ -940,23 +1005,26 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* 目录树「第一次双击进入」的引导气泡：贴在面包屑下面，箭头指向它。
      蒙层铺满整屏、挡掉所有点击，只能点「知道了」关 —— 不自动消失、滚动也不关。
      看过的 id 落 settings.json 的 hintsSeen。 */
-  .hint-mask{position:fixed; inset:0; z-index:190; background:rgba(0,0,0,.5)}
+  /* 蒙层走 --scrim（2026-11-22）：原来写死 rgba(0,0,0,.5)，深浅两个主题一个值 ——
+     浅色下比设置面板那层遮罩（.32）重一倍，把淡蓝渐变直接压成灰板。 */
+  .hint-mask{position:fixed; inset:0; z-index:190; background:var(--scrim)}
   /* 蒙层期间把锚点（面包屑）提到蒙层之上 —— 否则「点上面面包屑」这句话指着的东西
-     自己是被压暗的，等于没指。 */
+     自己是被压暗的，等于没指。
+     底色和那圈 8px 光晕都得是**实色**：它压在蒙层上，半透明会被下面的遮罩吃成灰。 */
   .hint-anchor{
     position:relative; z-index:191; border-radius:8px;
-    background:var(--surface); box-shadow:0 0 0 8px var(--surface);
+    background:var(--surface-solid); box-shadow:0 0 0 8px var(--surface-solid);
   }
   .tree-hint{
     position:fixed; z-index:200; max-width:360px;
     padding:10px 12px; border-radius:10px;
-    background:var(--surface); border:0.5px solid var(--border-soft); box-shadow:var(--shadow-panel);
+    background:var(--surface-solid); border:0.5px solid var(--border-soft); box-shadow:var(--shadow-panel);
     font-size:12.5px; line-height:1.7; color:var(--fg-2);
   }
   .tree-hint::before{
     /* left 由 JS 按锚点中心算，默认值只是兜底 */
     content:''; position:absolute; top:-5px; left:var(--hint-arrow, 20px); width:9px; height:9px;
-    background:var(--surface);
+    background:var(--surface-solid);
     /* 用 line-hover 而不是 line2：0.5px 的淡边在深色背景上几乎看不见，箭头就等于没有 */
     border-left:0.5px solid var(--border-hover); border-top:0.5px solid var(--border-hover);
     transform:rotate(45deg);
@@ -1270,10 +1338,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      内容区目前只有「外观」，主题从原来的「点一下循环切换」改成三档分段，
      好处是当前是哪一档能直接看见，不用试点出来的图标去猜。 */
   /* ---------- 规则页 ---------- */
-  /* 规则页：面板直接坐在内容容器上，不再套一层卡片（壳已经是灰底，再套就是卡中卡）。
+  /* 规则页：面板直接坐在内容容器上，不再套一层卡片（壳已经是面板底，再套就是卡中卡）。
      面板头 / 页签固定，表格区自己滚 —— 跟另两个视图同一套骨架。 */
-  /* 原来这里把 .rl-panel 的灰底/边框/圆角全抹掉，靠外壳铺一层 --surface-page。
-     现在反过来：外壳只留那条顶线，规则内容自己放进一块灰底卡片里 ——
+  /* 早先这里把 .rl-panel 的底/边框/圆角全抹掉，靠外壳铺一层「页面底」（那个 --surface-page
+     变量已经没人读了，2026-11-22 随面板改半透明一起删）。
+     现在反过来：外壳只留那条顶线，规则内容自己放进一块面板里 ——
      跟快照页的空态（.vol-empty）是同一个做法，两页的 body 也就统一了。
      左右各缩 10px：外壳比顶栏宽 20px，缩回来才跟顶栏对齐。 */
   #viewRules > .rl-panel{
@@ -1292,10 +1361,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   #viewRules #rlCatsPane,
   #viewRules #rlFpPane{flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain}
   /* 表头吸顶两个前提：① 给背景，否则行从字底下穿过去；② border-collapse 必须 separate ——
-     collapse 下 Chromium 不把 th 当粘性元素，写了 sticky 也纹丝不动（判据 theadFixed=false 暴露的）。 */
+     collapse 下 Chromium 不把 th 当粘性元素，写了 sticky 也纹丝不动（判据 theadFixed=false 暴露的）。
+     背景必须是**实色**：这一页是整屏表格，行会从表头底下滚过去，半透明等于没给背景。 */
   #viewRules .rl-table{border-collapse:separate; border-spacing:0}
   #viewRules .rl-table thead th{
-    position:sticky; top:0; z-index:1; background:var(--surface);
+    position:sticky; top:0; z-index:1; background:var(--surface-solid);
   }
   .rl-panel{
     background:var(--surface); border:0.5px solid var(--border); border-radius:6px;
@@ -1460,7 +1530,8 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   }
   .rb-opt.is-on .rb-dot{
     border-color:var(--accent); background:var(--accent);
-    box-shadow:inset 0 0 0 3px var(--surface);
+    /* 挖空的那一圈必须和弹窗底同色 —— 它坐在 .modal 上，而 .modal 是实色面板。 */
+    box-shadow:inset 0 0 0 3px var(--surface-solid);
   }
   .rb-text{display:flex; flex-direction:column; gap:3px; min-width:0}
   .rb-name{font-size:12.5px; font-weight:600; color:var(--fg)}
@@ -1521,7 +1592,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .rl-combo-add{flex:0 0 auto; padding:6px 10px}
   .rl-combo-list{
     position:fixed; z-index:120; overflow-y:auto; padding:4px;
-    background:var(--surface); border:0.5px solid var(--border-soft); border-radius:9px;
+    background:var(--surface-solid); border:0.5px solid var(--border-soft); border-radius:9px;
     box-shadow:var(--shadow-panel);
   }
   .rl-combo-list[hidden]{display:none}
@@ -1547,7 +1618,8 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     position:fixed; left:50%; top:38px; transform:translateX(-50%); z-index:320;
     max-width:min(760px, calc(100vw - 48px)); text-align:center;
     padding:8px 15px; border-radius:9px; font-size:12.5px; color:var(--fg);
-    background:var(--surface); border:0.5px solid var(--border-soft); box-shadow:var(--shadow-panel);
+    /* 浮在页面最上层、底下的字会透过来 —— 必须实色。 */
+    background:var(--surface-solid); border:0.5px solid var(--border-soft); box-shadow:var(--shadow-panel);
   }
   .app-toast[hidden]{display:none}
   .app-toast[data-kind="err"]{color:var(--danger); border-color:var(--danger)}
@@ -1567,7 +1639,8 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
        穿过标题栏，看着像标题栏缺了一条边（2026-11-05 报的）。
        竖排 flex + overflow:hidden，头固定、身体滚。 */
     display:flex; flex-direction:column; overflow:hidden;
-    background:var(--surface); border:0.5px solid var(--border); border-radius:14px;
+    /* 弹窗必须实色：它盖在页面内容上，半透明会让背后的表格和目录树透出来。 */
+    background:var(--surface-solid); border:0.5px solid var(--border); border-radius:14px;
     box-shadow:var(--shadow-panel);
   }
   .modal-head{
@@ -1577,7 +1650,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     /* 兜底：只对「没有 .modal-body、自己就是滚动容器」的弹窗（AI 复核）生效。
        上了 .modal-body 的，头根本不在滚动区里，这条没什么可粘的。 */
     position:sticky; top:0; z-index:3;
-    background:var(--surface); border-radius:14px 14px 0 0;
+    background:var(--surface-solid); border-radius:14px 14px 0 0;
   }
   .modal-head h2{margin:0; font-size:15px; font-weight:700; color:var(--fg)}
   .modal-x{
@@ -3316,6 +3389,8 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     var connects = !!cr && on.classList.contains('connect');
     panel.classList.toggle('edge-first', connects && Math.abs(cr.left - pr.left) < 1.5);
     panel.classList.toggle('edge-last', connects && Math.abs(cr.right - pr.right) < 1.5);
+    /* 卡片压到面板上时把面板上边框关掉：卡片底边是透明的，边框会从那 1px 里透出来。 */
+    panel.classList.toggle('has-connect', connects);
   }
 
   // 总览里的卷卡片：**点一下是切换下方趋势图看哪个盘，进单卷页要点上面那排盘符**。
