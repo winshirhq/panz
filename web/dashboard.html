@@ -777,7 +777,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      原来是全页最淡的一行字，扫列时几乎看不见。 */
   .ov-table th{text-align:left;font-weight:400;color:var(--fg-max);font-size:12.5px;
     padding:6px 10px;border-bottom:1px solid var(--border-soft);white-space:nowrap;
-    vertical-align:middle}
+    vertical-align:middle;background:transparent}
   .ov-table td{padding:6px 10px;border-bottom:1px solid var(--border-soft);
     color:var(--fg-2);font-variant-numeric:tabular-nums;white-space:nowrap}
   .ov-table tr:last-child td{border-bottom:0}
@@ -1294,8 +1294,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      左右两栏一张空一张有数据时，两张表宽度和列位才对得上。 */
   .diff-scroll td.diff-empty{text-align:center;color:var(--muted);padding:16px 14px}
   /* Top / 缩减 Top5 两栏的表头。这儿的 td 走全局 td 的 13px，表头走全局 th 的 12px
-     —— 比正文小一档是对的，只把颜色提到最高一档、粗细交回 400。 */
-  .diff-scroll th{position:sticky;top:0;z-index:1;color:var(--fg-max);font-weight:400}
+     —— 比正文小一档是对的，只把颜色提到最高一档、粗细交回 400。
+     背景置空（2026-11-22）：全局 th 那条 --surface-2 会在这里铺一条灰带。
+     这两栏 max-height 268、最多 5 行，撑不满就不用滚，sticky 没有重叠风险。 */
+  .diff-scroll th{position:sticky;top:0;z-index:1;color:var(--fg-max);font-weight:400;background:transparent}
   .diff-scroll::-webkit-scrollbar{width:8px;height:8px}
   .diff-scroll::-webkit-scrollbar-thumb{background:var(--scrollbar);border-radius:4px}
   .diff-scroll::-webkit-scrollbar-thumb:hover{background:var(--scrollbar-hover)}
@@ -1444,9 +1446,13 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   #viewRules #rlAutoPane,
   #viewRules #rlCatsPane,
   #viewRules #rlFpPane{flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain}
-  /* 表头吸顶两个前提：① 给背景，否则行从字底下穿过去；② border-collapse 必须 separate ——
-     collapse 下 Chromium 不把 th 当粘性元素，写了 sticky 也纹丝不动（判据 theadFixed=false 暴露的）。
-     背景必须是**实色**：这一页是整屏表格，行会从表头底下滚过去，半透明等于没给背景。 */
+  /* 表头吸顶：border-collapse 必须 separate —— collapse 下 Chromium 不把 th 当粘性元素，
+     写了 sticky 也纹丝不动（判据 theadFixed=false 暴露的）。
+
+     **背景这一页不能去掉**（2026-11-22 试过）：它是 #rlRulesPane 里的 sticky 表头，
+     透明之后行会直接从字底下穿过去，两行字叠成一团（伪造 30 行 + scrollTop=140 复现过）。
+     它本来也**没有**用户说的那条灰带 —— 值是 --surface-solid，和 .rl-panel 同色，
+     看起来就是没背景。灰带来自全局 th 的 --surface-2，只影响卷表和 Top5。 */
   #viewRules .rl-table{border-collapse:separate; border-spacing:0}
   #viewRules .rl-table thead th{
     position:sticky; top:0; z-index:1; background:var(--surface-solid);
