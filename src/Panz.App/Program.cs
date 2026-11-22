@@ -319,7 +319,7 @@ internal static class Program
             // 自检只验标题，不加载页面数据。
             _firstPaintPending = !selfTest;
 
-            using var window = AppWindow.Create("Panz", 1360, 860);
+            using var window = AppWindow.Create("Panz", 1360, 800);
             using var host = new WebViewHost();
             T("窗口创建完成");
 

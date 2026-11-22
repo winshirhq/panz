@@ -9,7 +9,7 @@ namespace Panz.App.Platform;
 ///
 /// 用法（都在 UI 线程上）：
 /// <code>
-/// using var window = AppWindow.Create("panz", 1360, 860);   // 设计尺寸；实际按工作区比例放大
+/// using var window = AppWindow.Create("panz", 1360, 800);   // 设计尺寸；实际按工作区比例放大
 /// window.Show();
 /// _ = RunAsync(window);        // 启动异步流程，别 await
 /// window.RunMessageLoop();    // 阻塞到 WM_QUIT
@@ -108,7 +108,9 @@ internal sealed unsafe class AppWindow : IDisposable
         //
         // 宽度有上限：页面 `.wrap` 是 1360 CSS，两侧各留 40。再宽只是加留白
         // （用户原话「设太宽了也没啥用」）。高度没这个问题 —— 内容纵向长，
-        // 多出来的高度直接变成可见行数，所以仍按工作区比例。
+        // 多出来的高度直接变成可见行数，所以仍按工作区比例，只是比例取 0.72：
+        // 启动窗口别一开就占掉大半个屏（2026-11-22 从 0.78 降下来）。1080p 下
+        // 实际高度由 860 降到 800 CSS。
         const int PageMaxWidth = 1360;
         const int Gutter = 40;
 
@@ -118,7 +120,7 @@ internal sealed unsafe class AppWindow : IDisposable
         var w = (int)Math.Ceiling((Math.Min(clientWidth, PageMaxWidth) + Gutter * 2) * dpiScale);
         if (w > workW) { w = workW; }   // 工作区放不下就先贴着，下面的 90% 兜底再缩
 
-        var h = Math.Max((int)Math.Ceiling(clientHeight * dpiScale), (int)(workH * 0.78));
+        var h = Math.Max((int)Math.Ceiling(clientHeight * dpiScale), (int)(workH * 0.72));
 
         // 小屏兜底：超过工作区 90% 就等比缩，别让窗口一开就出界。
         if (w > workW * 0.9 || h > workH * 0.9)
