@@ -534,10 +534,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 
   /* 列数不写死：auto-fit 兜底，实际由 layoutVolumeCards() 按「盘数 + 可用宽度」写行内样式。
      写死 4 列时，3 块盘会留一格空，窗口一窄又整排塌成 2 列 —— 两种都不看盘数。 */
-  .ov-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+  .ov-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px}
   /* 卡片组 + 趋势面板。分组本身不画边框 —— 只有趋势面板有框。
-     两者之间留 10px：未选中的卡片是「待选项」，跟面板贴死了边框会叠成一条粗线。 */
-  .ov-trend-group{display:flex;flex-direction:column;gap:10px}
+     两者之间留 8px：未选中的卡片是「待选项」，跟面板贴死了边框会叠成一条粗线。 */
+  .ov-trend-group{display:flex;flex-direction:column;gap:8px}
   .trend-block{
     background:var(--surface);
     border:1px solid var(--border-soft);
@@ -682,7 +682,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     border-bottom-color:var(--surface);
     border-bottom-left-radius:0;
     border-bottom-right-radius:0;
-    margin-bottom:-11px;   /* 10 间隙 + 面板 1px 上边框；负边距不进布局，行高不变 */
+    margin-bottom:-9px;   /* 8 间隙 + 面板 1px 上边框；负边距不进布局，行高不变 */
     z-index:1;
   }
   /* 选中卡不跟 hover 走：变底会跟面板断开，抬起会在底边露出 1px 缝 */
