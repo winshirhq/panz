@@ -5404,6 +5404,9 @@ internal static class Program
         // 导航后再切会先把总览画出来、数据到了再跳进卷页。
         return html.Replace("\"__DW_SECTIONS__\"", sb.ToString())
                    .Replace("\"__DW_START_PAGE__\"", JsonText.Quote(SettingsStore.StartPage))
+                   // 主题档位：页面是 NavigateToString 加载的，localStorage 里读不到上次的选择，
+                   // 不注入的话首帧只能退回系统偏好 —— 系统深色 + 应用内选浅色就是「启动闪一下」。
+                   .Replace("\"__DW_THEME_MODE__\"", JsonText.Quote(SettingsStore.ThemeMode))
                    // 已看过的引导 id（JSON 数组）。导航前注入，首帧就知道该不该弹。
                    .Replace("\"__DW_HINTS_SEEN__\"", BuildHintsJson())
                    // 「关于」里的版本号。页面拿不到程序集版本，只能宿主喂。

@@ -26,6 +26,13 @@ window.__dwStartPage = (function () {
   var p = String(window.__dwStartPage || '').toUpperCase();
   return (p.length === 1 && p >= 'A' && p <= 'Z') ? p : 'overview';
 })();
+
+/* 主题档位也必须预注入。下面的主题引导看不懂 settings.json，只能读 localStorage，
+   而页面是 NavigateToString 加载的 —— 每次导航都是新文档，localStorage 里什么都没有，
+   于是退回 systemTheme()。系统深色 + 应用内选浅色时，首帧会先画一整屏深色，
+   再被宿主的 setMode 翻成浅色，用户看到的就是「启动闪一下」。
+   宿主没替换时（浏览器直接打开）保留占位文本，下面按非法值丢掉。 */
+window.__dwThemeInit = "__DW_THEME_MODE__";
 </script>
 <script>
 /* 启动打点：解析到这里的时刻。页面末尾会拿它算出「HTML 解析 + 脚本执行」花了多久，
@@ -33,8 +40,10 @@ window.__dwStartPage = (function () {
 window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 
 /* 主题引导：在 <style> 之前执行，避免深色页面闪一下白。
-   三态模式存在 localStorage['dw-theme'] ∈ {dark, light, auto}，默认 auto（跟随系统）。
-   宿主随后会按 settings.json 再下发一次 setMode，覆盖这里的初值。 */
+   取值优先级：宿主预注入（__dwThemeInit，来自 settings.json）> localStorage['dw-theme'] >
+   auto（跟随系统）。前两者不分先后都不行 —— localStorage 在 NavigateToString 下永远是空，
+   而预注入是唯一能在首帧之前知道用户真实档位的路。
+   宿主之后仍会下发一次 setMode，那时两边已经一致，不会再有颜色跳变。 */
 (function () {
   var MODE_KEY = 'dw-theme';
   function readStored() {
@@ -53,8 +62,12 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   function resolve(mode) { return mode === 'auto' ? systemTheme() : mode }
 
   /* 当前档位以**内存为准**，存储只是尽力而为的持久化 ——
-     file:// 下 localStorage 可能不可用，若按键状态回读存储，会永远停在默认值。 */
-  var currentMode = readStored() || 'auto';
+     file:// 下 localStorage 可能不可用，若按键状态回读存储，会永远停在默认值。
+     宿主预注入的 __dwThemeInit 优先：那是 settings.json 里的真实档位，
+     比 localStorage（NavigateToString 下永远是空）和系统偏好都准。 */
+  var injected = window.__dwThemeInit;
+  if (injected !== 'dark' && injected !== 'light' && injected !== 'auto') { injected = '' }
+  var currentMode = injected || readStored() || 'auto';
 
   function apply(mode) {
     var html = document.documentElement;
