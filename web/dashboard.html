@@ -781,7 +781,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .ov-table td{padding:6px 10px;border-bottom:1px solid var(--border-soft);
     color:var(--fg-2);font-variant-numeric:tabular-nums;white-space:nowrap}
   .ov-table tr:last-child td{border-bottom:0}
-  .ov-table td:first-child{color:var(--fg-max);font-weight:600}
+  .ov-table td:first-child{color:var(--fg-max);font-size:14px}
   .ov-table .ov-vdot{display:inline-block;width:7px;height:7px;border-radius:50%;
     background:var(--neutral);margin-right:8px;vertical-align:1px}
   .ov-table .ov-vdot.nvme{background:var(--success)}
@@ -895,9 +895,12 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 
   .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
   .card{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:16px 18px}
-  /* 卡片上的标签和注释（2026-11-22）：12 → 12.5，标签从 muted 改 fg-2。
+  /* 卡片上的标签和注释（2026-11-22）：12 → 12.5。
+     标签（第一行）用 --fg-max：它是这张卡的标题，和表格表头是同一类东西 ——
+     之前 muted → fg-2 走过两档，用户还是觉得读不出来，直接给最高一档。
+     注释（.n）留在 muted，它是脚注，不该和标题一个亮度。
      主数字 26px 不动 —— 四个字加两位小数已经吃满 250px 卡宽，再大就换行。 */
-  .card .k{font-size:12.5px;color:var(--fg-2);letter-spacing:.3px}
+  .card .k{font-size:12.5px;color:var(--fg-max);letter-spacing:.3px}
   .card .v{font-size:26px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
   .card .v small{font-size:13px;font-weight:600;color:var(--fg-2);margin-left:3px}
   .card .n{font-size:12.5px;color:var(--muted);margin-top:2px}
@@ -944,10 +947,12 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     border-radius:8px;padding:4px 12px;font-size:13px;color:var(--fg-2);
     cursor:pointer;font-family:inherit}
   .tabs .btn:hover{border-color:var(--border-hover);color:var(--fg)}
+  /* 和表格第一列同一套（2026-11-22）：14px、400、比例字体 —— 它就是那一列的视图开关，
+     跟着变粗变大反而是两套层级。字体靠 font-family:inherit 拿 body 那套。 */
   .tab{
     background:transparent;border:0;border-bottom:2.5px solid transparent;
-    border-radius:0;padding:5px 10px 6px;font-size:13px;color:var(--fg-2);
-    cursor:pointer;font-family:inherit;font-weight:600;
+    border-radius:0;padding:5px 10px 6px;font-size:14px;color:var(--fg-2);
+    cursor:pointer;font-family:inherit;font-weight:400;
   }
   .tab:hover{color:var(--fg)}
   /* 选中只要那条线：不加背景、不加边框（2026-11-19 用户要求） */
@@ -955,7 +960,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* 直接用 U+21A9（↩）这个字符，不自己画 —— 字体自带的比例最自然 */
   /* 增减 Top5 的行可点：跳到按主体并展开该主体 */
   .diff-goto{cursor:pointer}
-  .diff-goto:hover td{background:var(--accent-soft)}
+  /* 悬停底色和目录树统一用 --surface-hover（2026-11-22，原来这里是 accent-soft）。
+     accent-soft 是蓝的，和右边「增长 Top5」那列的红绿数字撞色，一片蓝底配橙字看着发脏；
+     目录树那边一直是 --surface-hover，两处挨着放的时候能明显看出不是一套。
+     「这行可点」交给 cursor:pointer 表达就够了，不需要再用底色说一遍。 */
+  .diff-goto:hover td{background:var(--surface-hover)}
   .row-flash{animation:rowflash 0.9s ease-out}
   @keyframes rowflash{
     0%{background:var(--accent-soft)}
@@ -975,7 +984,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   td{padding:5px 14px;border-bottom:1px solid var(--border-soft);font-size:13px;vertical-align:top}
   tr:last-child td{border-bottom:none}
   td.sz{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
-  .path{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace;font-size:12.5px;color:var(--fg-max);font-weight:600;word-break:break-all}
+  .path{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace;font-size:12.5px;color:var(--fg-max);word-break:break-all}
+  /* 增减 Top5 的首列：只在这两栏里放大到 14（比 td 的 13 大 1）。
+     不直接改 .path —— 快照下拉的时间列也用这个类，跟着放大会挤压旁边的列。 */
+  #grownBox .path,#shrunkBox .path{font-size:14px;font-family:inherit}
   .note{color:var(--muted);font-size:12px}
   /* 增减 Top5 的「占用」列（td.sz.note）。2026-11-22 提成纯白 + 回到 13px：
      .note 的 muted/12px 是给树行名字旁那种附注用的，占用量是这一栏的主数字，
@@ -1130,11 +1142,14 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      **默认态才用 --fg-max**：下面 .fm-cont / .fm-nonapp / .fm-none 那三条语义色
      （容器紫 / 杂项灰 / 未归类琥珀）特异性更高，会盖住这条 —— 那是有意的，
      它们是「这行不是正常主体」的标记，刷白就丢失了。 */
+  /* 首列用**比例字体**（2026-11-22，从 SFMono/Consolas 换回来）。
+     原来用等宽是为了「目录树里路径对齐」，但这一列在按主体/按类别两个视图里
+     显示的是主体名和类别名，不是路径 —— 等宽只会让中文名显得又宽又重。
+     换成正文那套比例字体后，同样的字号视觉上明显轻一档。 */
   .tree-row .tnm{
     display:flex;align-items:center;gap:6px;
     overflow:hidden;white-space:nowrap;
-    font-family:"SFMono-Regular",Consolas,monospace;font-size:13px;color:var(--fg-max);
-    font-weight:600;
+    font-size:14px;color:var(--fg-max);
   }
   .tree-row .tnm>.tnm-t{
     flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
@@ -1521,9 +1536,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     margin-top:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
   }
   .rl-key{
-    font-family:ui-monospace,Consolas,monospace; font-size:12.5px; color:var(--fg-max);
+    /* 14 → 13，并且从等宽换成**比例字体**（2026-11-22）。
+       路径用等宽原本是为了斜杠和数字对齐，但 14px 等宽会把每行都折成两行、
+       整张表被撑高；换比例之后 13px 一行能放下更多，也不再横向发胖。 */
+    font-size:13px; color:var(--fg-max);
     word-break:break-all;
-    font-weight:600;
   }
   /* 路径可点，点了在资源管理器里打开。下划线走 border-bottom 而不是 text-decoration：
      路径有长有短、还带 break-all 换行，text-decoration 会跟着每行断口，看着碎。 */
