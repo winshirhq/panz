@@ -77,8 +77,12 @@ internal sealed unsafe class AppWindow : IDisposable
             hIcon = LoadAppIcon(hInst, Win32Native.SM_CXICON),
             hIconSm = LoadAppIcon(hInst, Win32Native.SM_CXSMICON),
             // WebView 四周留了 6px 边框（缩放用），这一圈由窗口自己擦。
-            // 默认的 COLOR_WINDOW 是白色，深色页面下会露一圈白边，所以直接用页面底色。
-            hbrBackground = Win32Native.CreateSolidBrush(0x001C1715),   // #15171c
+            // 默认的 COLOR_WINDOW 是白色，深色页面下会露一圈白边。
+            //
+            // 这里只是**兜底**：真正上色的是 WM_ERASEBKGND → FrameStrips，而 _bgBrush
+            // 在建窗口之后、Show 之前就按主题建好了，所以这条刷子正常永远用不到。
+            // 值取深色基色 —— 取浅色的话，深色主题下万一漏到就是一圈白边，反过来只是暗一点。
+            hbrBackground = Win32Native.CreateSolidBrush(0x00211711),   // DarkBaseColor
             lpszClassName = ClassName,
         };
 
