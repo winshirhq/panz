@@ -497,6 +497,12 @@ internal sealed unsafe class AppWindow : IDisposable
     private const uint LightBaseColor = 0x00FCF7F3u;
 
     /// <summary>
+    /// 窗口底色的公开出口。WebView2 的首帧底色（<c>InitializeAsync</c> 的 background）
+    /// 也从这里取 —— 两处必须是同一个数，否则启动时会看到 WebView 那块和四周边框条差一道色。
+    /// </summary>
+    public static uint BaseColorFor(bool dark) => dark ? DarkBaseColor : LightBaseColor;
+
+    /// <summary>
     /// 当前生效的四边刷子。深浅两套都是分段数组（32 / 16 / 16 / 32），
     /// 切主题时整批换掉，没有「单色兜底」那条路了 —— 浅色主题原来只填一条白标题栏，
     /// 标题栏一改成透明，那圈白边就露出来了。

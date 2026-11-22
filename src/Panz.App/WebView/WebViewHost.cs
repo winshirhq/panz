@@ -79,7 +79,15 @@ internal sealed class WebViewHost : IDisposable
                null, UserDataFolder(), null)
            ?? throw new InvalidOperationException("CreateCoreWebView2EnvironmentWithOptionsAsync returned null");
 
-    public async Task InitializeAsync(IntPtr parentWindow, int width, int height)
+    /// <summary>
+    /// 建好 controller 并把它显示出来。
+    /// </summary>
+    /// <param name="background">
+    /// 首帧之前那块底的颜色，用窗口底色（<c>AppWindow.DarkBaseColor</c> / <c>LightBaseColor</c>）。
+    /// **必须按当前主题传**：这里曾经硬编码深色 #15171C，浅色模式下启动就是先黑一块再变白，
+    /// 也就是用户看到的「启动闪一下」。给个透明值也不行 —— 传统 controller 不支持 alpha。
+    /// </param>
+    public async Task InitializeAsync(IntPtr parentWindow, int width, int height, uint background)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
@@ -105,15 +113,22 @@ internal sealed class WebViewHost : IDisposable
         // WebView2 的默认背景是**纯白**。
         //
         // 窗口是「按还原尺寸建好、Show 的时候直接 SW_MAXIMIZE」，controller 盖住客户区
-        // 到页面首帧之间还有一两百毫秒 —— 那一段露出来的就是这块白。窗口小的时候看不出来，
-        // 最大化启动（开了「记住窗口状态」且上次是最大化）就是整屏白闪一下，很刺眼。
-        // 设成页面底色（跟窗口类刷子、dashboard.html 的 --bg 同一个值 #15171c）。
+        // 到页面首帧之间还有一两百毫秒 —— 那一段露出来的就是这块色。窗口小的时候看不出来，
+        // 最大化启动（开了「记住窗口状态」且上次是最大化）就是整屏闪一下，很刺眼。
         //
-        // **必须排在 IsVisible 之前**：先显示再改颜色，那一帧照样是白的。
+        // 用窗口底色（跟 WM_ERASEBKGND 画的、dashboard.html 的 --bg-base 是同一个族），
+        // **按主题传进来**。曾经写死深色 #15171C，浅色模式下就是从深色跳到浅色。
+        //
+        // **必须排在 IsVisible 之前**：先显示再改颜色，那一帧照样是错的。
         if (_controller.As<ICoreWebView2Controller2>() is { } controller2)
         {
-            controller2.Object.DefaultBackgroundColor =
-                new COREWEBVIEW2_COLOR { A = 255, R = 0x15, G = 0x17, B = 0x1c };
+            controller2.Object.DefaultBackgroundColor = new COREWEBVIEW2_COLOR
+            {
+                A = 255,
+                R = (byte)(background & 0xFF),
+                G = (byte)((background >> 8) & 0xFF),
+                B = (byte)((background >> 16) & 0xFF),
+            };
         }
         else
         {

@@ -326,12 +326,7 @@ internal static class Program
             // 标题栏在页面上报真实档位之前（约 1 秒）就得先有个颜色。
             // 直接写死深色的话，浅色系统上会先闪一条黑边再变白 —— 默认档改成
             // auto 之后这条路径天天有人走，所以按设置算一次。
-            AppWindow.SetDarkTitleBar(SettingsStore.ThemeMode switch
-            {
-                "light" => false,
-                "dark" => true,
-                _ => SystemPrefersDark(),
-            });
+            AppWindow.SetDarkTitleBar(StartupDark());
 
             window.ClientResized += host.Resize;
 
@@ -399,6 +394,17 @@ internal static class Program
     /// <summary>--eval 跑完不退（同时给了 --exit-after 时），留给脚本排的那些动作。</summary>
     private static bool _holdAfterEval;
 
+    /// <summary>
+    /// 启动这一刻该用深色还是浅色。窗口底色（WebView 首帧底色）和系统标题栏都靠它，
+    /// 页面那边要等首帧跑完才能问，中间这段就是「按设置 + 系统偏好」先顶上。
+    /// </summary>
+    private static bool StartupDark() => SettingsStore.ThemeMode switch
+    {
+        "light" => false,
+        "dark" => true,
+        _ => SystemPrefersDark(),
+    };
+
     private static async Task RunAsync(
         AppWindow window, WebViewHost host, bool selfTest,
         string? dbPath, string? smokeDir, string? scanRoot, string? evalScript, bool holdAfterEval)
@@ -408,7 +414,7 @@ internal static class Program
         try
         {
             var (w, h) = window.ClientSize();
-            await host.InitializeAsync(window.Handle, w, h);
+            await host.InitializeAsync(window.Handle, w, h, AppWindow.BaseColorFor(StartupDark()));
             Console.WriteLine($"webview init ok, client={w}x{h}");
             T("WebView2 环境 + controller 就绪");
 
