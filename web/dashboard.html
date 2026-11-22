@@ -179,6 +179,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     --danger:#F0705F; --danger-soft:#3a1f1d;
     --success:#4fc882; --success-soft:#14301f;
     --neutral:#9aa1ac; --neutral-soft:#272b33;
+    /* 规则页次要按钮的底（2026-11-22）。原来直接用 --neutral-soft，那是实色中性灰，
+       面板改成半透明之后它比面板还暗一档，读作一块煤。这里用半透明白跟着面板走，
+       和输入框同一套逻辑：比所在面板亮一档，边界交给边框。 */
+    --btn-soft:rgba(255,255,255,.075);
     /* 输入框：**比所在面板亮一档**，不是压暗（2026-11-22 从半透明黑改回来）。
        深色 UI 里「更暗」读作一个洞 —— 尤其是边框还是淡白的时候，整块就是一片黑。
        亮一档 + 一条看得见的边框，才读得出「这里能打字」。
@@ -271,6 +275,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     --danger:#C4402F; --danger-soft:#FDECEA;
     --success:#1E7A46; --success-soft:#e9f7ef;
     --neutral:#6b7280; --neutral-soft:#f0f1f3;
+    --btn-soft:#f0f1f3;   /* 浅色保持原值：白面板上再提亮就没边了 */
+    /* 浅色下按钮文字别用 --fg（#1A1D21，近纯黑）。灰底上的纯黑读起来像标题、
+       比旁边的说明文字还重，而这只是一颗次要按钮 —— 降到 --fg-2。
+       深色不定义，落回 --fg（那边本来就是浅色字压在深底上，不存在这个问题）。 */
+    --btn-fg:#3A4049;
     /* 浅色下必须白底 + 实边：原来 #f0f1f3 底配 #eef0f4 边框，摆进白卡片里
        就是一块没有边的浅灰砖，看着像 disabled。 */
     --input-bg:#ffffff; --input-border:#c6ccd7;
@@ -874,7 +883,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .sec-card .sec-body > .pad{padding:12px 16px}
   /* 收起时那条分隔线不该还挂着，否则卡片看起来被切成两半 */
   .sec-card.collapsed .sec-head{border-bottom-color:transparent;border-radius:6px}
-  .tag{font-size:11px;font-weight:600;color:var(--fg-2);background:var(--neutral-soft);border-radius:20px;padding:2px 9px;white-space:nowrap}
+  /* 标题旁的副标题（「C 盘 · 14 条规则」「快照概述 2026-11-21 14:27 → …」「近 7 天」）。
+     2026-11-22 去掉底色：原来是一颗 neutral-soft 胶囊，和标题并排时读成两个控件，
+     实际它只是标题的补充说明。现在纯文字，靠 --fg-2 和字号退后一档。
+     padding 留着 —— 它决定和标题之间的视觉间距（flex 里还有 gap，两者相加是最终的距）。 */
+  .tag{font-size:11px;font-weight:600;color:var(--fg-2);padding:2px 9px;white-space:nowrap}
   /* 可折叠区块：点标题栏切换，右侧箭头指示开合 */
   .sec-head{cursor:pointer;user-select:none}
   .sec-head:hover{color:var(--accent)}
@@ -1444,26 +1457,40 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   #viewRules #rlRulesPane,
   #viewRules #rlPendingPane,
   #viewRules #rlAutoPane,
-  #viewRules #rlCatsPane,
-  #viewRules #rlFpPane{flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain}
-  /* 表头吸顶：border-collapse 必须 separate —— collapse 下 Chromium 不把 th 当粘性元素，
-     写了 sticky 也纹丝不动（判据 theadFixed=false 暴露的）。
+  #viewRules #rlFpPane{flex:1 1 auto; min-height:0; display:flex; flex-direction:column}
+  /* 和 .scan-btn / .vol-switch 同一条坑：作者样式里的 display:flex 会盖掉 UA 的
+     [hidden]{display:none}，不补这条，切 tab 时四个 pane 会全叠在一起显示。 */
+  #viewRules #rlRulesPane[hidden],
+  #viewRules #rlPendingPane[hidden],
+  #viewRules #rlAutoPane[hidden],
+  #viewRules #rlFpPane[hidden]{display:none}
+  /* 分类那栏没有表格，自己滚就行，不用拆表头 */
+  #viewRules #rlCatsPane{flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain}
 
-     **背景这一页不能去掉**（2026-11-22 试过）：它是 #rlRulesPane 里的 sticky 表头，
-     透明之后行会直接从字底下穿过去，两行字叠成一团（伪造 30 行 + scrollTop=140 复现过）。
-     它本来也**没有**用户说的那条灰带 —— 值是 --surface-solid，和 .rl-panel 同色，
-     看起来就是没背景。灰带来自全局 th 的 --surface-2，只影响卷表和 Top5。 */
+  /* 表头固定 + 表体独立滚动，和三视图的 .tree-head-row / .tree-body 同一套（2026-11-22）。
+     这样表头既不用 sticky、也不用背景，视觉上和别的表完全一致。
+     两个前提：
+       ① 表头和表体是**两张表**，列宽靠 table-layout:fixed + 同一套 nth-child 宽度对齐；
+       ② 表体一旦出滚动条就窄 6px，所以表头容器用 padding-right:6px 补掉，
+          表体用 scrollbar-gutter:stable 常驻预留 —— 不滚的时候两边也是对得上的。
+     别把 padding-right 去掉换成「让表体不出滚动条」：规则多了必然要滚。 */
+  .rl-thead{flex:0 0 auto; padding-right:6px}
+  .rl-tbody{flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain;
+            scrollbar-gutter:stable}
+  /* 表头和三视图的 .tree-head 对齐（2026-11-22）：透明底、1px 淡线、纯白常规字。
+     表头已经搬到 .rl-thead 里（滚动容器之外），所以不需要 sticky、也不需要背景 ——
+     和「表头不滚」这件事终于不再互斥。 */
   #viewRules .rl-table{border-collapse:separate; border-spacing:0}
   #viewRules .rl-table thead th{
-    position:sticky; top:0; z-index:1; background:var(--surface-solid);
+    background:transparent; border-bottom:1px solid var(--border-soft);
   }
   .rl-panel{
-    /* 规则页用**实色**面板，和概览/详情页的半透明卡片不一样（2026-11-22）。
-       这一页是整屏表格：吸顶表头必须不透明（行会从底下滚过去），输入框、下拉、
-       次要按钮又都是实色中性灰 —— 放在半透明面板上，每一样都比面板暗一档，
-       整页看下来是一堆深浅不一的实块，比「透」不「透」更要紧。
-       实色之后表头和面板同色，那条横贯整行的深色带也一起消失。 */
-    background:var(--surface-solid); border:0.5px solid var(--border); border-radius:6px;
+    /* 半透明，和其它页的卡片同一套（2026-11-22 用户要求）。
+       之前一度是 --surface-solid，因为这一页全是实色元件（吸顶表头 / 输入框 /
+       次要按钮 / 计数标签），面板一透它们全都比面板暗一档，整页是一堆深浅不一的实块。
+       现在面板回到 --surface，那些元件要逐个跟着调 —— 不复用实色的理由，
+       而是把元件本身改成「比面板亮一档」，这样才和其它页一致。 */
+    background:var(--surface); border:0.5px solid var(--border); border-radius:6px;
     padding:12px 16px 10px; margin-top:10px;
   }
   .rl-head{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
@@ -1479,6 +1506,20 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     transition:border-color .12s, box-shadow .12s;
   }
   .rl-input::placeholder{color:var(--muted)}
+  /* 原生 <select> 的弹层（2026-11-22）。Chromium 在 Windows 上自己画这个弹层，
+     但**底色不跟 color-scheme 走**，只继承 select 自身的 color —— 深色主题下就是
+     白底白字（用户截图里几乎读不出来）。所以显式给 option 上色。
+     弹层的 hover 用系统高亮，浅色下是接近 #6B6B6B 的深灰，白字压上去很重，
+     一并换成强调色的浅底。Chromium 对 option:hover 的支持分版本，不支持时退回系统色。 */
+  .rl-select option{
+    background:var(--surface-solid); color:var(--fg);
+  }
+  .rl-select option:checked{
+    background:var(--accent-soft); color:var(--fg);
+  }
+  .rl-select option:hover{
+    background:var(--accent-soft); color:var(--fg);
+  }
   .rl-input:hover,.rl-select:hover{border-color:var(--muted)}
   /* 焦点不用 outline：outline 贴边画，会跟边框色叠成一道脏边 */
   .rl-input:focus,.rl-select:focus{
@@ -1487,12 +1528,21 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   }
   .rl-filter{width:210px}
 
+  /* 高度跟输入框齐平（2026-11-22）。输入框实测 32.63px（font-size 12.5 × line-height 1.65
+     + 上下 padding 5 + 边框 1），按钮原来是 line-height:1 + padding 6 只有 26.5，
+     并排时矮一截。这里直接钉死高度、垂直居中，不再靠 padding 凑 ——
+     padding 凑出来的高度会随字号变，字号一调又不对齐了。
+     box-sizing:border-box 不能省：默认 content-box 下 height 不含 padding 和边框。 */
   .rl-btn{
     font:inherit; font-size:12.5px; font-weight:600; line-height:1; cursor:pointer;
-    color:var(--fg); background:var(--neutral-soft); border:0.5px solid var(--border-soft);
-    border-radius:7px; padding:6px 12px;
+    color:var(--btn-fg,var(--fg)); background:var(--btn-soft); border:0.5px solid var(--border);
+    border-radius:7px; padding:0 12px; height:32.6px; box-sizing:border-box;
+    display:inline-flex; align-items:center; justify-content:center;
     transition:background .12s,border-color .12s,color .12s;
   }
+  /* display:inline-flex 会盖掉 UA 的 [hidden]{display:none}（和 .scan-btn / .vol-switch 同一条坑），
+     renderTab 里靠 hidden 控制「新增规则」的显隐，所以必须补这一条。 */
+  .rl-btn[hidden]{display:none}
   .rl-btn:hover{background:var(--surface-hover); border-color:var(--border-hover)}
   .rl-btn:focus-visible{outline:2px solid var(--accent); outline-offset:1px}
   .rl-btn.primary{color:#fff; background:var(--accent); border-color:transparent}
@@ -1500,7 +1550,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* 没有未保存改动时保存按钮暗着 —— 用 disabled 而不是隐藏，位置不能跳 */
   .rl-btn:disabled{opacity:.45; cursor:default; filter:none}
   .rl-btn.primary:disabled{background:var(--accent); filter:none}
-  .rl-btn:disabled:hover{background:var(--neutral-soft); border-color:var(--border-soft)}
+  .rl-btn:disabled:hover{background:var(--btn-soft); border-color:var(--border)}
   .rl-btn.primary:disabled:hover{background:var(--accent); border-color:transparent}
 
   .rl-tabs{display:flex; gap:4px; margin:10px 0 8px; border-bottom:0.5px solid var(--border)}
@@ -1690,6 +1740,26 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .rl-combo{display:flex; align-items:center; gap:8px; flex:1 1 auto; min-width:0}
   .rl-combo .rl-input{flex:1 1 auto; min-width:0}
   .rl-combo-add{flex:0 0 auto; padding:6px 10px}
+  /* 分类下拉：自绘触发器（2026-11-22）。原生 <select> 的弹层在 Windows 上是
+     Chromium 自绘、底色不跟 color-scheme，深色主题下白底白字读不出来。
+     这里复用 .rl-combo-list 那套列表，只补一个包裹层用来画箭头 ——
+     input 是空元素、没有伪元素，箭头只能画在父级上。 */
+  /* flex:1 1 auto 让它和「主体名」那个输入框一样铺满整行（2026-11-22 用户要求）。
+     不加的话 flex 子项的 basis 是 auto，宽度退到 input 的默认宽度（约 170px）。 */
+  .rl-select-wrap{position:relative; display:block; min-width:0; flex:1 1 auto}
+  .rl-select-wrap::after{
+    content:""; position:absolute; right:11px; top:50%; margin-top:-2px;
+    border:4px solid transparent; border-top-color:var(--muted); border-bottom-width:0;
+    pointer-events:none;
+  }
+  /* caret-color:transparent 藏掉输入光标（2026-11-22）：readonly 的 input 聚焦后
+     Chromium 仍然画那根竖线，看着像能打字。它是下拉，不是输入框。
+     聚焦本身要留着 —— 键盘事件挂在上面，光圈也靠 :focus 那套。 */
+  .rl-select-trigger{cursor:pointer; padding-right:26px; user-select:none; width:100%;
+                     caret-color:transparent}
+  /* readonly 的 input 仍然能聚焦（要的），但别让它选中文字 */
+  .rl-select-trigger:focus{outline:none}
+
   .rl-combo-list{
     position:fixed; z-index:120; overflow-y:auto; padding:4px;
     background:var(--surface-solid); border:0.5px solid var(--border-soft); border-radius:9px;
@@ -2165,33 +2235,51 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
       </div>
 
       <div id="rlPendingPane" hidden>
-        <table class="rl-table rl-pend">
-          <thead>
-            <tr><th>路径</th><th>形态</th><th>主体</th><th>分类</th><th class="rl-act">操作</th></tr>
-          </thead>
-          <tbody id="rlPendRows"></tbody>
-        </table>
-        <div class="rl-empty" id="rlPendEmpty" hidden></div>
+        <div class="rl-thead">
+          <table class="rl-table rl-pend">
+            <thead>
+              <tr><th>路径</th><th>形态</th><th>主体</th><th>分类</th><th class="rl-act">操作</th></tr>
+            </thead>
+          </table>
+        </div>
+        <div class="rl-tbody">
+          <table class="rl-table rl-pend">
+            <tbody id="rlPendRows"></tbody>
+          </table>
+          <div class="rl-empty" id="rlPendEmpty" hidden></div>
+        </div>
       </div>
 
       <div id="rlRulesPane">
-        <table class="rl-table">
-          <thead>
-            <tr><th>路径 / 模式</th><th>形态</th><th>主体</th><th>分类</th><th class="rl-act">操作</th></tr>
-          </thead>
-          <tbody id="rlRows"></tbody>
-        </table>
-        <div class="rl-empty" id="rlEmpty" hidden></div>
+        <div class="rl-thead">
+          <table class="rl-table">
+            <thead>
+              <tr><th>路径 / 模式</th><th>形态</th><th>主体</th><th>分类</th><th class="rl-act">操作</th></tr>
+            </thead>
+          </table>
+        </div>
+        <div class="rl-tbody">
+          <table class="rl-table">
+            <tbody id="rlRows"></tbody>
+          </table>
+          <div class="rl-empty" id="rlEmpty" hidden></div>
+        </div>
       </div>
 
       <div id="rlAutoPane" hidden>
-        <table class="rl-table">
-          <thead>
-            <tr><th>路径</th><th>形态</th><th>主体</th><th>分类</th><th class="rl-act">操作</th></tr>
-          </thead>
-          <tbody id="rlAutoRows"></tbody>
-        </table>
-        <div class="rl-empty" id="rlAutoEmpty" hidden></div>
+        <div class="rl-thead">
+          <table class="rl-table">
+            <thead>
+              <tr><th>路径</th><th>形态</th><th>主体</th><th>分类</th><th class="rl-act">操作</th></tr>
+            </thead>
+          </table>
+        </div>
+        <div class="rl-tbody">
+          <table class="rl-table">
+            <tbody id="rlAutoRows"></tbody>
+          </table>
+          <div class="rl-empty" id="rlAutoEmpty" hidden></div>
+        </div>
       </div>
 
       <div id="rlCatsPane" hidden>
@@ -2205,14 +2293,20 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
       </div>
 
       <div id="rlFpPane" hidden>
-        <table class="rl-table rl-pend">
-          <thead>
-            <tr><th>路径</th><th>形态</th><th>主体</th><th>分类</th><th class="rl-act">操作</th></tr>
-          </thead>
-          <tbody id="rlFpRows"></tbody>
-        </table>
-        <div class="rl-empty" id="rlFpEmpty" hidden></div>
-        <p class="rl-tip" id="rlFpTip" hidden></p>
+        <div class="rl-thead">
+          <table class="rl-table rl-pend">
+            <thead>
+              <tr><th>路径</th><th>形态</th><th>主体</th><th>分类</th><th class="rl-act">操作</th></tr>
+            </thead>
+          </table>
+        </div>
+        <div class="rl-tbody">
+          <table class="rl-table rl-pend">
+            <tbody id="rlFpRows"></tbody>
+          </table>
+          <div class="rl-empty" id="rlFpEmpty" hidden></div>
+          <p class="rl-tip" id="rlFpTip" hidden></p>
+        </div>
       </div>
 
       <p class="rl-note">改动先攒在页面里（绿=新增、黄=修改、红=删除），点「保存」才写库。
@@ -2267,7 +2361,12 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
       </div>
       <label class="rl-field" id="rfCatRow">
         <span class="rl-lab">分类</span>
-        <select class="rl-select" id="rfCat"></select>
+        <!-- 原生 <select> 的弹层由 Chromium 自绘、底色不跟 color-scheme，深色下白底白字，
+             所以换成和「主体名」同一套的自绘列表（.rl-combo-list）。见 openCatList。 -->
+        <span class="rl-select-wrap">
+          <input class="rl-input rl-select-trigger" id="rfCat" readonly
+                 role="combobox" aria-expanded="false" aria-haspopup="listbox" aria-controls="rfCatList" />
+        </span>
       </label>
       <label class="rl-field top">
         <span class="rl-lab">备注</span>
@@ -2286,6 +2385,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 <!-- 应用名下拉。挂在弹窗外面：.modal 有 overflow:auto，放里面会被裁掉一截。
      定位在 JS 里按输入框的 getBoundingClientRect 算（position:fixed）。 -->
 <div class="rl-combo-list" id="rfAppList" role="listbox" aria-label="已有主体" hidden></div>
+<div class="rl-combo-list" id="rfCatList" role="listbox" aria-label="分类" hidden></div>
 
 <!-- 保存时的重建方式选择。规则改动只影响「哪个目录归哪个主体」，已经扫过的快照里
      存的还是旧归属 —— 保存之后必须重算一遍才会在界面上生效，差别只是重算几份。 -->
@@ -3351,7 +3451,8 @@ window.__dwSnapDiff = function (id, cmp, patch) {
   function resetScroll() {
     var ov = document.getElementById('viewOverview');
     var vs = document.querySelector('#viewVolume .vol-scroll');
-    var rp = document.getElementById('rlRulesPane');
+    // 规则页的滚动容器是 .rl-tbody（表头已经搬到外面，不再跟着滚），见 .rl-thead/.rl-tbody
+    var rp = document.querySelector('#rlRulesPane .rl-tbody');
     var rc = document.getElementById('rlCatsPane');
     if (ov) { ov.scrollTop = 0 }
     if (vs) { vs.scrollTop = 0 }
@@ -10907,6 +11008,13 @@ function __dwMain(bootSnap) {
     $('rlCatsPane').hidden = tab !== 'cats';
     $('rlFpPane').hidden = tab !== 'fp';
     $('rlAutoPane').hidden = tab !== 'auto';
+    // 「新增规则」只在规则那一栏有意义（它往 rules 里加），别的栏连按钮都不该出现。
+    // 注意 .rl-btn 是 display:inline-flex，会盖掉 UA 的 [hidden]{display:none}，
+    // 下面那条 .rl-btn[hidden] 就是为这个写的。
+    $('rlAddRule').hidden = tab !== 'rules';
+    // 筛选框只在有表格的栏里出现。分类那栏是「分类名 + 引用计数」的列表，
+    // 没有可筛的列（分类名本来就没几条），留着只会让人以为能筛。
+    $('rlFilter').hidden = tab === 'cats';
 
     // 数据变过就补渲染这一栏（隐藏时不渲染，见 renderAll）
     if (dirty[tab]) { renderOne(tab); dirty[tab] = false }
@@ -10933,13 +11041,22 @@ function __dwMain(bootSnap) {
     var body = $('rlAutoRows');
     var empty = $('rlAutoEmpty');
     if (!body) { return }
-    var list = rows.filter(function (r) { return r.src === 'auto' && r.st !== 'del'; });
+    var autos = rows.filter(function (r) { return r.src === 'auto' && r.st !== 'del'; });
+    // 筛选在自动归档这一栏也生效（2026-11-22）。原来只有待复核 / 规则 / 指纹库接了这个框，
+    // 自动归档明明也是一张同类表却不吃筛选，用户会以为输入框坏了。
+    var q = trim($('rlFilter').value).toLowerCase();
+    var list = !q ? autos : autos.filter(function (r) {
+      return (r.key + ' ' + r.app + ' ' + r.cat + ' ' + r.note).toLowerCase().indexOf(q) >= 0;
+    });
 
     if (!list.length) {
       body.innerHTML = '';
       empty.hidden = false;
-      empty.textContent = state.volume + ' 盘还没有自动归档的规则 —— '
-        + '扫描完，系统会把有把握的目录自己判掉，剩下的才进「待复核」。';
+      // 和规则表同一个写法：分清「筛没了」和「本来就没有」，否则筛不到时会误报成盘里没数据。
+      empty.textContent = autos.length
+        ? '没有匹配的自动归档规则'
+        : (state.volume + ' 盘还没有自动归档的规则 —— '
+           + '扫描完，系统会把有把握的目录自己判掉，剩下的才进「待复核」。');
       return;
     }
     empty.hidden = true;
@@ -11830,6 +11947,7 @@ function __dwMain(bootSnap) {
   $('rlFilter').addEventListener('input', function () {
     if (tab === 'pending') { renderPending(); dirty.pending = false }
     else if (tab === 'rules') { renderRules(); dirty.rules = false }
+    else if (tab === 'auto') { renderAuto(); dirty.auto = false }
     else if (tab === 'fp') { renderFp() }
   });
 
@@ -12059,16 +12177,19 @@ function __dwMain(bootSnap) {
     $('rfNote').value = src && src.note ? src.note : '';
     $('rfErr').hidden = true;
 
+    // 分类换成自绘列表之后，选项不再住 DOM 里 —— 存一份到 catList，展开时现渲染。
     var sel = $('rfCat');
-    sel.innerHTML = liveCats().map(function (c) {
-      return '<option value="' + esc(c.name) + '">' + esc(c.name) + '</option>';
-    }).join('');
+    catList = liveCats().map(function (c) { return c.name });
     if (src && src.cat) {
-      sel.value = src.cat;
-    } else if (sel.querySelector('option[value="其他"]')) {
+      // 分类被删过就留空，别悄悄落到「其他」—— 和原来 select 无匹配项时的行为一致，
+      // 空着用户能看出「这条规则的分类没了」。
+      sel.value = catList.indexOf(src.cat) >= 0 ? src.cat : '';
+    } else if (catList.indexOf('其他') >= 0) {
       // 新增时默认落在「其他」。第一项是「无主」，那是给 nonapp 用的，
       // 拿它当默认会让人以为新建应用就该归这里。
       sel.value = '其他';
+    } else {
+      sel.value = catList.length ? catList[0] : '';
     }
 
     // 待复核行常常只有主体名、没有分类（推导只给名字），按已有主体带一次 ——
@@ -12180,6 +12301,116 @@ function __dwMain(bootSnap) {
     appIdx = -1;
   }
 
+  /* ---------- 分类下拉：自绘，复用 .rl-combo-list 那套列表 ----------
+     原生 <select> 的弹层由 Chromium 在 Windows 上自己画，底色不跟 color-scheme、
+     只继承 select 的 color —— 深色主题下就成了白底白字（用户截图）。所以换成自绘：
+     触发器是个 readonly input（.value 语义和 select 一样，取值/校验/聚焦那几处不用改），
+     列表直接用主体名那个 .rl-combo-list，视觉上和它完全一致。
+     选项不在 DOM 里常驻，存 catList，展开时现渲染 —— 分类改名/删除都只改这个数组。 */
+  var catList = [];        // 当前可选的分类名，openRuleForm 里从 liveCats() 重填
+  var catIdx = 0;          // 键盘高亮到第几项
+  var catInput = null;
+  var catBox = null;
+
+  function positionCatList() {
+    if (!catInput || !catBox) { return }
+    var r = catInput.getBoundingClientRect();
+    catBox.style.left = Math.round(r.left) + 'px';
+    catBox.style.top = Math.round(r.bottom + 4) + 'px';
+    catBox.style.width = Math.round(r.width) + 'px';
+    catBox.style.maxHeight = Math.max(120, Math.min(260, window.innerHeight - r.bottom - 24)) + 'px';
+  }
+
+  function renderCatList() {
+    if (!catBox) { return }
+    var cur = catInput.value;
+    // 高亮从当前值开始；找不到（分类被删过）就落到第一项
+    catIdx = 0;
+    for (var i = 0; i < catList.length; i++) { if (catList[i] === cur) { catIdx = i } }
+    catBox.innerHTML = catList.length
+      ? catList.map(function (n, i) {
+          return '<div class="rl-combo-item' + (i === catIdx ? ' is-active' : '') + '" role="option"'
+            + ' data-name="' + esc(n) + '">' + esc(n) + '</div>';
+        }).join('')
+      : '<div class="rl-combo-empty">还没有分类</div>';
+    positionCatList();
+    catBox.hidden = false;
+    catInput.setAttribute('aria-expanded', 'true');
+  }
+
+  function syncCatActive() {
+    var items = catBox.querySelectorAll('.rl-combo-item');
+    for (var i = 0; i < items.length; i++) {
+      items[i].classList.toggle('is-active', i === catIdx);
+    }
+    if (items[catIdx] && items[catIdx].scrollIntoView) {
+      items[catIdx].scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function commitCat(i) {
+    if (i < 0 || i >= catList.length) { return }
+    catInput.value = catList[i];
+    closeCatList();
+  }
+
+  function closeCatList() {
+    if (catBox) { catBox.hidden = true }
+    if (catInput) { catInput.setAttribute('aria-expanded', 'false') }
+  }
+
+  function bindCatCombo() {
+    catInput = $('rfCat');
+    catBox = $('rfCatList');
+    if (!catInput || !catBox || catInput.dataset.bound) { return }
+    catInput.dataset.bound = '1';
+
+    /* 这里**不能** preventDefault（2026-11-22 踩的）：它会连「默认聚焦」一起挡掉，
+       于是 readonly 的框点进去了也没焦点、activeElement 还停在上一格输入框，
+       下面的 keydown 自然一条都收不到（↑↓ 导航失效就是这么来的）。
+       焦点必须留在触发器上 —— 键盘事件是挂在它身上的。 */
+    catInput.addEventListener('mousedown', function () {
+      catInput.focus();
+      if (catBox.hidden) { renderCatList() } else { closeCatList() }
+    });
+    // 键盘和主体名那套对齐：↓↑ 循环移动高亮、Enter 选中、Esc 收起。
+    // Esc 必须 stopPropagation，否则会连带把整个弹窗关掉。
+    catInput.addEventListener('keydown', function (e) {
+      var open = !catBox.hidden;
+      if (e.key === 'Escape') {
+        if (open) { e.stopPropagation(); closeCatList() }
+        return;
+      }
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        if (open && catList.length) { commitCat(catIdx) } else { renderCatList() }
+        return;
+      }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') { return }
+      e.preventDefault();
+      if (!open) { renderCatList(); return }
+      if (!catList.length) { return }
+      catIdx = (catIdx + (e.key === 'ArrowDown' ? 1 : -1) + catList.length) % catList.length;
+      syncCatActive();
+    });
+    catBox.addEventListener('mousedown', function (e) {
+      var it = e.target.closest ? e.target.closest('.rl-combo-item') : null;
+      if (!it) { return }
+      e.preventDefault();
+      commitCat(catList.indexOf(it.getAttribute('data-name')));
+    });
+    // 点别处关掉。capture 阶段判断，免得被弹窗自身那套 mousedown 抢在前面。
+    document.addEventListener('mousedown', function (e) {
+      if (!catBox || catBox.hidden) { return }
+      if (e.target === catInput || catBox.contains(e.target)) { return }
+      closeCatList();
+    }, true);
+    window.addEventListener('resize', function () {
+      if (catBox && !catBox.hidden) { positionCatList() }
+    });
+  }
+  bindCatCombo();
+
   function syncAppActive() {
     var items = appList.querySelectorAll('.rl-combo-item');
     for (var i = 0; i < items.length; i++) {
@@ -12219,16 +12450,10 @@ function __dwMain(bootSnap) {
   function applyCatForApp(name) {
     var cat = catOfApp(name);
     if (!cat) { return false }
-    var sel = $('rfCat');
-    // 分类可能已经被删掉了（老规则引用的分类不在了），比对 option 而不是直接赋值
-    var opts = sel.options;
-    for (var i = 0; i < opts.length; i++) {
-      if (opts[i].value === cat) {
-        if (sel.value !== cat) { sel.value = cat }
-        return true;
-      }
-    }
-    return false;
+    // 分类可能已经被删掉了（老规则引用的分类不在了），比对 catList 而不是直接赋值
+    if (catList.indexOf(cat) < 0) { return false }
+    if ($('rfCat').value !== cat) { $('rfCat').value = cat }
+    return true;
   }
 
   function pickApp(name) {
