@@ -87,9 +87,10 @@
 
   /* 输入框：深色下比卡片略亮（像凹进去的槽），边框要看得见 */
   --input-bg: #272b33; --input-border: #3a404b;
-  /* 标题栏底：横向渐变 + 一层自上而下的压暗。只有深色主题用，浅色那边盖回 input-bg。
-     宿主 AppWindow.DarkTitleStops 存的是同一批色值（COLORREF 的 BGR 序），
-     它按这 16 个色分段填窗口边缘那 6px —— 改这里必须同步改那边。 */
+  /* 标题栏底：**已废弃（2026-11），别照它改代码**。
+     标题栏现在是透明的一层，整窗背景由 dashboard.html 的 --bg-2d 承担（四层径向渐变），
+     窗口边缘那 6px 由宿主按采样值分段填，见 AppWindow.Dark*/Light*Stops。
+     下面这 16 段横向渐变只留作早期方案的记录。 */
   --titlebar-fill:
     linear-gradient(to right,
       rgb(49,40,84) 0%,      rgb(51,43,88) 6.67%,   rgb(51,46,89) 13.33%,  rgb(49,47,85) 20%,
