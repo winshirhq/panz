@@ -388,6 +388,56 @@ internal sealed unsafe class AppWindow : IDisposable
     // 两个刷子要留着，换的时候删旧的，不然每切一次主题漏一个 GDI 对象
     private static IntPtr _bgBrush;
     private static IntPtr _titleBrush;
+
+    /// <summary>
+    /// 整窗 2D 渐变在窗口四边的实际色值，**从本机渲染结果逐像素采出来的**。
+    ///
+    /// 为什么不按公式算：页面那块是四层 radial-gradient 叠出来的，颜色是 alpha 混合的结果，
+    /// 在 C# 里照着重算一遍既繁琐又必然对不齐（渐变引擎的插值细节不一样）。
+    /// 直接采屏幕上真实的像素，误差只来自窗口尺寸变化时百分比渐变的轻微变形。
+    ///
+    /// 采法：窗口 2160×1628，顶部取 y=9 的 32 等分中点；左侧取 x=9 的 16 等分中点（避开宿主那 6px、
+    /// 也要避开标题栏里的文字，采样前用「和前后邻居差都超过 15 就判为污染、取邻居平均」剔过）；
+    /// 右侧和底部那片基本是同一块暗底，各取多点平均。段数给到 32 / 16 是因为 blur 之后边缘变化很缓，
+    /// 16 / 6 段的台阶在 6px 宽的条上看得出来。
+    /// **改 dashboard.html 的 --bg-2d（颜色 / 半径 / 位置）必须重新采一遍。**
+    /// </summary>
+    private static readonly uint[] EdgeTopStops =
+    {
+        0x00432729u, 0x00422628u, 0x00412628u, 0x003F2527u,
+        0x003E2426u, 0x003D2425u, 0x003B2324u, 0x003A2323u,
+        0x00382323u, 0x00372222u, 0x00362121u, 0x00352220u,
+        0x0034201Fu, 0x0033201Eu, 0x0032201Du, 0x0031201Cu,
+        0x0031201Cu, 0x0030201Bu, 0x002F201Au, 0x002F2019u,
+        0x002E2019u, 0x002D2118u, 0x002D2017u, 0x002E2118u,
+        0x002F2318u, 0x00302218u, 0x00302318u, 0x00312418u,
+        0x00312419u, 0x00322419u, 0x00332519u, 0x00332519u,
+    };
+
+    /// <summary>左侧竖边的纵向 16 段：上紫、下蓝。</summary>
+    private static readonly uint[] EdgeLeftStops =
+    {
+        0x00412427u, 0x003E2325u, 0x003B2223u, 0x00382122u,
+        0x0035201Fu, 0x00331F1Eu, 0x00311E1Cu, 0x002F1E1Au,
+        0x002E1D18u, 0x002D1D17u, 0x002C1E15u, 0x002B1F14u,
+        0x002D2015u, 0x002F2115u, 0x00302216u, 0x00322216u,
+    };
+
+    /// <summary>右侧竖条基本是同一片蓝。</summary>
+    private const uint EdgeRightColor = 0x00291D13u;
+
+    /// <summary>底部横条同理。</summary>
+    private const uint EdgeBottomColor = 0x002A1C13u;
+
+    /// <summary>整窗基色（--bg-2d 的最后一层 #18202E）。启动时 WebView 还没起来那 400ms 露出来的就是它。</summary>
+    private const uint BgBaseColor = 0x00211711u;
+
+    /// <summary>深色主题的四边刷子。浅色主题这四个为空，回退到单色 <see cref="_bgBrush"/>。</summary>
+    private static IntPtr[] _edgeTop = Array.Empty<IntPtr>();
+    private static IntPtr[] _edgeLeft = Array.Empty<IntPtr>();
+    private static IntPtr _edgeRight;
+    private static IntPtr _edgeBottom;
+
     // 设置面板开着时，边框条与页面一起压暗用的刷子；没开就是 IntPtr.Zero
     private static IntPtr _scrimBrush;
     private static bool _loggedBand;
@@ -407,31 +457,71 @@ internal sealed unsafe class AppWindow : IDisposable
         if (window is null)
             return;
 
-        var pageColor = dark ? 0x001C1715u : 0x00F8F6F5u;    // #15171c / #f5f6f8
-        // 必须跟页面的 .titlebar 背景同色（CSS 里是 --input-bg）。
-        // 这两个数写死在这里是没办法的事：宿主画边框条时页面还没渲染。
-        // 改 CSS 的 --input-bg 必须同步改这里，否则标题栏下面露出一条异色。
-        var titleColor = dark ? 0x00332B27u : 0x00FFFFFFu;   // #272b33 / #ffffff
+        // 深色：整窗底色用 2D 渐变的基色（启动时 WebView 还没起来那 400ms 露的就是它）
+        //       浅色：还是页面白。
+        var pageColor = dark ? BgBaseColor : 0x00F8F6F5u;   // #18202E / #f5f6f8
+        // 浅色主题的标题栏仍是单色白；深色主题标题栏透明，这个值只在浅色分支用到。
+        const uint titleColor = 0x00FFFFFFu;   // #ffffff
 
         var pageBrush = Win32Native.CreateSolidBrush(pageColor);
         if (pageBrush == IntPtr.Zero)
             return;
 
-        var titleBrush = Win32Native.CreateSolidBrush(titleColor);
-        if (titleBrush == IntPtr.Zero)
+        var top = Array.Empty<IntPtr>();
+        var left = Array.Empty<IntPtr>();
+        var right = IntPtr.Zero;
+        var bottom = IntPtr.Zero;
+        var titleBrush = IntPtr.Zero;
+
+        if (dark)
         {
-            Win32Native.DeleteObject(pageBrush);
-            return;
+            top = MakeBrushes(EdgeTopStops);
+            left = MakeBrushes(EdgeLeftStops);
+            right = Win32Native.CreateSolidBrush(EdgeRightColor);
+            bottom = Win32Native.CreateSolidBrush(EdgeBottomColor);
+
+            // 任何一批没建齐就整批回滚。留半套比干脆不画难看得多。
+            if (top is null || left is null || right == IntPtr.Zero || bottom == IntPtr.Zero)
+            {
+                if (top is not null) ReleaseBrushes(top);
+                if (left is not null) ReleaseBrushes(left);
+                if (right != IntPtr.Zero) Win32Native.DeleteObject(right);
+                if (bottom != IntPtr.Zero) Win32Native.DeleteObject(bottom);
+                Win32Native.DeleteObject(pageBrush);
+                return;
+            }
+        }
+        else
+        {
+            titleBrush = Win32Native.CreateSolidBrush(titleColor);
+            if (titleBrush == IntPtr.Zero)
+            {
+                Win32Native.DeleteObject(pageBrush);
+                return;
+            }
         }
 
         // 先把新刷子记下来，再删旧的。反过来的话，删掉的可能是刚刚生效的那一个。
         var oldPage = _bgBrush;
         var oldTitle = _titleBrush;
+        var oldTop = _edgeTop;
+        var oldLeft = _edgeLeft;
+        var oldRight = _edgeRight;
+        var oldBottom = _edgeBottom;
         _bgBrush = pageBrush;
         _titleBrush = titleBrush;
+        _edgeTop = top;
+        _edgeLeft = left;
+        _edgeRight = right;
+        _edgeBottom = bottom;
 
         if (oldPage != IntPtr.Zero) Win32Native.DeleteObject(oldPage);
         if (oldTitle != IntPtr.Zero) Win32Native.DeleteObject(oldTitle);
+        ReleaseBrushes(oldTop);
+        ReleaseBrushes(oldLeft);
+        if (oldRight != IntPtr.Zero) Win32Native.DeleteObject(oldRight);
+        if (oldBottom != IntPtr.Zero) Win32Native.DeleteObject(oldBottom);
+
 
         // GDI 句柄数只在异常增长时才记（正常稳定在 14/22 左右）
         {
@@ -453,6 +543,32 @@ internal sealed unsafe class AppWindow : IDisposable
             Win32Native.RDW_INVALIDATE | Win32Native.RDW_ERASE | Win32Native.RDW_UPDATENOW);
     }
 
+    /// <summary>建一批单色刷子。任何一个失败就整批删掉并返回 null。</summary>
+    private static IntPtr[]? MakeBrushes(uint[] colors)
+    {
+        var result = new IntPtr[colors.Length];
+        for (var i = 0; i < colors.Length; i++)
+        {
+            result[i] = Win32Native.CreateSolidBrush(colors[i]);
+            if (result[i] == IntPtr.Zero)
+            {
+                ReleaseBrushes(result);
+                return null;
+            }
+        }
+        return result;
+    }
+
+    /// <summary>删掉一批刷子，空句柄跳过。传默认空数组时什么也不做。</summary>
+    private static void ReleaseBrushes(IntPtr[] brushes)
+    {
+        foreach (var h in brushes)
+        {
+            if (h != IntPtr.Zero)
+                Win32Native.DeleteObject(h);
+        }
+    }
+
     /// <summary>
     /// 窗口四周那圈边框，拆成不会盖住 WebView 的窄条。
     /// 顶部那条高度用标题栏的实际像素高度（CSS 值 × DPI），否则 150% 缩放下会矮一截。
@@ -464,7 +580,8 @@ internal sealed unsafe class AppWindow : IDisposable
         if (rc.right <= b * 2 || rc.bottom <= b * 2)
             yield break;
 
-        if (_titleBrush == IntPtr.Zero || _bgBrush == IntPtr.Zero)
+        // 一副刷子都没有就别画了（正常情况下深色有四边、浅色有底 + 标题栏白条）
+        if (_bgBrush == IntPtr.Zero && _edgeTop.Length == 0 && _titleBrush == IntPtr.Zero)
             yield break;
 
         var dpi = Win32Native.GetDpiForWindow(hwnd);
@@ -479,20 +596,90 @@ internal sealed unsafe class AppWindow : IDisposable
                 $"(border {b} + {TitleBarHeight}px@{scale:F2} = {(int)Math.Ceiling(TitleBarHeight * scale)})");
         }
 
-        // 标题栏以下那一段：默认页面底色；设置面板开着时换成「压暗后的颜色」，
-        // 否则页面内容被遮罩压暗、这一圈还是原底色，浅色主题下会成了一圈白边。
-        var page = _scrimBrush != IntPtr.Zero ? _scrimBrush : _bgBrush;
-
-        // 整窗先铺一遍页面底色。
+        // 整窗先铺一遍底子。
         //
         // **不能只画四边那几根条**：中间那块平时被 WebView 盖着看不见，但 WebView 起来之前
         // （启动后约 400 毫秒）那块是「从未绘制」的 —— DWM 给它的是白色。最大化启动时
-        // 就是整屏白闪一下。铺一层底色，那 400 毫秒里看到的就是页面底色。
-        yield return (new Win32Native.Rect { left = 0, top = 0, right = rc.right, bottom = rc.bottom }, page);
+        // 就是整屏白闪一下。铺一层底色，那 400 毫秒里看到的就是基色。
+        //
+        // 设置面板开着时用单色 scrim 覆盖全部：页面那边被整片压暗了，边缘跟着压暗就行，
+        // 不用再按渐变细分。
+        if (_scrimBrush != IntPtr.Zero)
+        {
+            yield return (new Win32Native.Rect
+            {
+                left = 0, top = 0, right = rc.right, bottom = rc.bottom,
+            }, _scrimBrush);
+            yield break;
+        }
 
-        // 标题栏那一条压在最上面（含顶边与左右上角），用标题栏色 ——
-        // 不然整窗铺完，标题栏会被一圈页面底色包住，像嵌在相框里。
-        yield return (new Win32Native.Rect { left = 0, top = 0, right = rc.right, bottom = bandBottom }, _titleBrush);
+        if (_bgBrush == IntPtr.Zero)
+            yield break;
+
+        yield return (new Win32Native.Rect
+        {
+            left = 0, top = 0, right = rc.right, bottom = rc.bottom,
+        }, _bgBrush);
+
+        // 浅色主题没有四边刷子，标题栏那一条就是全部
+        if (_edgeTop.Length == 0 || _edgeLeft.Length == 0 ||
+            _edgeRight == IntPtr.Zero || _edgeBottom == IntPtr.Zero)
+        {
+            if (_titleBrush != IntPtr.Zero)
+            {
+                yield return (new Win32Native.Rect
+                {
+                    left = 0, top = 0, right = rc.right, bottom = bandBottom,
+                }, _titleBrush);
+            }
+            yield break;
+        }
+
+        // 深色主题：四边各按整窗 2D 渐变的走势铺。
+        // 页面从 (6,6) 开始，所以顶上那 6px 和左右各 6px 全归宿主 —— 对不齐就是一圈异色边。
+
+        // ① 顶部横条：横向 16 段（左紫 → 右蓝）
+        var tn = _edgeTop.Length;
+        for (var i = 0; i < tn; i++)
+        {
+            var x0 = (int)((long)rc.right * i / tn);
+            var x1 = (int)((long)rc.right * (i + 1) / tn);
+            if (x1 <= x0)
+                continue;
+
+            yield return (new Win32Native.Rect
+            {
+                left = x0, top = 0, right = x1, bottom = b,
+            }, _edgeTop[i]);
+        }
+
+        // ② 左边竖条：纵向 6 段（上紫 → 下蓝）。页面左侧就是这条走势。
+        var innerH = rc.bottom - b * 2;
+        var ln = _edgeLeft.Length;
+        for (var i = 0; i < ln; i++)
+        {
+            var y0 = b + (int)((long)innerH * i / ln);
+            var y1 = b + (int)((long)innerH * (i + 1) / ln);
+            if (y1 <= y0)
+                continue;
+
+            yield return (new Win32Native.Rect
+            {
+                left = 0, top = y0, right = b, bottom = y1,
+            }, _edgeLeft[i]);
+        }
+
+        // ③ 右边竖条：右上一路到右下都是同一片蓝，一个色就够
+        yield return (new Win32Native.Rect
+        {
+            left = rc.right - b, top = b, right = rc.right, bottom = rc.bottom - b,
+        }, _edgeRight);
+
+        // ④ 底部横条：同理
+        yield return (new Win32Native.Rect
+        {
+            left = 0, top = rc.bottom - b, right = rc.right, bottom = rc.bottom,
+        }, _edgeBottom);
     }
 
     /// <summary>

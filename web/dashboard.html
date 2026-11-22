@@ -101,7 +101,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      color-scheme 让滚动条、原生控件跟着变。 */
   :root{
     color-scheme:dark;
-    --bg:#14161B; --surface:#1C1F26; --border:#2f343d; --border-soft:#242830;
+    /* --bg-top 是内容区顶部那一档，比 --bg 亮几个值。标题栏的纵向压暗收到这里为止，
+       再由 body 自己的纵向渐变继续降到底色 —— 三级（紫 → 深蓝灰 → 黑）比两级耐看，
+       而且不需要靠一条 0.5px 的分割线去划界。
+       亮到和卡片撞色就过量了：卡片是 #1C1F26，这里最多到 #1A1C26。 */
+    --bg:#14161B; --bg-top:#1A1C26; --surface:#1C1F26; --border:#2f343d; --border-soft:#242830;
     --fg:#e7e9ee; --fg-2:#B9C0CB; --muted:#8A929E;
     --surface-raised:#23272f; --surface-2:#23272F; --surface-hover:#262b34; --border-hover:#48505d;
     /* 只有规则页用：它是整屏表格，铺一层比页面略亮的底，表格行才不飘。 */
@@ -121,9 +125,37 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     --neutral:#9aa1ac; --neutral-soft:#272b33;
     /* 输入框单独一对色：深色下比卡片略亮（像凹进去的槽），边框要看得见 */
     --input-bg:#272b33; --input-border:#3a404b;
-    /* 标题栏上的选中/悬停块。标题栏底现在是 --input-bg（#272b33），
-       --surface-hover(#262b34) 跟它几乎同色，块会消失 —— 得比它更暗一档才看得出。 */
-    --surface-active:#1a1d23;
+    /* 整窗一块的 2D 渐变（2026-11-22 定）：左上紫，右上 / 左下 / 右下蓝。
+       CSS 没有 mesh gradient，这是四层 radial-gradient 叠出来的 —— 每个角一团该角色的
+       径向渐变，向外淡出到透明，透明处露下面几层，中间混成过渡色。
+
+       标题栏在这套里是**透明**的（见下面的 --titlebar-fill），和背景一起读，
+       所以标题栏和内容区之间没有分界线。
+
+       **代价**：中心区是四层半透明混出来的，不是精确插值；卡片 #1C1F26 在左上紫区
+       比背景暗，会显得「凹进去」—— 这是这套做法本身的取舍，不是 bug。
+
+       宿主 AppWindow 要按同一套公式填窗口边缘那 6px（页面盖不到的地方）：
+       顶部横条横向紫→蓝、左边竖条纵向紫→蓝、右边和底部都是蓝。
+       色值是在本机渲染后逐像素采出来的，见 AppWindow.EdgeTopStops / EdgeLeftStops。 */
+    --bg-2d:
+      radial-gradient(ellipse 70% 70% at 0% 0%,    rgba(74,62,122,1) 0%, rgba(74,62,122,0) 100%),
+      radial-gradient(ellipse 70% 70% at 100% 0%,  rgba(34,58,84,1) 0%,  rgba(34,58,84,0) 100%),
+      radial-gradient(ellipse 70% 70% at 0% 100%,  rgba(34,58,84,1) 0%,  rgba(34,58,84,0) 100%),
+      radial-gradient(ellipse 70% 70% at 100% 100%,rgba(22,40,60,1) 0%,  rgba(22,40,60,0) 100%);
+    /* 基色单独拆出来：html 的 background-image 里只放图片层，颜色走 background-color */
+    --bg-base:#18202E;
+    /* 整窗噪点。不是为了质感 —— 是为了打断 8bit 色带：深色渐变铺满一屏，
+       平均十几像素才差一个色调，人眼能看出同心椭圆的台阶（用户报的「太阳纹」）。
+       噪点必须叠在渐变这一层（html 的 background-image 最上层），
+       放在 body::before 配 z-index:-1 会被 html 背景盖掉，实测一点效果都没有。
+       深色才有；浅色 --bg-noise 置 none。 */
+    --bg-noise:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='nz'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23nz)' opacity='.5'/%3E%3C/svg%3E");
+    /* 标题栏深色下透明 —— 让整窗渐变直接透上来，和内容区连成一块 */
+    --titlebar-fill:transparent;
+    /* 标题栏上的选中/悬停块。底是彩色渐变，固定深色块压上去像挖了个洞，
+       所以这里改用「提亮」：半透明白叠在任意底色上都成立。 */
+    --surface-active:rgba(255,255,255,.10);
     --violet:#a898f3; --violet-soft:#26203e;
     --series-alloc:#44d1a2; --series-alloc-soft:#0f2e26;
     /* 类别 6 族色相：只着类别行名字前那个方块，不做行底色、不做大色块。 */
@@ -139,7 +171,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   }
   html[data-theme="light"]{
     color-scheme:light;
-    --bg:#F4F5F7; --surface:#ffffff; --border:#E2E5EA; --border-soft:#EDEFF3;
+    --bg:#F4F5F7; --bg-top:#F4F5F7; --surface:#ffffff; --border:#E2E5EA; --border-soft:#EDEFF3;
     --fg:#1A1D21; --fg-2:#434A53; --muted:#5F6771;
     --surface-raised:#ffffff; --surface-2:#F7F8FA; --surface-hover:#f7f8fa; --border-hover:#c8ccd4;
     /* 浅色下规则页铺的就是卡片那档白：浅灰底 + 白卡片，在整屏表格里反而糊。 */
@@ -155,7 +187,13 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     /* 浅色下必须白底 + 实边：原来 #f0f1f3 底配 #eef0f4 边框，摆进白卡片里
        就是一块没有边的浅灰砖，看着像 disabled。 */
     --input-bg:#ffffff; --input-border:#c6ccd7;
-    --surface-active:#e9ecf1;
+    /* 浅色主题不做渐变：深紫的标题栏压在浅色内容区上会很怪，也没人要求它跟着变 */
+    --titlebar-fill:var(--input-bg);
+    --bg-2d:none;
+    --bg-base:var(--bg);
+    --bg-noise:none;
+    /* 浅色反过来用半透明黑：白底上「提亮」是看不出来的 */
+    --surface-active:rgba(28,32,40,.06);
     --violet:#6f5bd6; --violet-soft:#efedfc;
     --series-alloc:#1d9e75; --series-alloc-soft:#e1f5ee;
     --cat-sys:#5a687c; --cat-dev:#2c6f8f; --cat-media:#8a6a2a;
@@ -178,13 +216,32 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     position:fixed; top:0; left:0; right:0; height:28px; z-index:70;
     display:flex; align-items:center;
     padding-left:7px;
-    /* 底色跟输入框同一套（--input-bg），比页面亮一档，和内容区形成层次。
-       **改这里必须同步 C# 的 AppWindow.ApplyBackgroundBrush** —— 宿主按同一个色
-       画四周那几根边框条，两边对不上时标题栏底下会露出一条异色。 */
-    background:var(--input-bg); border-bottom:0.5px solid var(--border);
+    /* 底色走 --titlebar-fill：深色下是 16 段横向渐变 + 一层纵向压暗，
+       浅色下退成 --input-bg 的实色。
+       纵向那层必须有 —— 只有横向渐变时标题栏是一条亮度均匀的彩带，
+       底部直接怼到纯黑内容区，看着像贴上去的。
+
+       **改色值必须同步 C# 的 AppWindow.DarkTitleStops**：宿主按同一批色值
+       分段填充窗口边缘那 6px（页面盖不到的地方），两边对不上时标题栏四边
+       会露出一圈异色。 */
+    background:var(--titlebar-fill,var(--input-bg));
+    /* 只留底部一条亮线，把标题栏和内容区拉开 —— 背景融合之后没有边界，
+       光看颜色分不出哪条是标题栏、哪块能按住拖窗口。
+       顶部高光已去掉（2026-11-22）：那条线贴着窗口最上沿，看着像给标题栏封了个顶，
+       而且和底部那条一起读就是「上下都框住」，反而更闷。
+       用 inset shadow 不用 border：不占布局高度，也不影响命中区域。 */
+    box-shadow:inset 0 -1px 0 rgba(255,255,255,.09);
     font:400 12.5px/1 "Segoe UI",system-ui,-apple-system,sans-serif;
     color:var(--muted);
     user-select:none; -webkit-user-select:none;
+  }
+  /* 磨砂噪点。没有它，渐变看着像一块塑料贴纸；有了才有玻璃的颗粒感。
+     0.055 是上限 —— 再高就能看出噪点本身，像蒙了层脏东西。
+     overlay 混合让它在亮处提亮、暗处压暗，不会把整条拉灰。 */
+  .titlebar::after{
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.55'/%3E%3C/svg%3E");
+    opacity:.055;mix-blend-mode:overlay;
   }
   .tb-brand{display:flex; align-items:center; gap:7px; height:100%; flex:0 0 auto}
   /* 品牌区只放图标，不写产品名 —— 图标本身已经能认出是谁。
@@ -291,10 +348,41 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* 滚动容器从 body 换成「body 自己」：html 不滚动，body 高 = 视口 - 标题栏，
      这样滚动条从标题栏下沿才开始，不会顶上去盖住标题栏。
      代价是 body 有了固定高度，所以 .wrap 的居中得靠它自己的 margin:auto。 */
-  html{overflow:hidden; background:var(--bg)}
-  /* body 永不滚动：Header（那排盘符 + 扫描按钮）固定，滚动全部落在 .view-shell 里面。 */
+  html{
+    overflow:hidden;
+    background-color:var(--bg-base,var(--bg));
+  }
+
+  /* 整窗噪点，单独一层压在渐变上、内容之下。
+     soft-light 在深底上保平均亮度（overlay 会相乘变暗，踩过），
+     只把每个像素的局部对比拉开 —— 目的是打断渐变的色带平台期。
+     强度靠 opacity：0.5 上下是「能看出一点点颗粒但不脏」的临界。 */
+  /* 整窗渐变 + 毛玻璃。
+     这一层不是装饰，是消 banding 的主力：用户实测过，去掉它相邻像素跳 2 个值的对
+     从 0 涨到 195/972，条纹立刻回来；加回去就消失。
+     **必须是 body::before + z-index:-1**：html::before + z-index:0 是定位元素，
+     会盖住卡片；挂 html 上又会被 html 自己的背景盖掉。两条都踩过。
+     inset 外扩 40px：模糊会把元素边缘吃掉，不外扩四周会露出一圈透明。 */
+  body::before{
+    content:"";
+    position:fixed;
+    inset:-40px;
+    z-index:-1;
+    pointer-events:none;
+    background-color:var(--bg-base,var(--bg));
+    /* 第一层是压在渐变上的半透明黑，第二层才是那块 2D 渐变；两层一起被 blur 糊开。
+       alpha 越大紫蓝越隐约。.48 是「还看得出方向、但已经不抢内容」的位置。 */
+    background-image:
+      linear-gradient(rgba(10,12,17,.48), rgba(10,12,17,.48)),
+      var(--bg-2d,none);
+    filter:blur(42px);
+  }
+
   body{
-    background:var(--bg); color:var(--fg);
+    /* 背景交给 html 上那块整窗 2D 渐变（--bg-2d）。body 必须透明 ——
+       这里一旦有底色，标题栏下方就会和渐变断开，整窗一块的效果就没了。 */
+    background:transparent;
+    color:var(--fg);
     font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
     height:calc(100vh - 28px); margin-top:28px; overflow:hidden;
     font-size:14px; line-height:1.65; padding:26px 20px 0;

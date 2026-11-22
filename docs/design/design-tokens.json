@@ -123,6 +123,7 @@
     "dark": {
       "color": {
         "bg":           { "value": "#14161B", "type": "color", "usage": "窗口客户区底色" },
+        "bgTop":        { "value": "#1A1C26", "type": "color", "usage": "内容区顶部：标题栏纵向压暗收到这里，body 再渐变回 bg。上限到卡片色 #1C1F26 就撞了" },
         "surface":      { "value": "#1C1F26", "type": "color", "usage": "卡片 / 面板" },
         "surface2":     { "value": "#23272F", "type": "color", "usage": "表头、选中行、次级容器" },
         "surface3":     { "value": "#2B303A", "type": "color", "usage": "hover 行" },
@@ -163,11 +164,11 @@
 
         "skeleton":     { "value": "#23272F", "type": "color", "usage": "骨架块（静态，不做 shimmer）" },
         "scrollbar":    { "value": "#343A44", "type": "color" },
-        "scrollbarHover": { "value": "#48505D", "type": "color" },
+        "scrollbarHover": { "value": "#5C6474", "type": "color" },
         "scrim":        { "value": "rgba(8, 10, 14, 0.60)", "type": "color" },
 
         "_extended": "2026-11-16 补齐：实现里已有、设计稿没定义的层次",
-        "surfaceRaised":           { "value": "#23272f", "type": "color", "usage": "实心块：chip / tag / 表头按钮" },
+        "surfaceRaised":           { "value": "#23272F", "type": "color", "usage": "实心块：chip / tag / 表头按钮" },
         "surfaceHover":            { "value": "#262b34", "type": "color", "usage": "行悬停" },
         "surfacePage":             { "value": "#1d2027", "type": "color", "usage": "整屏表格页的底，比 --bg 亮一档" },
         "surfaceActive":           { "value": "#1a1d23", "type": "color", "usage": "标题栏选中/按下" },
@@ -181,6 +182,7 @@
         "seriesAllocSoft":         { "value": "#0f2e26", "type": "color" },
         "inputBg":                 { "value": "#272b33", "type": "color", "usage": "输入框底，比卡片略亮像凹槽" },
         "inputBorder":             { "value": "#3a404b", "type": "color" },
+        "titlebarFill":            { "value": "linear-gradient(to right, rgb(49,40,84) 0%, rgb(51,43,88) 6.67%, rgb(51,46,89) 13.33%, rgb(49,47,85) 20%, rgb(50,48,83) 26.67%, rgb(51,46,78) 33.33%, rgb(52,47,77) 40%, rgb(54,46,76) 46.67%, rgb(58,44,77) 53.33%, rgb(59,42,76) 60%, rgb(55,41,74) 66.67%, rgb(47,42,72) 73.33%, rgb(42,43,73) 80%, rgb(35,44,72) 86.67%, rgb(28,45,70) 93.33%, rgb(21,42,65) 100%)", "type": "gradient", "usage": "标题栏底：横向 16 段渐变 + 纵向压暗。宿主 AppWindow.DarkTitleStops 用同一批色值（BGR 序）分段填窗口边缘那 6px，改要一起改" },
         "tooltipBg":               { "value": "#2a2f38", "type": "color", "usage": "悬停提示" },
         "tooltipFg":               { "value": "#e7e9ee", "type": "color" },
         "tooltipBorder":           { "value": "#3a404b", "type": "color" },
@@ -205,6 +207,7 @@
     "light": {
       "color": {
         "bg":           { "value": "#F4F5F7", "type": "color" },
+        "bgTop":        { "value": "#F4F5F7", "type": "color", "usage": "浅色不做渐变" },
         "surface":      { "value": "#FFFFFF", "type": "color" },
         "surface2":     { "value": "#F7F8FA", "type": "color" },
         "surface3":     { "value": "#EFF1F4", "type": "color" },
@@ -260,6 +263,7 @@
         "violetSoft":              { "value": "#efedfc", "type": "color" },
         "seriesAllocSoft":         { "value": "#e1f5ee", "type": "color" },
         "inputBg":                 { "value": "#ffffff", "type": "color" },
+        "titlebarFill":            { "value": "#ffffff", "type": "color", "usage": "浅色不做渐变，标题栏仍是实色白" },
         "inputBorder":             { "value": "#c6ccd7", "type": "color" },
         "tooltipBg":               { "value": "#ffffff", "type": "color" },
         "tooltipFg":               { "value": "#1c2024", "type": "color" },
