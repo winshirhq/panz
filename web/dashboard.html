@@ -124,6 +124,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
        两级之间仍留差距，不能提成一样 —— 否则「次要说明」和「正文」分不开，
        整页反而更吵。 */
     --fg:#e7e9ee; --fg-2:#C6CDD8; --muted:#9AA3B0;
+    /* 结构锚点用的最高一档：表格/列表的表头、第一列、已选中的视图 tab（2026-11-22）。
+       这些是全页的「骨架」—— 扫一屏时眼睛先找这几处，正文反而可以留在 --fg。
+       深色纯白、浅色纯黑，不掺主题色。 */
+    --fg-max:#ffffff;
     /* 四级：时间戳、倍率这类最次要的信息。**这个变量以前从来没定义过** ——
        .ov-role / .snap-* 那几处 color:var(--meta) 一直是无效声明，实际在继承父级色，
        所以那几处看起来和周围一样亮（2026-11-22 补）。 */
@@ -242,6 +246,8 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     /* 浅色下「提高对比度」是加深，方向和深色相反（2026-11-22 同批调的）。 */
     --fg:#1A1D21; --fg-2:#3A4049; --muted:#545C66;
     --meta:#6A7280;
+    /* 浅色下是纯黑，方向和深色一致：都是「这条最实」。 */
+    --fg-max:#000000;
     /* 浅色面板**保持不透明白**（2026-11-22）。跟深色不同，这里不是偷懒：
        浅色背景本身就在 rgb(195..250) 之间，右下角已经接近纯白，卡片再叠半透明白
        就直接消失了（算过：.72 白叠在 #E0DCF3 上，和背景只差 6 个色阶）。
@@ -769,13 +775,13 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      看着像没垂直居中。跟 td 的 9px 对齐取 8，行高落在同一档。
      表头 11.5 → 12.5、muted → fg-2（2026-11-22）：8 列的表头挤在一起，
      原来是全页最淡的一行字，扫列时几乎看不见。 */
-  .ov-table th{text-align:left;font-weight:600;color:var(--fg-2);font-size:12.5px;
+  .ov-table th{text-align:left;font-weight:600;color:var(--fg-max);font-size:12.5px;
     padding:6px 10px;border-bottom:1px solid var(--border-soft);white-space:nowrap;
     vertical-align:middle}
   .ov-table td{padding:6px 10px;border-bottom:1px solid var(--border-soft);
     color:var(--fg-2);font-variant-numeric:tabular-nums;white-space:nowrap}
   .ov-table tr:last-child td{border-bottom:0}
-  .ov-table td:first-child{color:var(--fg);font-weight:600}
+  .ov-table td:first-child{color:var(--fg-max);font-weight:600}
   .ov-table .ov-vdot{display:inline-block;width:7px;height:7px;border-radius:50%;
     background:var(--neutral);margin-right:8px;vertical-align:1px}
   .ov-table .ov-vdot.nvme{background:var(--success)}
@@ -945,7 +951,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   }
   .tab:hover{color:var(--fg)}
   /* 选中只要那条线：不加背景、不加边框（2026-11-19 用户要求） */
-  .tab.on{color:var(--fg);border-bottom-color:var(--accent);font-weight:500;background:transparent}
+  .tab.on{color:var(--fg-max);border-bottom-color:var(--accent);font-weight:500;background:transparent}
   /* 直接用 U+21A9（↩）这个字符，不自己画 —— 字体自带的比例最自然 */
   /* 增减 Top5 的行可点：跳到按主体并展开该主体 */
   .diff-goto{cursor:pointer}
@@ -967,7 +973,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   td{padding:5px 14px;border-bottom:1px solid var(--border-soft);font-size:13px;vertical-align:top}
   tr:last-child td{border-bottom:none}
   td.sz{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
-  .path{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace;font-size:12.5px;color:var(--fg);word-break:break-all}
+  .path{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace;font-size:12.5px;color:var(--fg-max);word-break:break-all}
   .note{color:var(--muted);font-size:12px}
   tr.tot td{background:var(--surface-2);font-weight:700;border-top:1px solid var(--border)}
 
@@ -1113,10 +1119,14 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      以前两者塞在同一个 span.tnm 里，`text-overflow:ellipsis` 作用在整块上 ——
      包目录名一长就把「已删除 / 容器 / 云占位」整块裁掉，只剩一个圆点
      （2026-11-11 用户截图）。 */
+  /* 首列（主体 / 类别 / 目录名）用最高一档，字号跟树行齐（12.5 → 13）。
+     **默认态才用 --fg-max**：下面 .fm-cont / .fm-nonapp / .fm-none 那三条语义色
+     （容器紫 / 杂项灰 / 未归类琥珀）特异性更高，会盖住这条 —— 那是有意的，
+     它们是「这行不是正常主体」的标记，刷白就丢失了。 */
   .tree-row .tnm{
     display:flex;align-items:center;gap:6px;
     overflow:hidden;white-space:nowrap;
-    font-family:"SFMono-Regular",Consolas,monospace;font-size:12.5px;
+    font-family:"SFMono-Regular",Consolas,monospace;font-size:13px;color:var(--fg-max);
   }
   .tree-row .tnm>.tnm-t{
     flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
@@ -1212,7 +1222,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .t-pen:hover{background:var(--accent-soft);color:var(--accent)}
   .t-undo:hover{background:var(--warn-soft);color:var(--warn)}
 
-  .tree-head{border-bottom:1px solid var(--border-soft);color:var(--fg-2);font-weight:600;font-size:12.5px;padding-bottom:5px}
+  .tree-head{border-bottom:1px solid var(--border-soft);color:var(--fg-max);font-weight:600;font-size:12.5px;padding-bottom:5px}
   .tree-head:hover{background:transparent}
   .tree-head .tw{visibility:hidden}
   .tree-head .sd{cursor:pointer;user-select:none;padding:1px 5px;border-radius:5px;white-space:nowrap}
@@ -1260,7 +1270,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* 空态留在表体里（不换成 div）：表头照旧保留，提示文案在数据区居中。
      左右两栏一张空一张有数据时，两张表宽度和列位才对得上。 */
   .diff-scroll td.diff-empty{text-align:center;color:var(--muted);padding:16px 14px}
-  .diff-scroll th{position:sticky;top:0;z-index:1}
+  /* top / 缩减 Top5 两栏的表头。这儿的 td 是 14px（继承 body，没有单独设），
+     所以表头不缩字号，只把颜色提到最高一档、靠 th 自带的 bold 拉开层次。 */
+  .diff-scroll th{position:sticky;top:0;z-index:1;color:var(--fg-max)}
   .diff-scroll::-webkit-scrollbar{width:8px;height:8px}
   .diff-scroll::-webkit-scrollbar-thumb{background:var(--scrollbar);border-radius:4px}
   .diff-scroll::-webkit-scrollbar-thumb:hover{background:var(--scrollbar-hover)}
@@ -1470,13 +1482,13 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   }
   .rl-tab b{font-weight:600; margin-left:4px; font-variant-numeric:tabular-nums}
   .rl-tab:hover{color:var(--fg-2)}
-  .rl-tab.is-on{color:var(--fg); border-bottom-color:var(--accent)}
+  .rl-tab.is-on{color:var(--fg-max); border-bottom-color:var(--accent)}
 
   /* 字号 13（2026-11-22 从 12.5 加）：整屏表格是逐行扫的，12.5 在高 DPI 下偏小。
      表头从 --muted 改 --fg-2 —— 表头是导航，不是注释，不该比正文淡那么多。 */
   .rl-table{width:100%; border-collapse:collapse; font-size:13px; table-layout:fixed}
   .rl-table th{
-    text-align:left; font-weight:600; color:var(--fg-2); padding:7px 10px;
+    text-align:left; font-weight:600; color:var(--fg-max); padding:7px 10px;
     border-bottom:0.5px solid var(--border); white-space:nowrap;
   }
   .rl-table td{padding:6px 10px; border-bottom:0.5px solid var(--border); vertical-align:top;
@@ -1501,7 +1513,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     margin-top:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
   }
   .rl-key{
-    font-family:ui-monospace,Consolas,monospace; font-size:12.5px; color:var(--fg);
+    font-family:ui-monospace,Consolas,monospace; font-size:12.5px; color:var(--fg-max);
     word-break:break-all;
   }
   /* 路径可点，点了在资源管理器里打开。下划线走 border-bottom 而不是 text-decoration：
