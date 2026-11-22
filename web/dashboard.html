@@ -207,20 +207,17 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
        就是一块没有边的浅灰砖，看着像 disabled。 */
     --input-bg:#ffffff; --input-border:#c6ccd7;
     /* 浅色：同一套四层径向渐变，配色是蓝紫（2026-11-22）。
-       **两个浓角在对角**：左上蓝 #A3CBF2、右下紫 #AAACEB，右上 / 左下是它们之间的
-       过渡色（#D3D1F2 / #E0DCF3），四层叠完中间就是蓝紫的混合区。
-
-       注意这跟深色那套的走势不一样 —— 深色是「左上最浓、右下最暗」单向下沉，
-       浅色是「两端各一个色、中间过渡」，因为浅色底要是单向下沉，右下角就近乎纯白，
-       那一角会读成「没上色」。
+        **左列浓、右列淡**：左上蓝 #A3CBF2、左下紫 #AAACEB，右上 / 右下是过渡到淡的
+       同两档（#D3D1F2 / #E0DCF3）。四层叠完中间是蓝紫混合，往右一路走淡；
+       右下角 #E0DCF3 是四角里明度最高的（HSL 的 L 0.908），也就是最淡的那一角。
 
        基色 #F4F3FA 比纯白暗一档：卡片是 #ffffff，底要是也白，卡片就浮不出来。
        白膜 --bg-veil 跟着降 alpha —— 浅色本来彩度就低，压太狠渐变就看不见了。 */
     --bg-2d:
       radial-gradient(ellipse 75% 75% at 0% 0%,    rgba(163,203,242,1) 0%, rgba(163,203,242,0) 100%),
       radial-gradient(ellipse 72% 72% at 100% 0%,  rgba(211,209,242,1) 0%, rgba(211,209,242,0) 100%),
-      radial-gradient(ellipse 72% 72% at 0% 100%,  rgba(224,220,243,1) 0%, rgba(224,220,243,0) 100%),
-      radial-gradient(ellipse 75% 75% at 100% 100%,rgba(170,172,235,1) 0%, rgba(170,172,235,0) 100%);
+      radial-gradient(ellipse 72% 72% at 0% 100%,  rgba(170,172,235,1) 0%, rgba(170,172,235,0) 100%),
+      radial-gradient(ellipse 75% 75% at 100% 100%,rgba(224,220,243,1) 0%, rgba(224,220,243,0) 100%);
     --bg-base:#F4F3FA;
     --bg-veil:rgba(255,255,255,.22);
     --titlebar-line:rgba(20,32,52,.07);
