@@ -290,7 +290,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     --border-soft:rgba(20,32,52,.07);
     --border-hover:rgba(20,32,52,.24);
     --icon-muted:#cfd4dc; --fg-gone:#9aa0b4;
-    --scrollbar:#d5d9e0; --scrollbar-hover:#bcc2cc;
+    /* 滚动条同深色那套：半透明、带紫的黑，让底下的蓝紫渐变参与决定最终色。
+       原来 #d5d9e0 是中性浅灰，压在淡紫底上发闷、也不跟底色走。 */
+    --scrollbar:rgba(60,45,95,.16); --scrollbar-hover:rgba(60,45,95,.26);
     --scrim:rgba(20, 24, 31, 0.32);
     --accent:#1A6CB8; --accent-soft:#E7F0FA;
     --warn:#A56B00; --warn-soft:#FDF3E3;
