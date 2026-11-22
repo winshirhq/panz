@@ -167,11 +167,13 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     --danger:#F0705F; --danger-soft:#3a1f1d;
     --success:#4fc882; --success-soft:#14301f;
     --neutral:#9aa1ac; --neutral-soft:#272b33;
-    /* 输入框：半透明黑压出来的**凹槽**，不是一块浅灰砖。
-       原来 #272b33 是比卡片亮的中性灰，压在渐变上像贴了两张不干胶 —— 快照下拉条
-       (.snap-btn) 也用这一对色，整条浮在渐变上时尤其明显。
-       压暗之后它读作「背景凹下去一块」，边框必须提亮才看得见（黑的边在暗底上没有对比）。 */
-    --input-bg:rgba(0,0,0,.26); --input-border:rgba(255,255,255,.11);
+    /* 输入框：**比所在面板亮一档**，不是压暗（2026-11-22 从半透明黑改回来）。
+       深色 UI 里「更暗」读作一个洞 —— 尤其是边框还是淡白的时候，整块就是一片黑。
+       亮一档 + 一条看得见的边框，才读得出「这里能打字」。
+       值挑得让它叠在实色面板 #1C1F26 上刚好约等于原来的 #272b33：
+       28+0.06×227 ≈ 42，和 #272b33 的 39 差 3 个色阶。
+       快照下拉条（.snap-btn）也用这一对 —— 它直接坐在渐变上，半透明让它跟着背景走。 */
+    --input-bg:rgba(255,255,255,.06); --input-border:rgba(255,255,255,.12);
     /* 整窗一块的 2D 渐变（2026-11-22 定）：左上紫，右上 / 左下 / 右下蓝。
        CSS 没有 mesh gradient，这是四层 radial-gradient 叠出来的 —— 每个角一团该角色的
        径向渐变，向外淡出到透明，透明处露下面几层，中间混成过渡色。
@@ -1398,7 +1400,12 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     position:sticky; top:0; z-index:1; background:var(--surface-solid);
   }
   .rl-panel{
-    background:var(--surface); border:0.5px solid var(--border); border-radius:6px;
+    /* 规则页用**实色**面板，和概览/详情页的半透明卡片不一样（2026-11-22）。
+       这一页是整屏表格：吸顶表头必须不透明（行会从底下滚过去），输入框、下拉、
+       次要按钮又都是实色中性灰 —— 放在半透明面板上，每一样都比面板暗一档，
+       整页看下来是一堆深浅不一的实块，比「透」不「透」更要紧。
+       实色之后表头和面板同色，那条横贯整行的深色带也一起消失。 */
+    background:var(--surface-solid); border:0.5px solid var(--border); border-radius:6px;
     padding:12px 16px 10px; margin-top:10px;
   }
   .rl-head{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
