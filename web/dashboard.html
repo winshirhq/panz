@@ -160,8 +160,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     /* 基色单独拆出来：html 的 background-image 里只放图片层，颜色走 background-color */
     --bg-base:#18202E;
     /* 压在渐变上的那层半透明膜（body::before 的第一层，跟着 blur 一起糊开）。
-       深色用黑压 —— alpha 越大紫蓝越隐约；浅色必须换成白洗，用黑会把整页压成灰板。 */
-    --bg-veil:rgba(10,12,17,.48);
+       深色用黑压 —— alpha 越大紫蓝越隐约、整屏越暗；浅色必须换成白洗，用黑会把整页压成灰板。
+       .40 是 2026-11-22 从 .48 松下来的：.48 时整屏明显比飞书暗一截，用户要「只暗一点点」。 */
+    --bg-veil:rgba(10,12,17,.40);
     /* 标题栏底边那条亮线。深色靠「提亮」分界，浅色得反过来压暗一点才看得见 */
     --titlebar-line:rgba(255,255,255,.09);
     /* 整窗噪点。不是为了质感 —— 是为了打断 8bit 色带：深色渐变铺满一屏，

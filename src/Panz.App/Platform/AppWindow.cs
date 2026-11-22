@@ -411,14 +411,14 @@ internal sealed unsafe class AppWindow : IDisposable
     /// </summary>
     private static readonly uint[] DarkTopStops =
     {
-        0x00432529u, 0x00412528u, 0x003F2527u, 0x003F2526u,
-        0x003C2425u, 0x003C2424u, 0x003A2324u, 0x00392223u,
-        0x00382222u, 0x00362121u, 0x00352120u, 0x00342120u,
-        0x0033211Fu, 0x0033211Fu, 0x0032211Eu, 0x0031221Eu,
-        0x0030221Eu, 0x0030221Eu, 0x002F231Eu, 0x002F241Eu,
-        0x002E241Eu, 0x002E251Eu, 0x002E251Eu, 0x002E261Fu,
-        0x002F2720u, 0x00302820u, 0x00312921u, 0x00322A22u,
-        0x00322B23u, 0x00332B23u, 0x00332C24u, 0x00352C24u,
+        0x00492A2Du, 0x0047292Cu, 0x0045282Bu, 0x0045282Au,
+        0x00422729u, 0x00422628u, 0x003F2527u, 0x003E2526u,
+        0x003D2525u, 0x003A2424u, 0x003A2423u, 0x00392423u,
+        0x00382422u, 0x00372422u, 0x00362421u, 0x00352421u,
+        0x00342521u, 0x00342521u, 0x00332521u, 0x00332621u,
+        0x00322721u, 0x00322821u, 0x00322921u, 0x00322A22u,
+        0x00332B23u, 0x00342C23u, 0x00352D24u, 0x00362E25u,
+        0x00372F26u, 0x00383027u, 0x00373027u, 0x00393027u,
     };
 
     /// <summary>
@@ -427,32 +427,32 @@ internal sealed unsafe class AppWindow : IDisposable
     /// </summary>
     private static readonly uint[] DarkLeftStops =
     {
-        0x00412627u, 0x003F2326u, 0x003C2224u, 0x00392122u,
-        0x00362020u, 0x00341F1Eu, 0x00321F1Du, 0x00301F1Du,
-        0x002E201Cu, 0x002D211Cu, 0x002C221Cu, 0x002C241Cu,
-        0x002D251Eu, 0x002F271Fu, 0x00312921u, 0x00322A21u,
+        0x0047292Bu, 0x00452629u, 0x00422527u, 0x003F2425u,
+        0x003B2323u, 0x00382221u, 0x00362220u, 0x0034221Fu,
+        0x0033231Fu, 0x0031241Fu, 0x0030251Fu, 0x0030271Fu,
+        0x00312920u, 0x00332B22u, 0x00352D24u, 0x00362E25u,
     };
 
     /// <summary>右侧竖边，分段同上。</summary>
     private static readonly uint[] DarkRightStops =
     {
-        0x00342D23u, 0x00322A22u, 0x00312820u, 0x002F261Eu,
-        0x002D251Du, 0x002C231Cu, 0x002B221Bu, 0x002A211Au,
-        0x002A211Au, 0x002A2019u, 0x002A2019u, 0x002A2019u,
-        0x002B211Au, 0x002C231Bu, 0x002D241Cu, 0x002E241Du,
+        0x00383026u, 0x00372E25u, 0x00352C23u, 0x00332A21u,
+        0x00312820u, 0x0030261Eu, 0x002F251Du, 0x002E241Cu,
+        0x002D231Cu, 0x002D231Bu, 0x002D231Bu, 0x002D231Bu,
+        0x002E241Cu, 0x0030261Du, 0x0031271Fu, 0x0032281Fu,
     };
 
     /// <summary>底部横边的横向 32 段：左端接左侧最后一段，右端接右侧最后一段。</summary>
     private static readonly uint[] DarkBottomStops =
     {
-        0x00322921u, 0x00322A22u, 0x00322921u, 0x00312820u,
-        0x00302820u, 0x0030271Fu, 0x002F261Eu, 0x002E251Eu,
-        0x002D241Du, 0x002C231Cu, 0x002C231Bu, 0x002B221Bu,
-        0x002B221Au, 0x002B211Au, 0x002A211Au, 0x002A211Au,
-        0x002A211Au, 0x002A201Au, 0x002A201Au, 0x002A2019u,
-        0x002A2019u, 0x002A2019u, 0x002A2019u, 0x002A211Au,
-        0x002B211Au, 0x002B221Au, 0x002C221Bu, 0x002D231Cu,
-        0x002D241Cu, 0x002E241Du, 0x002E251Du, 0x002E241Du,
+        0x00362D24u, 0x00372E25u, 0x00362D24u, 0x00352C24u,
+        0x00352B23u, 0x00342A22u, 0x00332921u, 0x00322820u,
+        0x00312820u, 0x0030271Fu, 0x0030261Eu, 0x002F251Eu,
+        0x002F251Du, 0x002E241Du, 0x002E241Cu, 0x002D231Cu,
+        0x002D231Cu, 0x002D231Bu, 0x002D221Bu, 0x002D221Bu,
+        0x002D221Bu, 0x002D221Bu, 0x002D231Bu, 0x002E231Cu,
+        0x002E241Cu, 0x002F251Du, 0x0030261Du, 0x0030261Eu,
+        0x0031271Fu, 0x0031281Fu, 0x00322820u, 0x0031281Fu,
     };
 
     /// <summary>浅色主题的四边。形状和深色完全一样，只是从蓝紫渐变上采（左上蓝、右下紫）。</summary>
@@ -497,7 +497,7 @@ internal sealed unsafe class AppWindow : IDisposable
     };
 
     /// <summary>启动瞬间（WebView 起来前约 400ms）露出来的整窗底色。深色是叠膜后的基色，浅色就是 --bg-base。</summary>
-    private const uint DarkBaseColor = 0x00211711u;
+    private const uint DarkBaseColor = 0x00221812u;
     private const uint LightBaseColor = 0x00FAF3F4u;
 
     /// <summary>
