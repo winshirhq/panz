@@ -136,8 +136,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
        比背景暗，会显得「凹进去」—— 这是这套做法本身的取舍，不是 bug。
 
        宿主 AppWindow 要按同一套公式填窗口边缘那 6px（页面盖不到的地方）：
-       顶部横条横向紫→蓝、左边竖条纵向紫→蓝、右边和底部都是蓝。
-       色值是在本机渲染后逐像素采出来的，见 AppWindow.EdgeTopStops / EdgeLeftStops。 */
+       **四边都按段填**，色值是在本机渲染后逐像素采出来的 —— 见 AppWindow.DarkTopStops /
+       DarkLeftStops / DarkRightStops / DarkBottomStops。右侧和底部早先是各自一块单色，
+       而页面右侧纵向跨了 15 个色阶，单色填进去就成了一条看得见的竖线（2026-11-22 改成按段）。 */
     --bg-2d:
       radial-gradient(ellipse 70% 70% at 0% 0%,    rgba(74,62,122,1) 0%, rgba(74,62,122,0) 100%),
       radial-gradient(ellipse 70% 70% at 100% 0%,  rgba(34,58,84,1) 0%,  rgba(34,58,84,0) 100%),
@@ -145,6 +146,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
       radial-gradient(ellipse 70% 70% at 100% 100%,rgba(22,40,60,1) 0%,  rgba(22,40,60,0) 100%);
     /* 基色单独拆出来：html 的 background-image 里只放图片层，颜色走 background-color */
     --bg-base:#18202E;
+    /* 压在渐变上的那层半透明膜（body::before 的第一层，跟着 blur 一起糊开）。
+       深色用黑压 —— alpha 越大紫蓝越隐约；浅色必须换成白洗，用黑会把整页压成灰板。 */
+    --bg-veil:rgba(10,12,17,.48);
+    /* 标题栏底边那条亮线。深色靠「提亮」分界，浅色得反过来压暗一点才看得见 */
+    --titlebar-line:rgba(255,255,255,.09);
     /* 整窗噪点。不是为了质感 —— 是为了打断 8bit 色带：深色渐变铺满一屏，
        平均十几像素才差一个色调，人眼能看出同心椭圆的台阶（用户报的「太阳纹」）。
        噪点必须叠在渐变这一层（html 的 background-image 最上层），
@@ -187,11 +193,28 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     /* 浅色下必须白底 + 实边：原来 #f0f1f3 底配 #eef0f4 边框，摆进白卡片里
        就是一块没有边的浅灰砖，看着像 disabled。 */
     --input-bg:#ffffff; --input-border:#c6ccd7;
-    /* 浅色主题不做渐变：深紫的标题栏压在浅色内容区上会很怪，也没人要求它跟着变 */
-    --titlebar-fill:var(--input-bg);
-    --bg-2d:none;
-    --bg-base:var(--bg);
+    /* 浅色：同一套四层径向渐变，配色换成蓝白（2026-11-22）。
+       四角从左上到右下逐级变浅 —— 左上最蓝、右下接近白，整体读成一道斜向的
+       蓝→白过渡，而不是四个各管一块的色团。蓝色取强调色 #1A6CB8 那一族，
+       只是彩度压得很低，铺满一屏也不会跟卡片 / 数字抢眼睛。
+
+       基色比纯白暗一档（#F3F7FC）：卡片是 #ffffff，底要是也白，卡片就浮不出来。
+       白膜 --bg-veil 跟着降 alpha —— 浅色本来彩度就低，压太狠渐变就看不见了。 */
+    --bg-2d:
+      radial-gradient(ellipse 75% 75% at 0% 0%,    rgba(163,203,242,1) 0%, rgba(163,203,242,0) 100%),
+      radial-gradient(ellipse 72% 72% at 100% 0%,  rgba(203,226,248,1) 0%, rgba(203,226,248,0) 100%),
+      radial-gradient(ellipse 72% 72% at 0% 100%,  rgba(214,232,249,1) 0%, rgba(214,232,249,0) 100%),
+      radial-gradient(ellipse 75% 75% at 100% 100%,rgba(240,246,252,1) 0%, rgba(240,246,252,0) 100%);
+    --bg-base:#F3F7FC;
+    --bg-veil:rgba(255,255,255,.22);
+    --titlebar-line:rgba(20,32,52,.07);
     --bg-noise:none;
+    /* 标题栏浅色下也完全透明，和深色同一套：整窗渐变从窗口最上沿开始铺，
+       标题栏只是它上面的一层**没有底色**的内容。
+       试过 rgba(255,255,255,.62) 半透明白 —— 62% 白叠在淡蓝渐变上出来就是白，
+       截图里跟纯白横带没区别，等于白改。要「连成一块」只有全透明一条路。
+       和内容区的分界靠 --titlebar-line 那条淡线（白线在白底上等于没有，得压暗）。 */
+    --titlebar-fill:transparent;
     /* 浅色反过来用半透明黑：白底上「提亮」是看不出来的 */
     --surface-active:rgba(28,32,40,.06);
     --violet:#6f5bd6; --violet-soft:#efedfc;
@@ -209,28 +232,28 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      窗口没有系统标题栏（WM_NCCALCSIZE 把客户区撑满），这一条由页面画。
      结构：品牌 → 菜单 → 弹性拖拽区 → 窗口按钮。
      只有中间那块空白能拖窗口，所以按钮不会被拖动吃掉点击。
-     高度 28 和 C# 里的 ResizeBorder 无关，但**必须和 AppWindow.TitleBarHeight 同步** ——
-     宿主用那个值算边框条上「标题栏色 → 页面色」的分界（bandBottom），两边对不上时
-     标题栏底下会露出一条异色。 */
+     高度 28 对应 C# 里的 AppWindow.TitleBarHeight。**现在两者不再决定绘制** ——
+     标题栏透明、四边都是整条铺到窗口边，宿主那边这个常量只剩日志里的 bandBottom。
+     留着同值是为了读代码时不用换算。 */
   .titlebar{
     position:fixed; top:0; left:0; right:0; height:28px; z-index:70;
     display:flex; align-items:center;
     padding-left:7px;
-    /* 底色走 --titlebar-fill：深色下是 16 段横向渐变 + 一层纵向压暗，
-       浅色下退成 --input-bg 的实色。
-       纵向那层必须有 —— 只有横向渐变时标题栏是一条亮度均匀的彩带，
-       底部直接怼到纯黑内容区，看着像贴上去的。
+    /* 底色走 --titlebar-fill：深浅都是 transparent，让整窗渐变直接透上来。
+       浅色原来是不透明的白，标题栏跟渐变断开成两条；半透明白也不行
+       （62% 白叠在淡蓝上出来就是白），只能全透明。纵向那层压暗是深色早期版本
+       跟着 --bg-2d 一起写的，现在 --bg-2d 统一由渐变负责，标题栏自己不再画色。
 
-       **改色值必须同步 C# 的 AppWindow.DarkTitleStops**：宿主按同一批色值
-       分段填充窗口边缘那 6px（页面盖不到的地方），两边对不上时标题栏四边
-       会露出一圈异色。 */
+       **改 --bg-2d / --bg-veil 必须重采 C# 的四边色表**（AppWindow.DarkTopStops
+       等八个数）：宿主按采样的色值分段填窗口边缘那 6px。 */
     background:var(--titlebar-fill,var(--input-bg));
     /* 只留底部一条亮线，把标题栏和内容区拉开 —— 背景融合之后没有边界，
        光看颜色分不出哪条是标题栏、哪块能按住拖窗口。
        顶部高光已去掉（2026-11-22）：那条线贴着窗口最上沿，看着像给标题栏封了个顶，
        而且和底部那条一起读就是「上下都框住」，反而更闷。
-       用 inset shadow 不用 border：不占布局高度，也不影响命中区域。 */
-    box-shadow:inset 0 -1px 0 rgba(255,255,255,.09);
+       用 inset shadow 不用 border：不占布局高度，也不影响命中区域。
+       颜色走 --titlebar-line：深色是提亮，浅色得压暗（白线在白底上等于没有）。 */
+    box-shadow:inset 0 -1px 0 var(--titlebar-line,rgba(255,255,255,.09));
     font:400 12.5px/1 "Segoe UI",system-ui,-apple-system,sans-serif;
     color:var(--muted);
     user-select:none; -webkit-user-select:none;
@@ -370,10 +393,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     z-index:-1;
     pointer-events:none;
     background-color:var(--bg-base,var(--bg));
-    /* 第一层是压在渐变上的半透明黑，第二层才是那块 2D 渐变；两层一起被 blur 糊开。
-       alpha 越大紫蓝越隐约。.48 是「还看得出方向、但已经不抢内容」的位置。 */
+    /* 第一层是压在渐变上的那层膜（--bg-veil），第二层才是那块 2D 渐变；两层一起被 blur 糊开。
+       膜的颜色按主题换：深色半透明黑（alpha 越大紫蓝越隐约，.48 是「还看得出方向、
+       但已经不抢内容」的位置），浅色半透明白（洗淡彩度，不压暗）。 */
     background-image:
-      linear-gradient(rgba(10,12,17,.48), rgba(10,12,17,.48)),
+      linear-gradient(var(--bg-veil,rgba(10,12,17,.48)), var(--bg-veil,rgba(10,12,17,.48))),
       var(--bg-2d,none);
     filter:blur(42px);
   }

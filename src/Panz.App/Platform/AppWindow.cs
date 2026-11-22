@@ -385,9 +385,8 @@ internal sealed unsafe class AppWindow : IDisposable
     /// <summary>标题栏高度。和 dashboard.html 里 .titlebar 的 height 是同一个数，改要一起改。</summary>
     private const int TitleBarHeight = 28;
 
-    // 两个刷子要留着，换的时候删旧的，不然每切一次主题漏一个 GDI 对象
+    // 刷子要留着，换的时候删旧的，不然每切一次主题漏一批 GDI 对象
     private static IntPtr _bgBrush;
-    private static IntPtr _titleBrush;
 
     /// <summary>
     /// 整窗 2D 渐变在窗口四边的实际色值，**从本机渲染结果逐像素采出来的**。
@@ -396,47 +395,113 @@ internal sealed unsafe class AppWindow : IDisposable
     /// 在 C# 里照着重算一遍既繁琐又必然对不齐（渐变引擎的插值细节不一样）。
     /// 直接采屏幕上真实的像素，误差只来自窗口尺寸变化时百分比渐变的轻微变形。
     ///
-    /// 采法：窗口 2160×1628，顶部取 y=9 的 32 等分中点；左侧取 x=9 的 16 等分中点（避开宿主那 6px、
-    /// 也要避开标题栏里的文字，采样前用「和前后邻居差都超过 15 就判为污染、取邻居平均」剔过）；
-    /// 右侧和底部那片基本是同一块暗底，各取多点平均。段数给到 32 / 16 是因为 blur 之后边缘变化很缓，
-    /// 16 / 6 段的台阶在 6px 宽的条上看得出来。
-    /// **改 dashboard.html 的 --bg-2d（颜色 / 半径 / 位置）必须重新采一遍。**
+    /// **四边全部按段采，没有单色条**（2026-11-22）：右侧和底部原来各自一个平均色，
+    /// 但页面右侧纵向从 #162231 一路走到 #111B27，跨度 15 个色阶 —— 单色填进去，
+    /// 上半段比页面暗、下半段比页面亮，一条 6px 的竖线就浮出来了（用户报的「右侧深色竖线」）。
+    ///
+    /// 采法：逻辑视口 1440×1085（DPI 144 下 2160×1628 的物理窗口）。顶部取 y=6 的 32 段、
+    /// 左 / 右取 x=6 / W-6 的 16 段、底部取 y=H-6 的 32 段，每点横跨 5px 取平均；
+    /// 顶部要避开标题栏里的 logo 和菜单文字，用「和左右邻居差都超过 15 就判为污染」剔过。
+    /// **段数必须和 FrameStrips 的分段一致**，否则整条色带会错位。
+    /// **改 dashboard.html 的 --bg-2d（颜色 / 半径 / 位置）或 --bg-veil，八个数都要重采。**
     /// </summary>
-    private static readonly uint[] EdgeTopStops =
+    private static readonly uint[] DarkTopStops =
     {
-        0x00432729u, 0x00422628u, 0x00412628u, 0x003F2527u,
-        0x003E2426u, 0x003D2425u, 0x003B2324u, 0x003A2323u,
-        0x00382323u, 0x00372222u, 0x00362121u, 0x00352220u,
-        0x0034201Fu, 0x0033201Eu, 0x0032201Du, 0x0031201Cu,
-        0x0031201Cu, 0x0030201Bu, 0x002F201Au, 0x002F2019u,
-        0x002E2019u, 0x002D2118u, 0x002D2017u, 0x002E2118u,
-        0x002F2318u, 0x00302218u, 0x00302318u, 0x00312418u,
-        0x00312419u, 0x00322419u, 0x00332519u, 0x00332519u,
+        0x00432529u, 0x00412528u, 0x003F2527u, 0x003F2526u,
+        0x003C2425u, 0x003C2424u, 0x003A2324u, 0x00392223u,
+        0x00382222u, 0x00362121u, 0x00352120u, 0x0034211Fu,
+        0x0033201Eu, 0x0032201Du, 0x0032201Du, 0x0031201Cu,
+        0x0030201Bu, 0x002F201Au, 0x002F201Au, 0x002E2019u,
+        0x002D2018u, 0x002D2017u, 0x002D2017u, 0x002D2117u,
+        0x002E2117u, 0x002F2217u, 0x002F2217u, 0x00302317u,
+        0x00312318u, 0x00322418u, 0x00312418u, 0x00332418u,
     };
 
     /// <summary>左侧竖边的纵向 16 段：上紫、下蓝。</summary>
-    private static readonly uint[] EdgeLeftStops =
+    private static readonly uint[] DarkLeftStops =
     {
-        0x00412427u, 0x003E2325u, 0x003B2223u, 0x00382122u,
-        0x0035201Fu, 0x00331F1Eu, 0x00311E1Cu, 0x002F1E1Au,
-        0x002E1D18u, 0x002D1D17u, 0x002C1E15u, 0x002B1F14u,
-        0x002D2015u, 0x002F2115u, 0x00302216u, 0x00322216u,
+        0x003F2325u, 0x003D2325u, 0x003A2223u, 0x00382021u,
+        0x00351F1Fu, 0x00331F1Du, 0x00311E1Cu, 0x002F1E1Au,
+        0x002E1E19u, 0x002C1E17u, 0x002B1E16u, 0x002B1E15u,
+        0x002C1F15u, 0x002E2016u, 0x002F2116u, 0x00302116u,
     };
 
-    /// <summary>右侧竖条基本是同一片蓝。</summary>
-    private const uint EdgeRightColor = 0x00291D13u;
+    /// <summary>右侧竖边的纵向 16 段：上和左侧同一片蓝，越往下越沉。</summary>
+    private static readonly uint[] DarkRightStops =
+    {
+        0x00312115u, 0x00302116u, 0x002F2015u, 0x002D1F15u,
+        0x002C1E15u, 0x002B1D14u, 0x00291D14u, 0x00281C13u,
+        0x00281B13u, 0x00271B13u, 0x00261A12u, 0x00261A12u,
+        0x00261A11u, 0x00271A11u, 0x00271A11u, 0x00281A11u,
+    };
 
-    /// <summary>底部横条同理。</summary>
-    private const uint EdgeBottomColor = 0x002A1C13u;
+    /// <summary>底部横边的横向 32 段：左端接左侧最后一段，右端接右侧最后一段。</summary>
+    private static readonly uint[] DarkBottomStops =
+    {
+        0x00312116u, 0x00312216u, 0x00302116u, 0x00302115u,
+        0x002F2115u, 0x002E2015u, 0x002E2015u, 0x002D1F15u,
+        0x002C1F14u, 0x002B1E14u, 0x002B1E14u, 0x002A1D14u,
+        0x002A1D14u, 0x00291C14u, 0x00291C14u, 0x00281B13u,
+        0x00281B13u, 0x00271B13u, 0x00271B13u, 0x00271B12u,
+        0x00261A12u, 0x00261A12u, 0x00251A12u, 0x00261A12u,
+        0x00261A12u, 0x00261A12u, 0x00261A11u, 0x00271A11u,
+        0x00271B11u, 0x00271B11u, 0x00271B11u, 0x00271B11u,
+    };
 
-    /// <summary>整窗基色（--bg-2d 的最后一层 #18202E）。启动时 WebView 还没起来那 400ms 露出来的就是它。</summary>
-    private const uint BgBaseColor = 0x00211711u;
+    /// <summary>浅色主题的四边。形状和深色完全一样，只是从蓝白渐变上采。</summary>
+    private static readonly uint[] LightTopStops =
+    {
+        0x00F7DEC3u, 0x00F6DEC5u, 0x00F5DEC7u, 0x00F6DFC9u,
+        0x00F6E0CAu, 0x00F7E1CDu, 0x00F7E2CEu, 0x00F7E4D1u,
+        0x00F8E4D3u, 0x00F8E5D4u, 0x00F8E6D6u, 0x00F8E7D8u,
+        0x00F9E8D9u, 0x00F9E9DBu, 0x00F8EADCu, 0x00F8EADDu,
+        0x00F9EADEu, 0x00F9EBDFu, 0x00F9EBDFu, 0x00F8ECE0u,
+        0x00F9EDE1u, 0x00F9EDE2u, 0x00F9EEE2u, 0x00FAEEE2u,
+        0x00F8EDE2u, 0x00F9EDE2u, 0x00F8ECE1u, 0x00F9ECE0u,
+        0x00F9EBDFu, 0x00F8EBDFu, 0x00F8EBDDu, 0x00F9ECDDu,
+    };
 
-    /// <summary>深色主题的四边刷子。浅色主题这四个为空，回退到单色 <see cref="_bgBrush"/>。</summary>
+    private static readonly uint[] LightLeftStops =
+    {
+        0x00F6DEC6u, 0x00F7DFC8u, 0x00F7E2CCu, 0x00F8E4D1u,
+        0x00F9E6D4u, 0x00F9E8D8u, 0x00FAEADBu, 0x00FAEBDEu,
+        0x00FAEDE1u, 0x00FAEEE3u, 0x00FBF0E5u, 0x00FBF1E7u,
+        0x00FBF1E8u, 0x00FBF1E7u, 0x00FBF0E5u, 0x00FAEFE4u,
+    };
+
+    private static readonly uint[] LightRightStops =
+    {
+        0x00FBECDEu, 0x00FBEDE0u, 0x00FBEEE2u, 0x00FCF0E4u,
+        0x00FCF0E6u, 0x00FCF2E8u, 0x00FCF3EAu, 0x00FCF4ECu,
+        0x00FDF5EEu, 0x00FDF6F0u, 0x00FDF7F2u, 0x00FDF8F4u,
+        0x00FDF9F5u, 0x00FDF9F5u, 0x00FDF8F4u, 0x00FDF8F3u,
+    };
+
+    private static readonly uint[] LightBottomStops =
+    {
+        0x00FBF0E4u, 0x00FBF0E5u, 0x00FBF0E6u, 0x00FCF1E6u,
+        0x00FCF1E7u, 0x00FCF1E8u, 0x00FCF2E9u, 0x00FCF2EAu,
+        0x00FCF3EAu, 0x00FCF3EBu, 0x00FCF4ECu, 0x00FCF4ECu,
+        0x00FDF4EDu, 0x00FDF5EEu, 0x00FDF5EFu, 0x00FDF6F0u,
+        0x00FDF6F0u, 0x00FDF6F1u, 0x00FDF7F1u, 0x00FDF7F2u,
+        0x00FDF8F3u, 0x00FDF8F4u, 0x00FDF8F4u, 0x00FDF8F5u,
+        0x00FDF8F5u, 0x00FDF8F5u, 0x00FDF8F5u, 0x00FDF8F5u,
+        0x00FDF8F5u, 0x00FDF8F4u, 0x00FDF8F4u, 0x00FDF8F3u,
+    };
+
+    /// <summary>启动瞬间（WebView 起来前约 400ms）露出来的整窗底色。深色是叠膜后的基色，浅色就是 --bg-base。</summary>
+    private const uint DarkBaseColor = 0x00211711u;
+    private const uint LightBaseColor = 0x00FCF7F3u;
+
+    /// <summary>
+    /// 当前生效的四边刷子。深浅两套都是分段数组（32 / 16 / 16 / 32），
+    /// 切主题时整批换掉，没有「单色兜底」那条路了 —— 浅色主题原来只填一条白标题栏，
+    /// 标题栏一改成透明，那圈白边就露出来了。
+    /// </summary>
     private static IntPtr[] _edgeTop = Array.Empty<IntPtr>();
     private static IntPtr[] _edgeLeft = Array.Empty<IntPtr>();
-    private static IntPtr _edgeRight;
-    private static IntPtr _edgeBottom;
+    private static IntPtr[] _edgeRight = Array.Empty<IntPtr>();
+    private static IntPtr[] _edgeBottom = Array.Empty<IntPtr>();
 
     // 设置面板开着时，边框条与页面一起压暗用的刷子；没开就是 IntPtr.Zero
     private static IntPtr _scrimBrush;
@@ -457,70 +522,48 @@ internal sealed unsafe class AppWindow : IDisposable
         if (window is null)
             return;
 
-        // 深色：整窗底色用 2D 渐变的基色（启动时 WebView 还没起来那 400ms 露的就是它）
-        //       浅色：还是页面白。
-        var pageColor = dark ? BgBaseColor : 0x00F8F6F5u;   // #18202E / #f5f6f8
-        // 浅色主题的标题栏仍是单色白；深色主题标题栏透明，这个值只在浅色分支用到。
-        const uint titleColor = 0x00FFFFFFu;   // #ffffff
+        // 整窗底色 = 2D 渐变叠完膜之后的基色。启动时 WebView 还没起来那 400ms 露的就是它，
+        // 所以不能直接用 CSS 里的 --bg-base（那是渐变**之前**的颜色）。
+        var pageColor = dark ? DarkBaseColor : LightBaseColor;
 
         var pageBrush = Win32Native.CreateSolidBrush(pageColor);
         if (pageBrush == IntPtr.Zero)
             return;
 
-        var top = Array.Empty<IntPtr>();
-        var left = Array.Empty<IntPtr>();
-        var right = IntPtr.Zero;
-        var bottom = IntPtr.Zero;
-        var titleBrush = IntPtr.Zero;
+        // 深浅两套形状一样，只是色表不同。浅色不再有「单色标题栏」那条特例。
+        var top = MakeBrushes(dark ? DarkTopStops : LightTopStops);
+        var left = MakeBrushes(dark ? DarkLeftStops : LightLeftStops);
+        var right = MakeBrushes(dark ? DarkRightStops : LightRightStops);
+        var bottom = MakeBrushes(dark ? DarkBottomStops : LightBottomStops);
 
-        if (dark)
+        // 任何一批没建齐就整批回滚。留半套比干脆不画难看得多。
+        if (top is null || left is null || right is null || bottom is null)
         {
-            top = MakeBrushes(EdgeTopStops);
-            left = MakeBrushes(EdgeLeftStops);
-            right = Win32Native.CreateSolidBrush(EdgeRightColor);
-            bottom = Win32Native.CreateSolidBrush(EdgeBottomColor);
-
-            // 任何一批没建齐就整批回滚。留半套比干脆不画难看得多。
-            if (top is null || left is null || right == IntPtr.Zero || bottom == IntPtr.Zero)
-            {
-                if (top is not null) ReleaseBrushes(top);
-                if (left is not null) ReleaseBrushes(left);
-                if (right != IntPtr.Zero) Win32Native.DeleteObject(right);
-                if (bottom != IntPtr.Zero) Win32Native.DeleteObject(bottom);
-                Win32Native.DeleteObject(pageBrush);
-                return;
-            }
-        }
-        else
-        {
-            titleBrush = Win32Native.CreateSolidBrush(titleColor);
-            if (titleBrush == IntPtr.Zero)
-            {
-                Win32Native.DeleteObject(pageBrush);
-                return;
-            }
+            if (top is not null) ReleaseBrushes(top);
+            if (left is not null) ReleaseBrushes(left);
+            if (right is not null) ReleaseBrushes(right);
+            if (bottom is not null) ReleaseBrushes(bottom);
+            Win32Native.DeleteObject(pageBrush);
+            return;
         }
 
         // 先把新刷子记下来，再删旧的。反过来的话，删掉的可能是刚刚生效的那一个。
         var oldPage = _bgBrush;
-        var oldTitle = _titleBrush;
         var oldTop = _edgeTop;
         var oldLeft = _edgeLeft;
         var oldRight = _edgeRight;
         var oldBottom = _edgeBottom;
         _bgBrush = pageBrush;
-        _titleBrush = titleBrush;
         _edgeTop = top;
         _edgeLeft = left;
         _edgeRight = right;
         _edgeBottom = bottom;
 
         if (oldPage != IntPtr.Zero) Win32Native.DeleteObject(oldPage);
-        if (oldTitle != IntPtr.Zero) Win32Native.DeleteObject(oldTitle);
         ReleaseBrushes(oldTop);
         ReleaseBrushes(oldLeft);
-        if (oldRight != IntPtr.Zero) Win32Native.DeleteObject(oldRight);
-        if (oldBottom != IntPtr.Zero) Win32Native.DeleteObject(oldBottom);
+        ReleaseBrushes(oldRight);
+        ReleaseBrushes(oldBottom);
 
 
         // GDI 句柄数只在异常增长时才记（正常稳定在 14/22 左右）
@@ -580,8 +623,8 @@ internal sealed unsafe class AppWindow : IDisposable
         if (rc.right <= b * 2 || rc.bottom <= b * 2)
             yield break;
 
-        // 一副刷子都没有就别画了（正常情况下深色有四边、浅色有底 + 标题栏白条）
-        if (_bgBrush == IntPtr.Zero && _edgeTop.Length == 0 && _titleBrush == IntPtr.Zero)
+        // 一副刷子都没有就别画了（正常情况下底色 + 四边都齐）
+        if (_bgBrush == IntPtr.Zero && _edgeTop.Length == 0)
             yield break;
 
         var dpi = Win32Native.GetDpiForWindow(hwnd);
@@ -621,24 +664,13 @@ internal sealed unsafe class AppWindow : IDisposable
             left = 0, top = 0, right = rc.right, bottom = rc.bottom,
         }, _bgBrush);
 
-        // 浅色主题没有四边刷子，标题栏那一条就是全部
-        if (_edgeTop.Length == 0 || _edgeLeft.Length == 0 ||
-            _edgeRight == IntPtr.Zero || _edgeBottom == IntPtr.Zero)
-        {
-            if (_titleBrush != IntPtr.Zero)
-            {
-                yield return (new Win32Native.Rect
-                {
-                    left = 0, top = 0, right = rc.right, bottom = bandBottom,
-                }, _titleBrush);
-            }
-            yield break;
-        }
+        // 四边各按整窗 2D 渐变的走势铺。页面从 (6,6) 开始，所以顶上那 6px 和左右各 6px
+        // 全归宿主 —— 对不齐就是一圈异色边。
+        //
+        // 四边都必须分段：右侧和底部原来各是一块单色，而页面右侧纵向跨 15 个色阶，
+        // 单色填进去就成了一条看得见的竖线。段数和色表里的数组长度一一对应。
 
-        // 深色主题：四边各按整窗 2D 渐变的走势铺。
-        // 页面从 (6,6) 开始，所以顶上那 6px 和左右各 6px 全归宿主 —— 对不齐就是一圈异色边。
-
-        // ① 顶部横条：横向 16 段（左紫 → 右蓝）
+        // ① 顶部横条：横向 32 段
         var tn = _edgeTop.Length;
         for (var i = 0; i < tn; i++)
         {
@@ -653,8 +685,9 @@ internal sealed unsafe class AppWindow : IDisposable
             }, _edgeTop[i]);
         }
 
-        // ② 左边竖条：纵向 6 段（上紫 → 下蓝）。页面左侧就是这条走势。
+        // ② / ③ 左右两条竖边：纵向 16 段，分段方式必须和采样时一致
         var innerH = rc.bottom - b * 2;
+
         var ln = _edgeLeft.Length;
         for (var i = 0; i < ln; i++)
         {
@@ -669,17 +702,34 @@ internal sealed unsafe class AppWindow : IDisposable
             }, _edgeLeft[i]);
         }
 
-        // ③ 右边竖条：右上一路到右下都是同一片蓝，一个色就够
-        yield return (new Win32Native.Rect
+        var rn = _edgeRight.Length;
+        for (var i = 0; i < rn; i++)
         {
-            left = rc.right - b, top = b, right = rc.right, bottom = rc.bottom - b,
-        }, _edgeRight);
+            var y0 = b + (int)((long)innerH * i / rn);
+            var y1 = b + (int)((long)innerH * (i + 1) / rn);
+            if (y1 <= y0)
+                continue;
 
-        // ④ 底部横条：同理
-        yield return (new Win32Native.Rect
+            yield return (new Win32Native.Rect
+            {
+                left = rc.right - b, top = y0, right = rc.right, bottom = y1,
+            }, _edgeRight[i]);
+        }
+
+        // ④ 底部横条：横向 32 段
+        var bn = _edgeBottom.Length;
+        for (var i = 0; i < bn; i++)
         {
-            left = 0, top = rc.bottom - b, right = rc.right, bottom = rc.bottom,
-        }, _edgeBottom);
+            var x0 = (int)((long)rc.right * i / bn);
+            var x1 = (int)((long)rc.right * (i + 1) / bn);
+            if (x1 <= x0)
+                continue;
+
+            yield return (new Win32Native.Rect
+            {
+                left = x0, top = rc.bottom - b, right = x1, bottom = rc.bottom,
+            }, _edgeBottom[i]);
+        }
     }
 
     /// <summary>
