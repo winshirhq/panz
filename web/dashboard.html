@@ -300,7 +300,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      inline-flex 是为扫描中的转圈留位：伪元素当图标用，不改文本节点 ——
      扫描流程里 btn.textContent 会被反复改写，塞 <i> 进去会被冲掉。 */
   .scan-btn{
-    flex:0 0 auto; height:30px; padding:0 12px; border-radius:8px; cursor:pointer;
+    flex:0 0 auto; height:38px; padding:0 14px; border-radius:9px; cursor:pointer;
     display:inline-flex; align-items:center; justify-content:center; gap:7px;
     background:var(--accent-soft); border:0.5px solid var(--accent); color:var(--accent);
     font:600 13px/1 "Segoe UI",system-ui,-apple-system,sans-serif;
@@ -385,7 +385,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     color:var(--fg);
     font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
     height:calc(100vh - 28px); margin-top:28px; overflow:hidden;
-    font-size:14px; line-height:1.65; padding:14px 20px 0;
+    font-size:14px; line-height:1.65; padding:10px 20px 0;
     -webkit-font-smoothing:antialiased;
     /* 拖一下就把整片数字刷成蓝色 —— 桌面应用不该有这种网页行为（2026-11-18）。
        目录树里的路径不用靠选中复制：每行右边有 ⧉ 按钮，见 data-copy。 */
@@ -440,7 +440,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* 快照条和下面的正文都跟顶栏齐平：横向内边距一律 0，纵向留出顶线到内容的距离 */
   /* 快照条下面那条线也是同一个问题：外壳比顶栏宽 20px，用 border-bottom 会跟着宽出去。
      改成绝对定位的 1px，左右各缩 10px，落回顶栏宽度。 */
-  #viewVolume > .snap-panel{flex:0 0 auto; margin:0; padding:10px 10px 8px; position:relative}
+  #viewVolume > .snap-panel{flex:0 0 auto; margin:0; padding:6px 10px; position:relative}
   #viewVolume > .snap-panel::after{
     content:''; position:absolute; left:10px; right:10px; bottom:0; height:1px;
     background:var(--border);
@@ -472,12 +472,12 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      取代原来那行「磁盘空间监控 / 最新全量快照」大标题。左边是卷切换，右边是扫描按钮。
      圆点是各卷的状态色，跟下面总览卡片里的卷字母同色系。 */
   /* flex:0 0 auto：header 不许被下面的内容容器挤扁，滚动全在容器里 */
-  .head.vol-head{align-items:center;margin-bottom:8px;padding-bottom:8px;flex:0 0 auto}
+  .head.vol-head{align-items:center;margin-bottom:6px;padding-bottom:6px;flex:0 0 auto}
   .head-left{display:flex;align-items:center;gap:10px;min-width:0;flex-wrap:wrap}
   /* 返回：只在规则页显示（其余视图 hidden）。样式跟旁边那排盘符一个高度，
      不写死高度会跟 .vol-switch 差半个像素，看着别扭。 */
   .rl-back{
-    display:inline-flex; align-items:center; gap:4px; height:28px; padding:0 9px 0 6px;
+    display:inline-flex; align-items:center; gap:4px; height:38px; padding:0 11px 0 8px;
     cursor:pointer; color:var(--fg-2); background:transparent;
     border:1px solid transparent; border-radius:10px;
     font:600 12.5px/1 "Segoe UI",system-ui,-apple-system,sans-serif;
@@ -489,7 +489,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .rl-back svg{width:15px; height:15px}
   .vol-switch{
     display:flex;align-items:center;gap:4px;
-    background:var(--surface-2);border:1px solid var(--border-soft);border-radius:10px;padding:3px;
+    background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:4px;
   }
   /* 作者样式里的 display:flex 会盖掉 UA 的 [hidden]{display:none}，必须显式写一条 ——
      规则页要藏这条切换器，不写它 hidden 等于没用。 */
@@ -508,7 +508,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     font:inherit;font-size:12.5px;font-weight:600;line-height:1;
     display:flex;align-items:center;gap:7px;
     color:var(--fg-2);background:transparent;border:1px solid transparent;
-    border-radius:7px;padding:5px 11px;cursor:pointer;
+    border-radius:7px;padding:7px 12px;cursor:pointer;
     transition:color .12s,background .12s,border-color .12s;
   }
   .vol-pill:hover{color:var(--fg);background:var(--surface-hover)}
@@ -1140,7 +1140,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .snap-btn{
     flex:1 1 auto;min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr) 16px;
     align-items:center;gap:12px;width:100%;
-    background:var(--input-bg);border:1px solid var(--input-border);border-radius:8px;padding:6px 12px;
+    background:var(--input-bg);border:1px solid var(--input-border);border-radius:8px;padding:10px 14px;
     font-family:inherit;font-size:13px;color:var(--fg);cursor:pointer;text-align:left;
   }
   .snap-btn:hover{border-color:var(--muted)}
@@ -1193,7 +1193,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .snap-menu tbody tr.grp .g-note{margin-left:10px;font-size:11.5px;color:var(--fg-2)}
   /* 「较上次」后面的时间间隔：差值不分间隔，读法会错（见 renderSnapshots 里的注释） */
   .delta-span{color:var(--muted);font-size:12px;font-weight:400}
-  .snap-status{margin-top:6px;font-size:12px;color:var(--muted)}
+  .snap-status{margin-top:4px;font-size:12px;color:var(--muted)}
   .snap-status.err{color:var(--danger)}
 
   /* ---------- 「对比」开关 + 第二行对比快照选择器 ---------- */
@@ -1202,7 +1202,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .snap-toggle{
     flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;
     background:var(--input-bg);border:1px solid var(--input-border);border-radius:8px;
-    padding:6px 14px;font-family:inherit;font-size:13px;color:var(--fg);
+    padding:10px 16px;font-family:inherit;font-size:13px;color:var(--fg);
     cursor:pointer;white-space:nowrap;
   }
   .snap-toggle:hover{border-color:var(--muted)}
