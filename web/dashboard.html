@@ -977,6 +977,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   td.sz{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
   .path{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace;font-size:12.5px;color:var(--fg-max);font-weight:600;word-break:break-all}
   .note{color:var(--muted);font-size:12px}
+  /* 增减 Top5 的「占用」列（td.sz.note）。2026-11-22 提成纯白 + 回到 13px：
+     .note 的 muted/12px 是给树行名字旁那种附注用的，占用量是这一栏的主数字，
+     不该跟附注一个待遇 —— 用户原话「只把没有特殊颜色的改成纯白」，
+     涨跌那一列的红绿、以及树表里 .tn.den / .den-sub / .tn-cont 的琥珀/红/紫都不动。 */
+  .diff-scroll td.sz.note{color:var(--fg-max);font-size:13px}
   tr.tot td{background:var(--surface-2);font-weight:700;border-top:1px solid var(--border)}
 
   .pill{display:inline-block;font-size:11px;font-weight:600;padding:2px 8px;border-radius:20px;white-space:nowrap}
@@ -1151,7 +1156,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* 树里的数字列（2026-11-22 跟着整体加大半档）：
      主列 13 没动，数字列 12 → 12.5、占用列 12.5 → 13。
      数字加 tabular-nums 等宽，列宽 84/82 装得下，不用同步加宽。 */
-  .tree-row .tn{text-align:right;font-variant-numeric:tabular-nums;color:var(--fg-2);font-weight:600;font-size:13px}
+  .tree-row .tn{text-align:right;font-variant-numeric:tabular-nums;color:var(--fg-max);font-weight:600;font-size:13px}
   /* 容器行（主体 / 类别下）的占用 = 自身 + 子容器散文件，跟「容器」标记同色，一眼能认出来 */
   .tree-row .tn.tn-cont{color:var(--violet)}
   /* 「无主」那四行的名字上色，按主体 / 按类别两个视图共用一套：
