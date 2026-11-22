@@ -532,9 +532,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .ov-bar{height:8px;border-radius:5px;background:var(--border);overflow:hidden;margin-top:18px}
   .ov-bar i{display:block;height:100%;background:var(--accent);border-radius:5px}
 
-  /* 列数不写死：auto-fit 兜底，实际由 layoutVolumeCards() 按「盘数 + 可用宽度」写行内样式。
-     写死 4 列时，3 块盘会留一格空，窗口一窄又整排塌成 2 列 —— 两种都不看盘数。 */
-  .ov-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px}
+  /* 列数不写死：auto-fit 只是首帧兜底，实际由 layoutVolumeCards() 按「盘数 + 可用宽度」
+     + 避开孤行写行内样式。写死 4 列时，3 块盘会留一格空、窗口一窄又整排塌成 2 列 —— 两种都不看盘数。 */
+  .ov-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:8px}
   /* 卡片组 + 趋势面板。分组本身不画边框 —— 只有趋势面板有框。
      两者之间留 8px：未选中的卡片是「待选项」，跟面板贴死了边框会叠成一条粗线。 */
   .ov-trend-group{display:flex;flex-direction:column;gap:8px}
@@ -3211,11 +3211,22 @@ window.__dwSnapDiff = function (id, cmp, patch) {
   }
 
   /* ---------- 卷卡片的列数 ----------
-     列数 = min(盘数, 4, 按可用宽度放得下几列)。写死 4 列时，3 块盘留一格空、
-     窗口一窄整排塌成 2 列，两种都不看盘数。卡片宽度只由列数决定，跟盘数无关：
-     没换行时 1fr 铺满后统一封顶 365；换行了就取消封顶，把剩余宽度吃满
-     —— 3 块盘要换行说明容器窄于 718，那时铺满宽度已经够不着 365，两条规则不冲突。 */
-  var CARD_MIN_W = 230, CARD_MAX_W = 365, CARD_GAP = 14;
+     列数 = min(盘数, 4, 按可用宽度放得下几列)，再避开「孤行」。
+     写死 4 列时，3 块盘留一格空、窗口一窄整排塌成 2 列，两种都不看盘数。
+     卡片宽度只由列数决定，跟盘数无关：没换行时 1fr 铺满后统一封顶 365；
+     换行了就取消封顶，把剩余宽度吃满。
+
+     避开孤行（2026-11-22 用户截图）：4 张排成 3+1 时第四张孤零零挂在第二行，
+     右边空 2/3，比 2+2 难看一档；5 张的 4+1 同理。所以「行数 × 每行张数」
+     除下来余 1 就减一列。只修 3 列以上 —— 2 列时 3 张盘的 2+1 是唯一解，
+     再往下减就成竖排了。
+     CARD_MIN_W 250 是「卡片顶部那行（型号 + 介质标签）还排得下」的下限：
+     再窄，右端的 NVMe / SATA SSD 就会贴住型号。这个值同时决定换行阈值 ——
+     250 时 4 张在 1030 以下落进 3 列，被孤行规则压成 2+2。 */
+  var CARD_MIN_W = 250, CARD_MAX_W = 365;
+  /* 列间距不在这里写死 —— `.ov-grid` 的 gap 改过一次（10→8），常量抄的 14
+     让列数一直算保守了。跟 CSS 走，取不到再用 8 兜底。 */
+  var CARD_GAP_FALLBACK = 8;
 
   function layoutVolumeCards() {
     var grid = document.getElementById('ovGrid');
@@ -3225,12 +3236,15 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     // 读父容器：grid 自己的宽度会被下面这行 maxWidth 改掉，读它会自循环
     var w = grid.parentNode ? grid.parentNode.clientWidth : 0;
     if (!w) { return; }
-    var fit = Math.max(1, Math.floor((w + CARD_GAP) / (CARD_MIN_W + CARD_GAP)));
+    var gap = parseFloat(getComputedStyle(grid).columnGap);
+    if (!(gap >= 0)) { gap = CARD_GAP_FALLBACK; }
+    var fit = Math.max(1, Math.floor((w + gap) / (CARD_MIN_W + gap)));
     var cols = Math.min(n, 4, fit);
+    if (cols >= 3 && n % cols === 1) { cols -= 1; }
     var wrapped = n > cols;
     grid.style.gridTemplateColumns = 'repeat(' + cols + ',minmax(0,1fr))';
     grid.style.maxWidth = wrapped ? 'none'
-      : (cols * CARD_MAX_W + (cols - 1) * CARD_GAP) + 'px';
+      : (cols * CARD_MAX_W + (cols - 1) * gap) + 'px';
   }
 
   /* 连接态只在最后一行：卡片长出去是为了够到下面的面板，第一行那张长出去只会压到第二行。
