@@ -201,13 +201,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     --bg-veil:rgba(10,12,17,.40);
     /* 标题栏底边那条亮线。深色靠「提亮」分界，浅色得反过来压暗一点才看得见 */
     --titlebar-line:rgba(255,255,255,.09);
-    /* 整页噪声：**没有这一层**。
-       这里原来有个 --bg-noise 变量（为了打断 8bit 色带铺满一屏时的同心椭圆台阶，
-       也就是用户报的「太阳纹」），但它从头到尾没被任何 background-image 读过 ——
-       真正消掉台阶的是 body::before 的 blur(42px)（见下面那段的注释：实测去掉它，
-       相邻像素跳 2 个值的对从 0 涨到 195/972）。
-       留一个没生效的噪声变量，只会让下一个改主题的人以为它在起作用。2026-11-22 删。
-       目前唯一还在跑的噪声是 .titlebar::after，只盖标题栏那 28px。 */
+    /* 整页噪声不在这里 —— 它是 body::after 的一部分（规则在 body 附近），
+       因为噪声要夹在「渐变之上、内容之下」，只有伪元素能落到那个位置，变量做不到。
+       这里曾经有个 --bg-noise 变量（为了打断 8bit 色带的「太阳纹」），从头到尾没被任何
+       background-image 读过，2026-11-22 删掉，换成真正生效的那一层。 */
     /* 标题栏深色下透明 —— 让整窗渐变直接透上来，和内容区连成一块 */
     --titlebar-fill:transparent;
     /* 标题栏上的选中 / 悬停块。底是彩色渐变，固定深色块压上去像挖了个洞，
@@ -325,14 +322,6 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     color:var(--muted);
     user-select:none; -webkit-user-select:none;
   }
-  /* 磨砂噪点。没有它，渐变看着像一块塑料贴纸；有了才有玻璃的颗粒感。
-     0.055 是上限 —— 再高就能看出噪点本身，像蒙了层脏东西。
-     overlay 混合让它在亮处提亮、暗处压暗，不会把整条拉灰。 */
-  .titlebar::after{
-    content:"";position:absolute;inset:0;pointer-events:none;
-    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.55'/%3E%3C/svg%3E");
-    opacity:.055;mix-blend-mode:overlay;
-  }
   .tb-brand{display:flex; align-items:center; gap:7px; height:100%; flex:0 0 auto}
   /* 品牌区只放图标，不写产品名 —— 图标本身已经能认出是谁。
      透明底的矢量标记，跟 VS Code 那个 logo 一样"浮"在标题栏上。
@@ -447,10 +436,6 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     background-color:var(--bg-base,var(--bg));
   }
 
-  /* 整窗噪点，单独一层压在渐变上、内容之下。
-     soft-light 在深底上保平均亮度（overlay 会相乘变暗，踩过），
-     只把每个像素的局部对比拉开 —— 目的是打断渐变的色带平台期。
-     强度靠 opacity：0.5 上下是「能看出一点点颗粒但不脏」的临界。 */
   /* 整窗渐变 + 毛玻璃。
      这一层不是装饰，是消 banding 的主力：用户实测过，去掉它相邻像素跳 2 个值的对
      从 0 涨到 195/972，条纹立刻回来；加回去就消失。
@@ -471,6 +456,46 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
       linear-gradient(var(--bg-veil,rgba(10,12,17,.48)), var(--bg-veil,rgba(10,12,17,.48))),
       var(--bg-2d,none);
     filter:blur(42px);
+  }
+
+  /* 整窗噪点，单独一层压在渐变之上、内容之下（2026-11-22 从标题栏挪到这里）。
+     目的不是质感，是打断 8bit 色带：渐变铺满一屏时十几格像素才差一个值，
+     人眼能看出同心椭圆的台阶（用户报的「太阳纹」）。
+     原来是 .titlebar::after 只盖顶部 28px —— 渐变是整窗一块的，颗粒却只在那一条里，
+     下沿一刀切开，反而不像一层膜。现在整页一层，标题栏那层删掉。
+
+     **必须是 body::after + z-index:-1**：这是唯一能落在「渐变之上、内容之下」的位置。
+     挂 html 的 background-image 会被 body::before 盖掉；z-index:0 会盖住卡片。
+     body 没有 position / filter / transform，不创建层叠上下文，所以 ::before 与 ::after
+     同为 -1 时按 DOM 顺序叠 —— ::after 正好压在渐变上。
+
+     混合用 soft-light：在深底上保平均亮度（overlay 会相乘变暗，踩过），只把每个像素的
+     局部对比拉开。
+
+     **SVG 里那串 feComponentTransfer 不能删**。三段都是必须的，缺一个整页就会偏色偏亮：
+       ① saturate 0 —— feTurbulence 默认三个通道各自随机，是**彩色**噪点。标题栏那 28px
+          面积小看不出来，铺满一屏会悄悄改掉渐变的色相。
+       ② gamma 2.16 —— 滤镜在**线性色彩空间**里算。fractalNoise 的线性均值约 .49，
+          换算成 sRGB 是 187（不是 128），直接拿去 soft-light 整页会亮 5 个色阶
+          （实测：中部背景 25.7 → 30.4）。gamma 2.16 刚好把线性 .49 压到 .214
+          ＝ sRGB 127，归中之后均值才不动；而且两端不削波（实测范围 42–210）。
+          别改成 linear + 负 intercept：那会把 20% 的像素压成纯黑，出现一块块暗斑。
+       ③ feFuncA slope 0 intercept 1 —— turbulence 的 alpha 也是随机的，不归 1 会有
+          一部分像素半透明，均值被拉低（实测 93 而不是 187），整页反而变暗。
+
+     强度靠 opacity，.40 上下是「能看出一点点颗粒但不脏」的临界：实测深色 stdev ≈ 2.9
+     个色阶，整页均值只移 +1（增益归中之后本来该是 0，剩下这 1 是噪声均值 129 而非 127.5）。
+     浅色同一档只有 1.1 —— soft-light 在接近纯白的底上增益本来就小，正好，白底上的颗粒
+     比深底更容易被看成「脏」，不该给到深色那档。 */
+  body::after{
+    content:"";
+    position:fixed;
+    inset:0;
+    z-index:-1;
+    pointer-events:none;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='nz'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='gamma' amplitude='1' exponent='2.16' offset='0'/%3E%3CfeFuncG type='gamma' amplitude='1' exponent='2.16' offset='0'/%3E%3CfeFuncB type='gamma' amplitude='1' exponent='2.16' offset='0'/%3E%3CfeFuncA type='linear' slope='0' intercept='1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23nz)'/%3E%3C/svg%3E");
+    opacity:.40;
+    mix-blend-mode:soft-light;
   }
 
   body{
