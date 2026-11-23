@@ -26,7 +26,8 @@ public sealed record ToolReply(bool Ok, string Json, int Bytes, int Ms, string? 
 ///   · 路径必须过 <see cref="PathGuard"/>：待复核目录本身 / 子树 / 父目录一层
 ///   · 全程只读：不写文件、不改注册表、不跟随 reparse point、不读文件内容
 ///   · 预算：单轮 ≤ <see cref="MaxCallsPerRound"/> 次、整条复核 ≤ <see cref="MaxEvidenceCalls"/> 次，
-///     单次返回 ≤ <see cref="MaxReplyBytes"/>；余额随每次返回带给模型（<c>_left</c>）
+///     单次返回 ≤ <see cref="MaxReplyBytes"/>；额度**不随返回体下发**（返回体只会在下一轮读到，
+///     那时数字已经过期），只在每轮开头由 <c>ReviewPrompt.RoundHeader</c> 播报一次
 ///   · 审计：每次调用（含被拒的）都进 <see cref="Audit"/>，由调用方落 <c>review_calls</c>
 /// </summary>
 public sealed class ReviewTools
@@ -980,25 +981,6 @@ public sealed class ReviewTools
 
     // ---------------- 支撑 ----------------
 
-    /// <summary>
-    /// 把「整条还剩几次」塞进返回体的最前面。必须是合法 JSON：模型要能把整条解析回去。
-    ///
-    /// **只报整条余额，不报本轮余额**（2026-11-24 定）。一次请求就是一轮：模型在一条回复里
-    /// 把调用一次性发出来，执行完这一轮就结束了 —— 它只能在**下一轮**才读到这条返回，
-    /// 那时本轮计数器早已重置，写进去的「本轮还剩」注定是上一轮的残留值。实测模型拿它
-    /// 判定「额度归零，别再要工具」，整轮白跑。本轮额度改由每轮开头的播报给
-    /// （<see cref="ReviewPrompt.RoundHeader"/>），那条是发请求前塞进去的，读到的就是本轮。
-    /// </summary>
-    private string WithBudget(string json)
-    {
-        if (json.Length < 2 || json[0] != '{' || json[^1] != '}')
-            return json;
-
-        var head = "\"_left\":{\"total\":" + RemainingCalls + "}";
-        var body = json[1..^1];
-        return body.Length == 0 ? "{" + head + "}" : "{" + head + "," + body + "}";
-    }
-
     private (bool Ok, string Json, string Note) Fail(string why) => (false, ErrorJson(why), why);
 
     private static (bool, string, string) FailOut(string why) => (false, ErrorJson(why), why);
@@ -1030,22 +1012,12 @@ public sealed class ReviewTools
         if (!ok && json is null)
             json = ErrorJson(note);
 
-        // 余额写进返回体。不告诉模型还剩多少，它会一路撞到墙上（2026-11-01 实测：
-        // 同一轮连撞两次，两次都是同一句「预算用完」）。
-        // decide 不带 —— 它不是取证，带上去只会让模型以为下结论也要花额度。
+        // 余额**不写进返回体**（2026-11-24 定）。一次请求就是一轮：返回体只会在下一轮被读到，
+        // 而那时本轮计数早已重置、整条余额也由新一轮开头的播报说过了 —— 写进来只是把旧数字
+        // 又摆一遍，模型反而拿它当"本轮额度"用（实测据此判定"归零，别再要工具"）。
+        // 额度只出现在两处：每轮开头的公告（ReviewPrompt.RoundHeader）、额度用尽时的错误文案。
         json ??= "{}";
-        var isDecide = string.Equals(tool, ReviewToolSpecs.Decide, StringComparison.Ordinal);
-        if (!isDecide)
-            json = WithBudget(json);
-
         json = Clamp(json, out var bytes);
-
-        // 截断会把整个对象换成 {truncated,note,preview}，余额得补回去
-        if (!isDecide && json.StartsWith("{\"truncated\":", StringComparison.Ordinal))
-        {
-            json = WithBudget(json);
-            bytes = Encoding.UTF8.GetByteCount(json);
-        }
 
         if (ms > SlowCallMs)
             note += $"（慢调用 {ms} ms）";

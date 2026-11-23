@@ -1487,10 +1487,9 @@ internal static class Program
         var facts = tools.Call("path_facts", "{\"path\":" + Q(sample.Path) + "}");
         Check("path_facts 自身路径", facts.Ok, facts.Json);
 
-        // ①-1 返回体里必须带余额（模型靠它决定还要不要继续查）。
-        //      只带整条余额 —— 本轮余额在下一轮读到时必然是残留值，已从返回体移除（2026-11-24）。
-        Check("返回体带余额", (facts.Json ?? "").Contains("\"_left\":{\"total\":", StringComparison.Ordinal)
-            && !(facts.Json ?? "").Contains("\"round\":", StringComparison.Ordinal), facts.Json ?? "");
+        // ①-1 返回体**不许**带额度字段。一次请求就是一轮，返回体只会在下一轮读到，
+        //      写进去的余额必然过期 —— 额度只在每轮开头的播报里说（2026-11-24 定）。
+        Check("返回体不带额度字段", !(facts.Json ?? "").Contains("_left", StringComparison.Ordinal), facts.Json ?? "");
 
         // ② 父目录：允许（判 wide 要看同级兄弟）
         tools.BeginRound();
