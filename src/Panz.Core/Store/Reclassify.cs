@@ -98,37 +98,43 @@ public static class Reclassify
         var header = store.SnapshotHeader(snapshotId)
             ?? throw new InvalidOperationException($"快照 {snapshotId} 不存在");
 
-        var rows = store.ReadSnapshotDirs(snapshotId);
-        var dirs = LoadDirRecs(store, snapshotId);
+        // 精简读：只要 dir_id + DirRec，不带归属引用 —— 重建只算新归属，旧归属一个字都不看。
+        // 走 ReadSnapshotDirs 会多查 84k 行的 base+overlay 引用和 8 个视图列（~280 ms，2026-11-24）。
+        var rows = store.ReadSnapshotDirRecs(snapshotId);
+        var dirs = new List<DirRec>(rows.Count);
+        foreach (var row in rows)
+            dirs.Add(row.Rec);
 
-        // gone（已删目录）判定要看上一次的路径集合，否则「整块删掉的目录」所属应用会消失
+        // 只要路径，别走 ReadSnapshotDirs —— 那会把指标列和归属字典一起读出来（83k 行 ~480 ms）。
+        // 用**原始大小写**的路径：CollectGoneApps 跟规则键做精确比较，转小写会多命中（见 Store 注释）。
         var prevId = store.FindPreviousDoneSnapshot(header.Root, snapshotId);
         IReadOnlyList<DirRec>? previous = null;
         if (prevId is not null)
         {
-            var prevRows = store.ReadSnapshotDirs(prevId.Value);
-            var list = new List<DirRec>(prevRows.Count);
-            foreach (var p in prevRows)
-                list.Add(new DirRec { Path = p.Path });
+            var prevPaths = store.ReadSnapshotRawPaths(prevId.Value);
+            var list = new List<DirRec>(prevPaths.Length);
+            foreach (var p in prevPaths)
+                list.Add(new DirRec { Path = p });
             previous = list;
         }
 
         var label = Labeler.Run(dirs, map, previous);
 
         var attribution = new List<(long DirId, string? App, string Category, string Form)>(rows.Count);
-        foreach (var r in rows)
+        foreach (var row in rows)
         {
-            if (!label.ByPath.TryGetValue(r.Path, out var ld))
+            var path = row.Rec.Path;
+            if (!label.ByPath.TryGetValue(path, out var ld))
                 continue;
 
-            var appId = label.AppLabelOf.GetValueOrDefault(r.Path) ?? string.Empty;
-            var category = label.CategoryOf.GetValueOrDefault(r.Path) ?? string.Empty;
+            var appId = label.AppLabelOf.GetValueOrDefault(path) ?? string.Empty;
+            var category = label.CategoryOf.GetValueOrDefault(path) ?? string.Empty;
             // 形态必须走 Labeler 算好的四态（app_cat / wide / nonapp / none）。
             // 这里曾经自己判一遍（appId 空就 nonapp），于是重建出来的「未归类」全被写成 nonapp，
             // 面板上三桶只剩杂项一行 —— 2026-11-02 实测踩到。
             var form = appId.Length > 0 ? "app_cat" : ld.Form;
 
-            attribution.Add((r.DirId, appId.Length > 0 ? appId : null, category, form));
+            attribution.Add((row.DirId, appId.Length > 0 ? appId : null, category, form));
         }
 
         var written = store.ReplaceAttribution(snapshotId, attribution);
@@ -177,7 +183,8 @@ public static class Reclassify
             else
             {
                 var evidence = ResolveEvidence(evidenceDir);
-                var (pendingRows, candidates) = PendingBuilder.Build(label.Pending, map, evidence, cache, store.ReadDirTree());
+                var tree = store.ReadDirTree();
+                var (pendingRows, candidates) = PendingBuilder.Build(label.Pending, map, evidence, cache, tree);
                 pendCandidates = candidates;
 
                 // 重建会**整份替换**该卷的 pending。这里如果带候选的条数是 0，

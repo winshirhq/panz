@@ -2861,7 +2861,8 @@ internal static class Program
     ///
     /// <paramref name="mode"/>：
     ///   · <c>latest</c> —— 只重算该卷最新那份（几百毫秒，日常用）
-    ///   · <c>all</c>    —— 该卷全部历史快照（19 份约 5 秒，丢到线程池跑，界面不卡）
+    ///   · <c>all</c>    —— 该卷全部历史快照（本机 58 份约 40 秒，丢到线程池跑，界面不卡；
+    ///                     每份约 0.7 s 是「读 8.4 万行 + 重新打标 + 写归属」，见 Reclassify）
     ///   · <c>none</c>   —— 不重建，等下次扫描自然生效
     ///
     /// 三档都不重扫、不新建快照：只把 <c>dir_attribution</c> 整份替换掉。
@@ -2869,9 +2870,40 @@ internal static class Program
     ///
     /// <c>Blocked</c> = 扫描（或另一次重建）还在跑，这次一步都没做 —— 调用方要用
     /// 它决定是回一句 error 还是把「已保存、未重建」并进成功回执（2026-11-19）。
+    ///
+    /// <paramref name="onProgress"/>：每算完一份快照回调一次 (已完成, 总数)。
+    /// 在**线程池线程**上回调，调用方自己负责marshal 回 UI 线程（ExecuteScriptAsync 是 STA 的）。
     /// </summary>
+    /// <summary>
+    /// 把重建进度做成一个能从**线程池线程**安全调用的回调。
+    ///
+    /// 进度是在 <c>Task.Run</c> 的循环里产生的，而 <c>ExecuteScriptAsync</c> 必须在创建
+    /// WebView2 的那条 STA 线程上调 —— 所以这里抓住当前（UI 线程的）同步上下文，
+    /// 用 <c>Post</c> 投递回去。拿不到上下文就静默丢掉进度，重建本身不受影响。
+    /// </summary>
+    private static Action<int, int> RebuildProgressTo(WebViewHost host)
+    {
+        var ui = SynchronizationContext.Current;
+        return (done, total) =>
+        {
+            if (ui is null) return;
+            ui.Post(_ =>
+            {
+                try
+                {
+                    _ = host.ExecuteScriptAsync(
+                        $"window.__dwRebuildProgress&&window.__dwRebuildProgress({done},{total})");
+                }
+                catch (Exception ex)
+                {
+                    ErrorLog.Note("rebuild-progress", ex.Message);
+                }
+            }, null);
+        };
+    }
+
     private static async Task<(string? Receipt, bool Blocked)> RebuildAttributionAsync(
-        string? dbPath, string? volume, string mode)
+        string? dbPath, string? volume, string mode, Action<int, int>? onProgress = null)
     {
         if (mode is not ("latest" or "all"))
             return (null, false);
@@ -2947,11 +2979,17 @@ internal static class Program
                 using var store = Store.Open(db);
                 var map = LoadMap(store, vol);
                 var latestId = store.LatestDoneSnapshotIdForVolume(vol);
+                var doneCount = 0;
                 foreach (var id in ids)
                 {
                     var r = Reclassify.Run(store, id, map);
                     dirTotal += r.DirCount;
                     appTotal = r.AppCount;
+
+                    // 进度推给页面：58 份历史快照要几十秒，没有进度就只剩一个转圈的按钮。
+                    // 同时它也是页面的心跳 —— 固定超时会把「还在跑」当成「宿主没有响应」。
+                    doneCount++;
+                    onProgress?.Invoke(doneCount, ids.Count);
 
                     /* 重建之后按**当前**指纹库重算命中表 —— 但只在「表非空且签名对不上」时做。
                        指纹库随程序升级换过，而这张表只有扫描和重建会写：
@@ -4185,7 +4223,7 @@ internal static class Program
                         // 改完规则按用户选的档重建归属 —— 不重扫、不新建快照。
                         // none 档就什么都不做，等下次扫描自然生效。
                         // 被扫描挡住时不重推详情（归属没变），但规则已经落库，回执里要说清。
-                        var (receipt, blocked) = await RebuildAttributionAsync(dbPath, vol, rebuild);
+                        var (receipt, blocked) = await RebuildAttributionAsync(dbPath, vol, rebuild, RebuildProgressTo(host));
                         if (receipt is not null)
                         {
                             text += "；" + receipt;
@@ -4206,7 +4244,7 @@ internal static class Program
                     // 只重建归属，不写规则 —— 规则页右上角那颗「重建 X 盘」。
                     // 跟保存后的重建走同一个函数，差别只是这里一定有回执（用户点了就期待有结果）。
                     var mode = msg?["rebuild"]?.GetValue<string>() ?? "latest";
-                    var (receipt, blocked) = await RebuildAttributionAsync(dbPath, vol, mode);
+                    var (receipt, blocked) = await RebuildAttributionAsync(dbPath, vol, mode, RebuildProgressTo(host));
                     ErrorLog.Note("rules", $"rebuild vol={vol} mode={mode} blocked={blocked} {receipt}");
 
                     if (receipt is not null && !blocked)

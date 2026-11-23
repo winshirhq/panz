@@ -1789,6 +1789,23 @@ public sealed class Store : IDisposable
         var reuse = prevSet is not null && prevRev == rev;
         var baseMap = reuse ? LoadBaseMap(prevSet!.Value) : null;
 
+        // base 覆盖不到九成就别复用（2026-11-24）。base 的行集属于**建它那一份**快照：
+        // 实测 C 盘某份只有 8,986 行的老快照当了 base，之后 83,879 行的快照有 7.8 万行
+        // 在 base 里查不到 —— 全部落成 overlay 插入，每份快照白写 7.8 万行，库涨到 380 MB。
+        // 覆盖不够时整份重建 base：一次 8 万行的 base 写，换后面每份只写差异。
+        if (baseMap is not null)
+        {
+            var covered = 0;
+            foreach (var r in rows)
+                if (baseMap.ContainsKey(r.DirId)) covered++;
+
+            if (covered < rows.Count * 0.9)
+            {
+                baseMap = null;
+                reuse = false;
+            }
+        }
+
         long setId;
         if (reuse)
         {
@@ -1814,7 +1831,12 @@ public sealed class Store : IDisposable
             del.ExecuteNonQuery();
         }
 
+        // 行先攒起来再一次性插：以前 overlay 是「每行 new 一个 SqliteCommand」，
+        // 一份快照 7.8 万行就是 7.8 万个命令对象（2026-11-24 实测占单份重建 743 ms 里的绝大部分）。
         var baseRows = new List<(long DirId, int? App, int Cat, int Form, int Conf)>(reuse ? 0 : rows.Count);
+        List<(long DirId, int? App, int Cat, int Form, int Conf)>? overlayRows =
+            baseMap is null ? null : new List<(long, int?, int, int, int)>();
+
         foreach (var r in rows)
         {
             var app = r.App is null ? (int?)null : AttrRef(AttrKind.App, r.App);
@@ -1827,14 +1849,21 @@ public sealed class Store : IDisposable
                 && b.App == app && b.Cat == cat && b.Form == form && b.Conf == conf)
                 continue;   // 跟 base 一模一样，一个字都不用写
 
-            if (baseMap is null)
+            if (overlayRows is null)
                 baseRows.Add((r.DirId, app, cat, form, conf));
             else
-                overlay += InsertOverlay(snapshotId, r.DirId, app, cat, form, conf);
+                overlayRows.Add((r.DirId, app, cat, form, conf));
         }
 
-        if (baseMap is null)
+        if (overlayRows is null)
+        {
             InsertBaseRows(setId, baseRows);
+        }
+        else
+        {
+            InsertOverlayRows(snapshotId, overlayRows);
+            overlay = overlayRows.Count;
+        }
 
         using (var mark = _connection.CreateCommand())
         {
@@ -1870,8 +1899,11 @@ public sealed class Store : IDisposable
         return (overlay, baseMap is null);
     }
 
-    private int InsertOverlay(long snapshotId, long dirId, int? app, int cat, int form, int conf)
+    private void InsertOverlayRows(long snapshotId, List<(long DirId, int? App, int Cat, int Form, int Conf)> rows)
     {
+        if (rows.Count == 0)
+            return;
+
         using var ins = _connection.CreateCommand();
         ins.Transaction = _batchTx;
         ins.CommandText = """
@@ -1879,13 +1911,21 @@ public sealed class Store : IDisposable
             VALUES ($snap, $dir, $app, $cat, $form, $conf);
             """;
         ins.Parameters.AddWithValue("$snap", snapshotId);
-        ins.Parameters.AddWithValue("$dir", dirId);
-        ins.Parameters.AddWithValue("$app", (object?)app ?? DBNull.Value);
-        ins.Parameters.AddWithValue("$cat", cat);
-        ins.Parameters.AddWithValue("$form", form);
-        ins.Parameters.AddWithValue("$conf", conf);
-        ins.ExecuteNonQuery();
-        return 1;
+        var pDir = ins.Parameters.Add("$dir", SqliteType.Integer);
+        var pApp = ins.Parameters.Add("$app", SqliteType.Integer);
+        var pCat = ins.Parameters.Add("$cat", SqliteType.Integer);
+        var pForm = ins.Parameters.Add("$form", SqliteType.Integer);
+        var pConf = ins.Parameters.Add("$conf", SqliteType.Integer);
+
+        foreach (var r in rows)
+        {
+            pDir.Value = r.DirId;
+            pApp.Value = (object?)r.App ?? DBNull.Value;
+            pCat.Value = r.Cat;
+            pForm.Value = r.Form;
+            pConf.Value = r.Conf;
+            ins.ExecuteNonQuery();
+        }
     }
 
     private void InsertBaseRows(long setId, List<(long DirId, int? App, int Cat, int Form, int Conf)> rows)
@@ -2458,6 +2498,78 @@ public sealed class Store : IDisposable
         using var reader = command.ExecuteReader();
         while (reader.Read())
             result[reader.GetString(0)] = reader.GetInt64(1);
+
+        return result;
+    }
+
+    /// <summary>
+    /// 某份快照的全部路径（**原始大小写、不排序**）。给重建归属判「已删目录」用。
+    ///
+    /// 为什么不能直接复用 <see cref="ReadSnapshotPaths"/>：那个转小写 + 排序，是给指纹命中
+    /// 做二分用的。而 <c>Labeler.CollectGoneApps</c> 拿这些路径跟 <c>map.ExactAppRules</c>
+    /// 的键做**精确字符串**比较（PS 版逐字口径，改了会让历史清单多出应用），
+    /// 递小写路径过去等于把那条判据从「几乎不命中」变成「按小写命中」，结果会变。
+    /// 只要路径、不读指标列，比 <see cref="ReadSnapshotDirs"/> 省 ~480 ms（83k 行，2026-11-24 实测）。
+    /// </summary>
+    public string[] ReadSnapshotRawPaths(long snapshotId)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            SELECT d.path
+              FROM dir_metrics m
+              JOIN dirs d ON d.id = m.dir_id
+             WHERE m.snapshot_id = $snap;
+            """;
+        command.Parameters.AddWithValue("$snap", snapshotId);
+
+        var result = new List<string>(90000);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            result.Add(reader.GetString(0));
+
+        return result.ToArray();
+    }
+
+    /// <summary>
+    /// 重建专用：一次读回 <c>dir_id</c> + 归属判定要用的 <see cref="DirRec"/>，**不带归属引用**。
+    ///
+    /// <see cref="ReadSnapshotDirs"/> 会多查两样重建根本用不到的东西：
+    /// 一是 <c>ReadAttrRefs</c>（84k 行的 base+overlay 归属引用），二是 8 个视图列。
+    /// 重建只算归属、不读旧归属，这两样纯属白读 —— 实测 83k 行省 ~280 ms（2026-11-24）。
+    ///
+    /// 顺序按 <c>dir_id</c>：<c>dirs</c> 表里父一定是先建出来的（parent_id &lt; id），
+    /// 满足 Labeler「父先于子」的要求；它自己还会按路径长度再稳定排一次。
+    /// </summary>
+    public List<(long DirId, DirRec Rec)> ReadSnapshotDirRecs(long snapshotId)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            SELECT m.dir_id, d.path, m.alloc, m.link, m.size, m.file_count, m.cloud_count, m.denied
+              FROM dir_metrics m
+              JOIN dirs d ON d.id = m.dir_id
+             WHERE m.snapshot_id = $snap
+             ORDER BY m.dir_id;
+            """;
+        command.Parameters.AddWithValue("$snap", snapshotId);
+
+        var result = new List<(long, DirRec)>(90000);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            var alloc = reader.GetInt64(2);
+            var link = reader.GetInt64(3);
+            result.Add((reader.GetInt64(0), new DirRec
+            {
+                Path = reader.GetString(1),
+                // 库里存的是**去重后**的 alloc，复原成 Alloc 必须补上 link（见 Reclassify 类注释）
+                Alloc = alloc + link,
+                Link = link,
+                Size = reader.GetInt64(4),
+                FileCount = reader.GetInt32(5),
+                CloudBytes = reader.IsDBNull(6) ? 0 : reader.GetInt64(6),
+                Denied = reader.GetInt64(7) != 0,
+            }));
+        }
 
         return result;
     }

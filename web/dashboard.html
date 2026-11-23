@@ -10309,6 +10309,30 @@ function __dwMain(bootSnap) {
     }
   };
 
+  /* 重建进度：宿主每算完一份快照推一条过来。
+     一是给用户看进度（C 盘 58 份历史快照要几十秒），二是当看门狗的**心跳** ——
+     固定 120 s 超时会把「还在跑」误报成「宿主没有响应」（2026-11-24 用户报）。 */
+  var rbPingAt = 0;
+  window.__dwRebuildProgress = function (done, total) {
+    rbPingAt = Date.now();
+    if (window.__dwRebuildBusy && total > 0) {
+      btn.textContent = '重建中 ' + done + '/' + total + '…';
+    }
+  };
+
+  /* 心跳看门狗：110 s 内没有任何进度才算宿主失联，否则再续一轮。
+     alive() 由调用方给（两条路径的「还在进行」判断不同）。 */
+  function watchRebuild(alive, onTimeout) {
+    rbPingAt = Date.now();
+    (function arm() {
+      setTimeout(function () {
+        if (!alive()) { return }                     // 回执已经到了，收工
+        if (Date.now() - rbPingAt < 110000) { arm(); return }   // 还有心跳，续期
+        onTimeout();
+      }, 110000);
+    })();
+  }
+
   /* 规则页那颗按钮的「重建中」态。
      同一颗 #scanBtn，只是语义换成了「按当前规则重建归属」。重建要重算整个卷的归属，
      几秒钟起步（全部历史更久），只有一条 toast 的话用户会以为没点着 —— 跟扫描一样
@@ -11075,13 +11099,14 @@ function __dwMain(bootSnap) {
       chainedRebuildAt = startedAt;
       post({ action: 'rules', op: 'rebuild', volume: rv, rebuild: chain });
 
-      // 跟手动点重建一样留 120 s 兜底：宿主不回音时不能让它一直转
-      setTimeout(function () {
-        if (chainedRebuildAt !== startedAt) { return }   // 回执到了，已经收回
-        chainedRebuildAt = 0;
-        if (window.__dwRebuildState) { window.__dwRebuildState('done') }
-        toast('宿主没有响应，重建没跑起来', 'err');
-      }, 120000);
+      // 看门狗带心跳：宿主每算完一份快照推一条进度，110 s 没动静才算失联
+      watchRebuild(
+        function () { return chainedRebuildAt === startedAt },
+        function () {
+          chainedRebuildAt = 0;
+          if (window.__dwRebuildState) { window.__dwRebuildState('done') }
+          toast('宿主没有响应，重建没跑起来', 'err');
+        });
     }
   };
 
@@ -12874,13 +12899,15 @@ function __dwMain(bootSnap) {
       // 但看起来「还亮着」会让人重复点。回执由 __dwRules 收回。
       if (window.__dwRebuildState) { window.__dwRebuildState('busy') }
       post({ action: 'rules', op: 'rebuild', volume: vol, rebuild: rb });
-      setTimeout(function () {
-        if (!saving) { return }
-        saving = false;
-        syncSave();
-        if (window.__dwRebuildState) { window.__dwRebuildState('done') }
-        toast('宿主没有响应，重建没跑起来', 'err');
-      }, 120000);
+      // 看门狗带心跳（见 watchRebuild）：大卷几十秒很正常，不能一到点就报失联
+      watchRebuild(
+        function () { return saving },
+        function () {
+          saving = false;
+          syncSave();
+          if (window.__dwRebuildState) { window.__dwRebuildState('done') }
+          toast('宿主没有响应，重建没跑起来', 'err');
+        });
       return;
     }
 
