@@ -528,6 +528,28 @@ internal sealed unsafe class AppWindow : IDisposable
     private static int _eraseCount;
 
     /// <summary>
+    /// WebView 的承载窗口是否已经盖住了客户区。
+    ///
+    /// 置位之后 <see cref="FrameStrips"/> 不再铺整窗底色 —— 那 320 万像素填了也看不见，
+    /// 而每次擦除都要付这个钱。由 <c>WebViewHost.InitializeAsync</c> 在 controller 起来时调
+    /// <see cref="MarkWebViewCovered"/>。窗口首次显示之前必须保持 false，否则启动那
+    /// 400 ms 里露出一块从未绘制过的白色。
+    /// </summary>
+    private static bool _webViewCovers;
+
+    /// <summary>上一次铺整窗底时的客户区尺寸。跟着它判断「要不要补一次」。</summary>
+    private static int _filledW = -1;
+    private static int _filledH = -1;
+
+    /// <summary>WebView 承载窗口已盖住客户区：之后只擦四周那几根窄边。</summary>
+    public static void MarkWebViewCovered() => _webViewCovers = true;
+
+    // 临时诊断：每次 WM_ERASEBKGND 的耗时与间隔（排查 erase 风暴用，定位完删掉）
+    private static long _eraseCostUs;
+    private static long _eraseGapSum;
+    private static long _eraseLastTick;
+
+    /// <summary>
     /// 换四周边框用的刷子。
     ///
     /// **不要用 <c>SetClassLongPtr(GCLP_HBRBACKGROUND)</c>**：那条路会替换窗口类的背景刷子，
@@ -728,15 +750,31 @@ internal sealed unsafe class AppWindow : IDisposable
         // （启动后约 400 毫秒）那块是「从未绘制」的 —— DWM 给它的是白色。最大化启动时
         // 就是整屏白闪一下。铺一层底色，那 400 毫秒里看到的就是基色。
         //
-        // 设置面板开着时这层底色已经按遮罩混过了（见 Tint），四边同理 —— 不再有
-        // 「整窗盖一块单色然后 yield break」那条路，那正是浅色下露出一圈黑边的原因。
-        if (_bgBrush == IntPtr.Zero)
-            yield break;
-
-        yield return (new Win32Native.Rect
+        // **WebView 盖住客户区之后就不再铺了**（2026-11-23）：这一块是 2160×1503 ≈ 320 万像素，
+        // 而一次 WM_ERASEBKGND 里它以外只有 64 条窄边（约 4.7 万像素）。实测窗口在交互中
+        // 每秒被擦 100+ 次（3840×2160 @165Hz 的机器上），每次都白填 98% 的面积 —— 宿主
+        // UI 线程被吃到出现 500–1000 ms 的 stall，而画面一点变化都没有。
+        //
+        // 什么时候还看不见 WebView 的中间那块：建窗口 → controller 就绪之前。那一段用
+        // AppWindow.MarkWebViewCovered() 之后就不需要了，由 WebViewHost 在 controller
+        // 起来时置位。
+        //
+        // **尺寸变了要补一次**：最大化 / 还原 / 拖动缩放之后客户区变大，WebView 子窗口跟上来
+        // 之前那一帧是新露出来的未绘制区域。判据是「跟上一次铺底的尺寸不同」，不是「每次都铺」——
+        // 拖动缩放过程中尺寸一直在变，那就一直在铺，这是应该的。
+        if (!_webViewCovers || rc.right != _filledW || rc.bottom != _filledH)
         {
-            left = 0, top = 0, right = rc.right, bottom = rc.bottom,
-        }, _bgBrush);
+            if (_bgBrush == IntPtr.Zero)
+                yield break;
+
+            yield return (new Win32Native.Rect
+            {
+                left = 0, top = 0, right = rc.right, bottom = rc.bottom,
+            }, _bgBrush);
+
+            _filledW = rc.right;
+            _filledH = rc.bottom;
+        }
 
         // 四边各按整窗 2D 渐变的走势铺。页面从 (6,6) 开始，所以顶上那 6px 和左右各 6px
         // 全归宿主 —— 对不齐就是一圈异色边。
@@ -987,15 +1025,34 @@ internal sealed unsafe class AppWindow : IDisposable
                 if (window is null || _bgBrush == IntPtr.Zero)
                     break;
 
-                _eraseCount++;
-                if (_eraseCount % 200 == 0)
-                    ErrorLog.Note("paint", $"erase #{_eraseCount}");
+                var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                var nowTick = Environment.TickCount64;
+                _eraseGapSum += (int)(nowTick - _eraseLastTick);
+                _eraseLastTick = nowTick;
 
+                _eraseCount++;
+                var stripCount = 0;
                 Win32Native.GetClientRect(hwnd, out var rc);
                 foreach (var (rect, brush) in FrameStrips(hwnd, rc))
                 {
                     var r = rect;   // 迭代变量不能直接 ref 传出
                     Win32Native.FillRect(wParam, ref r, brush);
+                    stripCount++;
+                }
+
+                var us = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1_000_000
+                         / System.Diagnostics.Stopwatch.Frequency;
+                _eraseCostUs += us;
+
+                if (_eraseCount == 1 || _eraseCount % 200 == 0)
+                {
+                    ErrorLog.Note("paint",
+                        $"erase #{_eraseCount} strips={stripCount} "
+                        + $"avgCost={(_eraseCostUs / 200.0 / 1000.0):F2}ms "
+                        + $"avgGap={(_eraseGapSum / 200.0):F1}ms "
+                        + $"rect={rc.right}x{rc.bottom}");
+                    _eraseCostUs = 0;
+                    _eraseGapSum = 0;
                 }
 
                 return (IntPtr)1;   // 已处理，别再让系统用类刷子擦一遍

@@ -168,6 +168,11 @@ internal sealed class WebViewHost : IDisposable
         _events.NavigationCompleted += _navHandler;
         _msgHandler = (_, e) => OnWebMessageReceived(e);
         _events.WebMessageReceived += _msgHandler;
+
+        // 承载窗口从这里开始盖住整个客户区（IsVisible 上面已置 true），宿主不必再在
+        // WM_ERASEBKGND 里铺整窗底色 —— 那一块 320 万像素，而交互中每秒会被擦 100+ 次。
+        // 见 AppWindow.FrameStrips 的注释。
+        Platform.AppWindow.MarkWebViewCovered();
     }
 
     /// <summary>
@@ -325,20 +330,38 @@ internal sealed class WebViewHost : IDisposable
         }
 
         // 顺序不能换：先关 controller，再放 webView，最后放 environment
+        //
+        // 三步各自计时。**关闭慢 / 「窗口没了系统还卡」的第一嫌疑就是 controller.Close()**：
+        // 它会等渲染进程收尾，那一段是同步的、在 UI 线程上。这条日志把等待时间单独量出来，
+        // 别再靠猜。（2026-11-23 加）
+        var tClose0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        long Ms(long from) => (System.Diagnostics.Stopwatch.GetTimestamp() - from) * 1000
+                              / System.Diagnostics.Stopwatch.Frequency;
+
+        long closeMs = -1, viewMs = -1, envMs = -1;
         try
         {
             _controller?.Object.Close();
+            closeMs = Ms(tClose0);
         }
         catch (Exception ex)
         {
             Core.Diagnostics.ErrorLog.Report("webview-close", ex);
         }
 
+        var tView0 = System.Diagnostics.Stopwatch.GetTimestamp();
         _webView?.Dispose();
         _webView = null;
         _controller?.Dispose();
         _controller = null;
+        viewMs = Ms(tView0);
+
+        var tEnv0 = System.Diagnostics.Stopwatch.GetTimestamp();
         _env?.Dispose();
         _env = null;
+        envMs = Ms(tEnv0);
+
+        Core.Diagnostics.ErrorLog.Note("webview-close",
+            $"controller.Close={closeMs}ms view={viewMs}ms env={envMs}ms");
     }
 }
