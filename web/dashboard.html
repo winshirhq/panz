@@ -3257,38 +3257,25 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     if (window.__dwChrome) { window.__dwChrome(); }   // 顶部按钮跟着真实卷重建
 
     /* 趋势图末端的实时点也是这一批数据（已用 / 可用 / 预留 + 采样时刻），
-       顺手重画一次 —— 否则切回来焦点刷新时卡片数字变了、线末端还停在上次的值。
+       顺手重画一次 —— 否则卡片数字变了、线末端还停在上次的值。
        首屏 __dwMain 还没跑过时这个函数不存在，跳过即可（随后 renderChart 会自己带点）。 */
     if (window.__dwApi && window.__dwApi.applyLivePoint) { window.__dwApi.applyLivePoint(); }
   };
 
-  /* 让宿主重推一次卷清单：卡片上的容量 / 可用是读 Windows 的当前值，
-     切出去删了几 GB 再切回来、或者换一块盘看，数字都该跟着变。
+  /* 让宿主重推一次卷清单：卡片上的容量 / 可用是实时读 Windows 的当前值。
+     **只有两个触发点**（2026-11-24 用户定）：打开 / 切回总览页、点卷卡片。
+     焦点、扫描完成、保存规则、重建归属这些都不再顺手读一遍 —— 一次 CollectJson 虽然只要
+     几毫秒，但那些时机用户并没有在看容量，读数只会让卡片数字莫名其妙地跳。
 
-     2026-11-17 加过一次又撤了 —— 那时 renderOverview 是整排 innerHTML 重建，而 focus
-     在 mousedown 就触发、早于 click，重建把点击目标换掉，表现成「点 D 跳回 C」。
-     现在有 patchCards：结构没变就只改数字，节点一个都不换，不会再吞点击。
-
-     **两个触发点共用同一个节流窗口**（1.5 s）。窗口本来没焦点时点一次卡片会连着触发
-     mousedown→focus 和 mouseup→click 两次：不共用的话就在你按住的那一瞬读第二次，
-     数字当着人的面跳一格（2026-11-17 用户注意到 C 盘已用 117.30 → 117.24）。
-     时间戳初始化成加载时刻，顺带挡掉刚加载那次 focus。 */
+     节流 1.5 s 是为了挡连点卡片：切总览和点卡片可能前后脚发生，一次操作只该读一次。 */
   var __dwVolReqAt = Date.now();
-  /* 鼠标按着的时候不更新数字：那一次读数会落在 mousedown→mouseup 之间，
-     当着人的面把已用从 117.30 跳到 117.24，看起来像点出了 bug（2026-11-17 用户报的）。
-     松手那次 click 也会调这个函数，那时再读 —— 一次点击只变一次，且变在松开之后。 */
-  var __dwPtrDown = false;
-  document.addEventListener('mousedown', function () { __dwPtrDown = true }, true);
-  document.addEventListener('mouseup', function () { __dwPtrDown = false }, true);
 
   function requestVolumeRefresh() {
-    if (__dwPtrDown) { return }
     var now = Date.now();
     if (now - __dwVolReqAt < 1500) { return }
     __dwVolReqAt = now;
     post({ action: 'volumes' });
   }
-  window.addEventListener('focus', requestVolumeRefresh);
 
 
   // 盘符上的待复核条数：renderSwitch 每次重建 pill 都要把它重新拼进去，
@@ -3589,6 +3576,10 @@ window.__dwSnapDiff = function (id, cmp, patch) {
        单卷页里跑的（比如扫描完宿主重新推 __dwVolumes），那时量不到宽度，这里补一次。 */
     layoutVolumeCards();
     syncTrendConnect();
+
+    /* 打开 / 切回总览页 = 两个实时读数时机之一（另一个是点卷卡片）。
+       卡片上的「可用 / 已用」读的是 Windows 当前值，进来时就该是现在这个数。 */
+    requestVolumeRefresh();
   }
 
   /* 从规则页返回：回到进来之前停的地方，不是固定跳总览。
@@ -3727,7 +3718,12 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     letter = String(letter || '').toUpperCase();
     if (!letter || !isVolumeLetter(letter)) { return }
 
-    /* 再点一次已选中的那张：什么都不做（2026-11-17 起不取消选中、不收起面板）。
+    /* 点卡片 = 两个实时读数时机之一（另一个是打开 / 切回总览页）。
+       放在「点的是当前卷就什么都不做」之前：再点一下已选中的那张，
+       正好是最顺手的「手动刷一下容量」。 */
+    requestVolumeRefresh();
+
+    /* 再点一次已选中的那张：不切视图、不重开数据（2026-11-17 起不取消选中、不收起面板）。
        卡片只有「切看哪个卷」一个动作，没有第二个状态；趋势面板常驻。 */
     var cur = String(window.__dwVol || '').toUpperCase();
     if (letter === cur) { return }
@@ -3735,10 +3731,6 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     markTrendCard(letter);
     syncTrendConnect();
     syncScanBtn(letter);      // 右上角那颗「扫描 X 盘」跟着选中的卡片走
-    /* 顺带让宿主重推一次卷清单：已经聚焦时点卡片不会触发 focus，光靠焦点那条盖不住。
-       走 patchCards，节点不换，不影响这次点击；跟 focus 共用节流窗口，所以窗口本来
-       没焦点时这一下不会跟着再读一次（见 requestVolumeRefresh）。 */
-    requestVolumeRefresh();
 
     /* 手上已经是这个卷的数据、而且本来就停在这个卷上 → 不用再问宿主要。
        两个条件缺一不可：上一卷没有快照时 __dwBoot 走失败分支，DASH_DATA 还留着
@@ -4839,7 +4831,7 @@ function __dwMain(bootSnap) {
   }
 
   /* 卷清单重推之后重画趋势图：末端那个实时点读的是 Windows 的当前值，不重画就停在旧数上。
-     触发点是页面自己的 requestVolumeRefresh（焦点 / 点卡片 / 加载，1.5 s 节流），
+     触发点是页面自己的 requestVolumeRefresh（打开 / 切回总览页、点卷卡片，1.5 s 节流），
      跟卡片数字同一批数据、同一时刻。
      **每次 __dwMain 重新挂**：绑死闭包会把 series / renderChart 锁在第一个盘的闭包里（铁律 3）。 */
   __dwApi.applyLivePoint = function () {

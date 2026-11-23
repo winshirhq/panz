@@ -3067,14 +3067,21 @@ internal static class Program
         }
     }
 
-    private static async Task InjectDashboardAsync(WebViewHost host, string? dbPath, string? volume = null)
+    /// <param name="withVolumes">
+    /// 顺带重推一次卷清单（卡片上的「可用 / 已用」是实时读 Windows 的）。
+    /// **只有「打开」这一路要带**（首屏注入、页面 reload 恢复）；扫描完 / 保存规则 / 重建归属 /
+    /// 切快照 / 裁快照这些时机用户没在看容量，顺手读一遍只会让卡片数字莫名跳一格（2026-11-24 用户定）。
+    /// 页面自己的两个读数时机（切总览、点卡片）走 <c>action: volumes</c>，不经过这里。
+    /// </param>
+    private static async Task InjectDashboardAsync(
+        WebViewHost host, string? dbPath, string? volume = null, bool withVolumes = true)
     {
         var tEnter = Clock.ElapsedMilliseconds;
         var path = dbPath ?? DefaultDb();
         try
         {
-            // 换卷 / 扫描完之后容量可能变了，卷清单跟着重推一次（几个盘，代价可忽略）
-            await InjectVolumesAsync(host, dbPath);
+            if (withVolumes)
+                await InjectVolumesAsync(host, dbPath);
 
             if (!File.Exists(path))
             {
@@ -4084,7 +4091,7 @@ internal static class Program
 
             // 不传 vol：取「全库最新」，扫描刚写进去的就是它。页面的 __dwBoot 会让卷号跟着数据走。
             // 用户在别的卷上看东西时，__dwBoot 只更新缓存、不抢屏幕（见 dashboard.html）。
-            await InjectDashboardAsync(host, dbPath, null);
+            await InjectDashboardAsync(host, dbPath, null, withVolumes: false);
             await InjectPendingCountAsync(host, dbPath);
         }
         catch (Exception ex)
@@ -4157,7 +4164,8 @@ internal static class Program
                    就被记成「本步 2000 ms」—— 明明这次只花了 14 ms（2026-11-17 清日志时发现的）。
                    改成量这一段自己花了多久，只记真慢的。 */
                 var tBoot = Clock.ElapsedMilliseconds;
-                await InjectDashboardAsync(host, dbPath, vol);
+                // 页面要的是这个卷的数据，不是容量 —— 卡片数字由页面自己的两个时机（切总览 / 点卡片）负责
+                await InjectDashboardAsync(host, dbPath, vol, withVolumes: false);
                 var dtBoot = Clock.ElapsedMilliseconds - tBoot;
                 if (dtBoot >= 200)
                 {
@@ -4166,7 +4174,7 @@ internal static class Program
             }
             else if (action == "volumes")
             {
-                // 页面要一次卷清单：窗口重新获得焦点、或者点了某块盘的卡片。
+                // 页面要一次卷清单：只有两个时机 —— 打开 / 切回总览页、点了某块盘的卡片。
                 // 容量 / 可用是实时问 Windows 读的，这两条路上都该是当前值。
                 // 只重推卷清单，不动数据、不动视图（几个盘合计 0.5 ms）。
                 var tVol = Clock.ElapsedMilliseconds;
@@ -4228,7 +4236,7 @@ internal static class Program
                         {
                             text += "；" + receipt;
                             if (!blocked)
-                                await InjectDashboardAsync(host, dbPath, vol);   // 归属变了，页面那份详情已过期
+                                await InjectDashboardAsync(host, dbPath, vol, withVolumes: false);   // 归属变了，页面那份详情已过期
                         }
 
                         // 确认/丢弃会改 pending 数量，标题栏角标和盘符红点跟着变
@@ -4248,7 +4256,7 @@ internal static class Program
                     ErrorLog.Note("rules", $"rebuild vol={vol} mode={mode} blocked={blocked} {receipt}");
 
                     if (receipt is not null && !blocked)
-                        await InjectDashboardAsync(host, dbPath, vol);
+                        await InjectDashboardAsync(host, dbPath, vol, withVolumes: false);
 
                     await InjectPendingCountAsync(host, dbPath);
                     // 被挡时用 error：这一步什么都没做，走绿色的「已成功」提示会误导。
@@ -4441,7 +4449,7 @@ internal static class Program
 
                 // 裁掉的可能有页面历史下拉正指着的那份 —— 有删就重新注入一次
                 if (pruned > 0)
-                    await InjectDashboardAsync(host, dbPath, msg?["vol"]?.GetValue<string>());
+                    await InjectDashboardAsync(host, dbPath, msg?["vol"]?.GetValue<string>(), withVolumes: false);
 
                 await host.ExecuteScriptAsync(
                     $"window.__dwSnapInfo({{\"limit\":{SettingsStore.SnapshotLimit},"
