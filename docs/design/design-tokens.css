@@ -61,6 +61,7 @@
   --accent-soft: #1B2A38;
   --accent-wash: rgba(89,167,232,.10);      /* 带主色味儿的 hover 底 */
   --accent-wash-hi: rgba(89,167,232,.17);   /* 带主色味儿的选中底（标题栏、卷切换器） */
+  --accent-ring: rgba(89,167,232,.22);      /* 选中 / 聚焦环（box-shadow spread）。半透明主色，不能拿实色 --accent-soft 顶 —— 它比渐变背景暗，会成黑框 */
 
   /* Semantic */
   --success: #4FC882;  --success-soft: #14301F;
@@ -161,6 +162,7 @@
   --accent-soft: #E7F0FA;
   --accent-wash: rgba(26,108,184,.07);      /* 标题栏按钮的 hover 底 */
   --accent-wash-hi: rgba(26,108,184,.12);   /* 标题栏按钮的选中底。卷切换器选中态另走实色 --accent */
+  --accent-ring: rgba(26,108,184,.18);      /* 选中 / 聚焦环，同深色那套 */
 
   --success: #1E7A46;  --success-soft: #E9F7EF;
   --warn: #A56B00;     --warn-soft: #FDF3E3;

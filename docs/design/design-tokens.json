@@ -142,6 +142,7 @@
         "accentSoft":   { "value": "#1B2A38", "type": "color", "usage": "accent 底（选中态、信息条）" },
         "accentWash":   { "value": "rgba(89,167,232,.10)", "type": "color", "usage": "带主色味儿的 hover 底" },
         "accentWashHi": { "value": "rgba(89,167,232,.17)", "type": "color", "usage": "带主色味儿的选中底（标题栏、卷切换器）" },
+        "accentRing":   { "value": "rgba(89,167,232,.22)", "type": "color", "usage": "选中 / 聚焦环（box-shadow spread）。半透明主色，不能用实色 accentSoft —— 它比渐变背景暗，会成黑框" },
 
         "success":      { "value": "#4FC882", "type": "color" },
         "successSoft":  { "value": "#14301F", "type": "color" },
@@ -229,6 +230,7 @@
         "accentSoft":   { "value": "#E7F0FA", "type": "color" },
         "accentWash":   { "value": "rgba(26,108,184,.07)", "type": "color", "usage": "标题栏按钮的 hover 底" },
         "accentWashHi": { "value": "rgba(26,108,184,.12)", "type": "color", "usage": "标题栏按钮的选中底（卷切换器选中态另走实色 accent）" },
+        "accentRing":   { "value": "rgba(26,108,184,.18)", "type": "color", "usage": "选中 / 聚焦环，同深色那套" },
 
         "success":      { "value": "#1E7A46", "type": "color" },
         "successSoft":  { "value": "#E9F7EF", "type": "color" },

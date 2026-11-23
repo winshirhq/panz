@@ -38,7 +38,7 @@
 `--success` / `--warn` / `--danger`，外加本产品专属的 **`--growth` / `--shrink`**（近 7 天涨跌）。
 
 ### B-slot 别名
-`--fg-2`、`--meta`（三级信息，时间戳）、`--border-soft`（行分隔线）、`--accent-soft`、`--accent-hover` / `--accent-active`、`--accent-wash` / `--accent-wash-hi`（标题栏按钮的 hover / 选中底；卷切换器只有深色用它，浅色是实心 `--accent` + `--accent-on` 白字）。
+`--fg-2`、`--meta`（三级信息，时间戳）、`--border-soft`（行分隔线）、`--accent-soft`、`--accent-hover` / `--accent-active`、`--accent-wash` / `--accent-wash-hi`（标题栏按钮的 hover / 选中底；卷切换器只有深色用它，浅色是实心 `--accent` + `--accent-on` 白字）、`--accent-ring`（选中 / 聚焦环的 `box-shadow` spread，半透明主色 —— **不要拿 `--accent-soft` 当阴影色**，深色下它是实色 `#1B2A38`，比页面渐变还暗，做环就是蓝边外套黑框）。
 
 ### C-extension（项目专属）
 - `--series-used` / `--series-alloc` / `--series-hidden`：趋势图三条线，只此三色，不做 8 色彩虹。
