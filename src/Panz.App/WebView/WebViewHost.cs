@@ -160,6 +160,9 @@ internal sealed class WebViewHost : IDisposable
             //
             // 试过在父窗口 WM_NCHITTEST 里自己算坐标，不行：WebView2 是子窗口，
             // 鼠标落在它上面时命中测试走的是子窗口，父窗口的窗口过程根本收不到。
+            //
+            // 2026-11-23 排查 ctfmon.exe 崩溃（CoreUIComponents.dll / c0000602）时
+            // 把它临时关过一版验证，结果照样崩 —— 不是它。已经改回来了。
             settings.IsNonClientRegionSupportEnabled = true;
         }
 
