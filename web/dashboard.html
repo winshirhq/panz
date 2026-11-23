@@ -795,15 +795,17 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      长起来要截断，否则把右边的介质 chip 挤走。 */
   .ov-role{font-size:10.5px;font-weight:600;letter-spacing:.06em;color:var(--meta);
     min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  /* 介质档位：只有 5px 圆点上色，chip 本身中性 —— 整块上色会跟「选中」抢强调色 */
+  /* 介质档位：chip 跟右边「实时」同一套（透明底 + 一道淡边），字色取小点的档位色
+     （2026-11-23 用户要求）。原来那块 --neutral-soft 实色底在卡片里跟别的块抢重量，
+     而档位信息本来就只靠那颗 5px 圆点承载。字色按档位分开写，别指望 .tdot 的选择器。 */
   .ov-tier{margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:5px;
-    font-size:10px;font-weight:600;letter-spacing:.04em;border-radius:3px;padding:2px 6px;
-    color:var(--muted);background:var(--neutral-soft)}
+    font-size:10px;font-weight:600;letter-spacing:.04em;border-radius:3px;padding:1px 5px;
+    color:var(--neutral);background:transparent;border:1px solid var(--border-soft)}
   .ov-tier .tdot{width:5px;height:5px;border-radius:50%;background:var(--neutral)}
-  .ov-tier.nvme .tdot{background:var(--success)}
-  .ov-tier.ssd .tdot{background:var(--accent)}
-  .ov-tier.hdd .tdot{background:var(--warn)}
-  .ov-tier.ext .tdot{background:var(--neutral)}
+  .ov-tier.nvme{color:var(--success)} .ov-tier.nvme .tdot{background:var(--success)}
+  .ov-tier.ssd{color:var(--accent)}   .ov-tier.ssd .tdot{background:var(--accent)}
+  .ov-tier.hdd{color:var(--warn)}     .ov-tier.hdd .tdot{background:var(--warn)}
+  .ov-tier.ext{color:var(--neutral)}  .ov-tier.ext .tdot{background:var(--neutral)}
 
   .ov-hero{margin-top:11px;display:flex;align-items:baseline;gap:6px}
   .ov-num{font-size:24px;font-weight:700;letter-spacing:-.8px;line-height:1.1;
