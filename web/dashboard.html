@@ -1440,14 +1440,23 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* 360 是量出来的：8 份快照 + 2 个组头实测内容 416px，360 能露 9 行。
      不放到 416 —— 快照上限 30 份，早晚要滚，拉满半个窗口的下拉更碍事。
      原来 320 也不留：加组头后每份快照的占位变高，320 只剩 8 行可见，跨组要滚才能看到。 */
-  .snap-menu .diff-scroll{max-height:360px}
-  /* 表头 sticky 就必须有不透明底（2026-11-23 用户截图：滚到中间时表头那行和列表行
-     糊在一起）。原来 `.diff-scroll th` 是 background:transparent，行从表头下面
-     穿过去，两层字直接叠着。菜单本身是实色 --surface-raised，这里用同一个值，
-     视觉上仍是「没有底色」，只是把下面那行挡住。
-     ⚠️ 对比视图里的 .diff-scroll 有同一个毛病，那边面板是半透明的，得先给面板
-     定一个实色才能同样处理 —— 没在本次范围里。 */
-  .snap-menu .diff-scroll th{background:var(--surface-raised)}
+  /* 表头搬出滚动容器（2026-11-23）：原来 `.diff-scroll th` 是 sticky + 透明底，
+     滚到中段时行从表头下面穿过去，两层字叠着（用户截图）。跟规则页
+     .rl-thead / .rl-tbody 同一套做法 —— 表头和表体是**两张表**，靠
+     table-layout:fixed + 同一套 nth-child 列宽对齐；表体常驻预留 8px 滚动条槽，
+     表头补同样的 padding-right，没滚动条时两边也是对得上的。
+     这样表头不需要实色底，下拉面板以后改半透明也不用回头动这里。
+     表体 328 + 表头约 32 ≈ 原来那条 max-height:360。 */
+  .snap-menu{display:flex;flex-direction:column}
+  /* display:flex 会盖掉 UA 给 [hidden] 的 display:none —— 不补这条菜单永远展开
+     （跟 .vol-switch / .scan-btn 同一个坑，本项目第四次）。 */
+  .snap-menu[hidden]{display:none}
+  .snap-menu .snap-thead{flex:0 0 auto;padding-right:8px}
+  .snap-menu .snap-thead table,.snap-menu .diff-scroll table{width:100%;table-layout:fixed}
+  /* 全局 th 是 --surface-2 的灰带，这里和滚动版一样要透明 */
+  .snap-menu .snap-thead th{background:transparent}
+  .snap-menu .snap-thead th:nth-child(2),.snap-menu .snap-thead th:nth-child(3){width:112px}
+  .snap-menu .diff-scroll{flex:1 1 auto;max-height:328px;scrollbar-gutter:stable}
   .snap-menu tbody tr{cursor:pointer}
   .snap-menu tbody tr:hover td{background:var(--surface-hover)}
   .snap-menu tbody tr.sel td{background:var(--accent-soft)}
@@ -8494,14 +8503,13 @@ function __dwMain(bootSnap) {
     });
 
     menu.innerHTML =
-      '<div class="diff-scroll">' +
-        '<table><thead><tr>' +
+      '<div class="snap-thead"><table><thead><tr>' +
           '<th>快照时间</th>' +
           '<th style="text-align:right">已使用</th>' +
           '<th style="text-align:right">剩余可用</th>' +
           '<th style="text-align:right" title="卷级已用空间之差：本份 used − 同组（同权限）上一份 used，右侧标着两者的时间间隔。跨口径相减是假数：普通扫描少看见几百个目录">较上次（卷级）</th>' +
-        '</tr></thead><tbody>' + rows + '</tbody></table>' +
-      '</div>';
+        '</tr></thead></table></div>' +
+      '<div class="diff-scroll"><table><tbody>' + rows + '</tbody></table></div>';
 
     function selectedIndex() { return snapIndexOf(currentSnapId); }
 
@@ -8591,14 +8599,13 @@ function __dwMain(bootSnap) {
 
       if (cmpMenu) {
         cmpMenu.innerHTML =
-          '<div class="diff-scroll">' +
-            '<table><thead><tr>' +
-              '<th>快照时间</th>' +
-              '<th style="text-align:right">已使用</th>' +
-              '<th style="text-align:right">剩余可用</th>' +
-              '<th style="text-align:right" title="这份比当前快照早多久">比当前早</th>' +
-            '</tr></thead><tbody>' + rows + '</tbody></table>' +
-          '</div>';
+          '<div class="snap-thead"><table><thead><tr>' +
+            '<th>快照时间</th>' +
+            '<th style="text-align:right">已使用</th>' +
+            '<th style="text-align:right">剩余可用</th>' +
+            '<th style="text-align:right" title="这份比当前快照早多久">比当前早</th>' +
+          '</tr></thead></table></div>' +
+          '<div class="diff-scroll"><table><tbody>' + rows + '</tbody></table></div>';
       }
     }
 
