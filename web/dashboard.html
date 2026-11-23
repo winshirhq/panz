@@ -693,7 +693,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     border-radius:6px;padding:11px 12px;cursor:pointer;
     transition:color .12s,background .12s,border-color .12s;
   }
-  .vol-pill:hover{color:var(--fg);background:var(--surface-hover)}
+  /* hover 只提亮文字，不给底色（2026-11-23 用户要求）：胶囊贴边之后一块浅底
+     会把整条切换器切出一格，跟选中态的 --surface-active 抢同一件事。 */
+  .vol-pill:hover{color:var(--fg)}
   /* 贴边之后焦点圈只能往里收：offset:2 会画到外框外面去，把容器的 1px 边盖掉 */
   .vol-pill:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
   /* 选中态只留浅底 + 白字，不加边框（2026-11-22 用户要求，照标题栏「关于」的 hover）：
