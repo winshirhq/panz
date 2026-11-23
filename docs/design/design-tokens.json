@@ -227,8 +227,8 @@
         "accentHover":  { "value": "#1560A6", "type": "color" },
         "accentActive": { "value": "#11528F", "type": "color" },
         "accentSoft":   { "value": "#E7F0FA", "type": "color" },
-        "accentWash":   { "value": "#EAF2FB", "type": "color", "usage": "带主色味儿的 hover 底（浅色用实色）" },
-        "accentWashHi": { "value": "#D9E7F7", "type": "color", "usage": "带主色味儿的选中底（浅色用实色）" },
+        "accentWash":   { "value": "rgba(26,108,184,.07)", "type": "color", "usage": "标题栏按钮的 hover 底" },
+        "accentWashHi": { "value": "rgba(26,108,184,.12)", "type": "color", "usage": "标题栏按钮的选中底（卷切换器选中态另走实色 accent）" },
 
         "success":      { "value": "#1E7A46", "type": "color" },
         "successSoft":  { "value": "#E9F7EF", "type": "color" },

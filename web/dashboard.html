@@ -174,7 +174,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     /* 遮罩：深色 60% 才够把内容推后（45% 时弹窗背后那层渐变还在抢注意力）；
        浅色 32% 即可分出前后 —— 再低压不住，再高整页就成灰板。 */
     --scrim:rgba(8, 10, 14, 0.60);
-    --accent:#59A7E8; --accent-soft:#1B2A38;
+    --accent:#59A7E8; --accent-soft:#1B2A38; --accent-on:#0B1119;
     /* 带主色味儿的叠加底（2026-11-23 用户要求）：标题栏按钮的 hover / 选中、
        卷切换器的选中块。半透明白（--surface-hover / --surface-active）压在暗紫背景上
        是一块更亮的紫，和盘符点、扫描按钮那些蓝不在同一族；叠一层极淡的主色才对得上。
@@ -300,11 +300,12 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
        原来 #d5d9e0 是中性浅灰，压在淡紫底上发闷、也不跟底色走。 */
     --scrollbar:rgba(60,45,95,.16); --scrollbar-hover:rgba(60,45,95,.26);
     --scrim:rgba(20, 24, 31, 0.32);
-    --accent:#1A6CB8; --accent-soft:#E7F0FA;
-    /* 浅色下用**实色**，不用低 alpha（2026-11-23 用户要求）：浅色主题的元素都是
-       实心的（面板 #fff、按钮 #f0f1f3、输入框 #fff），叠出来的半透明块压在淡蓝紫
-       渐变上几乎没有边界，读作「没选中」。值 = #1A6CB8 兑白：hover 约 8%、选中约 15%。 */
-    --accent-wash:#EAF2FB; --accent-wash-hi:#D9E7F7;
+    --accent:#1A6CB8; --accent-soft:#E7F0FA; --accent-on:#FFFFFF;
+    /* 标题栏按钮的 hover / 选中底（2026-11-23 用户定回半透明白蓝色）：
+       浅色主题别的元素是实心的，但标题栏压在整窗渐变上，半透明才跟得上那道蓝紫。
+       注意这两个值只管标题栏 —— 卷切换器的选中块在浅色下是实心主色，见 .vol-pill.is-on
+       下面那条单独覆盖，别拿这两个值去改它。 */
+    --accent-wash:rgba(26,108,184,.07); --accent-wash-hi:rgba(26,108,184,.12);
     --warn:#A56B00; --warn-soft:#FDF3E3;
     --danger:#C4402F; --danger-soft:#FDECEA;
     --success:#1E7A46; --success-soft:#e9f7ef;
@@ -721,6 +722,12 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      边框仍是 transparent，不能删 —— 删掉胶囊高度少 1px，整条会跟着矮。
      cursor:default 表示「已经是这一项了」，跟可点的其余盘符区分开。 */
   .vol-pill.is-on{color:var(--fg);background:var(--accent-wash-hi);border-color:transparent;cursor:default}
+  /* 浅色下选中块是**实心主色 + 白字**（2026-11-23 用户要求）：浅色的容器本来就是
+     一块白，淡蓝叠上去只是「稍微深一点的格子」；实心蓝才读得出「当前在这卷」，
+     跟下面卡片里那颗蓝色盘符标记也接得上。深色不动 —— 那边淡蓝底才不刺眼。
+     圆点跟着换白：介质色（绿 / 蓝 / 橙）压在深蓝底上全糊成一片，读不出来。 */
+  html[data-theme="light"] .vol-pill.is-on{background:var(--accent);color:var(--accent-on)}
+  html[data-theme="light"] .vol-pill.is-on .vp-dot{background:var(--accent-on)}
   /* 小点颜色 = 介质档位（不是盘符顺序）。扫描快慢几乎全看这一档：
      NVMe / SATA SSD 差在带宽上，HDD 才是断崖（随机 4K 差两个数量级）。 */
   .vol-pill .vp-dot{width:7px;height:7px;border-radius:50%;background:var(--neutral);flex:none}
