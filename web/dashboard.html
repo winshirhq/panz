@@ -1441,6 +1441,13 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      不放到 416 —— 快照上限 30 份，早晚要滚，拉满半个窗口的下拉更碍事。
      原来 320 也不留：加组头后每份快照的占位变高，320 只剩 8 行可见，跨组要滚才能看到。 */
   .snap-menu .diff-scroll{max-height:360px}
+  /* 表头 sticky 就必须有不透明底（2026-11-23 用户截图：滚到中间时表头那行和列表行
+     糊在一起）。原来 `.diff-scroll th` 是 background:transparent，行从表头下面
+     穿过去，两层字直接叠着。菜单本身是实色 --surface-raised，这里用同一个值，
+     视觉上仍是「没有底色」，只是把下面那行挡住。
+     ⚠️ 对比视图里的 .diff-scroll 有同一个毛病，那边面板是半透明的，得先给面板
+     定一个实色才能同样处理 —— 没在本次范围里。 */
+  .snap-menu .diff-scroll th{background:var(--surface-raised)}
   .snap-menu tbody tr{cursor:pointer}
   .snap-menu tbody tr:hover td{background:var(--surface-hover)}
   .snap-menu tbody tr.sel td{background:var(--accent-soft)}
