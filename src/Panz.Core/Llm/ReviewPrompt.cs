@@ -89,21 +89,29 @@ public static class ReviewPrompt
             """;
 
     /// <summary>
-    /// 每轮开头的额度播报（第 2 轮起注入一条用户消息）。**这是模型唯一能看到额度的地方。**
+    /// 每轮开头的额度播报（**每一轮都注入**，包括第 1 轮）。这是模型唯一能看到额度的地方。
     ///
     /// 为什么只能在这里说：一次请求就是一轮 —— 模型在一条回复里把调用一次性发出来，执行完这轮
     /// 就结束了。所以工具返回里的数字，模型要等到下一轮才读得到，那时本轮计数早已重置、
     /// 整条余额也变了；写进去只会是一份过期读数（2026-11-24 之前就这么干过，模型据此判定
     /// 「额度归零，别再要工具」）。现在返回体一个额度字段都不带，全部集中到这条播报。
     ///
-    /// 第 1 轮不注入：那一轮紧跟着用户消息，额度刚在系统提示词里说过，也没有上一轮的残留值。
-    /// 覆盖文件（<see cref="OverridePath"/>）也一样受用 —— 这条消息在模板之外，不看模板写了什么。
+    /// 轮数也在这里给：上限来自 <c>model.json</c> 的 <c>maxRounds</c>（默认 6），
+    /// 系统提示词是固定前缀、不掺这种可配值。默认配置下 12 次额度 ÷ 每轮 3 次 = 4 轮，
+    /// 轮数上限碰不到；但模型每轮只查一两次时轮数会先到顶 —— 它得知道自己还有几轮才能配速。
+    ///
+    /// 第 1 轮也发：不然开局它既不知道总轮数，也不知道自己是第 1 轮，推不出还剩几轮。
+    /// 代价是首轮多一条用户消息（约 40 token）。覆盖文件（<see cref="OverridePath"/>）同样受用 ——
+    /// 这条消息在模板之外，不看模板写了什么。
     /// </summary>
-    /// <param name="round">当前轮次（从 2 开始）。</param>
+    /// <param name="round">当前轮次（从 1 开始）。</param>
+    /// <param name="maxRounds">轮数上限（<c>ModelConfig.MaxRounds</c>）。</param>
     /// <param name="totalLeft">整条复核还剩几次取证（本轮开头的值）。</param>
-    public static string RoundHeader(int round, int totalLeft) => $"""
-        第 {round} 轮开始：本轮可用取证 {ReviewTools.MaxCallsPerRound} 次
+    public static string RoundHeader(int round, int maxRounds, int totalLeft) => $"""
+        第 {round} 轮（最多 {maxRounds} 轮）：本轮可用取证 {ReviewTools.MaxCallsPerRound} 次
         （一条回复里最多发 {ReviewTools.MaxCallsPerRound} 个调用），整条复核还剩 {totalLeft} 次。
+
+        轮次或额度用尽后会再补一轮收尾，那一轮只能 decide / undecided。
         """;
 
     /// <summary>
@@ -167,8 +175,8 @@ public static class ReviewPrompt
         取证有额度：**这一轮最多 %ROUND% 次，整条复核最多 %TOTAL% 次**（decide 不算）。
         要查的东西在一条回复里一起发出来，**一条回复最多发 %ROUND% 个调用**，多出来的会被直接拒掉，
         等于白跑一趟。工具名写错、参数不是合法 JSON 也照扣一次额度。
-        本轮还能查几次、整条还剩几次，看每轮开头那条「第 N 轮开始」的消息 —— 以那条为准。
-        第 1 轮没有这条消息，直接按上面这两个上限算。
+        每轮开头会有一条「第 N 轮（最多 M 轮）」的消息，报本轮次数、整条余额和轮数上限 ——
+        以那条为准，第 1 轮也有。轮数用尽后再补一轮收尾，那一轮只能下结论。
 
         ## 什么时候下结论
         - 证据强（卸载项精确指向该目录 / AppX 包目录 / exe 版本资源明确 / 结构公理直接命中）→ decide

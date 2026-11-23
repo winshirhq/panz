@@ -1449,12 +1449,13 @@ internal static class Program
             && !sys.Contains("%TOTAL%", StringComparison.Ordinal),
             $"round={Panz.Core.Llm.ReviewTools.MaxCallsPerRound} total={Panz.Core.Llm.ReviewTools.MaxEvidenceCalls}");
 
-        // 第 2 轮起的额度播报：一次请求就是一轮，模型发出调用后本轮就结束了，
-        // 工具返回里的余额只能是上一轮的残留值 —— 所以本轮次数必须在发请求前单独说一遍
+        // 每轮的额度播报：一次请求就是一轮，模型发出调用后本轮就结束了，
+        // 工具返回里的余额只能是上一轮的残留值 —— 所以轮次 / 上限 / 余额必须在发请求前说一遍
         // （2026-11-24 实测模型拿残留值判定「额度归零」）。
-        var header = Panz.Core.Llm.ReviewPrompt.RoundHeader(2, 9);
+        var header = Panz.Core.Llm.ReviewPrompt.RoundHeader(2, 6, 9);
         Check("轮次播报带常量",
             header.Contains("第 2 轮", StringComparison.Ordinal)
+            && header.Contains("最多 6 轮", StringComparison.Ordinal)
             && header.Contains("可用取证 " + Panz.Core.Llm.ReviewTools.MaxCallsPerRound + " 次", StringComparison.Ordinal)
             && header.Contains("还剩 9 次", StringComparison.Ordinal)
             && sys.Contains("以那条为准", StringComparison.Ordinal),

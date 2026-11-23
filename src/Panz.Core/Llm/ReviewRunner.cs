@@ -85,11 +85,11 @@ public static class ReviewRunner
             // 第 4 次调用起全被「这一轮用完」拒掉。
             tools.BeginRound();
 
-            // 重置完还要**告诉模型**。一次请求就是一轮，它发出调用后这轮就结束了，
-            // 工具返回里的任何数字都要等到下一轮才读得到，那时已经过期 —— 所以返回体
-            // 干脆不带额度，本轮和整条余额全在这一步、发请求之前说。见 ReviewPrompt.RoundHeader。
-            if (round > 1)
-                messages.Add(LlmClient.Message("user", ReviewPrompt.RoundHeader(round, tools.RemainingCalls)));
+            // 每轮开头都把「第几轮 / 最多几轮 / 本轮和整条还剩多少」说一遍，第 1 轮也发。
+            // 一次请求就是一轮，工具返回里任何数字都要等下一轮才读得到，那时已经过期 ——
+            // 所以返回体干脆不带额度，全部在这一步、发请求之前说。见 ReviewPrompt.RoundHeader。
+            messages.Add(LlmClient.Message("user",
+                ReviewPrompt.RoundHeader(round, config.MaxRounds, tools.RemainingCalls)));
 
             // 流式：正文一段一段往界面上贴。用 ChatStreamAsync 而不是 ChatAsync，
             // 非流式那一轮在界面上是「十几秒没有任何反应」，用户没法判断是不是卡住了。
