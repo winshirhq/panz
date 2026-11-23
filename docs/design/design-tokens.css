@@ -159,8 +159,8 @@
   --accent-hover: #1560A6;
   --accent-active: #11528F;
   --accent-soft: #E7F0FA;
-  --accent-wash: rgba(26,108,184,.07);
-  --accent-wash-hi: rgba(26,108,184,.12);
+  --accent-wash: #EAF2FB;                   /* hover 底（浅色一律实色，半透明在渐变上看不出边界） */
+  --accent-wash-hi: #D9E7F7;                /* 选中底 */
 
   --success: #1E7A46;  --success-soft: #E9F7EF;
   --warn: #A56B00;     --warn-soft: #FDF3E3;

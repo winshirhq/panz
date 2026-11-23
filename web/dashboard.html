@@ -301,8 +301,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     --scrollbar:rgba(60,45,95,.16); --scrollbar-hover:rgba(60,45,95,.26);
     --scrim:rgba(20, 24, 31, 0.32);
     --accent:#1A6CB8; --accent-soft:#E7F0FA;
-    /* 浅色下要更淡：淡蓝紫底本来就浅，alpha 给大了选中块会糊成一片蓝绿 */
-    --accent-wash:rgba(26,108,184,.07); --accent-wash-hi:rgba(26,108,184,.12);
+    /* 浅色下用**实色**，不用低 alpha（2026-11-23 用户要求）：浅色主题的元素都是
+       实心的（面板 #fff、按钮 #f0f1f3、输入框 #fff），叠出来的半透明块压在淡蓝紫
+       渐变上几乎没有边界，读作「没选中」。值 = #1A6CB8 兑白：hover 约 8%、选中约 15%。 */
+    --accent-wash:#EAF2FB; --accent-wash-hi:#D9E7F7;
     --warn:#A56B00; --warn-soft:#FDF3E3;
     --danger:#C4402F; --danger-soft:#FDECEA;
     --success:#1E7A46; --success-soft:#e9f7ef;
