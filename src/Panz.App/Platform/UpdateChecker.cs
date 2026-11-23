@@ -18,13 +18,23 @@ internal static class UpdateChecker
 {
     /// <summary>版本清单。<b>官网还没上线，这个地址现在必然失败 —— 这是刻意的。</b></summary>
     /// <remarks>
+    /// <para>
     /// 等 <c>latest.json</c> 放上去，客户端一行不用改、也不用重新发版：检查更新立刻可用。
     /// 在那之前用户点检查只会看到「连不上更新服务器」，不会看到任何假数据。
+    /// </para>
+    /// <para>
+    /// Panz 站走独立子域名，不是 <c>winshir.com/panz/</c>（2026-11-23 定）：清单要 <c>no-cache</c>、
+    /// 页面要长缓存，两套策略各自落在自己的域名下，不跟公司站共用一套按路径的缓存规则。
+    /// </para>
+    /// <para>
+    /// <b>地址随 exe 发布即锁死</b> —— 老客户端里的地址改不了。真要换域名只能发新版，
+    /// 并在旧地址上留一份等价清单兜底。
+    /// </para>
     /// </remarks>
-    private const string LatestUrl = "https://winshir.com/panz/latest.json";
+    private const string LatestUrl = "https://panz.winshir.com/latest.json";
 
     /// <summary>下载页。清单里没给 <c>url</c> 时用它兜底。</summary>
-    public const string DownloadPage = "https://winshir.com/panz/";
+    public const string DownloadPage = "https://panz.winshir.com/";
 
     /// <summary>清单最多这么大。一个版本号 + 几行说明，64 KB 已经宽得离谱。</summary>
     private const int MaxBodyBytes = 64 * 1024;
