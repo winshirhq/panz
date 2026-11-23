@@ -11516,6 +11516,21 @@ function __dwMain(bootSnap) {
     }
   }
 
+  /* 待复核行副标题。
+     p.reason 是 PendingScan 落库那一刻的状态（恒为「未归入任何应用」，见 PendingScan.Run），
+     不代表这一行现在的草稿 —— 右边三列已经有形态 / 主体名 / 分类了，副标题再喊
+     「未归入任何应用」就是自相矛盾（2026-11-24 报）。有形态就按草稿说保存后归到哪。 */
+  function pendStatus(p) {
+    if (p.st === 'del') { return '保存后从清单里移除' }
+    if (!p.form) { return p.reason || '没有给出原因' }
+    if (p.form === 'app') {
+      var who = (p.app || '').trim();
+      return who ? '保存后归入「' + who + '」' : '保存后归入一个主体';
+    }
+    var formName = FORM_NAME[p.form];
+    return formName ? '保存后记为' + formName : '保存后形态 ' + p.form;
+  }
+
   function renderPending() {
     var list = filteredPends();
     var body = $('rlPendRows');
@@ -11571,16 +11586,20 @@ function __dwMain(bootSnap) {
       // 不并过来的话那几十上百 MB 在页面上就凭空消失了。
       var merged = (p.coverCount || 0) > 0;
       var size = fmtPendSize((p.alloc || 0) + (p.coverAlloc || 0));
+      // 副标题说人话（见 pendStatus）；推导判据（note）挪到 tooltip —— 那行原本放的是
+      // p.reason，跟副标题同一句话，等于白放。
+      var status = pendStatus(p);
+      var hint = p.note || p.reason;
       return '<tr' + (st ? ' class="is-' + st + '"' : '') + '>'
         + '<td><div class="rl-key rl-open' + changedCell(p, 'key') + '"'
         // 打开的是**原始路径**：确认之后 key 已经换成带 * 的通配键，
         // 拿它去 Shell 打开会被当成非法字符（2026-11-20）。
         + ' data-open="' + esc(p.path || p.key) + '" title="点击在资源管理器里打开">'
         + esc(p.key) + badge + '</div>'
-        + '<div class="rl-hint" title="' + esc(p.reason) + '">'
+        + '<div class="rl-hint" title="' + esc(hint) + '">'
         + (size ? '<b>' + size + '</b> · ' : '')
         + (merged ? '已并入 ' + p.coverCount + ' 条被这条通配覆盖的目录 · ' : '')
-        + esc(p.reason || '没有给出原因') + '</div></td>'
+        + esc(status) + '</div></td>'
         + '<td><span class="rl-form ' + esc(p.form) + '">'
         + esc(p.form ? (FORM_NAME[p.form] || p.form) : '待定') + '</span></td>'
         + '<td' + (changedCell(p, 'app') ? ' class="rl-chg"' : '') + '>'

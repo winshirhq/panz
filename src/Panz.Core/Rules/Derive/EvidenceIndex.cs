@@ -101,17 +101,34 @@ public sealed class EvidenceIndex
         return child.StartsWith(parent + "\\", StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>剥掉名字尾部的版本号（<c>NVIDIA App 11.0.9.565</c> → <c>NVIDIA App</c>）。</summary>
+    /// <summary>
+    /// 剥掉名字尾部的版本号（<c>NVIDIA App 11.0.9.565</c> → <c>NVIDIA App</c>）。
+    ///
+    /// 数字剥完还要再清一次尾词（2026-11-24 补）：Inno 系安装器把 DisplayName 写成
+    /// 「&lt;产品&gt; version 6.7.3」，只剥数字会剩一个孤立的 <c>version</c> ——
+    /// 实测 <c>Inno Setup version 6.7.3</c> 被命名成「Inno Setup version」。
+    /// 只剥**整词**，不碰 Verification 这类同前缀词。
+    /// </summary>
     public static string NameNoVersion(string name)
     {
         if (string.IsNullOrEmpty(name))
             return string.Empty;
 
-        var trimmed = System.Text.RegularExpressions.Regex
+        var noNum = System.Text.RegularExpressions.Regex
             .Replace(name, @"\s+v?\d+(\.\d+)+$", string.Empty)
             .Trim();
 
-        return trimmed.Length > 0 ? trimmed : name;
+        var noWord = System.Text.RegularExpressions.Regex
+            .Replace(noNum, @"\s*\b(version|ver)\b\s*$", string.Empty,
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+            .Trim()
+            // 剥完可能留下悬挂的分隔符：「Foo, version 1.0」→「Foo,」
+            .TrimEnd(' ', '-', '_', ':', '：', ',', '，', '、', '·', '(', '（');
+
+        if (noWord.Length > 0)
+            return noWord;
+
+        return noNum.Length > 0 ? noNum : name;
     }
 
     /// <summary>
