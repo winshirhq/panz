@@ -175,6 +175,12 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
        浅色 32% 即可分出前后 —— 再低压不住，再高整页就成灰板。 */
     --scrim:rgba(8, 10, 14, 0.60);
     --accent:#59A7E8; --accent-soft:#1B2A38;
+    /* 带主色味儿的叠加底（2026-11-23 用户要求）：标题栏按钮的 hover / 选中、
+       卷切换器的选中块。半透明白（--surface-hover / --surface-active）压在暗紫背景上
+       是一块更亮的紫，和盘符点、扫描按钮那些蓝不在同一族；叠一层极淡的主色才对得上。
+       不能复用 --accent-hover —— 那是实心按钮的悬停色，不透明，叠上去就是一块蓝。
+       两档：wash 给 hover（瞬时），wash-hi 给常驻的选中块。 */
+    --accent-wash:rgba(89,167,232,.10); --accent-wash-hi:rgba(89,167,232,.17);
     --warn:#e0a53a; --warn-soft:#33290f;
     /* 淡一档：给「子目录有读不到的」用 —— 那一行的数字只是少了一部分，
        不像「这个目录自己都读不到」那么严重，两档拉开就能一眼分出来 */
@@ -295,6 +301,8 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     --scrollbar:rgba(60,45,95,.16); --scrollbar-hover:rgba(60,45,95,.26);
     --scrim:rgba(20, 24, 31, 0.32);
     --accent:#1A6CB8; --accent-soft:#E7F0FA;
+    /* 浅色下要更淡：淡蓝紫底本来就浅，alpha 给大了选中块会糊成一片蓝绿 */
+    --accent-wash:rgba(26,108,184,.07); --accent-wash-hi:rgba(26,108,184,.12);
     --warn:#A56B00; --warn-soft:#FDF3E3;
     --danger:#C4402F; --danger-soft:#FDECEA;
     --success:#1E7A46; --success-soft:#e9f7ef;
@@ -392,9 +400,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     font:500 12.5px/1 "Segoe UI",system-ui,-apple-system,sans-serif;
     transition:background .12s,color .12s;
   }
-  .tb-item:hover{background:var(--surface-active); color:var(--fg)}
+  .tb-item:hover{background:var(--accent-wash); color:var(--fg)}
   /* 当前所在视图：总览 / 规则。不加这条，进了规则页就不知道自己在哪 */
-  .tb-item.is-on{background:var(--surface-active); color:var(--fg); font-weight:600}
+  .tb-item.is-on{background:var(--accent-wash-hi); color:var(--fg); font-weight:600}
   /* 待复核角标：跟未读消息一个意思，只在有 pending 时出现，数字是跨卷总数 */
   .tb-item{position:relative}
   .tb-badge{
@@ -701,15 +709,16 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     transition:color .12s,background .12s,border-color .12s;
   }
   /* hover 只提亮文字，不给底色（2026-11-23 用户要求）：胶囊贴边之后一块浅底
-     会把整条切换器切出一格，跟选中态的 --surface-active 抢同一件事。 */
+     会把整条切换器切出一格，跟选中态的淡蓝块抢同一件事。 */
   .vol-pill:hover{color:var(--fg)}
   /* 贴边之后焦点圈只能往里收：offset:2 会画到外框外面去，把容器的 1px 边盖掉 */
   .vol-pill:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
   /* 选中态只留浅底 + 白字，不加边框（2026-11-22 用户要求，照标题栏「关于」的 hover）：
-     底色用 --surface-active（半透明白叠在 --surface-2 上），深浅两个主题都成立；
+     底色从 --surface-active 换成 --accent-wash-hi（2026-11-23 用户要求）——
+     半透明白在这条上读作一块灰，跟盘符点那些蓝不搭，叠一层淡蓝才连成一套。
      边框仍是 transparent，不能删 —— 删掉胶囊高度少 1px，整条会跟着矮。
      cursor:default 表示「已经是这一项了」，跟可点的其余盘符区分开。 */
-  .vol-pill.is-on{color:var(--fg);background:var(--surface-active);border-color:transparent;cursor:default}
+  .vol-pill.is-on{color:var(--fg);background:var(--accent-wash-hi);border-color:transparent;cursor:default}
   /* 小点颜色 = 介质档位（不是盘符顺序）。扫描快慢几乎全看这一档：
      NVMe / SATA SSD 差在带宽上，HDD 才是断崖（随机 4K 差两个数量级）。 */
   .vol-pill .vp-dot{width:7px;height:7px;border-radius:50%;background:var(--neutral);flex:none}

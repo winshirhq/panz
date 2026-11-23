@@ -140,6 +140,8 @@
         "accentHover":  { "value": "#6FB4EC", "type": "color" },
         "accentActive": { "value": "#4A97D9", "type": "color" },
         "accentSoft":   { "value": "#1B2A38", "type": "color", "usage": "accent 底（选中态、信息条）" },
+        "accentWash":   { "value": "rgba(89,167,232,.10)", "type": "color", "usage": "带主色味儿的 hover 底" },
+        "accentWashHi": { "value": "rgba(89,167,232,.17)", "type": "color", "usage": "带主色味儿的选中底（标题栏、卷切换器）" },
 
         "success":      { "value": "#4FC882", "type": "color" },
         "successSoft":  { "value": "#14301F", "type": "color" },
@@ -225,6 +227,8 @@
         "accentHover":  { "value": "#1560A6", "type": "color" },
         "accentActive": { "value": "#11528F", "type": "color" },
         "accentSoft":   { "value": "#E7F0FA", "type": "color" },
+        "accentWash":   { "value": "rgba(26,108,184,.07)", "type": "color", "usage": "带主色味儿的 hover 底" },
+        "accentWashHi": { "value": "rgba(26,108,184,.12)", "type": "color", "usage": "带主色味儿的选中底（标题栏、卷切换器）" },
 
         "success":      { "value": "#1E7A46", "type": "color" },
         "successSoft":  { "value": "#E9F7EF", "type": "color" },
