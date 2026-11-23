@@ -430,18 +430,22 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   html[data-winmax="1"] .tb-win .ico-restore{display:block}
   /* 扫描按钮：跟配色按钮同一行，同一高度，靠文字区分主次。
      inline-flex 是为扫描中的转圈留位：伪元素当图标用，不改文本节点 ——
-     扫描流程里 btn.textContent 会被反复改写，塞 <i> 进去会被冲掉。 */
+     扫描流程里 btn.textContent 会被反复改写，塞 <i> 进去会被冲掉。
+     底和边都走中性（--btn-soft + --border），蓝只留在文字上（2026-11-23 用户要求）：
+     原来是 --accent-soft 底 + 0.5px --accent 边 + --accent 字，三重蓝压在右上那块
+     暗紫渐变（rgba(62,46,49)）上，读作一块外挂的蓝砖。中性底是半透明白，跟着渐变走。 */
   .scan-btn{
     flex:0 0 auto; height:38px; padding:0 14px; border-radius:9px; cursor:pointer;
     display:inline-flex; align-items:center; justify-content:center; gap:7px;
-    background:var(--accent-soft); border:0.5px solid var(--accent); color:var(--accent);
+    background:var(--btn-soft); border:1px solid var(--border); color:var(--accent);
     font:600 13px/1 "Segoe UI",system-ui,-apple-system,sans-serif;
     transition:background .12s,color .12s,border-color .12s,opacity .12s;
   }
   /* display:inline-flex 会盖掉浏览器给 [hidden] 的 display:none —— 不补这条，
      syncScanBtn 里 btn.hidden = true 对总览页完全不起作用（2026-11-15 用户截图）。 */
   .scan-btn[hidden]{display:none}
-  .scan-btn:hover:not(:disabled){background:var(--accent); color:#fff}
+  /* hover 才实心蓝：边一起换，否则留一圈灰边把蓝块箍住 */
+  .scan-btn:hover:not(:disabled){background:var(--accent); color:#fff; border-color:var(--accent)}
   .scan-btn:active:not(:disabled){transform:translateY(1px)}
   .scan-btn:disabled{opacity:.6; cursor:default}
   .scan-btn:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
