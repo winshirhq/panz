@@ -792,8 +792,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .ov-card.on .ov-letter.warn{background:var(--warn);color:var(--accent-on)}
   .ov-card.on .ov-letter.danger{background:var(--danger);color:var(--accent-on)}
   /* 卷标：全大写型号名不加字距会糊成一个词块；缩到 10.5 之后盘符才站得住。
-     长起来要截断，否则把右边的介质 chip 挤走。 */
-  .ov-role{font-size:10.5px;font-weight:600;letter-spacing:.06em;color:var(--meta);
+     长起来要截断，否则把右边的介质 chip 挤走。
+     卡片里的次要文字整体提了一档（2026-11-23 用户要求）：卷标 / 实时 / 脚注
+     从 --meta 提到 --muted，「可用」这个单位词再上一档到 --fg-2。原来全是
+     --meta / --muted，压在深色卡片上发灰，跟主数字差得太远。 */
+  .ov-role{font-size:10.5px;font-weight:600;letter-spacing:.06em;color:var(--muted);
     min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   /* 介质档位：chip 跟右边「实时」同一套（透明底 + 一道淡边），字色取小点的档位色
      （2026-11-23 用户要求）。原来那块 --neutral-soft 实色底在卡片里跟别的块抢重量，
@@ -810,12 +813,12 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .ov-hero{margin-top:11px;display:flex;align-items:baseline;gap:6px}
   .ov-num{font-size:24px;font-weight:700;letter-spacing:-.8px;line-height:1.1;
     color:var(--fg);font-variant-numeric:tabular-nums}
-  .ov-unit{font-size:11.5px;font-weight:600;color:var(--muted)}
+  .ov-unit{font-size:11.5px;font-weight:600;color:var(--fg-2)}
   /* 「实时」小标：卡片上的容量 / 可用是 Windows 当场读到的。趋势图末端也有一个
      同样来源的实时点，但更早的那些点是上次扫描时落库的，两处仍可能差一点 ——
      不标一句，下次还会有人来问「为什么对不上」。 */
   .ov-live{margin-left:auto;align-self:center;flex:none;
-    font-size:9.5px;font-weight:600;letter-spacing:.04em;color:var(--meta);
+    font-size:9.5px;font-weight:600;letter-spacing:.04em;color:var(--muted);
     border:1px solid var(--border-soft);border-radius:3px;padding:1px 4px}
   /* 条：未选中钢灰，选中才上强调蓝；阈值色优先 —— 选中的告急盘仍然是红的 */
   .ov-card .ov-bar{height:4px;border-radius:2px;margin-top:12px}
@@ -825,7 +828,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .ov-card.on .ov-bar i:not(.warn):not(.danger){background:var(--accent)}
   /* 脚注：已用 / 总容量，使用率右对齐 */
   .ov-cfoot{margin-top:9px;display:flex;align-items:baseline;gap:6px;font-size:11px;
-    color:var(--meta);font-variant-numeric:tabular-nums}
+    color:var(--muted);font-variant-numeric:tabular-nums}
   .ov-cfoot .pct{margin-left:auto;font-size:11.5px;font-weight:600;color:var(--fg-2);
     transition:color .12s}
   .ov-cfoot .pct.warn{color:var(--warn)}
