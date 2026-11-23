@@ -431,16 +431,19 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* 扫描按钮：跟配色按钮同一行，同一高度，靠文字区分主次。
      inline-flex 是为扫描中的转圈留位：伪元素当图标用，不改文本节点 ——
      扫描流程里 btn.textContent 会被反复改写，塞 <i> 进去会被冲掉。
-     底和边都走中性（--btn-soft + --border），蓝只留在文字上（2026-11-23 用户要求）：
+     底走中性（--btn-soft，半透明白跟着渐变走），蓝只留在文字和边框上（2026-11-23）：
      原来是 --accent-soft 底 + 0.5px --accent 边 + --accent 字，三重蓝压在右上那块
-     暗紫渐变（rgba(62,46,49)）上，读作一块外挂的蓝砖。中性底是半透明白，跟着渐变走。 */
+     暗紫渐变（rgba(62,46,49)）上，读作一块外挂的蓝砖。现在边框是一根 34% 的淡蓝线
+     —— 比全灰的 --border 抓眼，又不到实色描边的一半，不形成蓝块。
+     两个主题的边色分开写：浅色下 89,167,232 压不住淡蓝紫底，得用 --accent 那个深蓝。 */
   .scan-btn{
     flex:0 0 auto; height:38px; padding:0 14px; border-radius:9px; cursor:pointer;
     display:inline-flex; align-items:center; justify-content:center; gap:7px;
-    background:var(--btn-soft); border:1px solid var(--border); color:var(--accent);
+    background:var(--btn-soft); border:1px solid rgba(89,167,232,.34); color:var(--accent);
     font:600 13px/1 "Segoe UI",system-ui,-apple-system,sans-serif;
     transition:background .12s,color .12s,border-color .12s,opacity .12s;
   }
+  html[data-theme="light"] .scan-btn{border-color:rgba(26,108,184,.30)}
   /* display:inline-flex 会盖掉浏览器给 [hidden] 的 display:none —— 不补这条，
      syncScanBtn 里 btn.hidden = true 对总览页完全不起作用（2026-11-15 用户截图）。 */
   .scan-btn[hidden]{display:none}
