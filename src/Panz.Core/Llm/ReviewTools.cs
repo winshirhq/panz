@@ -981,15 +981,20 @@ public sealed class ReviewTools
     // ---------------- 支撑 ----------------
 
     /// <summary>
-    /// 把「本轮还剩几次、整条还剩几次」塞进返回体的最前面。
-    /// 必须是合法 JSON：模型要能把整条解析回去，不能靠后缀注释。
+    /// 把「整条还剩几次」塞进返回体的最前面。必须是合法 JSON：模型要能把整条解析回去。
+    ///
+    /// **只报整条余额，不报本轮余额**（2026-11-24 定）。一次请求就是一轮：模型在一条回复里
+    /// 把调用一次性发出来，执行完这一轮就结束了 —— 它只能在**下一轮**才读到这条返回，
+    /// 那时本轮计数器早已重置，写进去的「本轮还剩」注定是上一轮的残留值。实测模型拿它
+    /// 判定「额度归零，别再要工具」，整轮白跑。本轮额度改由每轮开头的播报给
+    /// （<see cref="ReviewPrompt.RoundHeader"/>），那条是发请求前塞进去的，读到的就是本轮。
     /// </summary>
     private string WithBudget(string json)
     {
         if (json.Length < 2 || json[0] != '{' || json[^1] != '}')
             return json;
 
-        var head = "\"_left\":{\"round\":" + RemainingInRound + ",\"total\":" + RemainingCalls + "}";
+        var head = "\"_left\":{\"total\":" + RemainingCalls + "}";
         var body = json[1..^1];
         return body.Length == 0 ? "{" + head + "}" : "{" + head + "," + body + "}";
     }

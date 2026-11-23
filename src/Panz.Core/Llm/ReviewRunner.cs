@@ -85,9 +85,9 @@ public static class ReviewRunner
             // 第 4 次调用起全被「这一轮用完」拒掉。
             tools.BeginRound();
 
-            // 重置完还要**告诉模型**。它手上唯一带额度数字的是上一轮最后那条工具返回的
-            // `_left`（正常读到 round:0），系统提示词那句「每轮重置」压不过它 ——
-            // 实测第二轮开头模型就认定「额度归零，别再要工具」。见 ReviewPrompt.RoundHeader。
+            // 重置完还要**告诉模型**。一次请求就是一轮，它发出调用后这轮就结束了，
+            // 工具返回里的数字注定是上一轮的残留值（`_left` 因此只剩整条余额）。
+            // 本轮还能查几次，只能在这一步、发请求之前说。见 ReviewPrompt.RoundHeader。
             if (round > 1)
                 messages.Add(LlmClient.Message("user", ReviewPrompt.RoundHeader(round, tools.RemainingCalls)));
 

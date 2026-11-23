@@ -1449,15 +1449,14 @@ internal static class Program
             && !sys.Contains("%TOTAL%", StringComparison.Ordinal),
             $"round={Panz.Core.Llm.ReviewTools.MaxCallsPerRound} total={Panz.Core.Llm.ReviewTools.MaxEvidenceCalls}");
 
-        // 第 2 轮起的额度播报：模型在那一轮手上只有上一轮最后一条 `_left`（round 通常是 0），
-        // 必须有这么一条消息把「本轮 3 次、整条还剩 N 次」重新说一遍并宣布旧值作废，
-        // 否则它会认定额度已用完（2026-11-24 实测模型推理里原话）。
+        // 第 2 轮起的额度播报：一次请求就是一轮，模型发出调用后本轮就结束了，
+        // 工具返回里的余额只能是上一轮的残留值 —— 所以本轮次数必须在发请求前单独说一遍
+        // （2026-11-24 实测模型拿残留值判定「额度归零」）。
         var header = Panz.Core.Llm.ReviewPrompt.RoundHeader(2, 9);
-        Check("轮次播报带常量且声明旧值作废",
+        Check("轮次播报带常量",
             header.Contains("第 2 轮", StringComparison.Ordinal)
             && header.Contains("可用取证 " + Panz.Core.Llm.ReviewTools.MaxCallsPerRound + " 次", StringComparison.Ordinal)
             && header.Contains("还剩 9 次", StringComparison.Ordinal)
-            && header.Contains("作废", StringComparison.Ordinal)
             && sys.Contains("以那条为准", StringComparison.Ordinal),
             header.Replace('\n', ' ').Trim());
 
@@ -1488,8 +1487,10 @@ internal static class Program
         var facts = tools.Call("path_facts", "{\"path\":" + Q(sample.Path) + "}");
         Check("path_facts 自身路径", facts.Ok, facts.Json);
 
-        // ①-1 返回体里必须带余额（模型靠它决定还要不要继续查）
-        Check("返回体带余额", (facts.Json ?? "").Contains("\"_left\":{\"round\":"), facts.Json ?? "");
+        // ①-1 返回体里必须带余额（模型靠它决定还要不要继续查）。
+        //      只带整条余额 —— 本轮余额在下一轮读到时必然是残留值，已从返回体移除（2026-11-24）。
+        Check("返回体带余额", (facts.Json ?? "").Contains("\"_left\":{\"total\":", StringComparison.Ordinal)
+            && !(facts.Json ?? "").Contains("\"round\":", StringComparison.Ordinal), facts.Json ?? "");
 
         // ② 父目录：允许（判 wide 要看同级兄弟）
         tools.BeginRound();
