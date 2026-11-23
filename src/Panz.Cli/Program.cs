@@ -1449,6 +1449,18 @@ internal static class Program
             && !sys.Contains("%TOTAL%", StringComparison.Ordinal),
             $"round={Panz.Core.Llm.ReviewTools.MaxCallsPerRound} total={Panz.Core.Llm.ReviewTools.MaxEvidenceCalls}");
 
+        // 第 2 轮起的额度播报：模型在那一轮手上只有上一轮最后一条 `_left`（round 通常是 0），
+        // 必须有这么一条消息把「本轮 3 次、整条还剩 N 次」重新说一遍并宣布旧值作废，
+        // 否则它会认定额度已用完（2026-11-24 实测模型推理里原话）。
+        var header = Panz.Core.Llm.ReviewPrompt.RoundHeader(2, 9);
+        Check("轮次播报带常量且声明旧值作废",
+            header.Contains("第 2 轮", StringComparison.Ordinal)
+            && header.Contains("可用取证 " + Panz.Core.Llm.ReviewTools.MaxCallsPerRound + " 次", StringComparison.Ordinal)
+            && header.Contains("还剩 9 次", StringComparison.Ordinal)
+            && header.Contains("作废", StringComparison.Ordinal)
+            && sys.Contains("以那条为准", StringComparison.Ordinal),
+            header.Replace('\n', ' ').Trim());
+
         var pending = store.ReadPendingAll();
         if (pending.Count == 0)
         {

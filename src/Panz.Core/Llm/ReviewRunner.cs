@@ -85,6 +85,12 @@ public static class ReviewRunner
             // 第 4 次调用起全被「这一轮用完」拒掉。
             tools.BeginRound();
 
+            // 重置完还要**告诉模型**。它手上唯一带额度数字的是上一轮最后那条工具返回的
+            // `_left`（正常读到 round:0），系统提示词那句「每轮重置」压不过它 ——
+            // 实测第二轮开头模型就认定「额度归零，别再要工具」。见 ReviewPrompt.RoundHeader。
+            if (round > 1)
+                messages.Add(LlmClient.Message("user", ReviewPrompt.RoundHeader(round, tools.RemainingCalls)));
+
             // 流式：正文一段一段往界面上贴。用 ChatStreamAsync 而不是 ChatAsync，
             // 非流式那一轮在界面上是「十几秒没有任何反应」，用户没法判断是不是卡住了。
             var reply = await client.ChatStreamAsync(messages, withTools: true, MaxTokens,
