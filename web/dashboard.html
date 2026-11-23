@@ -785,7 +785,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     transition:background .12s,color .12s}
   .ov-letter.warn{background:var(--warn-soft);color:var(--warn)}
   .ov-letter.danger{background:var(--danger-soft);color:var(--danger)}
-  .ov-card.on .ov-letter{background:var(--accent);color:var(--accent-on)}
+  /* 选中态盘符：蓝底上的字用**白**（2026-11-23 用户要求）。深色 --accent-on 是 #0B1119，
+     压在 #59A7E8 上读作一块脏墨点；浅色那边本来就是白，直接写死省得两套值分叉。
+     warn / danger 底仍走 --accent-on：橙底红底上白字对比只有 1.9，读不清。 */
+  .ov-card.on .ov-letter{background:var(--accent);color:#fff}
   .ov-card.on .ov-letter.warn{background:var(--warn);color:var(--accent-on)}
   .ov-card.on .ov-letter.danger{background:var(--danger);color:var(--accent-on)}
   /* 卷标：全大写型号名不加字距会糊成一个词块；缩到 10.5 之后盘符才站得住。
