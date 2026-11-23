@@ -75,9 +75,15 @@ internal sealed class WebViewHost : IDisposable
     }
 
     private static async Task<IComObject<ICoreWebView2Environment>> CreateEnvironmentAsync()
-        => await WebView2.Functions.CreateCoreWebView2EnvironmentWithOptionsAsync(
-               null, UserDataFolder(), null)
-           ?? throw new InvalidOperationException("CreateCoreWebView2EnvironmentWithOptionsAsync returned null");
+    {
+        // 2026-11-23 排查 ctfmon 崩溃时试过在这里传
+        //   AdditionalBrowserArguments = "--disable-features=TSFImeSupport"
+        // 想让 Chromium 走 IMM32、不接 TSF。实测 12 轮崩 4 次，与基线（3/12）无差别 ——
+        // 要么这个 feature 名不对，要么 Chromium 忽略。已回滚，别重复试。
+        return await WebView2.Functions.CreateCoreWebView2EnvironmentWithOptionsAsync(
+                   null, UserDataFolder(), null)
+               ?? throw new InvalidOperationException("CreateCoreWebView2EnvironmentWithOptionsAsync returned null");
+    }
 
     /// <summary>
     /// 建好 controller 并把它显示出来。
@@ -334,9 +340,22 @@ internal sealed class WebViewHost : IDisposable
 
         // 顺序不能换：先关 controller，再放 webView，最后放 environment
         //
-        // 三步各自计时。**关闭慢 / 「窗口没了系统还卡」的第一嫌疑就是 controller.Close()**：
-        // 它会等渲染进程收尾，那一段是同步的、在 UI 线程上。这条日志把等待时间单独量出来，
-        // 别再靠猜。（2026-11-23 加）
+        // 【2026-11-23 排查记录：ctfmon 崩溃，未解决】
+        // 关闭时 ctfmon.exe 会偶发 fail-fast（CoreUIComponents.dll / c0000602），
+        // 崩掉的几秒里整个桌面收不到输入。已用 12 轮一组的 A/B 确认触发条件：
+        //   无点击   + 关闭   12 轮崩 0 次
+        //   点标题栏 + 关闭   12 轮崩 4 次
+        //   点正文   + 关闭   12 轮崩 3 次
+        // 即「窗口收到过真实鼠标输入，随后被销毁」，与启动方式、关闭入口无关。
+        //
+        // 下面这些都试过，统计上都无效（每组 12 轮、基线 3/12）：
+        //   延迟激活 600ms / 页面关闭按钮延迟 200ms / 关闭宽限期 400ms /
+        //   整段拆解跳过（让进程退出兜底）/ 补 DestroyWindow /
+        //   关 IsNonClientRegionSupportEnabled / --disable-features=TSFImeSupport
+        // 结论：不是宿主这一侧的时序问题，是 Chromium 交还 TSF 上下文时让 ctfmon 出错。
+        // **别再往这段里加等待或者调顺序了**，实测过没用。
+        //
+        // 三步各自计时。关闭收尾到底慢不慢，看这条日志，别靠猜。
         var tClose0 = System.Diagnostics.Stopwatch.GetTimestamp();
         long Ms(long from) => (System.Diagnostics.Stopwatch.GetTimestamp() - from) * 1000
                               / System.Diagnostics.Stopwatch.Frequency;

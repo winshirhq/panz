@@ -421,6 +421,10 @@ internal static class Program
             // 到这里 controller 已经建好、背景色也设完了，现在显示窗口才有意义。
             // 代价是「双击图标 → 窗口出现」晚了约 400ms，但那 400ms 里原本显示的是空白，
             // 最大化时就是整屏白 —— 晚出现比闪一下好。
+            //
+            // 2026-11-23 试过 ShowNoActivate + 延迟 600ms 抢前台（想错开 ctfmon 建输入上下文的
+            // 瞬间），实测照样崩，已回滚。ctfmon 崩溃真正的触发条件是「窗口收到过真实鼠标
+            // 输入、随后被销毁」，与启动时序无关 —— 详见 WebViewHost.Dispose 的注释。
             window.Show();
             T("窗口已显示（WebView 已就绪，客户区不会空白）");
 
