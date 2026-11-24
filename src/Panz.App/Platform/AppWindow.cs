@@ -1377,18 +1377,15 @@ internal sealed unsafe class AppWindow : IDisposable
 
         _disposed = true;
 
-        // **进程退出前把窗口真正销毁**（2026-11-23）。
+        // **进程退出前把窗口真正销毁**（2026-11-23 加）。
         //
         // 以前这里只清 _current，窗口是跟着进程一起消失的 —— WM_CLOSE 里 hide + PostQuitMessage，
-        // 消息循环退出后 Main 返回，窗口从未经过 DestroyWindow。少这一步的代价不是「不干净」，
-        // 是别人替你崩：ctfmon.exe（TSF / 输入法宿主）在这个窗口上建了输入上下文，
-        // 窗口凭空消失时它拿到的是失效接口，在 CoreUIComponents.dll 里 fail-fast
-        // （c0000602，偏移 0xb04b5 每次都一样）。
+        // 消息循环退出后 Main 返回，窗口从未经过 DestroyWindow。少了这一步，TSF 那边还挂着
+        // 这个 HWND 的输入上下文，进程一没它就成了悬空引用。
         //
-        // 实测这不是偶发：2026-11-14 起 Application 日志里 ctfmon 崩了几百次，每一次都对得上
-        // 一次 Panz 关闭。它崩掉的几秒里所有窗口都收不到输入 —— 点开始菜单、右键任务栏
-        // 全都没反应，等系统把它拉起来，排在输入队列里的那一击才被处理（用户看到的是
-        // 「开始菜单自己弹出来了」）。
+        // **注意：这不是 ctfmon 崩溃的根因。** 2026-11-24 定位到根因是 controller 建好后
+        // 没调 MoveFocus（见 WebViewHost.InitializeAsync），补上之后 0/48。这一段仍然值得
+        // 保留 —— 干净退出是应该的，只是别把它当成崩溃的修法。
         //
         // 顺序上必须在这里做、不能放 WM_CLOSE：using 是逆序释放，host 先 Dispose
         // （WebView2 的 controller / 子窗口先拆掉），再到窗口。反过来会先销毁 WebView 的

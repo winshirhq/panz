@@ -376,20 +376,19 @@ internal sealed class WebViewHost : IDisposable
 
         // 顺序不能换：先关 controller，再放 webView，最后放 environment
         //
-        // 【2026-11-23 排查记录：ctfmon 崩溃，未解决】
+        // 【2026-11-23 起排查，2026-11-24 已修 —— 修法不在这段，在 InitializeAsync 的 MoveFocus】
         // 关闭时 ctfmon.exe 会偶发 fail-fast（CoreUIComponents.dll / c0000602），
-        // 崩掉的几秒里整个桌面收不到输入。已用 12 轮一组的 A/B 确认触发条件：
+        // 崩掉的几秒里整个桌面收不到输入。12 轮一组的 A/B 确认过表面特征：
         //   无点击   + 关闭   12 轮崩 0 次
         //   点标题栏 + 关闭   12 轮崩 4 次
         //   点正文   + 关闭   12 轮崩 3 次
-        // 即「窗口收到过真实鼠标输入，随后被销毁」，与启动方式、关闭入口无关。
+        // 根因是 controller 建好后没调 MoveFocus，Chromium 不建立自己的 TSF 文档管理器，
+        // 销毁时留下无人认领的输入上下文。补上之后 0/48，与本段无关。
         //
-        // 下面这些都试过，统计上都无效（每组 12 轮、基线 3/12）：
+        // 这一段仍然别加等待或者调顺序 —— 下面这些都试过，统计上都无效（每组 12 轮、基线 3/12）：
         //   延迟激活 600ms / 页面关闭按钮延迟 200ms / 关闭宽限期 400ms /
         //   整段拆解跳过（让进程退出兜底）/ 补 DestroyWindow /
         //   关 IsNonClientRegionSupportEnabled / --disable-features=TSFImeSupport
-        // 结论：不是宿主这一侧的时序问题，是 Chromium 交还 TSF 上下文时让 ctfmon 出错。
-        // **别再往这段里加等待或者调顺序了**，实测过没用。
         //
         // 三步各自计时。关闭收尾到底慢不慢，看这条日志，别靠猜。
         var tClose0 = System.Diagnostics.Stopwatch.GetTimestamp();
