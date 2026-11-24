@@ -425,15 +425,6 @@ internal sealed class WebViewHost : IDisposable
                               / System.Diagnostics.Stopwatch.Frequency;
 
         long closeMs = -1, viewMs = -1, envMs = -1;
-        try
-        {
-            _controller?.Object.Close();
-            closeMs = Ms(tClose0);
-        }
-        catch (Exception ex)
-        {
-            Core.Diagnostics.ErrorLog.Report("webview-close", ex);
-        }
 
         // 拆之前先把页面整体卸载。**这一句是「点过输入框再关闭」那条崩溃路径的修法，不要删。**
         //
@@ -448,6 +439,10 @@ internal sealed class WebViewHost : IDisposable
         //   输入框存在但没有焦点 + 直接拆       0/24（说明条件是有焦点，不是 DOM 里有 input）
         // 关闭路径上的其它干预都试过且无效：页面 blur、IsVisible=false、补一次 MoveFocus。
         //
+        // **顺序：先导航、再 Close。** 反过来写 `NavigateToString` 必然抛
+        // 0x8007139F（ERROR_INVALID_STATE）—— controller 已经关了，页面收不了新 HTML。
+        // 2026-11-24 首版就是写反的，异常被 catch 吞掉，等于这一整段从来没生效过。
+        //
         // 代价是关闭多 ~200ms，但此时窗口已经隐藏，用户看不到。
         try
         {
@@ -458,6 +453,16 @@ internal sealed class WebViewHost : IDisposable
             Core.Diagnostics.ErrorLog.Report("webview-unload", ex);
         }
         PumpMessages(200);
+
+        try
+        {
+            _controller?.Object.Close();
+            closeMs = Ms(tClose0);
+        }
+        catch (Exception ex)
+        {
+            Core.Diagnostics.ErrorLog.Report("webview-close", ex);
+        }
 
         var tView0 = System.Diagnostics.Stopwatch.GetTimestamp();
         _webView?.Dispose();
