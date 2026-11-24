@@ -770,18 +770,23 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   }
   .ov-empty{padding:26px 16px;text-align:center;color:var(--muted);font-size:13px;
     border:1px dashed var(--border-soft);border-radius:6px;grid-column:1 / -1}
-  /* 首屏加载态：只留 ov-grid 里那句「正在读取磁盘…」。
-     图例 / 趋势图 / 卷属性表的表头都是**静态 HTML**，数据没到就已经画出来了；
-     卡片（来自 __dwVolumes）和折线图（来自 __dwBoot）一到又把它们往下顶 ——
-     先露半张空表头、再被挤走，看着就是在闪。隐藏之后「加载中」是一块稳定的空场，
-     数据到了整体一次性出现，中间没有位移。
-     data-pending 写在 HTML 上（首帧即加载态，脚本还没跑就已经生效），
-     由 __dwBoot 末尾摘掉，见 __dwOvReveal。 */
+  /* 首屏加载态：整页只留一块写着「正在读取磁盘…」的空场，其余全不显示。
+     三块东西各有各的到达时间 —— 图例 / 表头是静态 HTML（首帧就有）、卡片来自
+     __dwVolumes、折线图来自 __dwBoot，中间能差一秒多。谁先到谁就把后面还没到的
+     东西顶一下，看着就是在跳。全藏起来，等 __dwBoot 末尾一次放出来。
+
+     **这句话必须是一个独立元素（.ov-loading），不能借 #ovGrid 里的 .ov-empty**：
+     renderOverview 是 `grid.innerHTML = cards` 整块替换，卡片一到就把那句占位覆盖掉，
+     而卡片此刻正被下面的居中规则摆在屏幕正中间 —— 那一下就是「卡片贴在页面底部、
+     一秒后跳到顶部」。 */
+  .ov-loading{display:none}
+  #viewOverview[data-pending] .ov-loading{
+    display:flex;align-items:center;justify-content:center;
+    min-height:220px;color:var(--muted);font-size:13px;
+    border:1px dashed var(--border-soft);border-radius:6px}
+  #viewOverview[data-pending] .ov-grid,
   #viewOverview[data-pending] .trend-block,
   #viewOverview[data-pending] .ov-table{display:none}
-  /* 只剩一行字贴在顶上太空，撑一块和卡片差不多高的场，字居中 */
-  #viewOverview[data-pending] .ov-empty{
-    min-height:220px;display:flex;align-items:center;justify-content:center}
   /* 整块落在视野中间。贴在顶上像「页面只画了一半」，居中才像在等 */
   #viewOverview[data-pending] .ov-stack{flex:1 1 auto;justify-content:center}
   /* 卷卡片：三行 —— 盘符 + 卷标 + 介质 / 可用空间 / 条 + 已用·使用率。
@@ -2207,6 +2212,12 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   <div id="viewOverview" class="view-shell" data-pending>
 
     <div class="ov-stack">
+      <!-- 加载态那一句话。**独立元素，不要并回 #ovGrid 的 .ov-empty** ——
+           renderOverview 是整块替换 innerHTML，卡片一到就把占位冲掉，而卡片那时
+           还压在居中规则上（看起来就是「卡片先贴在底部、一秒后跳回顶部」）。
+           只在 [data-pending] 期间显示，样式见 .ov-loading。 -->
+      <div class="ov-loading">正在读取磁盘…</div>
+
       <!-- 卷卡片 + 趋势面板。**选中的那张与面板同底色、底角削平、往下长 15px 坐进面板**，
            看起来是「这张卡片的内容在下面」；其余几张保持完整边框，是待选项。
            连接态由 .on.connect 表达，只有最后一行的选中卡才挂（见 syncTrendConnect）。
