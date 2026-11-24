@@ -1060,6 +1060,26 @@ internal sealed unsafe class AppWindow : IDisposable
 
             case Win32Native.WM_SIZE:
             {
+                // 最小化不是「客户区变小」，是「客户区没了」。系统这时候给的
+                // GetClientRect 既不是 0 也不是原尺寸，而是窗口图标的大小 ——
+                // 普通窗口实测 237×39，最大化窗口实测 0×0。
+                //
+                // 转发下去就等于告诉 WebView「窗口只有 231px 宽」：页面按
+                // @media (max-width:560px) 整页重排成单列（卷卡片 4 列 → 1 列竖排、
+                // 表格塌成一列）。还原时再从 231 重排回 954，这一次重排正好压在系统的
+                // 还原动画上 —— 动画期间 DWM 合成的是还在重排中的画面，所以看到
+                // 「卡片先竖排、还原完成后变横排」。别的页面不跳是因为它们在这个
+                // 宽度下没有换列断点，重排看起来就是等比缩放。
+                //
+                // 跳过这一路之后，最小化期间 WebView 保持原尺寸，还原时尺寸没变
+                // （WebViewHost.Resize 里 _lastW 短路），页面一次都不用重排。
+                //
+                // 顺带：IsZoomed 对「先最大化、再最小化」的窗口返回 false，同一时刻
+                // 取它会误判成「用户取消了最大化」—— 页面标题栏图标切成「最大化」再
+                // 切回来，CapturePlacement 还会把 maximized 记成 false。所以整段跳过。
+                if ((uint)wParam.ToInt64() == Win32Native.SIZE_MINIMIZED)
+                    return IntPtr.Zero;
+
                 var window = _current;
                 if (window is not null)
                 {

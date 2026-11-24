@@ -198,9 +198,23 @@ internal sealed class WebViewHost : IDisposable
     private int _lastW = -1;
     private int _lastH = -1;
 
+    /// <summary>
+    /// 客户区尺寸的下限。低于它就是「窗口还没成形 / 正被最小化」，不是真实尺寸。
+    ///
+    /// 最小化窗口的 <c>GetClientRect</c> 给的是图标大小（普通窗口实测 237×39，最大化窗口
+    /// 实测 0×0），扣掉两边 ClientBorder 之后 WebView 会被按到 6px 宽 —— 页面立刻按
+    /// <c>@media (max-width:560px)</c> 重排成单列。主判断在 <see cref="AppWindow"/> 的
+    /// WM_SIZE 分支（那里直接跳过 SIZE_MINIMIZED），这里只是最后一道保险：
+    /// 以后不管谁再漏一条路径，都不能把 Bounds 设成 6px。
+    /// </summary>
+    private const int MinClientSpan = 64;
+
     public void Resize(int width, int height)
     {
         if (_disposed || _controller is null)
+            return;
+
+        if (width < MinClientSpan || height < MinClientSpan)
             return;
 
         var w = Math.Max(ClientBorder, width - ClientBorder);
