@@ -3009,8 +3009,6 @@ window.__dwSnapDiff = function (id, cmp, patch) {
    详情页的数据改由用户点某个盘时才向宿主要（action:'boot'），拿到后 __dwBoot 再渲染。
    放在这里而不是 __dwMain 里，是因为 __dwMain 只在有数据时才执行。 */
 (function () {
-  var PLACEHOLDER = ['C', 'D', 'E', 'F'];
-
   function post(msg) {
     try {
       if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
@@ -3019,10 +3017,15 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     } catch (e) { /* 宿主没连上就算了，纯静态也能看 */ }
   }
 
+  /* 一遍就取真实卷清单，**没有兜底占位**。
+     以前这里写死 ['C','D','E','F']，理由是「页面一加载就有盘可选，不用等注入」。
+     那四个假盘有两个毛病：① 机器上不是四个盘时（只有 C/D、或有 5 个），加载态显示的
+     盘符跟真实卷对不上，几十毫秒后又消失 / 多出来 —— 又是一次跳变；② 假盘是能点的，
+     点下去就是向宿主要一个根本不存在的卷，落在一片空态上。
+     空的就返回空数组：加载态那排只剩「总览」，真清单到（宿主在首帧绘制完成后第一件事
+     就是推它，见 Program.InjectDashboardAsync）再长出来。 */
   function entries() {
-    var vols = window.DW_VOLUMES || [];
-    if (vols.length) { return vols; }
-    return PLACEHOLDER.map(function (l) { return { letter: l, root: l + ':\\' }; });
+    return window.DW_VOLUMES || [];
   }
 
   /* 介质档位 —— 只按「扫描快不快」分，不按容量、不按接口新旧。
@@ -3347,10 +3350,9 @@ window.__dwSnapDiff = function (id, cmp, patch) {
 
     // 选中态 + 介质色就地改，不碰结构。
     //
-    // 介质色**必须**在这里刷：首屏那一排是 `entries()` 用 PLACEHOLDER 兜出来的
-    // （只有盘符、没有 bus），此时 mediaTier 一律落到「认不出来」的灰点。
-    // 等 `__dwVolumes` 把真数据推下来，盘符集合没变、结构签名也没变 ——
-    // 不在这个循环里重刷圆点，它就永远停在灰色，非得切一次视图触发重建才恢复。
+    // 介质色**必须**在这里刷：盘符集合没变时结构签名就不变、整排不重建，而 bus / hdd
+    // 是随每次 `__dwVolumes` 重推的（插拔硬盘、换接口、同一个盘符换了介质）。
+    // 只改选中态不重刷圆点，它就一直停在旧档位上，非得切一次视图触发重建才恢复。
     var byLetter = {};
     vols.forEach(function (v) { byLetter[String(v.letter || '').toUpperCase()] = v; });
 
@@ -3855,7 +3857,8 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     }
   };
 
-  // 首屏：静态总览 + 卷选择条立刻可用，不等数据。
+  // 首屏：静态总览 + 外壳立刻可用，不等数据。卷选择条要等 __dwVolumes 推下来
+  // 才长出盘符（那一排不再编造占位盘，见 entries），在此之前只有「总览」一个 tab。
   // 启动页在设置里可选（总览 / 某个盘）。选盘时这里先把壳切过去，数据仍由宿主在第一帧
   // 之后推过来 —— 这之前 __dwChrome 会把「正在加载」挂上，所以不会「先画总览再跳走」。
   // 这个盘还在不在，等宿主 __dwVolumes 到了再校验（拔了就直接退回总览）。
