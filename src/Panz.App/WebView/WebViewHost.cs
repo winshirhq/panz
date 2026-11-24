@@ -178,6 +178,28 @@ internal sealed class WebViewHost : IDisposable
         _msgHandler = (_, e) => OnWebMessageReceived(e);
         _events.WebMessageReceived += _msgHandler;
 
+        // 把输入焦点交给 WebView。**这一句是 ctfmon 崩溃的修法，不要删。**
+        //
+        // 不调它，Chromium 不会建立自己的 TSF 文档管理器；窗口销毁时 TSF 那边留下一个
+        // 没有主人认领的输入上下文，ctfmon.exe 下去回收就 fail-fast
+        // （c0000602 / CoreUIComponents.dll+0xb04b5）。用户看到的是：反复开关本程序几次后，
+        // 开始菜单和任务栏右键要卡好几秒。
+        //
+        // 2026-11-24 的对照数据（同一份 dashboard.html、同样按住 80ms 的点击、同样 600ms 后关闭）：
+        //   自绘窗口（非客户区为零）+ 手写消息泵 + 不调用     崩 6/24 ~ 9/48
+        //   同上 + controller 建好后调用这一句               崩 0/24、0/48
+        //   官方 SDK + WinForms（它的控件在 OnGotFocus 里本来就调 MoveFocus）  0/48
+        // 缺这一步才会 18-25% 命中；窗口是否有非客户区是另一个必要条件（标准窗口不崩）。
+        try
+        {
+            _controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON.COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+        }
+        catch (Exception ex)
+        {
+            // 拿不到焦点不该让窗口起不来，但要留痕 —— 这一句失效等于崩溃复发
+            Core.Diagnostics.ErrorLog.Report("webview-focus", ex);
+        }
+
         // 承载窗口从这里开始盖住整个客户区（IsVisible 上面已置 true），宿主不必再在
         // WM_ERASEBKGND 里铺整窗底色 —— 那一块 320 万像素，而交互中每秒会被擦 100+ 次。
         // 见 AppWindow.FrameStrips 的注释。
