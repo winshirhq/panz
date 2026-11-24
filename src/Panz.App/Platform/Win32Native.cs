@@ -230,6 +230,11 @@ internal static class Win32Native
     public static extern int GetMessageW(out MSG msg, IntPtr hwnd, uint min, uint max);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern bool PeekMessageW(out MSG msg, IntPtr hwnd, uint min, uint max, uint remove);
+
+    public const uint PM_REMOVE = 0x0001;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern bool TranslateMessage(ref MSG msg);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]

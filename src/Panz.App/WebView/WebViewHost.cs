@@ -355,6 +355,31 @@ internal sealed class WebViewHost : IDisposable
         WebMessageReceived?.Invoke(this, json);
     }
 
+    /// <summary>
+    /// 在 UI 线程上手动跑一小段消息循环。
+    /// </summary>
+    /// <remarks>
+    /// 关闭收尾时主消息循环已经退出（<c>WM_CLOSE</c> 里 <c>PostQuitMessage</c> 了），
+    /// 但「导航到空白页」的完成通知还得靠消息泵送进来。这里自己转几百毫秒，
+    /// 让卸载真正落地，再去拆 controller。
+    ///
+    /// 只在 <see cref="Dispose"/> 里用，调用点本来就在 UI 线程。
+    /// </remarks>
+    private static void PumpMessages(int milliseconds)
+    {
+        var until = Environment.TickCount64 + milliseconds;
+        while (Environment.TickCount64 < until)
+        {
+            while (Platform.Win32Native.PeekMessageW(
+                       out var msg, IntPtr.Zero, 0, 0, Platform.Win32Native.PM_REMOVE))
+            {
+                Platform.Win32Native.TranslateMessage(ref msg);
+                Platform.Win32Native.DispatchMessageW(ref msg);
+            }
+            Thread.Sleep(8);
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed)
@@ -405,6 +430,30 @@ internal sealed class WebViewHost : IDisposable
         {
             Core.Diagnostics.ErrorLog.Report("webview-close", ex);
         }
+
+        // 拆之前先把页面整体卸载。**这一句是「点过输入框再关闭」那条崩溃路径的修法，不要删。**
+        //
+        // dashboard 里有输入框（搜索、快照上限、采集门槛、规则编辑）。用户在关闭前点过其中
+        // 任何一个，Chromium 就为它建了一个 TSF 文档管理器；这时候直接拆 controller，
+        // TSF 那边会留下没人回收的输入上下文，ctfmon.exe 下去处理就 fail-fast。
+        // 导航到空白页让整棵 DOM 卸载，输入框跟着销毁，TSF 就能正常拆除。
+        //
+        // 2026-11-24 的对照（同一份 dashboard、同样注入一个 input 并 focus、同样 600ms 后关闭）：
+        //   页面有输入框且拿到焦点 + 直接拆     崩 3/24
+        //   同上 + 先导航空白页等 200ms         0/48
+        //   输入框存在但没有焦点 + 直接拆       0/24（说明条件是有焦点，不是 DOM 里有 input）
+        // 关闭路径上的其它干预都试过且无效：页面 blur、IsVisible=false、补一次 MoveFocus。
+        //
+        // 代价是关闭多 ~200ms，但此时窗口已经隐藏，用户看不到。
+        try
+        {
+            _webView?.NavigateToString("<html><body></body></html>");
+        }
+        catch (Exception ex)
+        {
+            Core.Diagnostics.ErrorLog.Report("webview-unload", ex);
+        }
+        PumpMessages(200);
 
         var tView0 = System.Diagnostics.Stopwatch.GetTimestamp();
         _webView?.Dispose();
