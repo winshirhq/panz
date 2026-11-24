@@ -13100,7 +13100,8 @@ function __dwMain(bootSnap) {
     }
   }
 
-  // 鼠标落到没提示的地方 / 滚动 / 按下：收浮层，同时把 title 还回去
+  // 鼠标落到没提示的地方（或落在被重绘掉的旧锚点上）：收浮层，同时把 title 还回去。
+  // 那时鼠标已经不在锚点上了，还不还原都不会冒出原生提示。
   function dismiss() {
     release();
     hide();
@@ -13201,13 +13202,16 @@ function __dwMain(bootSnap) {
     if (owner === a) { hide() }
   });
 
-  // 浮层是 fixed 定位，自己不跟着滚 —— 一滚就得收。滚动事件不冒泡，只能捕获阶段听
+  /* 浮层是 fixed 定位，自己不跟着滚 —— 一滚就得收。滚动事件不冒泡，只能捕获阶段听。
+     这里只收浮层，**不还原 title**：鼠标还停在原地，title 一回去浏览器就把提示内容
+     当成变了，立刻补一份原生浮窗（点一下小标签就「自绘消失 → 原生弹出」，2026-11-24）。
+     还原只交给 mouseout —— 真正离开锚点才还。 */
   if (!document.__dwTipScrollBound) {
     document.__dwTipScrollBound = true;
-    document.addEventListener('scroll', dismiss, true);
+    document.addEventListener('scroll', hide, true);
   }
-  __dwBindOnce(document, 'dwTipDown', 'mousedown', dismiss);
-  __dwBindOnce(window, 'dwTipResize', 'resize', dismiss);
+  __dwBindOnce(document, 'dwTipDown', 'mousedown', hide);
+  __dwBindOnce(window, 'dwTipResize', 'resize', hide);
 })();
 </script>
 
