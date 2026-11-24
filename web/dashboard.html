@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-booting>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -770,25 +770,21 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   }
   .ov-empty{padding:26px 16px;text-align:center;color:var(--muted);font-size:13px;
     border:1px dashed var(--border-soft);border-radius:6px;grid-column:1 / -1}
-  /* 首屏加载态：整页只留一块写着「正在读取磁盘…」的空场，其余全不显示。
-     三块东西各有各的到达时间 —— 图例 / 表头是静态 HTML（首帧就有）、卡片来自
-     __dwVolumes、折线图来自 __dwBoot，中间能差一秒多。谁先到谁就把后面还没到的
-     东西顶一下，看着就是在跳。全藏起来，等 __dwBoot 末尾一次放出来。
+  /* 首屏：数据没到之前**整页内容一个字都不显示**，只留标题栏。
+     三块东西各有各的到达时间（静态 HTML 首帧就有、卡片来自 __dwVolumes、折线图来自
+     __dwBoot，能差一秒多），谁先到都会把后面没到的挤一下。全藏起来，等 __dwBoot
+     末尾一次放出来 —— 中间那段只剩窗口底色，换不到任何「跳一下」。
 
-     **这句话必须是一个独立元素（.ov-loading），不能借 #ovGrid 里的 .ov-empty**：
-     renderOverview 是 `grid.innerHTML = cards` 整块替换，卡片一到就把那句占位覆盖掉，
-     而卡片此刻正被下面的居中规则摆在屏幕正中间 —— 那一下就是「卡片贴在页面底部、
-     一秒后跳到顶部」。 */
-  .ov-loading{display:none}
-  #viewOverview[data-pending] .ov-loading{
-    display:flex;align-items:center;justify-content:center;
-    min-height:220px;color:var(--muted);font-size:13px;
-    border:1px dashed var(--border-soft);border-radius:6px}
-  #viewOverview[data-pending] .ov-grid,
-  #viewOverview[data-pending] .trend-block,
-  #viewOverview[data-pending] .ov-table{display:none}
-  /* 整块落在视野中间。贴在顶上像「页面只画了一半」，居中才像在等 */
-  #viewOverview[data-pending] .ov-stack{flex:1 1 auto;justify-content:center}
+     **标题栏不能一起藏**：它是窗口唯一的拖拽区，也是最小化 / 关闭按钮的位置。
+     藏了那 1 秒窗口既拖不动也关不掉，看着像卡死。
+
+     用 visibility 不用 display：
+       ① .wrap 始终参与布局，卡片列数 / 趋势图宽度 / 表格列宽在隐藏期间已经算好，
+          reveal 只是「变可见」，不重排，也不会有先亮一帧错布局的问题；
+       ② 子元素的 getBoundingClientRect() 仍返回真实值 —— renderChart 的
+          width:100% 容器、layoutVolumeCards 读的 parentNode.clientWidth 都是对的。
+     属性写在 <html> 上（首帧即生效，脚本还没跑），由 __dwBoot 末尾摘掉，见 __dwRevealUi。 */
+  html[data-booting] .wrap{visibility:hidden}
   /* 卷卡片：三行 —— 盘符 + 卷标 + 介质 / 可用空间 / 条 + 已用·使用率。
      主数字是「可用」而不是「已用」：「已用 / 总容量」要在脑子里减一次才知道剩多少。 */
   .ov-card{
@@ -2206,18 +2202,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 
   <!-- ================= 总览视图（首屏） =================
        版式先做出来，数字全是占位；接数据时把 ov-stack 里这几块换成渲染输出即可。
-       data-pending：加载态标记，写在标签上而不是脚本里 —— 页面首帧（数据还没注入）
-       就必须是「只有一句正在读取磁盘…」，等脚本跑起来再标记就已经闪过了。
-       摘除见 __dwOvReveal。 -->
-  <div id="viewOverview" class="view-shell" data-pending>
+       加载态不在这里标记 —— 整页的显隐由 <html data-booting> 管，见 __dwRevealUi。 -->
+  <div id="viewOverview" class="view-shell">
 
     <div class="ov-stack">
-      <!-- 加载态那一句话。**独立元素，不要并回 #ovGrid 的 .ov-empty** ——
-           renderOverview 是整块替换 innerHTML，卡片一到就把占位冲掉，而卡片那时
-           还压在居中规则上（看起来就是「卡片先贴在底部、一秒后跳回顶部」）。
-           只在 [data-pending] 期间显示，样式见 .ov-loading。 -->
-      <div class="ov-loading">正在读取磁盘…</div>
-
       <!-- 卷卡片 + 趋势面板。**选中的那张与面板同底色、底角削平、往下长 15px 坐进面板**，
            看起来是「这张卡片的内容在下面」；其余几张保持完整边框，是待选项。
            连接态由 .on.connect 表达，只有最后一行的选中卡才挂（见 syncTrendConnect）。
@@ -2915,7 +2903,7 @@ window.__dwBoot = function (payload) {
     // 不动 headSub：它是「当前这份数据是什么时候的」的状态载体，
     // 某个卷没数据不该把它覆盖掉 —— 空态提示由 volEmpty 自己承担。
     if (window.__dwChrome) { window.__dwChrome(); }
-    if (window.__dwOvReveal) { window.__dwOvReveal(); }   // 没有数据也是「加载完了」：空态要露出来
+    if (window.__dwRevealUi) { window.__dwRevealUi(); }   // 没有数据也是「加载完了」：空态要露出来
     return;
   }
   window.__dwBootFailedVol = '';
@@ -2986,11 +2974,11 @@ window.__dwBoot = function (payload) {
     volState.snapId = payload.snap.id;
   }
 
-  /* 首屏加载态的解除点。**放在 __dwBoot 末尾而不是 __dwVolumes 里**：
+  /* 首屏遮罩的解除点。**放在 __dwBoot 末尾而不是 __dwVolumes 里**：
      卡片来自 __dwVolumes，折线图来自 __dwMain，表格行来自 renderOverview ——
-     只有三者都写完了再露出来，才不会有「表格先出现、被图往下顶」的第二次位移。
+     三者都写完再露出来，整页一次成形，中间看不到任何「谁先到、谁把谁挤一下」。
      __dwBoot 在所有注入路径里都排最后，且一定会执行（没数据也走空态那条）。 */
-  if (window.__dwOvReveal) { window.__dwOvReveal(); }
+  if (window.__dwRevealUi) { window.__dwRevealUi(); }
 };
 
 window.__dwSnap = function (id, cmp, payload) {
@@ -3739,27 +3727,22 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     panel.classList.toggle('has-connect', connects);
   }
 
-  /* 摘掉首屏加载态（#viewOverview[data-pending]）。
-     **必须在这个闭包里**：摘掉之后要立刻按真实几何重算两样东西 ——
-     卡片列数（layoutVolumeCards）、趋势面板和卡片的连接态（syncTrendConnect）。
-     加载态时面板是 display:none，量到的 rect 全是 0；交给 resize 那条 80 ms 防抖
-     等于先亮一帧错的面板边框再改回来。
-     趋势图不用重画：它用固定 viewBox（1040×300）+ width:100%，不读容器宽度，
-     藏起来画和露出来画是同一张图。
+  /* 摘掉首屏遮罩（<html data-booting>），整页内容一次性出现。
+     **不用重算任何几何**：遮罩走 visibility 而不是 display，.wrap 一直参与布局 ——
+     卡片列数、趋势面板位置、图表容器的 100% 宽度在隐藏期间就已经是最终值，
+     reveal 只是「变可见」。上一版用 display:none 藏，才需要在 reveal 时补
+     layoutVolumeCards + syncTrendConnect，否则量到的 rect 全是 0。
      __dwBoot 两条出口都调它（空态 / 正常），重复调用无副作用。 */
-  window.__dwOvReveal = function () {
-    var v = document.getElementById('viewOverview');
-    if (!v || !v.hasAttribute('data-pending')) { return }
-    v.removeAttribute('data-pending');
-    layoutVolumeCards();
-    syncTrendConnect();
+  window.__dwRevealUi = function () {
+    document.documentElement.removeAttribute('data-booting');
   };
 
-  /* 兜底：注入迟迟不来（Helper 卡住 / 首屏构建超长）也不能永远停在「正在读取磁盘…」。
-     5 s 之后无论如何露出来 —— 那时可能只有半张空壳，但那是真实状态，比一直停在
-     一句话上诚实。正常路径是首帧画完后几十毫秒就到，走不到这里。 */
+  /* 兜底：注入迟迟不来（Helper 卡住 / 首屏构建超长）也不能让窗口一直空着 ——
+     那时用户看到的是一个只有标题栏的窗口，跟卡死没区别。5 s 之后无论如何露出来：
+     可能只有半张空壳，但那是真实状态，比一片空白诚实。
+     正常路径是首帧画完后几十毫秒就到（有缓存）/ 一两秒（冷启动），走不到这里。 */
   setTimeout(function () {
-    if (window.__dwOvReveal) { window.__dwOvReveal(); }
+    if (window.__dwRevealUi) { window.__dwRevealUi(); }
   }, 5000);
 
   // 总览里的卷卡片：**点一下是切换下方趋势图看哪个盘，进单卷页要点上面那排盘符**。
