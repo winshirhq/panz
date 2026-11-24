@@ -2765,7 +2765,8 @@ internal static class Program
     /// 首屏那一份：**先看磁盘缓存**，没有再算（算完顺手写回去）。
     ///
     /// 同一台机器、同一份快照、同一套规则，算出来的 JSON 逐字节相同 ——
-    /// 所以 1.27 s 的 ViewBuilder + diff 完全可以换成读一个 1 MB 的文件。
+    /// 所以 0.8 s 的 ViewBuilder + diff 完全可以换成读一个 190 KB 的文件。
+    /// （2026-11-24 把按 path 全表扫的那条 JOIN 改掉之后，现算从 3.4 s 降到 0.8 s。）
     ///
     /// **必须在线程池上跑**：调用它的两条路（启动预热、页面来要）原来都压在主线程，
     /// 日志里那条 `stall host-ui 2047 ms` 就是它。
@@ -3137,7 +3138,8 @@ internal static class Program
             ErrorLog.Note("timing",
                 $"dashboard 定位 {Clock.ElapsedMilliseconds - tEnter} ms（卷 {volume ?? "任意"}）");
 
-            // 缓存 / 现算都丢到线程池：1.3 s 的 ViewBuilder 压在主线程上就是窗口卡两秒。
+            // 缓存 / 现算都丢到线程池：0.8 s 的 ViewBuilder + diff 压在主线程上就是窗口卡一下。
+            // （这是 2026-11-24 优化之后的数；之前 3.4 s，卡得更明显。）
             var tBoot = Clock.ElapsedMilliseconds;
             var payload = await Task.Run(() => BuildBootPayload(path, latest.Value, key));
             if (payload.Part is not null)
