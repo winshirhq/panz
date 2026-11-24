@@ -997,6 +997,14 @@ public sealed class Store : IDisposable
     ///
     /// 为什么不复用 <see cref="ListDoneSnapshots"/>：那个不带 mode 和 delta，
     /// 而列表要按「同权限」口径显示变化。一次 join 拿到，避免 N 次查询。
+    ///
+    /// <para>
+    /// **根目录必须靠 <c>path_hash</c> 定位，不能用 <c>d.path = $root</c>**（2026-11-24）。
+    /// <c>dirs.path</c> 上没有索引，写成 path 比较就是全表扫 27.9 万行 —— 实测 **2.6 s**，
+    /// 而结果永远只有 1 行（根目录）。这条查询在每次首屏构建的必经路径上，
+    /// 是冷启动最大的单笔开销（3.4 s 里占 2.6 s）。hash 只用来命中
+    /// <c>idx_dirs_hash</c>，后面仍按 path 精确校验，撞哈希也不会串行。
+    /// </para>
     /// </summary>
     public IReadOnlyList<SnapshotRowDigest> ListSnapshotRows(string root)
     {
@@ -1005,12 +1013,13 @@ public sealed class Store : IDisposable
             SELECT s.id, s.started_at, s.mode, s.totals_json,
                    COALESCE(m.alloc, 0), m.delta
               FROM snapshots s
-              LEFT JOIN dirs d       ON d.path = $root
+              LEFT JOIN dirs d       ON d.path_hash = $hash AND d.path = $root
               LEFT JOIN dir_metrics m ON m.snapshot_id = s.id AND m.dir_id = d.id
              WHERE s.status = 'done' AND s.root = $root
              ORDER BY s.id;
             """;
         command.Parameters.AddWithValue("$root", root);
+        command.Parameters.AddWithValue("$hash", PathHash(root));
 
         var list = new List<SnapshotRowDigest>();
         using var reader = command.ExecuteReader();
@@ -1067,15 +1076,24 @@ public sealed class Store : IDisposable
     /// </summary>
     public long RootDirAlloc(long snapshotId)
     {
+        // **两步查，不要写成 JOIN dirs ON d.path = s.root** ——
+        // dirs.path 上没有索引，那等于全表扫 27.9 万行（实测 45 ms/次），
+        // 而这条在每次 diff 里要跑两遍（当前份 + 基线份）。
+        // 先取卷根（单行查询），再用 path_hash 命中索引取那一行。
+        var root = RootOf(snapshotId);
+        if (root.Length == 0)
+            return 0;
+
         using var command = _connection.CreateCommand();
         command.CommandText = """
             SELECT COALESCE(m.alloc, 0)
-              FROM snapshots s
-              JOIN dirs d        ON d.path = s.root
-              JOIN dir_metrics m ON m.snapshot_id = s.id AND m.dir_id = d.id
-             WHERE s.id = $id
+              FROM dirs d
+              JOIN dir_metrics m ON m.snapshot_id = $id AND m.dir_id = d.id
+             WHERE d.path_hash = $hash AND d.path = $root
             """;
         command.Parameters.AddWithValue("$id", snapshotId);
+        command.Parameters.AddWithValue("$hash", PathHash(root));
+        command.Parameters.AddWithValue("$root", root);
         var got = command.ExecuteScalar();
         return got is null or DBNull ? 0 : Convert.ToInt64(got, System.Globalization.CultureInfo.InvariantCulture);
     }
@@ -2096,11 +2114,14 @@ public sealed class Store : IDisposable
     public string? AttributionAppOf(long snapshotId, string path)
     {
         using var command = _connection.CreateCommand();
+        // 按 path_hash 命中 dirs（idx_dirs_hash），再用 path 精确校验 ——
+        // 光写 d.path 是全表扫 27.9 万行（2026-11-24 实测量到这条 2.6 s 的同族查询）。
         command.CommandText = """
             SELECT a.app_id FROM dir_attribution a JOIN dirs d ON d.id = a.dir_id
-             WHERE a.snapshot_id = $snap AND d.path = $path;
+             WHERE a.snapshot_id = $snap AND d.path_hash = $hash AND d.path = $path;
             """;
         command.Parameters.AddWithValue("$snap", snapshotId);
+        command.Parameters.AddWithValue("$hash", PathHash(path));
         command.Parameters.AddWithValue("$path", path);
         var value = command.ExecuteScalar();
         return value is null or DBNull ? null : (string)value;
