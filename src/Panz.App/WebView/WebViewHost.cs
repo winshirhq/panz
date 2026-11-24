@@ -190,6 +190,10 @@ internal sealed class WebViewHost : IDisposable
         //   同上 + controller 建好后调用这一句               崩 0/24、0/48
         //   官方 SDK + WinForms（它的控件在 OnGotFocus 里本来就调 MoveFocus）  0/48
         // 缺这一步才会 18-25% 命中；窗口是否有非客户区是另一个必要条件（标准窗口不崩）。
+        //
+        // **这一步只管「点空白处」那条路径。** 用户点过输入框再关闭是另一条，见 Dispose
+        // 里的「先导航空白页」—— 输入框拿到 DOM 焦点时 Chromium 会另建一个 TSF 文档管理器，
+        // MoveFocus 建立的归属会被它盖掉。两条都要有。
         try
         {
             _controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON.COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
