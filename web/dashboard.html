@@ -3415,9 +3415,11 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     window.__dwScanVol = L;
     if (btn.dataset.busy === '1') { return; }   // 扫描中的文案归扫描流程管
     btn.textContent = idleLabel();
-    btn.title = window.__dwView === 'rules'
+    var scanTip = window.__dwView === 'rules'
       ? '用当前规则重建 ' + L + ' 盘的归属（不重扫、不新增快照）'
       : '扫描 ' + L + ' 盘（需要管理员权限，会弹一次 UAC）';
+    // 走 __dwSetTip：鼠标正停在这颗按钮上时直接写 title 会叠出一份系统提示
+    if (window.__dwSetTip) { window.__dwSetTip(btn, scanTip) } else { btn.title = scanTip }
   }
 
   /* 视图切换时容器被 hidden（display:none），滚动位置会被浏览器丢掉 ——
@@ -10228,16 +10230,17 @@ function __dwMain(bootSnap) {
     if (sub) { sub.textContent = scanClockText() }
   }
 
-  /* hover 时才算一次秒数：副标题顺手同步，title 交给 document 上的 tooltip 委托
-     （它读完会立刻 removeAttribute('title')，所以不会叠出系统提示）。
+  /* hover 时才算一次秒数：副标题顺手同步，按钮文案交给 __dwSetTip 统一写 ——
+     还没被接管就写 title，已被接管就更新 data-tip（直接写 title 会再弹一份系统
+     提示，理由见上面 paintScanSub 那段）。
      绑 mouseover 而不是 mouseenter —— 委托走冒泡阶段，元素自己的监听先跑，
-     改完 title 它读到的就是最新值；反过来会先画一屏旧数字。 */
+     改完文案它读到的就是最新值；反过来会先画一屏旧数字。 */
   function paintScanClock() {
     if (!scanClock) { return }
     var text = scanClockText();
     var sub = document.getElementById('headSub');
     if (sub) { sub.textContent = text }
-    btn.title = text;
+    if (window.__dwSetTip) { window.__dwSetTip(btn, text) } else { btn.title = text }
   }
 
   function startScanClock(root, base) {
@@ -10266,7 +10269,7 @@ function __dwMain(bootSnap) {
        title：鼠标停在按钮上就能读到（2026-11-19 用户要求）。 */
     var say = function (text) {
       if (sub) { sub.textContent = text }
-      btn.title = text;
+      if (window.__dwSetTip) { window.__dwSetTip(btn, text) } else { btn.title = text }
     };
     if (s.state === 'scanning') {
       btn.disabled = true;
@@ -13041,12 +13044,17 @@ function __dwMain(bootSnap) {
 
    事件委托挂在 document 上：带 title 的节点上百个，表格还是 innerHTML 整块重绘的，
    逐个绑既不现实也会在重绘后失效。节点被重绘掉时 mouseout 不一定来，所以
-   mouseover 落到没有 title 的元素上也顺手收一次。 */
+   mouseover 落到没有 title 的元素上也顺手收一次。
+
+   摘 title 要摘**整条祖先链**，不能只摘最内层：Chromium 取原生提示文本时沿父链
+   往上兜底，小标签（title 已被摘）会退回父节点那条，原生提示照样弹（2026-11-24）。 */
 (function () {
   var DELAY = 350;          // 跟原生提示差不多的延迟：扫过去不该闪一串
   var tip = null;
   var timer = 0;
-  var owner = null;
+  var owner = null;         // 浮层现在归谁
+  var current = null;       // 现在接手了哪个锚点（它的 title 已摘成 data-tip）
+  var parked = [];          // 为它顺手摘掉的祖先 title，离开时按原样还回去
 
   function box() {
     if (tip && tip.isConnected) { return tip }
@@ -13061,6 +13069,41 @@ function __dwMain(bootSnap) {
     clearTimeout(timer);
     owner = null;
     if (tip) { tip.hidden = true }
+  }
+
+  /* 把摘掉的 title 还回去 —— 锚点自己的和这一轮摘的祖先都要还，否则那些节点
+     下一次悬停就没有提示了。 */
+  function release() {
+    if (current && current.isConnected) {
+      if (!current.hasAttribute('title') && current.hasAttribute('data-tip')) {
+        current.setAttribute('title', current.getAttribute('data-tip'));
+      }
+      current.removeAttribute('data-tip');
+    }
+    current = null;
+    for (var i = 0; i < parked.length; i++) {
+      var it = parked[i];
+      if (it.el && it.el.isConnected && !it.el.hasAttribute('title')) {
+        it.el.setAttribute('title', it.title);
+      }
+    }
+    parked = [];
+  }
+
+  // 祖先链上的 title 一律摘掉：留着任何一条，Chromium 都会拿它兜底弹原生提示
+  function park(el) {
+    var p = el.parentElement;
+    while (p && p !== document.body) {
+      var t = p.getAttribute('title');
+      if (t) { parked.push({ el: p, title: t }); p.removeAttribute('title') }
+      p = p.parentElement;
+    }
+  }
+
+  // 鼠标落到没提示的地方 / 滚动 / 按下：收浮层，同时把 title 还回去
+  function dismiss() {
+    release();
+    hide();
   }
 
   function place(anchor) {
@@ -13105,35 +13148,66 @@ function __dwMain(bootSnap) {
     owner = anchor;
   }
 
+  /* 给「鼠标正停在上面时才改写文案」的地方用（扫描计时那颗按钮就是）。
+     直接写 title 等于给 Chromium 一份新的原生提示内容，它会再弹一次系统浮窗 ——
+     所以写到 data-tip 上，让自绘浮层跟着更新。 */
+  window.__dwSetTip = function (el, text) {
+    if (!el) { return }
+    if (el === current || el.hasAttribute('data-tip')) {
+      el.setAttribute('data-tip', text);
+      el.removeAttribute('title');
+      if (owner === el) { show(el, text) }
+      return;
+    }
+    el.title = text;
+  };
+
   __dwBindOnce(document, 'dwTipOver', 'mouseover', function (e) {
-    var a = e.target && e.target.closest ? e.target.closest('[title]') : null;
-    if (!a) { hide(); return }
-    var text = a.getAttribute('title');
-    if (!text) { return }
+    var el = e.target;
+    if (!el || !el.closest) { dismiss(); return }
+    // 先找最近的 title（越内层越优先），再退一步找已经接手的 data-tip：悬停点
+    // 落在锚点自己的子元素上（标签里的文字、图标）时，锚点已经没有 title 了
+    var a = el.closest('[title]') || el.closest('[data-tip]');
+    if (!a) { dismiss(); return }
+    var text = a.getAttribute('title') || a.getAttribute('data-tip') || '';
+    if (!text) { dismiss(); return }
+    if (a === current) {
+      // 同一锚点内部移动，不重来，否则浮层跟着闪。例外是「扫描计时」那颗按钮：
+      // 它自己的 mouseover 会重写 title（见 paintScanClock），这里得再摘一次
+      if (a.hasAttribute('title')) {
+        a.setAttribute('data-tip', text);
+        a.removeAttribute('title');
+        if (owner === a) { show(a, text) }
+      }
+      return;
+    }
+    release();                      // 上一轮的锚点和祖先先还原
+    current = a;
+    park(a);
     a.setAttribute('data-tip', text);
     a.removeAttribute('title');     // 不摘掉，系统会再弹一份原生提示，两份叠着看
-    clearTimeout(timer);
-    timer = setTimeout(function () { show(a, text) }, DELAY);
+    hide();                         // 旧锚点的浮层先收，DELAY 后再画新的
+    timer = setTimeout(function () {
+      if (current === a) { show(a, text) }
+    }, DELAY);
   });
 
   __dwBindOnce(document, 'dwTipOut', 'mouseout', function (e) {
     var a = e.target && e.target.closest ? e.target.closest('[data-tip]') : null;
-    if (!a) { return }
+    if (!a || a !== current) { return }
     // 移到自己的子元素上不算离开（按钮里的 svg 会一路触发 mouseout）
     if (e.relatedTarget && a.contains(e.relatedTarget)) { return }
-    clearTimeout(timer);
-    if (!a.hasAttribute('title')) { a.setAttribute('title', a.getAttribute('data-tip')) }
-    a.removeAttribute('data-tip');
+    release();
     if (owner === a) { hide() }
   });
 
   // 浮层是 fixed 定位，自己不跟着滚 —— 一滚就得收。滚动事件不冒泡，只能捕获阶段听
   if (!document.__dwTipScrollBound) {
     document.__dwTipScrollBound = true;
-    document.addEventListener('scroll', hide, true);
+    document.addEventListener('scroll', dismiss, true);
   }
-  __dwBindOnce(document, 'dwTipDown', 'mousedown', hide);
-  __dwBindOnce(window, 'dwTipResize', 'resize', hide);
+  __dwBindOnce(document, 'dwTipDown', 'mousedown', dismiss);
+  __dwBindOnce(window, 'dwTipResize', 'resize', dismiss);
 })();
 </script>
 
