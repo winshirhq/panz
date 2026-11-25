@@ -360,9 +360,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     --series-alloc:#1d9e75; --series-alloc-soft:#e1f5ee;
     --cat-sys:#5a687c; --cat-dev:#2c6f8f; --cat-media:#8a6a2a;
     --cat-net:#1f7566; --cat-game:#95455c; --cat-other:#6b7280;
-    /* 阴影带一点蓝紫调。纯中性黑（原来 rgba(20,24,31)）投在淡蓝紫底上会发灰 ——
-       卡片是白的、阴影却偏灰，下沿那一圈看着像脏了。 */
-    --shadow-panel:0 10px 26px rgba(40,36,78,.14),0 2px 6px rgba(40,36,78,.06);
+    /* 阴影带一点青调（2026-11-25）。纯中性黑（原来 rgba(20,24,31)）投在淡青绿底上会发灰 ——
+       卡片是白的、阴影却偏灰，下沿那一圈看着像脏了。
+       底色从蓝紫换成青绿之后，原来那对蓝紫阴影 rgba(40,36,78) 跟底色不同族，投出来偏紫。 */
+    --shadow-panel:0 10px 26px rgba(30,46,52,.14),0 2px 6px rgba(30,46,52,.06);
     /* 浅色下必须是白底 —— 原生提示在这里还是黑的，跟整页反差太大 */
     --tooltip-bg:#ffffff; --tooltip-fg:#1c2024; --tooltip-border:#dfe3ea;
     --tooltip-shadow:0 6px 18px rgba(20,24,31,.12);
