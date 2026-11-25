@@ -7,6 +7,13 @@ public readonly record struct ProductHit(string Name, string Source)
     public const string FromAppx = "AppX";
     public const string FromFingerprint = "指纹";
     public const string FromExe = "exe";
+
+    /// <summary>
+    /// 跨安装区同相对位置（<see cref="ProductProbe.CrossAreaProduct"/>）。
+    /// 单独一个来源，不要并进 <see cref="FromUninstall"/> —— 两者置信度差 4 分，
+    /// 混在一起以后看不出「这条是靠同盘精确还是靠跨区推的」。
+    /// </summary>
+    public const string FromUninstallCross = "卸载项/跨区";
 }
 
 /// <summary>
@@ -64,6 +71,14 @@ public sealed class ProductProbe
     private readonly IReadOnlyDictionary<string, List<UninstallEntry>>? _locGroup;
 
     /// <summary>
+    /// 相对位置 → 登记在该位置的全部卸载项。<see cref="CrossAreaProduct"/> 用。
+    ///
+    /// 键是抹掉安装区前缀的规范化相对路径（<see cref="InstallArea.AreaRef.Rel"/>），
+    /// 值是「落在别的安装区、但相对位置相同」的 loc 与条目。构造时建一次，之后 O(1)。
+    /// </summary>
+    private readonly Dictionary<string, List<(string Loc, InstallArea.AreaRef Peer, List<UninstallEntry> Group)>>? _byRel;
+
+    /// <summary>
     /// 路径 → exe 扫描结果。命中时不消耗 <see cref="ExeScanBudget"/>。
     ///
     /// 这是唯一的缓存：只存证据，不存「是不是产品」这种判断 ——
@@ -84,8 +99,86 @@ public sealed class ProductProbe
         _map = map;
         _budget = budget;
         _locGroup = locGroup;
+        _byRel = BuildRelIndex(locGroup, map.Traits.InstallAreas);
         _exeCache = cache?.Exe
             ?? new System.Collections.Concurrent.ConcurrentDictionary<string, ExeMetadata?>(StringComparer.Ordinal);
+    }
+
+    private static Dictionary<string, List<(string Loc, InstallArea.AreaRef Peer, List<UninstallEntry> Group)>>?
+        BuildRelIndex(IReadOnlyDictionary<string, List<UninstallEntry>>? locGroup, IReadOnlyList<string> areas)
+    {
+        if (locGroup is null || locGroup.Count == 0 || areas.Count == 0)
+            return null;
+
+        var index = new Dictionary<string, List<(string, InstallArea.AreaRef, List<UninstallEntry>)>>(
+            StringComparer.Ordinal);
+
+        foreach (var (loc, group) in locGroup)
+        {
+            // loc 是证据里原样登记的位置（EvidenceIndex 已统一成小写反斜杠）。
+            // 落在安装区外、或者就是安装区根本身的，不参与 —— 后者不是某个产品的位置。
+            if (InstallArea.AreaOf(loc, areas) is not { Rel.Length: > 0 } peer)
+                continue;
+
+            if (!index.TryGetValue(peer.Rel, out var list))
+                index[peer.Rel] = list = [];
+
+            list.Add((loc, peer, group));
+        }
+
+        return index;
+    }
+
+    /// <summary>
+    /// 跨安装区的产品判定：本路径在**另一个安装区**（含另一块盘）里有同一相对位置的卸载项。
+    ///
+    /// 这是 <see cref="RuleUninstall"/> 跨区精确分支的「探测版」：只回名字，不给置信度，
+    /// 专门给「子目录算不算独立产品」用（<c>ContainerCheck.DecideFromKids</c> 的输入）。
+    ///
+    /// **故意不进 <see cref="Probe"/>**：Probe 被 P1（零 IO）、容器判据、P2 的零 IO 分支共用，
+    /// 加进去 P1 会用 85 分先认走这类目录，顶掉 <see cref="RuleUninstall"/> 那条 92 分的
+    /// 跨区精确 —— 命名流程（快捷方式优先、别名匹配）、nameReview、依据栏全丢。
+    /// 这里只做加法：P2 的 Judge 在 ② 之后单列一格（②.5），排在扫 exe 之前。
+    /// </summary>
+    public ProductHit? CrossAreaProduct(string path)
+    {
+        if (_byRel is null || path.Length == 0)
+            return null;
+
+        if (InstallArea.AreaOf(path, _map.Traits.InstallAreas) is not { Rel.Length: > 0 } here)
+            return null;
+
+        if (!_byRel.TryGetValue(here.Rel, out var peers))
+            return null;
+
+        foreach (var (loc, peer, group) in peers)
+        {
+            // 同卷同区同相对位置 = 这个目录自己，`_locExact` 那条早就管了
+            if (InstallArea.SamePlace(here, peer))
+                continue;
+
+            var entry = group[0];
+            if (group.Count > 1)
+            {
+                // 跟 RuleUninstall 跨区分支同口径：多产品共用的路径只认名字完全相等（100）。
+                // 80 分的包含关系在厂商根上恒成立（NVIDIA Corporation → nvidia），等于没判。
+                var pick = EvidenceIndex.SelectEntryForDir(loc, path, group);
+                if (pick is not { Score: >= 100 })
+                    continue;
+                entry = pick.Value.Entry;
+            }
+
+            var name = EvidenceIndex.NameNoVersion(entry.DisplayName)
+                .Trim().TrimEnd('-', '·', ' ', ',', '，', '、');
+            if (name.Length == 0)
+                name = entry.DisplayName.Trim();
+            if (name.Length == 0)
+                continue;
+
+            return new ProductHit(name, ProductHit.FromUninstallCross);
+        }
+
+        return null;
     }
 
     /// <summary>这个路径是不是独立产品。不确定时返回 <c>null</c>。</summary>

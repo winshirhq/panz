@@ -161,6 +161,21 @@ internal static class P2Resolver
             return new Judgment("app", hit.Name, hit.Source,
                 $"「{hit.Name}」（{hit.Source}）", RuleOfSource(hit.Source));
 
+        // ②.5 跨安装区同相对位置（零 IO，比 exe 便宜，必须排在 ③ 之前）。
+        //
+        //      纯数据目录（`…\Local\Winshir\Panz` 这种）自己没有卸载项、没有 exe，
+        //      靠「另一个安装区里有同相对位置的卸载项」认出来。
+        //
+        //      顺序是关键：放到 ④ 之后（原来的写法）会先把整棵子树递归扫一遍 ——
+        //      实测 `Local\Winshir` 的 WebView2 子树有 50+ 层，每层扫一次 exe，
+        //      全空之后才轮到这条判据。一条这样的目录能把整轮推导拖慢十几倍。
+        //
+        //      对顶层候选基本不触发：能满足这条的，前面 `RuleUninstall` 的跨区精确
+        //      早就用 92 分接走了（两者守卫相同）。这里主要服务递归下来的子目录。
+        if (probe.CrossAreaProduct(path) is { } cross)
+            return new Judgment("app", cross.Name, "卸载项/跨区",
+                $"「{cross.Name}」的卸载项登记在另一个安装区的同一相对位置", "卸载项/跨区");
+
         // ③ 本层直接子 exe
         //    走 MetadataCached：预热 / 上一轮扫过的直接命中缓存，没扫过才读盘。
         //    **不扣 ExeScanBudget** —— 这一步每层一次，扣预算会让递归很快把额度吃光。
