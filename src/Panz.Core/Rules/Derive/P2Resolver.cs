@@ -109,11 +109,11 @@ internal static class P2Resolver
                     CatInferred: inferred,
                     NameReview: false,
                     Confidence: ExeConfidence,
-                    // 层标识写进 pending_items.note，历史行改不掉，别随手改字面量。
-                    // 布局目录那条分支也走这里（子树的 exe 汇总出来的名字），标识单独给。
-                    Rule: j.Note.StartsWith("布局目录", StringComparison.Ordinal) ? "exe/布局目录"
-                        : j.Note.StartsWith("同名主程序", StringComparison.Ordinal) ? "exe/同名主程序"
-                        : "exe/直接子exe",
+                    // 层标识由 <see cref="Judge"/> 的各个出口自己报（<see cref="Judgment.Rule"/>）。
+                    // 以前这里拿 <see cref="Judgment.Note"/> 的前缀三选一，零 IO 证据和子目录汇总
+                    // 两种来源全被兜底成「exe/直接子exe」—— 2026-11-25 用户按「这层没有直接 exe」
+                    // 抓出来的。字面量会写进 pending_items.note，历史行改不掉。
+                    Rule: j.Rule,
                     Evidence: j.Evidence,
                     Note: "自动推导 · " + j.Note,
                     Alloc: alloc);
@@ -143,19 +143,23 @@ internal static class P2Resolver
     {
         // ① 安装区根：和 P1 同一条判据。递归下来的子目录也可能命中。
         if (IsInstallAreaRoot(path, map))
-            return new Judgment("wide", string.Empty, "安装区根目录", "安装区根目录");
+            return new Judgment("wide", string.Empty, "安装区根目录", "安装区根目录", string.Empty);
 
         // ①.5 安装缓存 → nonapp。**必须和 P1 的 Judge 保持一致**：同一条目录，
         // 自己当待复核项时判 nonapp（P1 的 TryResolve 先命中），被父目录递归看到时却
         // 走了另一条路 —— 实测 `Intel\SUR\QUEENCREEK\Updater` 在上层被说成「是容器」，
         // 自己那一行却是「安装缓存」。一个目录两套结论，用户没法信。
         if (ContainerCheck.IsInstallCacheLeaf(path, map.Traits))
-            return new Judgment("nonapp", string.Empty, "安装缓存目录", "安装缓存目录");
+            return new Judgment("nonapp", string.Empty, "安装缓存目录", "安装缓存目录", "非应用/安装缓存");
 
         // ② 零 IO 的产品证据（卸载项 / AppX / 指纹）。走到这里说明卸载项层已经试过了，
         //    剩下的基本是指纹命中 —— 名字直接用，不再追求快捷方式那套。
+        //
+        //    标识按**证据来源**给（2026-11-25）：这里并不是「exe 层」判出来的，以前兜底成
+        //    `exe/直接子exe`，用户看到「这层没有直接 exe」才发现。
         if (probe.Probe(path, allowExe: false) is { } hit)
-            return new Judgment("app", hit.Name, hit.Source, $"「{hit.Name}」（{hit.Source}）");
+            return new Judgment("app", hit.Name, hit.Source,
+                $"「{hit.Name}」（{hit.Source}）", RuleOfSource(hit.Source));
 
         // ③ 本层直接子 exe
         //    走 MetadataCached：预热 / 上一轮扫过的直接命中缓存，没扫过才读盘。
@@ -180,7 +184,7 @@ internal static class P2Resolver
 
                 return new Judgment("app", ownName, "同名主程序",
                     $"同名主程序，本层 {families.Count} 个产品族，但目录里有同名 exe「{own}.exe」"
-                    + NameProvenance.Suffix(own, ownName, ownMatch));
+                    + NameProvenance.Suffix(own, ownName, ownMatch), "exe/同名主程序");
             }
 
             // 布局目录例外：同一个产品的组件常各带各的 ProductName ——
@@ -198,14 +202,18 @@ internal static class P2Resolver
                     var pickMatch = matcher.Find(NameKey.Normalize(pick));
                     var pickName = pickMatch.Name.Length > 0 ? pickMatch.Name : pick.Trim();
 
+                    // 这个标识只在**递归汇总**时有用（作为子目录的结论交给父级）。
+                    // 顶层调用走不到这里就产出候选：`TryResolve` 的 app 分支先查
+                    // <see cref="ContainerCheck.IsLayoutLeaf"/>，布局目录会被直接 block。
                     return new Judgment("app", pickName, "布局目录对得上上级",
                         $"布局目录，本层 {families.Count} 个产品族，其中「{pick}」对得上上级目录「{anchor}」"
-                        + NameProvenance.Suffix(pick, pickName, pickMatch));
+                        + NameProvenance.Suffix(pick, pickName, pickMatch), "exe/布局目录");
                 }
             }
 
             return new Judgment("pending", string.Empty, "同层多个产品族",
-                $"本层 {meta.ExeRead} 个 exe 分属 {families.Count} 个产品族（{string.Join('、', families)}）");
+                $"本层 {meta.ExeRead} 个 exe 分属 {families.Count} 个产品族（{string.Join('、', families)}）",
+                string.Empty);
         }
 
         if (families.Count == 1 && meta.ExeRead >= 1)
@@ -214,7 +222,8 @@ internal static class P2Resolver
             var match = matcher.Find(NameKey.Normalize(product));
             var name = match.Name.Length > 0 ? match.Name : product.Trim();
             return new Judgment("app", name, $"{meta.ExeRead} 个 exe，同一产品族",
-                $"本层 {meta.ExeRead} 个 exe 同属「{product}」" + NameProvenance.Suffix(product, name, match));
+                $"本层 {meta.ExeRead} 个 exe 同属「{product}」" + NameProvenance.Suffix(product, name, match),
+                "exe/直接子exe");
         }
 
         // ④ 本层没有可用的 exe → 递归子目录
@@ -245,13 +254,31 @@ internal static class P2Resolver
             kid => ContainerCheck.HasExeNamedAfter(path, probe.MetadataOf(kid)),
             traits: map.Traits);
 
+        // ④ 子目录汇总。这里**不是**「本层直接子 exe」—— 本层一个 exe 都没有才会走到这，
+        //    标识必须单列（2026-11-25 修）。wide 的标识由 TryResolve 统一给「容器/P2汇总」，
+        //    所以宽分支这里留空。
         return decision.Form switch
         {
-            ContainerCheck.KidsForm.Wide => new Judgment("wide", string.Empty, decision.Rule, decision.Note),
-            ContainerCheck.KidsForm.App => new Judgment("app", decision.Name, decision.Rule, decision.Note),
+            ContainerCheck.KidsForm.Wide => new Judgment(
+                "wide", string.Empty, decision.Rule, decision.Note, string.Empty),
+            ContainerCheck.KidsForm.App => new Judgment(
+                "app", decision.Name, decision.Rule, decision.Note, "子目录/同族汇总"),
             _ => Judgment.None,
         };
     }
+
+    /// <summary>
+    /// 零 IO 证据命中的标识。三族名跟 <see cref="ProductHit"/> 的来源常量对齐，
+    /// 判据统一叫「目录精确」—— 这里判的是「这个目录本身就是安装位置」，
+    /// 比卸载项层的「祖先命中」强，跟它的「精确命中」同档。
+    /// </summary>
+    private static string RuleOfSource(string source) => source switch
+    {
+        ProductHit.FromUninstall => "卸载项/目录精确",
+        ProductHit.FromAppx => "AppX/目录精确",
+        ProductHit.FromFingerprint => "指纹/路径命中",
+        _ => "证据/目录命中",
+    };
 
     /// <summary>
     /// 本层直接子 exe 的产品族（按 <see cref="NameKey"/> + 名字包含合并同族）。
@@ -328,8 +355,19 @@ internal static class P2Resolver
         return i < 0 ? path : path[(i + 1)..];
     }
 
-    private readonly record struct Judgment(string Kind, string Name, string Evidence, string Note)
+    /// <summary>
+    /// 一层的判定结果。
+    ///
+    /// <see cref="Rule"/> 是候选的「族/判据」标识，**由每个出口自己报**。以前是调用方拿
+    /// <see cref="Note"/> 的字符串前缀去猜，只有「布局目录」「同名主程序」被区分，其余全兜底成
+    /// `exe/直接子exe` —— 零 IO 证据和子目录汇总两种来源都被标成「直接子 exe」，
+    /// 2026-11-25 用户按「这层没有直接 exe」抓到。宽分支的标识仍由 <see cref="TryResolve"/>
+    /// 统一给「容器/P2汇总」，这里留空。
+    /// </summary>
+    private readonly record struct Judgment(
+        string Kind, string Name, string Evidence, string Note, string Rule)
     {
-        public static readonly Judgment None = new(string.Empty, string.Empty, string.Empty, string.Empty);
+        public static readonly Judgment None =
+            new(string.Empty, string.Empty, string.Empty, string.Empty, string.Empty);
     }
 }

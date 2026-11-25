@@ -146,7 +146,8 @@ internal static class P1Resolver
             CatInferred: inferred,
             NameReview: false,
             Confidence: AggregatedConfidence,
-            Rule: "容器/P1汇总",
+            // 判的是 app，别跟着上面的容器那支一起标「容器/P1汇总」（2026-11-25 修）。
+            Rule: "子目录/同族汇总",
             Evidence: agg.Evidence,
             Note: "自动推导 · " + agg.Note,
             Alloc: alloc);
