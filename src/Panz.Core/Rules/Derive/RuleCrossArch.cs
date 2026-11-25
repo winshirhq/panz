@@ -120,7 +120,7 @@ internal static class RuleCrossArch
         }
 
         var (category, inferred) = CategoryResolver.Resolve(
-            map.Categories, evidenceName, hit.Publisher, path, map.CategoryOfApp(appName));
+            map.Categories, evidenceName, hit.Publisher, loc, map.CategoryOfApp(appName));
 
         var note = $"自动推导 · 卸载项：「{evidenceName}」的安装位置是 {loc}，" +
                    "与本目录只差 Program Files / Program Files (x86)，子目录结构一致。" +

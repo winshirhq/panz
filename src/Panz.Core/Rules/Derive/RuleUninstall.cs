@@ -34,6 +34,11 @@ internal static class RuleUninstall
         var note = string.Empty;
         var nameOverride = string.Empty;
 
+        // 证据基准路径：默认就是待判目录本身。**跨区命中时改成 loc**（2026-11-25）——
+        // 那种情况下当前目录只是个壳或数据目录（`AppData\Local\X`、`ProgramData\X`），
+        // 快捷方式和路径关键词都在卸载项记的那个真安装区里，拿当前目录去找等于白找。
+        var evidencePath = path;
+
         if (evidence.LocExact.TryGetValue(path, out var exact))
         {
             var group = evidence.LocGroup.TryGetValue(path, out var g) ? g : null;
@@ -178,6 +183,7 @@ internal static class RuleUninstall
 
                 hitConf = 92;
                 hitRule = "卸载项/跨区精确";
+                evidencePath = loc;
                 note = $"卸载项「{entry.DisplayName}」记的安装位置是 {loc}，" +
                        "与本目录只差 Program Files / Program Files (x86)。";
                 break;
@@ -194,7 +200,7 @@ internal static class RuleUninstall
         // （Sunshine 的 DisplayName 是「Foundation Sunshine Game Streaming Server v2026.…」，
         // 而快捷方式就叫「Sunshine」）。只换名字不换条目 —— Publisher / InstallLocation
         // 仍是那条卸载项的，用于分类。
-        var shortcutName = PickShortcutName(evidence, path);
+        var shortcutName = PickShortcutName(evidence, evidencePath);
         var effectiveName = nameOverride.Length > 0 ? nameOverride
                           : shortcutName.Length > 0 ? shortcutName
                           : displayName;
@@ -231,7 +237,7 @@ internal static class RuleUninstall
         }
 
         // 名字交叉校验：目录里的快捷方式名与卸载项名互不包含 → 标记需复核，但不改名
-        var lnkNames = evidence.LnkForDir(path).Select(s => s.Name).Distinct().ToArray();
+        var lnkNames = evidence.LnkForDir(evidencePath).Select(s => s.Name).Distinct().ToArray();
         var lnkFirst = lnkNames.Length > 0 ? lnkNames[0] : string.Empty;
         if (lnkFirst.Length > 0)
         {
@@ -244,7 +250,7 @@ internal static class RuleUninstall
         }
 
         var (category, inferred) = CategoryResolver.Resolve(
-            map.Categories, effectiveName, hitEntry.Publisher, path, map.CategoryOfApp(appName));
+            map.Categories, effectiveName, hitEntry.Publisher, evidencePath, map.CategoryOfApp(appName));
 
         // 文案会被报告和面板直接显示。2026-11-04 起不再要求与 PS 版逐字一致 ——
         // 分层标识已从 R1 改成「卸载项/精确」，PS 版停在旧口径不再演进。
