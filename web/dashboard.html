@@ -188,6 +188,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
        两档：wash 给 hover（瞬时），wash-hi 给常驻的选中块。 */
     --accent-wash:rgba(89,167,232,.10); --accent-wash-hi:rgba(89,167,232,.17);
     --warn:#e0a53a; --warn-soft:#33290f;
+    /* 「待办」黄（2026-11-25）：未归类 / 无主那几行用它，比 warn 更黄更亮 ——
+       warn 是「结果有瑕疵」的告警色，未归类是「还没人判过」的待办，两者语义不同。
+       跟待复核页的琥珀是同一族，但那边属于告警，这边要一眼看出「这里还欠一条规则」。 */
+    --todo:#f5c542;
     /* 淡一档：给「子目录有读不到的」用 —— 那一行的数字只是少了一部分，
        不像「这个目录自己都读不到」那么严重，两档拉开就能一眼分出来 */
     --danger:#F0705F; --danger-soft:#3a1f1d;
@@ -315,6 +319,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
        下面那条单独覆盖，别拿这两个值去改它。 */
     --accent-wash:rgba(26,108,184,.07); --accent-wash-hi:rgba(26,108,184,.12);
     --warn:#A56B00; --warn-soft:#FDF3E3;
+    --todo:#8A6A00;       /* 浅色：白底上要压到够深才读得出来，色相往黄走 */
     --danger:#C4402F; --danger-soft:#FDECEA;
     --success:#1E7A46; --success-soft:#e9f7ef;
     --neutral:#6b7280; --neutral-soft:#f0f1f3;
@@ -953,6 +958,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .ov-list li span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .ov-list li b{font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums;flex:none}
 
+  /* 最小窗口宽（820 CSS）下 8 列摊不开：型号那一列动不动就「NVMe Samsung SSD 970」，
+     而 th / td 都是 nowrap，表格的 min-content 直接超过面板宽度，表头和数字顶到
+     面板边框外面（2026-11-25 用户截图）。面板内横向滚，别让它破框。
+     纵向只有几行，表头跟着横滚一起走，没有「表头跑掉」的问题。 */
+  .ov-table{overflow-x:auto}
   .ov-table table{width:100%;border-collapse:collapse;font-size:13px}
   /* 上下 padding 必须相等：原来写的是「上 0 / 下 9」，文字就被顶到行顶、下面空一截，
      看着像没垂直居中。跟 td 的 9px 对齐取 8，行高落在同一档。
@@ -1189,14 +1199,25 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   tr.tot td{background:var(--surface-2);font-weight:700;border-top:1px solid var(--border)}
 
   .pill{display:inline-block;font-size:11px;font-weight:600;padding:2px 8px;border-radius:20px;white-space:nowrap}
-  .p-new{background:var(--accent-soft);color:var(--accent)}
+  /* 新增：绿。跟规则表「新增行」的 success 底色同一套（rl-table tr.is-new），
+     也跟项目里「绿 = 变好 / 加进来」的用法对齐（.down 那是数字的涨跌色，不冲突）。 */
+  .p-new{background:var(--success-soft);color:var(--success)}
   .p-gone{background:var(--neutral-soft);color:var(--neutral)}
   .p-den{background:var(--warn-soft);color:var(--warn)}
   /* 容器：本身不是主体，这一行代表「自己的散文件 + 全部子容器的散文件」 */
   .p-cont{background:var(--violet-soft);color:var(--violet)}
-  /* 目录树里「这一行归哪个主体」：中性色，比新增/已删除/云占位那几个淡一档，
-     它是背景信息，不是状态。 */
-  .p-app{background:var(--neutral-soft);color:var(--fg-2)}
+  /* 目录树里「这一行归哪个主体」：跟 .p-cont 同一套设计语言 —— 淡底 + 实色字，
+     只是颜色从紫换成主色蓝（2026-11-25 用户要求）。原来给的是中性灰：浅色主题下
+     灰底灰字基本读不出来，一列主体名滑下来分不清哪段是标签、哪段是名字。
+     两个主题共用这套，不再单给浅色开例外。 */
+  .p-app{background:var(--accent-soft);color:var(--accent)}
+  /* 形态标签（未归类 / 杂项 / 零散目录）跟主体标签同一套设计语言（淡底 + 实色字），
+     只是换色相区分「这一行为什么没有主体」（2026-11-25 用户要求）：
+       未归类 → 黄 --todo（待办：还没人判过，一眼找得出来）
+       杂项 / 零散 → 灰 --neutral（本来就要沉下去，不该跟正常主体抢注意力）
+     --todo 没有 soft 版，用 color-mix 兑一层淡底 —— 跟 rl-table 新增行同一个做法。 */
+  .p-none{background:color-mix(in srgb, var(--todo) 16%, transparent);color:var(--todo)}
+  .p-nonapp,.p-scatter{background:var(--neutral-soft);color:var(--neutral)}
   /* 展开时的加载指示：一个转圈的小圆环。
      以前这里是「加载中…」三个字的胶囊，主体行本来就挤（主体名 + 处数 + 云占位），
      一个字宽的圆环比一行字省地方，也不会在数字之间跳来跳去。 */
@@ -1375,10 +1396,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
        容器 = 紫（跟容器标签、容器占用列同色，一眼归到一起）
        杂项 / 零散目录 = 灰（这两类本来就要沉下去，不该跟正常主体抢注意力；
                             青绿试过一版太跳，2026-11-09 改回灰）
-       未归类 = 琥珀（不是「无主」，是「还没人判过」—— 待办语义，跟待复核页同一套色） */
+       未归类 / 无主 = 黄 --todo（不是告警，是「还没人判过」的待办语义）：原来跟 warn 共用一个
+                            琥珀，跟「结果有瑕疵」那份告警分不开，2026-11-25 拆成独立色 */
   .tree-row .tnm.fm-cont{color:var(--violet)}
   .tree-row .tnm.fm-nonapp,.tree-row .tnm.fm-scatter{color:var(--neutral)}
-  .tree-row .tnm.fm-none{color:var(--warn)}
+  .tree-row .tnm.fm-none{color:var(--todo)}
   .tree-row .to{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted);font-weight:500;font-size:12.5px}
   /* 无权限的数字分两级，用两个色相，不是同一色的深浅：
        .den-sub 只有子目录读不到 —— 琥珀（--warn）。树里绝大多数标记是这一档
@@ -1452,7 +1474,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 
   /* 快照概述：AI 生成的文字摘要 */
   .sum-loading,.sum-empty{padding:12px 2px;color:var(--muted);font-size:13px;line-height:1.8}
-  .sum-empty code{background:var(--neutral-soft);border:1px solid var(--border);border-radius:4px;padding:1px 5px;font-size:12px;color:var(--fg-2)}
+  .sum-empty code{background:var(--btn-soft);border:1px solid var(--border);border-radius:4px;padding:1px 5px;font-size:12px;color:var(--fg-2)}
   /* 空态下面那句解释 + 生成按钮。解释要比正文淡一档，按钮跟页面上其他主按钮同款。 */
   .sum-empty .sum-hint{margin-top:6px;font-size:12px;color:var(--muted);line-height:1.75}
   .sum-empty .sum-act{margin-top:13px}
@@ -1473,7 +1495,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .sum-body .sum-ul li{margin:0 0 7px;padding-left:2px}
   .sum-body .sum-ul li::marker{color:var(--muted)}
   .sum-body b{font-weight:600}
-  .sum-body code{background:var(--neutral-soft);border:1px solid var(--border);border-radius:4px;
+  /* 路径块（2026-11-25）：原来用 --neutral-soft —— 那是**实色**中性灰，而面板本身半透明，
+     一块不透明的深色贴在玻璃上就比周围暗一档，读作一块脏补丁（用户原话「看着很脏」）。
+     换成 --btn-soft：比面板亮一档、跟着面板的 alpha 走，跟按钮 / 输入框同一套逻辑。
+     浅色下两个变量同值 #f0f1f3，视觉不变。 */
+  .sum-body code{background:var(--btn-soft);border:1px solid var(--border);border-radius:4px;
     padding:1px 5px;font-size:12px;color:var(--fg-2);overflow-wrap:anywhere}
   .tree-more{padding:2px 8px 2px 34px;font-size:12px;color:var(--accent);cursor:pointer;user-select:none}
   .tree-more:hover{text-decoration:underline}
@@ -7135,11 +7161,12 @@ function __dwMain(bootSnap) {
           else if (treeEdit.form === 'nonapp') {
             // 杂项用灰标，跟真实渲染一致 —— 之前这里误用了容器的紫标，
             // 改成杂项后文字变了颜色没变，看着像还是容器。
-            badges += ' <span class="pill p-app" title="暂存：保存后这一行按「杂项」算，整棵归到非应用目录">杂项</span>';
+            badges += ' <span class="pill p-nonapp" title="暂存：保存后这一行按「杂项」算，整棵归到非应用目录">杂项</span>';
           }
           else {
+            // 名字还空着时用黄标（未归类那套），填了才变主体蓝 —— 暂存态也要能一眼看出「还没填」
             var tmpApp = String(treeEdit.app || '').trim();
-            badges += ' <span class="pill p-app" title="暂存：保存后这一行归到这个主体">' +
+            badges += ' <span class="pill ' + (tmpApp ? 'p-app' : 'p-none') + '" title="暂存：保存后这一行归到这个主体">' +
                       esc(tmpApp || '未填主体') + '</span>';
           }
         }
@@ -7151,8 +7178,18 @@ function __dwMain(bootSnap) {
                     '的散文件，已归到具体应用的目录不计入；子目录各自判归属">容器</span>';
         }
         else if (appIdxOfRow !== parentAppIdx) {
-          badges += ' <span class="pill p-app" title="这一行归到的主体；子目录若没被单独判过，跟父目录一致">' +
-                    esc(appLabelOf(node, appIdxOfRow)) + '</span>';
+          /* 标签文字和颜色都由「这一行是什么」决定（2026-11-25）：appIdx ≥ 0 是真实主体，
+             挂蓝 p-app；appIdx < 0 是四种形态之一，按 form 换色 —— 未归类黄、杂项 / 零散灰、
+             容器紫（容器走上面那条分支）。不这么分的话一颗标签挂在每行都长一样，
+             一眼看不出「这行为什么没有主体」。 */
+          var labTxt = appLabelOf(node, appIdxOfRow);
+          var labCls = 'p-app';
+          if (appIdxOfRow < 0) {
+            var labForm = (node.form !== undefined) ? node.form : 3;
+            labCls = labForm === 2 ? 'p-nonapp' : (labForm === 4 ? 'p-scatter' : 'p-none');
+          }
+          badges += ' <span class="pill ' + labCls + '" title="这一行归到的主体；子目录若没被单独判过，跟父目录一致">' +
+                    esc(labTxt) + '</span>';
         }
       }
       if (node.ownOnly) {
