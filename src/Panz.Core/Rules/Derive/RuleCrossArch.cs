@@ -84,9 +84,18 @@ internal static class RuleCrossArch
                 continue;
 
             var group = evidence.LocGroup.TryGetValue(loc, out var g) ? g : null;
-            var hit = group is { Count: > 1 }
-                ? evidence.SelectEntryForDir(loc, path, group)?.Entry ?? entry
-                : entry;
+
+            var hit = entry;
+            if (group is { Count: > 1 })
+            {
+                // 跟 <see cref="RuleUninstall"/> 的跨区精确分支同口径：只认完全相等（score 100）。
+                // 挑不出来就换下一条卸载项，别拿枚举顺序的第一条凑。
+                var p = EvidenceIndex.SelectEntryForDir(loc, path, group);
+                if (p is not { Score: >= 100 })
+                    continue;
+
+                hit = p.Value.Entry;
+            }
 
             return Build(path, alloc, hit, loc, matcher, map);
         }

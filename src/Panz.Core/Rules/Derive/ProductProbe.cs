@@ -58,6 +58,12 @@ public sealed class ProductProbe
     private readonly ExeScanBudget _budget;
 
     /// <summary>
+    /// 同一 InstallLocation 下的**全部**卸载项。判「这条路径是不是被一个产品独占」要用：
+    /// 一条路径挂了多个产品时，<see cref="_locExact"/> 里那条只是枚举顺序的第一条。
+    /// </summary>
+    private readonly IReadOnlyDictionary<string, List<UninstallEntry>>? _locGroup;
+
+    /// <summary>
     /// 路径 → exe 扫描结果。命中时不消耗 <see cref="ExeScanBudget"/>。
     ///
     /// 这是唯一的缓存：只存证据，不存「是不是产品」这种判断 ——
@@ -70,12 +76,14 @@ public sealed class ProductProbe
         IReadOnlyDictionary<string, AppxEntry> appxByLoc,
         AppMap map,
         ExeScanBudget budget,
-        DeriveCache? cache = null)
+        DeriveCache? cache = null,
+        IReadOnlyDictionary<string, List<UninstallEntry>>? locGroup = null)
     {
         _locExact = locExact;
         _appxByLoc = appxByLoc;
         _map = map;
         _budget = budget;
+        _locGroup = locGroup;
         _exeCache = cache?.Exe
             ?? new System.Collections.Concurrent.ConcurrentDictionary<string, ExeMetadata?>(StringComparer.Ordinal);
     }
@@ -218,7 +226,29 @@ public sealed class ProductProbe
     private ProductHit? Cheap(string key, string path)
     {
         if (_locExact.TryGetValue(key, out var uninstall) && !uninstall.Component)
+        {
+            // 守卫（2026-11-25）：同一个 InstallLocation 挂了多个产品时，`_locExact` 里那条
+            // 只是枚举顺序的第一条 —— `PF\NVIDIA Corporation` 底下四条卸载项都登记在这一层，
+            // 拿第一条命名会把整棵子树归给其中一个。跟 <see cref="RuleUninstall"/> 的精确分支
+            // 同一条口径：**只认与目录名完全相等的**（score 100）。
+            //
+            // 不收 80 分的「互相包含」：目录名剥掉公司后缀后就是品牌词（NVIDIA Corporation → nvidia），
+            // 而每个产品名都以品牌词开头 —— 包含关系对每一条都成立，等于没判。
+            //
+            // **只挡这一种**。单条卸载项登记到厂商根（`PF (x86)\Intel` 只有一条蓝牙）
+            // 挡不住 —— 那要看路径下有没有多个独立产品，是另一层判据，不在这里做。
+            if (_locGroup is not null
+                && _locGroup.TryGetValue(key, out var group)
+                && group.Count > 1)
+            {
+                var pick = EvidenceIndex.SelectEntryForDir(key, key, group);
+                return pick is { Score: >= 100 }
+                    ? new ProductHit(pick.Value.Entry.DisplayName, ProductHit.FromUninstall)
+                    : null;
+            }
+
             return new ProductHit(uninstall.DisplayName, ProductHit.FromUninstall);
+        }
 
         if (_appxByLoc.TryGetValue(key, out var appx))
             return new ProductHit(appx.DisplayName, ProductHit.FromAppx);

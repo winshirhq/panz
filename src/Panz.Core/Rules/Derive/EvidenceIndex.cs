@@ -136,14 +136,24 @@ public sealed class EvidenceIndex
     /// 相等 100 分、互相包含（各 ≥4 字符）80 分，都不中返回 null。
     ///
     /// ⚠️ 只比名字，**不看 Publisher**：同厂商不同产品的 Publisher 必然相同，拿它判会全军覆没。
+    ///
+    /// **静态**（2026-11-25）：<see cref="ProductProbe"/> 也要用同一条口径，而它只持有字典、
+    /// 不持有 <see cref="EvidenceIndex"/> 实例。这个方法本来就不读任何实例状态，没有理由做成实例方法。
     /// </summary>
-    public (UninstallEntry Entry, int Score)? SelectEntryForDir(string loc, string path, IReadOnlyList<UninstallEntry> entries)
+    public static (UninstallEntry Entry, int Score)? SelectEntryForDir(
+        string loc, string path, IReadOnlyList<UninstallEntry> entries)
     {
         if (path.Length == 0 || entries.Count == 0)
             return null;
 
         var hints = new List<string>();
-        if (loc.Length > 0 && path.Length > loc.Length)
+
+        // 线索词 1：相对 loc 的第一段（`PF\Tencent\QQMusic` 相对 `PF\Tencent` 是 `QQMusic`）。
+        //
+        // **必须确认 path 真的在 loc 下面**（2026-11-25 修）：跨安装区那几处调用传进来的
+        // loc 前缀完全不同（`appdata\local\X` vs `program files\X`），只比长度会从 path 中间
+        // 截出一个垃圾片段当真线索。实测 `path[loc.Length..]` 曾算出 "roaming"。
+        if (loc.Length > 0 && path.Length > loc.Length && IsUnder(path, loc))
         {
             var rel = path[loc.Length..].TrimStart('\\');
             var segment = rel.Split('\\')[0];

@@ -46,8 +46,12 @@ internal static class RuleUninstall
             }
             else
             {
-                var pick = evidence.SelectEntryForDir(path, path, group);
-                if (pick is { } p)
+                // path == loc，线索词只有目录名本身。这里**只认完全相等**（score 100）：
+                // 目录名剥掉公司后缀后就是品牌词（「NVIDIA Corporation」→「nvidia」），
+                // 而 4 条产品名全都以它开头 → 80 分的「互相包含」对每一条都成立，
+                // 挑出来的永远是枚举顺序的第一条（实测把整棵 NVIDIA 判成「图形驱动程序」）。
+                var pick = EvidenceIndex.SelectEntryForDir(path, path, group);
+                if (pick is { Score: >= 100 } p)
                 {
                     hitEntry = p.Entry;
                     hitConf = 96;
@@ -56,7 +60,7 @@ internal static class RuleUninstall
                 }
                 else
                 {
-                    blockReason = $"同一安装路径挂了 {group.Count} 个产品，没有一个与目录名对得上，该目录是厂商共用根";
+                    blockReason = $"同一安装路径挂了 {group.Count} 个产品，没有一个与目录名完全相同，该目录是厂商共用根";
                 }
             }
         }
@@ -81,7 +85,7 @@ internal static class RuleUninstall
                     // 祖先命中 ≠ 精确命中：这条卸载项可能装在它的**兄弟**目录里，不能直接拿来命名。
                     // 所以单条也要过一遍名字校验。
                     var only = group.Count == 1 ? group[0] : found.Entry;
-                    var one = evidence.SelectEntryForDir(found.Loc, path, [only]);
+                    var one = EvidenceIndex.SelectEntryForDir(found.Loc, path, [only]);
 
                     if (one is not null)
                     {
@@ -108,7 +112,7 @@ internal static class RuleUninstall
                 }
                 else
                 {
-                    var pick = evidence.SelectEntryForDir(found.Loc, path, group);
+                    var pick = EvidenceIndex.SelectEntryForDir(found.Loc, path, group);
                     if (pick is { } p)
                     {
                         hitEntry = p.Entry;
@@ -151,15 +155,27 @@ internal static class RuleUninstall
                     continue;
 
                 var group = evidence.LocGroup.TryGetValue(loc, out var g) ? g : null;
-                var pick = group is { Count: > 1 } ? evidence.SelectEntryForDir(loc, path, group) : null;
-                if (group is { Count: > 1 } && pick is null)
+
+                // 守卫跟精确分支同口径：只认与目录名**完全相同**的那条（score 100）。
+                // 80 分的「互相包含」在厂商根上恒成立（`NVIDIA Corporation` 归一化成 nvidia，
+                // 每条产品名都以它开头），等于拿第一条当结论（2026-11-25 收）。
+                if (group is { Count: > 1 })
                 {
-                    blockReason = $"另一个安装区 {loc} 挂了 {group.Count} 个产品，" +
-                                  "没有一个与目录名对得上，该路径是厂商共用根";
-                    continue;
+                    var p = EvidenceIndex.SelectEntryForDir(loc, path, group);
+                    if (p is not { Score: >= 100 })
+                    {
+                        blockReason = $"另一个安装区 {loc} 挂了 {group.Count} 个产品，" +
+                                      "没有一个与目录名完全相同，该路径是厂商共用根";
+                        continue;
+                    }
+
+                    hitEntry = p.Value.Entry;
+                }
+                else
+                {
+                    hitEntry = entry;
                 }
 
-                hitEntry = pick?.Entry ?? entry;
                 hitConf = 92;
                 hitRule = "卸载项/跨区精确";
                 note = $"卸载项「{entry.DisplayName}」记的安装位置是 {loc}，" +

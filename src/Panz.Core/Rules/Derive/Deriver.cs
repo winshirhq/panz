@@ -93,7 +93,8 @@ public static class Deriver
         // 容器判据和 exe 层判同一个子目录时只算一次 —— 尤其是 exe 层要扫盘，
         // 重复算就是白扫（Tencent\QQMusic 那类目录以前被判两次、结论还相反）。
         var probe = hasEvidence
-            ? new ProductProbe(evidence!.LocExact, evidence.AppxByLoc, map!, budget, cache)
+            ? new ProductProbe(evidence!.LocExact, evidence.AppxByLoc, map!, budget, cache,
+                locGroup: evidence.LocGroup)
             : null;
 
         // 预热这批目录的 exe 元数据：首次扫一个新卷时 pending 能到 51 条，
