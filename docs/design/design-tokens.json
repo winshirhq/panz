@@ -291,7 +291,7 @@
         "none":  { "value": "none", "type": "boxShadow" },
         "menu":  { "value": "0 8px 24px rgba(20,24,31,0.16), 0 0 0 1px rgba(20,32,52,.12)", "type": "boxShadow" },
         "modal": { "value": "0 16px 48px rgba(20,24,31,0.24), 0 0 0 1px rgba(20,32,52,.12)", "type": "boxShadow" },
-        "panel":   { "value": "0 10px 26px rgba(40,36,78,.14), 0 2px 6px rgba(40,36,78,.06)", "type": "boxShadow" },
+        "panel":   { "value": "0 10px 26px rgba(30,46,52,.14), 0 2px 6px rgba(30,46,52,.06)", "type": "boxShadow" },
         "tooltip": { "value": "0 6px 18px rgba(20,24,31,0.12)", "type": "boxShadow" }
       }
     }
