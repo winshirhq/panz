@@ -46,6 +46,14 @@ internal sealed unsafe class AppWindow : IDisposable
     /// </summary>
     private const int HeartbeatStallMs = 500;
 
+    /// <summary>
+    /// 窗口能被拖到的最小尺寸（CSS 像素，收到 WM_GETMINMAXINFO 时按 DPI 折成物理像素）。
+    /// 820 是顶栏（盘符条 + 扫描 + 两个按钮）还能一行放下、卡片落到两列的下限；
+    /// 560 高保证一屏至少露出卷卡片和趋势图的上半截。低于这个尺寸页面只剩骨架。
+    /// </summary>
+    private const int MinWidthCss = 820;
+    private const int MinHeightCss = 560;
+
 
     public IntPtr Handle { get; }
     public UiSynchronizationContext Context { get; }
@@ -130,6 +138,14 @@ internal sealed unsafe class AppWindow : IDisposable
             h = (int)(h * scale);
         }
 
+        /* 再夹一次下限：上面那次等比压缩在小屏上可能把窗口压到比最小尺寸还小。
+           WM_GETMINMAXINFO 只管用户拖动，程序自己 SetWindowPos 不受它约束。
+           工作区实在放不下就以工作区为准。 */
+        var bootMinW = (int)Math.Ceiling(MinWidthCss * dpiScale);
+        var bootMinH = (int)Math.Ceiling(MinHeightCss * dpiScale);
+        if (w < bootMinW && bootMinW <= workW) { w = bootMinW; }
+        if (h < bootMinH && bootMinH <= workH) { h = bootMinH; }
+
         // 居中。工作区原点可能不是 (0,0)（任务栏在左/上时），所以要加偏移。
         var x = work.left + Math.Max(0, (workW - w) / 2);
         var y = work.top + Math.Max(0, (workH - h) / 2);
@@ -169,8 +185,13 @@ internal sealed unsafe class AppWindow : IDisposable
                 {
                     var mw = Math.Max(320, mi.rcWork.right - mi.rcWork.left);
                     var mh = Math.Max(240, mi.rcWork.bottom - mi.rcWork.top);
-                    w = Math.Max(320, Math.Min(w, mw));
-                    h = Math.Max(240, Math.Min(h, mh));
+                    /* 下限用窗口的最小尺寸，不是 320×240：SetWindowPos 不套
+                       WM_GETMINMAXINFO 那对下限，上次拖成一条缝、这次还原出来还是那条缝。
+                       工作区比最小尺寸还小时（小屏 + 高缩放）以工作区为准。 */
+                    var minW = (int)Math.Ceiling(MinWidthCss * dpiScale);
+                    var minH = (int)Math.Ceiling(MinHeightCss * dpiScale);
+                    w = Math.Max(Math.Min(minW, mw), Math.Min(w, mw));
+                    h = Math.Max(Math.Min(minH, mh), Math.Min(h, mh));
                     x = Math.Min(Math.Max(x, mi.rcWork.left), mi.rcWork.right - w);
                     y = Math.Min(Math.Max(y, mi.rcWork.top), mi.rcWork.bottom - h);
                 }
@@ -954,6 +975,19 @@ internal sealed unsafe class AppWindow : IDisposable
                     return IntPtr.Zero;
                 }
                 break;
+
+            // 最小尺寸。客户区等于整个窗口（自绘标题栏）之后，系统只保证「标题栏那么宽」
+            // —— 大约 136×39，能拖成一条缝。这里按 CSS 像素给下限，再按 DPI 折物理像素：
+            // 换 150% 缩放还要能拖到同样多的内容，不能拿物理像素当常量。
+            case Win32Native.WM_GETMINMAXINFO:
+            {
+                var mmi = (Win32Native.MINMAXINFO*)lParam;
+                var dpiScale = Win32Native.GetDpiForWindow(hwnd) / 96.0;
+                if (dpiScale <= 0) { dpiScale = 1; }
+                mmi->ptMinTrackSize.x = (int)Math.Round(MinWidthCss * dpiScale);
+                mmi->ptMinTrackSize.y = (int)Math.Round(MinHeightCss * dpiScale);
+                return IntPtr.Zero;
+            }
 
             // 自绘标题栏的核心：让客户区等于整个窗口矩形，系统标题栏那一行就不再占地方。
             case Win32Native.WM_NCCALCSIZE:

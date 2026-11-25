@@ -39,6 +39,11 @@ internal static class Win32Native
     public static extern bool IsIconic(IntPtr hwnd);
 
     public const uint WM_ERASEBKGND = 0x0014;
+    /// <summary>
+    /// 系统问「这个窗口最小 / 最大能多大」。自绘窗口不处理它时系统给的最小值只有
+    /// 标题栏那么大（约 136×39），能拖成一条缝 —— 见 AppWindow 里的处理。
+    /// </summary>
+    public const uint WM_GETMINMAXINFO = 0x0024;
     public const uint WM_NCCALCSIZE = 0x0083;
     public const uint WM_NCHITTEST = 0x0084;
     public const uint WM_NCLBUTTONDOWN = 0x00A1;
@@ -146,6 +151,20 @@ internal static class Win32Native
         public Rect rgrc1;
         public Rect rgrc2;
         public IntPtr lppos;
+    }
+
+    /// <summary>
+    /// <c>WM_GETMINMAXINFO</c> 的出参。只填 <c>ptMinTrackSize</c>，其余原样留给系统。
+    /// 顺序不能动 —— 这是 Win32 的结构，五个 POINT 挨着排。
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MINMAXINFO
+    {
+        public Point ptReserved;
+        public Point ptMaxSize;
+        public Point ptMaxPosition;
+        public Point ptMinTrackSize;
+        public Point ptMaxTrackSize;
     }
 
     /// <summary>
