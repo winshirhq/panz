@@ -1120,6 +1120,13 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .card.sm .v{font-size:17px;margin-top:1px}
   .card.sm .v small{font-size:11.5px}
   .card.sm .n{font-size:11.5px;margin-top:2px;line-height:1.45}
+  /* 概览那四张「容量现状」卡：标题行和数字行各放大一档（2026-11-25 用户要求）。
+     只认 .ov-row4 —— 别的卡片组也用 .sm（次级指标一排五张），跟着放大会挤。
+     数字 17→18.5、标题 11.5→12.5：两条一起抬同样的比例，层级关系不变。 */
+  .cards.ov-row4 > .card .k{font-size:12.5px}
+  .cards.ov-row4 > .card .v{font-size:18.5px}
+  .cards.ov-row4 > .card .v small{font-size:12.5px}
+  .cards.ov-row4 > .card .v .dl{font-size:15px}
   .up{color:var(--danger)} .down{color:var(--success)}
   /* 卡片数值后面的变化徽标：比主数值小一档，颜色沿用 .up/.down（增长红、减少绿） */
   .v .dl{font-size:14px;font-weight:700;margin-left:8px;vertical-align:2px;letter-spacing:0}
