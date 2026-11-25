@@ -134,13 +134,23 @@ internal static class RuleUninstall
             }
         }
 
-        // ---- 跨安装区、**精确同路径** ----
-        // 注册表把安装位置记到了另一个安装区，但路径的其余部分一模一样：
+        // ---- 跨安装区、**精确同路径**（2026-11-26 扩到全部安装区 + 跨盘） ----
+        // 注册表把安装位置记到了另一个安装区，但抹掉安装区前缀之后相对位置一模一样：
         //   本目录  C:\Program Files\Foo
         //   卸载项  C:\Program Files (x86)\Foo
-        // 折叠 (x86) 之后两者完全相等，没用到任何子树特征，放在这一层（P2 之前）。
+        // 更常见的是数据目录：
+        //   本目录  C:\Users\me\AppData\Local\Foo
+        //   卸载项  D:\Program Files\Foo
+        // 不做子树特征校验，放在这一层（P2 之前）。
         //
-        // 只要求两侧**不同区**：同区里相等的话上面 <c>LocExact</c> 已经命中了，走不到这里。
+        // 判据从「Canon 相等 + 只差 (x86)」换成「AreaOf 的相对位置相等 + 不是同一位置」：
+        //   · 全安装区：指纹库 traits.installAreas 那九项，AppData / ProgramData 都算
+        //   · 跨盘：AreaOf 单独返回卷，但**不参与比较** —— 程序装 D 盘、AppData 在 C 盘是常态
+        //   · 同卷同区同相对位置排除：那种情况 LocExact 早就命中，走不到这里
+        //
+        // ⚠️ RuleCrossArch **没有跟着松**，它还是只认 PF ↔ PF(x86)。两条判据的「跨区」
+        // 语义从此不一致，这是有意的：那一层拿一条卸载项命名整棵子树，80% 子目录同名的
+        // 约束兜不住 AppData ↔ Program Files 这种跨角色匹配。
         //
         // 这里**不判断「记的那个路径在另一个区里存不存在」**（2026-11-06 定）：
         // 加了那条会变成「一边认、一边不认」——
@@ -150,14 +160,19 @@ internal static class RuleUninstall
         // 实测这类「精确命中但其实是厂商根」的例子：`PF (x86)\Intel` 的卸载项
         // 「英特尔(R) 无线 Bluetooth(R)」把 InstallLocation 登记成了厂商根，
         // 而那条路径下有 Bluetooth / Driver and Support Assistant / Management Engine 三个产品。
-        if (hitEntry is null)
+        if (hitEntry is null
+            && InstallArea.AreaOf(path, map.Traits.InstallAreas) is { } here
+            && here.Rel.Length > 0)
         {
             foreach (var (loc, entry) in evidence.LocList)
             {
-                if (!InstallArea.Crosses(loc, path))
+                if (InstallArea.AreaOf(loc, map.Traits.InstallAreas) is not { } peer
+                    || peer.Rel.Length == 0)
                     continue;
-                if (!string.Equals(InstallArea.Canon(loc), InstallArea.Canon(path), StringComparison.Ordinal))
+                if (!string.Equals(peer.Rel, here.Rel, StringComparison.Ordinal))
                     continue;
+                if (InstallArea.SamePlace(here, peer))
+                    continue;       // 就是本目录自己，LocExact 已经管了
 
                 var group = evidence.LocGroup.TryGetValue(loc, out var g) ? g : null;
 
@@ -185,7 +200,7 @@ internal static class RuleUninstall
                 hitRule = "卸载项/跨区精确";
                 evidencePath = loc;
                 note = $"卸载项「{entry.DisplayName}」记的安装位置是 {loc}，" +
-                       "与本目录只差 Program Files / Program Files (x86)。";
+                       "与本目录在不同安装区（含不同盘）里处于同一相对位置。";
                 break;
             }
         }
