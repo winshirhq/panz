@@ -49,12 +49,14 @@ internal sealed unsafe class AppWindow : IDisposable
     /// <summary>
     /// 窗口能被拖到的最小尺寸（CSS 像素，收到 WM_GETMINMAXINFO 时按 DPI 折成物理像素）。
     /// 820 是顶栏（盘符条 + 扫描 + 两个按钮）还能一行放下、卡片落到两列的下限。
-    /// 880 是按实际窗口量的（4K @150%）：详情页滚到底时，三视图面板（表头 + 640 高的树体）
-    /// 刚好完整落在视口里 —— 再矮就得靠树体内部滚动，表头以上会被切掉。
+    /// 560 是不把「小屏笔记本」逼死的底线：树面板的高度由
+    /// `.tree-wrap{max-height:calc(100vh - 330px)}` 跟着窗口走，所以窗口再矮
+    /// 也只是少显示几行，不会出现「滚到底面板还被切掉」——
+    /// 早先想用 880 硬保完整显示，1366×768 那类机器会连底边都够不着。
     /// 屏幕工作区比这两个数还小时以工作区为准（见 WndProc 里的夹取）。
     /// </summary>
     private const int MinWidthCss = 820;
-    private const int MinHeightCss = 880;
+    private const int MinHeightCss = 560;
 
 
     public IntPtr Handle { get; }

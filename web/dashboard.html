@@ -1309,7 +1309,12 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* 表头固定：它不在滚动区里，所以滚动条从表头下沿开始（2026-11-11 用户要求）。
      以前整个 .tree-wrap 是滚动容器，表头跟着滚走、滚动条也压在表头上。 */
   /* 去掉边框和内边距：让表格内容和上面的 tabs / 全部折叠按钮左对齐（2026-11-18） */
-  .tree-wrap{border:0;border-radius:0;padding:0;max-height:640px;
+  /* 上限跟着窗口高度走（2026-11-25）：写死 640 在小窗口上会让面板超出视口 ——
+     滚到底时表头以上被切掉，只能靠树体内部滚。减掉的 330 是「窗口顶 → 树体顶」的
+     固定部分：标题栏 + 卷切换条 + 快照条 + 面板的 tabs / 工具条 / 表头 + 内边距（实测）。
+     留 10px 左右余量，滚到底时面板底边刚好在视口里。
+     分栏时右列吃满高度，这条被 .vol-col-tree .tree-wrap{max-height:none} 覆盖。 */
+  .tree-wrap{border:0;border-radius:0;padding:0;max-height:calc(100vh - 330px);
              display:flex;flex-direction:column;overflow:hidden}
   .tree-head-row{flex:0 0 auto;padding-right:6px}   /* 6px = 全局滚动条宽度，跟数据区对齐 */
   .tree-body{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable}
