@@ -614,8 +614,22 @@ public static class ContainerCheck
             if (!DifferentScript(leafKey, onlyKey) && NameKey.Similarity(leafKey, onlyKey) < 0.70)
                 return default;
 
+            // ⚠️ `products` 只收「判得出产品」的子目录，`kids` 可能更多：
+            //    `PF\CCBComponents` 有 4 个子目录，只有 Detector 认得出（HB / Plugins /
+            //    WATCHDATA 都没有证据）。以前不论兄弟目录几个都报「唯一子目录是独立产品」，
+            //    用户看到 4 个子目录会以为判错了 —— 结论（wide）没错，是文案把前提说漏了。
+            var undecided = kids.Count - products.Count;
+            if (undecided > 0)
+            {
+                return Wide(path, traits, "子目录只有一条能认出产品",
+                    $"该层 {kids.Count} 个子目录里只有「{LeafOf(kidPath)}」能认出独立产品，"
+                    + $"另有 {undecided} 个不是独立产品",
+                    "子目录只有一条能认出产品");
+            }
+
             return Wide(path, traits, "唯一子目录是独立产品",
-                $"子目录「{LeafOf(kidPath)}」是独立产品，这层是壳", "唯一子目录是独立产品");        }
+                $"子目录「{LeafOf(kidPath)}」是独立产品，这层是壳", "唯一子目录是独立产品");
+        }
 
         // 多个子目录、同一个产品族 → 整棵归这个应用。
         // 名字取最短的：名字互相包含时短的才是根名（"Visual Studio" 而不是
