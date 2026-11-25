@@ -99,8 +99,10 @@ public static class ContainerCheck
     ///
     /// 判据按「子目录各自的产品」算，**不同产品族 ≥2 就拆**：
     ///
-    ///   · **唯一子目录且它是产品** → 壳，拆。典型 <c>DAUM\PotPlayer</c>、
+    ///   · **唯一一个判得出产品的子目录** → 壳，拆。典型 <c>DAUM\PotPlayer</c>、
     ///     <c>Tencent\QQMusic</c>（x86 那层：Tencent → QQMusic）。
+    ///     「唯一」指 products 列表只有一个，**不是这层只有一个子目录** ——
+    ///     <c>PF\CCBComponents</c> 有四个子目录，只有 Detector 认得出，照样走这条。
     ///     判 app 的话用户看到「PotPlayer ← C:\Program Files\DAUM」。
     ///     但有两类例外，父目录其实是应用自己的安装根：子目录名是版本号 / 架构名
     ///     （<see cref="IsLayoutDirName"/>），或父目录名是产品名的主体词
@@ -519,7 +521,7 @@ public static class ContainerCheck
     /// 一堆子目录 → 本目录该是容器还是主体。
     /// </summary>
     /// <param name="singleProductIsShell">
-    /// 唯一子目录是产品时，本目录是不是「壳」。
+    /// 唯一一个判得出产品的子目录时，本目录是不是「壳」（兄弟目录判不出不影响这条）。
     /// P1 传 false —— 它不读盘，看不出本体在不在这一层
     /// （<c>Program Files\Microsoft OneDrive</c> 的 exe 就躺在根目录里），交给 P2。
     /// P2 传 true。
