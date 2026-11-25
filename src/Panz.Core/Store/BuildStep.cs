@@ -281,7 +281,10 @@ public static class BuildStep
                 }
             }
 
-            var (pendingRows, derived) = PendingBuilder.Build(label.Pending, map, evidence, dirTree: store.ReadDirTree());
+            // 树只取本次快照：dirs 是只追加的字典表，已卸载目录行还在，全表 JOIN 会把
+            // 它们当成现存子目录（PF (x86)\MSI 的 MSI Center 就是这么把「壳」判定挡掉的）。
+            var (pendingRows, derived) = PendingBuilder.Build(
+                label.Pending, map, evidence, dirTree: store.ReadDirTree(snapshotId));
             deriveCandidates = derived;
             store.UpsertPending(pendingRows);
         }

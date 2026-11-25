@@ -881,18 +881,52 @@ public sealed class Store : IDisposable
     /// 再去枚举一遍文件系统纯属重复劳动：实测 `C://Users//<user>` 一棵树枚举要 2.2 s，
     /// 查表是毫秒级，而且不受权限影响（`「开始」菜单` 那种 junction 直接是表里的一行）。
     ///
-    /// 一次全量读进内存（本机 9972 行）。改成按需查会变成 N 次往返，
+    /// 一次全量读进内存（本机 6.6 万个父目录）。改成按需查会变成 N 次往返，
     /// 而 P1 递归本来就要遍历大半个树。
+    ///
+    /// **只含当前视图**（2026-11-26 改）：`dirs` 是只追加的字典表，卸载掉的目录行永远留着
+    /// （`DELETE FROM dirs` 全项目没有），直接全表 JOIN 会把它们当成现存子目录。
+    /// `PF (x86)\MSI` 是现场：磁盘上只剩 `MSI_Driver_Utility_Installer`，树里还挂着早已卸载的
+    /// `MSI Center` 整棵 49 行，于是「唯一子目录 → 壳」被一个不存在的兄弟挡掉。
+    /// 推导要回答的是「这层现在有什么」，不是「这层历史上装过什么」。
+    ///
+    /// <paramref name="snapshotId"/> 给了就只取那一份快照；不给取**每个卷根最新完成快照**的
+    /// 并集 —— 子目录扫描的快照（`C:\Windows\Fonts`）不算，判据同
+    /// <see cref="LatestDoneSnapshotIdForVolume"/>，否则它比卷快照新时会顶替整卷视图。
     /// </summary>
-    public Dictionary<string, IReadOnlyList<string>> ReadDirTree()
+    public Dictionary<string, IReadOnlyList<string>> ReadDirTree(long? snapshotId = null)
     {
         using var command = _connection.CreateCommand();
-        command.CommandText = """
-            SELECT p.path, c.path
-              FROM dirs c
-              JOIN dirs p ON p.id = c.parent_id
-             ORDER BY p.path;
-            """;
+        if (snapshotId is { } id)
+        {
+            command.CommandText = """
+                SELECT p.path, c.path
+                  FROM dir_metrics cm
+                  JOIN dirs c ON c.id = cm.dir_id
+                  JOIN dirs p ON p.id = c.parent_id
+                 WHERE cm.snapshot_id = $snap
+                 ORDER BY p.path;
+                """;
+            command.Parameters.AddWithValue("$snap", id);
+        }
+        else
+        {
+            // length(root) = 3 且第 2 位是冒号 = 盘符根（C:\）。`status = 'done'` 才算数，
+            // 半途失败的那份目录集合是残的，拿它当「现状」会凭空判出一堆已消失的目录。
+            command.CommandText = """
+                SELECT p.path, c.path
+                  FROM dir_metrics cm
+                  JOIN dirs c ON c.id = cm.dir_id
+                  JOIN dirs p ON p.id = c.parent_id
+                 WHERE cm.snapshot_id IN (
+                       SELECT MAX(id) FROM snapshots
+                        WHERE status = 'done'
+                          AND length(root) = 3
+                          AND substr(root, 2, 1) = ':'
+                        GROUP BY upper(substr(root, 1, 1)))
+                 ORDER BY p.path;
+                """;
+        }
 
         var tree = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         using var reader = command.ExecuteReader();

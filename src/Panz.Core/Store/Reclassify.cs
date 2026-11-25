@@ -183,7 +183,8 @@ public static class Reclassify
             else
             {
                 var evidence = ResolveEvidence(evidenceDir);
-                var tree = store.ReadDirTree();
+                // 同上：树的目录集合必须跟这份快照一致，不能混进已卸载的历史行
+                var tree = store.ReadDirTree(snapshotId);
                 var (pendingRows, candidates) = PendingBuilder.Build(label.Pending, map, evidence, cache, tree);
                 pendCandidates = candidates;
 

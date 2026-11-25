@@ -457,13 +457,27 @@ internal static class Program
                 }
             }
 
-            // 目录树：与 Store.ReadDirTree 同一条 SQL。
+            // 目录树：与 Store.ReadDirTree 同一条 SQL（每卷根最新完成快照的并集）。
             // **必须给**：P1Resolver / P2Resolver 内部的 KidsOf 在 tree 为 null 时直接返回空，
             // 不回退实时枚举（只有 Deriver 自己那层回退）。不给树 = 所有递归判据失效，
             // 大目录会被误判成「本层没证据」，测出来的是一个生产里不存在的简化版推导。
+            //
+            // **别改回全表 JOIN**：dirs 只追加，卸载掉的目录行还在，会把已消失的兄弟目录
+            // 算成现存（PF (x86)\MSI 的 MSI Center 就因此把「唯一子目录 → 壳」挡掉）。
             using (var cmd = conn.CreateCommand())
             {
-                cmd.CommandText = "SELECT p.path, c.path FROM dirs c JOIN dirs p ON p.id = c.parent_id";
+                cmd.CommandText = """
+                    SELECT p.path, c.path
+                      FROM dir_metrics cm
+                      JOIN dirs c ON c.id = cm.dir_id
+                      JOIN dirs p ON p.id = c.parent_id
+                     WHERE cm.snapshot_id IN (
+                           SELECT MAX(id) FROM snapshots
+                            WHERE status = 'done'
+                              AND length(root) = 3
+                              AND substr(root, 2, 1) = ':'
+                            GROUP BY upper(substr(root, 1, 1)))
+                    """;
                 using var reader = cmd.ExecuteReader();
                 while (reader.Read())
                 {

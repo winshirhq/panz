@@ -827,6 +827,14 @@ wide（子目录 AppData 是容器），`Program Files (x86)` / `CPUID` 从 conf
 ⚠️ 因此 P1 只能在有库的路径上跑（`BuildStep` / `Reclassify` 传 `store.ReadDirTree()`）。
 `panzcli derive` 离线模式默认没有树，P1 不参与；要参与就传 `--tree-from <panz.db>`。
 
+**树只含当前视图**（2026-11-26 改）：`dirs` 是只追加的字典表（`DELETE FROM dirs` 全项目没有），
+卸载掉的目录行永远留着。以前 `ReadDirTree` 是全表 JOIN，于是「历史上装过的东西」也被当成现存
+子目录 —— `PF (x86)\MSI` 磁盘上只剩 `MSI_Driver_Utility_Installer`，树里还挂着早已卸载的
+`MSI Center` 整棵 49 行，「唯一子目录 → 壳」被一个不存在的兄弟挡掉，整层退成待复核。
+现在按 `dir_metrics.snapshot_id` 过滤：给 id 就取那一份（`BuildStep` / `Reclassify` 都传当前
+快照），不给取**每个卷根最新完成快照**的并集（子目录扫描的快照不算，否则它比卷快照新时会顶替
+整卷视图）。本机 82807 个父目录降到 65831，104 个安装区内目录的子目录数从多个收缩到 1。
+
 #### P1：免 IO 阶段（全量）
 
 ```

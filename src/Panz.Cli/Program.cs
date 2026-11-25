@@ -1778,6 +1778,7 @@ internal static class Program
 
         // P1（免 IO 阶段）判子目录要用整棵目录树。线上是扫描写进 dirs 表的，
         // 离线跑这里从指定库读同一份 —— 不给就只跑原有六层，P1 不参与。
+        // 无参 = 每个卷根最新完成快照的并集，已卸载目录不进树（dirs 表只追加，全表 JOIN 会带上）。
         var treeDb = OptionValue(args, "--tree-from");
         Dictionary<string, IReadOnlyList<string>>? dirTree = null;
         if (treeDb is not null)
