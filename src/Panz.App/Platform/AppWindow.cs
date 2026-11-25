@@ -48,11 +48,13 @@ internal sealed unsafe class AppWindow : IDisposable
 
     /// <summary>
     /// 窗口能被拖到的最小尺寸（CSS 像素，收到 WM_GETMINMAXINFO 时按 DPI 折成物理像素）。
-    /// 820 是顶栏（盘符条 + 扫描 + 两个按钮）还能一行放下、卡片落到两列的下限；
-    /// 560 高保证一屏至少露出卷卡片和趋势图的上半截。低于这个尺寸页面只剩骨架。
+    /// 820 是顶栏（盘符条 + 扫描 + 两个按钮）还能一行放下、卡片落到两列的下限。
+    /// 880 是按实际窗口量的（4K @150%）：详情页滚到底时，三视图面板（表头 + 640 高的树体）
+    /// 刚好完整落在视口里 —— 再矮就得靠树体内部滚动，表头以上会被切掉。
+    /// 屏幕工作区比这两个数还小时以工作区为准（见 WndProc 里的夹取）。
     /// </summary>
     private const int MinWidthCss = 820;
-    private const int MinHeightCss = 560;
+    private const int MinHeightCss = 880;
 
 
     public IntPtr Handle { get; }
@@ -984,8 +986,20 @@ internal sealed unsafe class AppWindow : IDisposable
                 var mmi = (Win32Native.MINMAXINFO*)lParam;
                 var dpiScale = Win32Native.GetDpiForWindow(hwnd) / 96.0;
                 if (dpiScale <= 0) { dpiScale = 1; }
-                mmi->ptMinTrackSize.x = (int)Math.Round(MinWidthCss * dpiScale);
-                mmi->ptMinTrackSize.y = (int)Math.Round(MinHeightCss * dpiScale);
+                var minW = (int)Math.Round(MinWidthCss * dpiScale);
+                var minH = (int)Math.Round(MinHeightCss * dpiScale);
+
+                /* 屏幕工作区比下限还小时（1366×768 的笔记本）以下限会把窗口顶出屏幕，
+                   系统又不许拖小于 ptMinTrackSize —— 那样连底边都够不着。以工作区为准。 */
+                var work = new Win32Native.Rect();
+                if (Win32Native.SystemParametersInfoW(Win32Native.SPI_GETWORKAREA, 0, ref work, 0))
+                {
+                    minW = Math.Min(minW, Math.Max(1, work.right - work.left));
+                    minH = Math.Min(minH, Math.Max(1, work.bottom - work.top));
+                }
+
+                mmi->ptMinTrackSize.x = minW;
+                mmi->ptMinTrackSize.y = minH;
                 return IntPtr.Zero;
             }
 
