@@ -3103,8 +3103,10 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     var p = v.total > 0 ? vu / v.total * 100 : 0;
     var lv = volLevel(p);
     var tier = mediaTier(v);
+    /* 卡片本身不挂 title：悬停整张卡就弹「点击查看 X: 盘的趋势」既挡数字又没信息量
+       （2026-11-25 用户要求去掉）。点卡看趋势靠指针手势 + 卡片里已有明确读数，不靠提示。 */
     return '<article class="ov-card" role="button" tabindex="0" aria-pressed="false" data-vol="'
-      + esc(v.letter) + '" title="点击查看 ' + esc(v.letter) + ': 盘的趋势">'
+      + esc(v.letter) + '">'
       + '<div class="ov-card-h"><span class="ov-letter ' + lv + '">' + esc(v.letter) + '</span>'
       + '<span class="ov-role" title="' + esc(v.model || '') + '">'
       + esc(v.label || v.model || '—') + '</span>'
