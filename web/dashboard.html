@@ -610,7 +610,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   ::-webkit-scrollbar-thumb:hover{background:var(--scrollbar-hover)}
   ::-webkit-scrollbar-track{background:transparent}
   ::-webkit-scrollbar-corner{background:transparent}
-  .wrap{max-width:1360px;margin:0 auto;height:100%;display:flex;flex-direction:column;min-height:0}
+  /* 主体不再限宽（2026-11-25）：原来 max-width:1360px 是为了对齐设计稿的默认窗口宽，
+     大屏 / 全屏下两侧就空出几百像素。取消后宽度跟窗口走，各视图内部的列宽再单独调。 */
+  .wrap{margin:0 auto;height:100%;display:flex;flex-direction:column;min-height:0}
 
   /* ============ 内容容器 ============
      三个视图共用：Header 下面那一整块。**只保留顶上那条分隔线**（2026-11-17）——
@@ -654,6 +656,94 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      留 gutter 是因为滚动条出现/消失时那 6px 得一直占着，否则内容右边界会跳。 */
   #viewVolume > .vol-scroll{flex:1 1 auto; min-height:0; overflow-y:auto; padding:10px 4px 0 10px;
     scrollbar-gutter:stable}
+  /* 分栏拖拽手柄：窄屏没有分栏，元素整个不显示（它绝对定位，留着会跑到页面别处） */
+  .vol-splitter{display:none}
+  /* ---------- 详情页宽屏两栏（2026-11-25） ----------
+     左列「快照概述 + 四张卡 + 增减 top」，右列三视图目录树，中间一条竖线。
+     窄屏 .vol-cols 不带任何样式，退回原来的一列顺序流（DOM 顺序就是阅读顺序）。
+     阈值 2000：默认启动窗口的内容宽是 1360（AppWindow.PageMaxWidth），分栏得等窗口拉到
+     两倍宽（或大屏最大化）才触发，免得一开窗版式就变。
+     左列只有半屏宽，卡片 / 增减这些按「小窗口那套布局」重排 —— 跟下面 max-width:860px
+     那组规则同一个结果，只是判据从视口换成「分栏了」：视口再宽，左列也就 900 多。
+     滚动也在这时候换主人：整页不再滚（.vol-scroll 关掉 overflow），左列自己滚，
+     右列高度吃满、只有树体内部滚。 */
+  @media (min-width:2000px){
+    #viewVolume > .vol-scroll{display:flex; overflow:hidden}
+    /* 竖线不再挂在右列的 border-left 上 —— 那样它会落在 gap 的右侧，看着偏右。
+       改成画在 .vol-cols 的 --vol-split 处，默认 40%（左 4 右 6，用户 2026-11-25 定）。
+       左列宽写 calc(var(--vol-split) - 10px)：减掉 gap 的一半，线就正好压在 gap 中间，
+       两侧留白因此恒等：左列内容→线 = 10(padding-right) + 6(gutter) + 10(gap 半) = 26，
+       右列 线→内容 = 10(gap 半) + 16(padding-left) = 26。拖到任何比例这个对称都成立。 */
+    .vol-cols{--vol-split:40%; position:relative; flex:1 1 auto; min-height:0; width:100%;
+      display:grid;grid-template-columns:calc(var(--vol-split) - 10px) minmax(0,1fr);
+      column-gap:20px}
+    .vol-cols::before{
+      content:''; position:absolute; left:var(--vol-split); margin-left:-.5px; top:0; bottom:0;
+      width:1px; background:var(--border); pointer-events:none}
+    /* 中缝拖拽手柄：透明，压在线上抓得住（1px 的线没法点）。只在分栏时存在。 */
+    .vol-splitter{
+      display:block; position:absolute; top:0; bottom:0; left:var(--vol-split);
+      width:14px; margin-left:-7px;
+      cursor:col-resize; z-index:2; background:transparent; border:0; padding:0;
+    }
+    .vol-splitter:focus-visible{outline:none}
+    /* hover / 拖动时中缝变强调色：手柄自己是透明的，只盖那 1px */
+    .vol-splitter::after{
+      content:''; position:absolute; left:50%; top:0; bottom:0; width:1px; margin-left:-.5px;
+      background:transparent;
+    }
+    .vol-splitter:hover::after,
+    .vol-splitter.dragging::after{background:var(--accent)}
+    /* 左列自己滚：内容长的是它（概述 + 四卡 + 两段 top）。gutter 留着，出不出滚动条
+       宽度都不变，免得内容左右跳。
+       container-type:inline-size 让它成为容器查询的参照 —— 左列宽度是**拖出来的**，
+       视口断点永远判断不了「这一栏现在多宽」（见下面 @container volmain）。
+       只声明 inline-size，高度仍由内容决定，滚动行为不受影响。 */
+    .vol-col-main{overflow-y:auto; min-height:0; padding-right:10px; padding-bottom:14px;
+      scrollbar-gutter:stable;
+      container-type:inline-size; container-name:volmain}
+    /* 增减两块（增长 / 缩减 top）在左列**永远竖排**，跟左列多宽无关（2026-11-25）：
+       它们原本左右并排是两个 body 挤在一张卡里，左列最宽也只有半屏，
+       并排会把「NVIDIA 图形驱动…」这类主体名直接截成省略号。竖排后中间那条竖线
+       换成上边横线，跟窄窗口一致。 */
+    .vol-col-main .cols{grid-template-columns:1fr}
+    .vol-col-main .cols-split > :nth-child(2){
+      border-left:0;border-top:1px solid var(--border-soft)}
+    /* 右列是 flex 列，高度被 grid 行钉死；overflow:hidden 让树体只能在自己内部滚 */
+    .vol-col-tree{padding-left:16px;
+      overflow:hidden; display:flex; flex-direction:column; min-height:0}
+    /* 树那块在窄屏靠 .sec-bare 的 10px 跟上面拉开；分栏后它是右列顶上第一块，不要那 10px，
+       否则它会比左列的首块低一档，竖线顶端也跟着空出来 */
+    .vol-col-tree > .sec-bare:first-child{margin-top:0}
+    /* 高度一路传下去：列 → section → 卡体 → pad → 树容器。少一环，树体就拿不到
+       确定高度，flex:1 会退化成内容高度。 */
+    .vol-col-tree > .sec{flex:1 1 auto; min-height:0; display:flex; flex-direction:column}
+    .vol-col-tree .sec-body,
+    .vol-col-tree .panel,
+    .vol-col-tree .pad,
+    .vol-col-tree #exploreBox{flex:1 1 auto; min-height:0; display:flex; flex-direction:column}
+    /* 树体不再限高 640：列有多高它就多高，滚动条只出现在树体内部 */
+    .vol-col-tree .tree-wrap{flex:1 1 auto; min-height:0; max-height:none}
+  }
+  /* ---------- 左列的卡片按「它自己多宽」排（2026-11-25） ----------
+     左列宽度可以被中缝拖拽改变，视口断点判断不了这件事 —— 拖窄了四张卡还硬撑两列，
+     算下来就挤成四个 100px 的窄条。容器查询看的是 .vol-col-main 的 inline-size：
+       ≥560：两列（跟默认四列相比已经省一半）
+       <560：一列四行，跟窄窗口（max-width:560px）那套同一个结果。
+     .vol-col-main 前缀不能省：这三条要压过下面 .cards.ov-row4 的 4 列声明，
+     而容器查询块在文件里更靠前，同特异性会输。 */
+  @container volmain (min-width:560.01px){
+    .vol-col-main .cards,
+    .vol-col-main .cards.ov-row4,
+    .vol-col-main .cards.sub{grid-template-columns:repeat(2,1fr)}
+    .vol-col-main .cards.ov-row5{grid-template-columns:repeat(3,1fr)}
+  }
+  @container volmain (max-width:560px){
+    .vol-col-main .cards,
+    .vol-col-main .cards.ov-row4,
+    .vol-col-main .cards.sub{grid-template-columns:1fr}
+    .vol-col-main .cards.ov-row5{grid-template-columns:repeat(2,1fr)}
+  }
   /* 跟规则页那块面板一个做法：顶线下面留 10px 再放盒子。
      原来这儿是 margin-top:0，空态那块灰底直接贴住分隔线，看着像线长在盒子上。 */
   #viewVolume > .vol-loading,
@@ -1010,7 +1100,12 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* 次要指标：同一套卡片，只是更小、一行四张 */
   .cards.sub{grid-template-columns:repeat(5,1fr);margin-top:8px}
   /* 概览两行：第一行 4 张（容量现状），第二行 6 张（变化与口径），卡片统一用小号 */
-  .cards.ov-row4{grid-template-columns:repeat(4,1fr)}
+  /* grid-auto-rows:1fr —— 换行后每一行都跟最高的那行取齐（2026-11-25 用户报）：
+     带占比条的卡比不带的低一截，2×2 排出来两行高度不一样，整块看着歪。
+     只在 ov-row4 上加，别的卡片组（次级指标）本来就不换行。 */
+  .cards.ov-row4{grid-template-columns:repeat(4,1fr);grid-auto-rows:1fr}
+  /* 下限兜底：内容少的时候别让整组塌成一条 */
+  .cards.ov-row4 > .card{min-height:112px}
   .card.sm{padding:9px 12px}
   .card.sm .k{font-size:11.5px}
   .card.sm .v{font-size:17px;margin-top:1px}
@@ -2265,6 +2360,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 
   <!-- 分隔线以下是滚动区：快照列表钉在上面不滚，其余内容在这里面滚 -->
   <div class="vol-scroll">
+  <!-- 宽屏（≥1500 CSS）下这两列并排：左边「概述 + 四卡 + 增减」，右边三视图树。
+       窄屏退成一列，顺序就是 DOM 顺序，包裹层只负责分栏，不带任何样式动作。 -->
+  <div class="vol-cols">
+  <div class="vol-col-main">
 
   <!-- 每一栏都是 section.sec：点标题栏折叠 / 展开。快照概述默认折叠，
        class 上先写死是为了脚本执行前就收起来，避免闪一下 -->
@@ -2277,7 +2376,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
        折叠 CSS 因此从「.sec 的子元素」放宽成后代 —— 见 .sec.collapsed 那几条。 -->
   <section class="sec sec-card collapsed" data-sec="summary">
     <div class="panel">
-      <h2 class="sec-head" role="button" tabindex="0" aria-expanded="false">快照概述 <span class="tag" id="sumTag">—</span></h2>
+      <!-- 标题只写「概述」（2026-11-25 用户要求）：整页就在这一份快照里，
+           「快照」三个字是废话，还会把标题挤宽 -->
+      <h2 class="sec-head" role="button" tabindex="0" aria-expanded="false">概述 <span class="tag" id="sumTag">—</span></h2>
       <div class="sec-body">
         <div class="pad" id="sumBox"></div>
       </div>
@@ -2303,6 +2404,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     </div>
   </section>
 
+  </div><!-- /.vol-col-main -->
+
+  <div class="vol-col-tree">
   <section class="sec sec-bare">
     <div class="sec-body">
       <div class="panel">
@@ -2315,6 +2419,13 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
       </div>
     </div>
   </section>
+  </div><!-- /.vol-col-tree -->
+  <!-- 分栏中缝的拖拽手柄：绝对定位压在竖线上，不参与 grid 布局。
+       只在分栏（≥2000）时显示，见 .vol-splitter 那段样式。 -->
+  <div class="vol-splitter" id="volSplitter" role="separator" aria-orientation="vertical"
+       aria-label="拖动调整左右两栏宽度" aria-valuemin="28" aria-valuemax="72" aria-valuenow="40"
+       tabindex="0"></div>
+  </div><!-- /.vol-cols -->
 
   <script>
   /* 折叠状态在区块 HTML 之后立刻摆一次，不等主脚本。
@@ -3797,6 +3908,8 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     __dwCardResizeTimer = setTimeout(function () {
       layoutVolumeCards();
       syncTrendConnect();
+      // 趋势图的坐标系宽度是容器的真实宽度，宽度变了必须重画，否则按旧比例缩放留白
+      if (__dwApi.redrawTrend) { __dwApi.redrawTrend(); }
     }, 80);
   });
 
@@ -3867,8 +3980,75 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     window.__dwVol = startVol;
     window.__dwScanVol = startVol;
   }
+  /* ---------- 分栏中缝拖动（2026-11-25） ----------
+     只改 .vol-cols 上的 --vol-split，不碰 DOM 结构：两列宽度由 CSS 变量算，
+     拖动时只有一次样式重算，树不重画。
+     宽度不持久化（用户明确「只在本次有效」）：关窗重开回到 50%。
+     窄屏手柄是 display:none，绑了也不会有事件。 */
+  function bindSplitter() {
+    var cols = document.querySelector('#viewVolume .vol-cols');
+    var bar = document.getElementById('volSplitter');
+    if (!cols || !bar || bar.dataset.bound === '1') { return }
+    bar.dataset.bound = '1';
+
+    /* 两列的硬下限：左 380 / 右 460（含 20 的 gap）。按容器实际宽换成百分比 ——
+       4K 和 1080p 走同一条代码，写死百分比在小屏上会把树挤成一条缝。 */
+    function clampPct(pct) {
+      var w = cols.clientWidth || 1;
+      var min = 380 / w * 100;
+      var max = 100 - (460 + 20) / w * 100;
+      if (max < min) { return 40 }          // 容器窄到两边都放不下，退回默认比例
+      return Math.max(min, Math.min(max, pct));
+    }
+    function apply(pct) {
+      var v = clampPct(pct);
+      cols.style.setProperty('--vol-split', v.toFixed(2) + '%');
+      bar.setAttribute('aria-valuenow', String(Math.round(v)));
+    }
+    function pctOf(clientX) {
+      var r = cols.getBoundingClientRect();
+      if (!r.width) { return 40 }
+      return (clientX - r.left) / r.width * 100;
+    }
+
+    var dragging = false;
+    function stopDrag() {
+      if (!dragging) { return }
+      dragging = false;
+      bar.classList.remove('dragging');
+      document.body.style.userSelect = '';
+    }
+
+    bar.addEventListener('mousedown', function (event) {
+      if (event.button !== 0) { return }
+      dragging = true;
+      bar.classList.add('dragging');
+      // 拖的时候别让 WebView 顺手选中文字
+      document.body.style.userSelect = 'none';
+      event.preventDefault();
+    });
+    /* move / up 挂在 window 上：鼠标划出手柄、甚至划出窗口也要继续跟 */
+    window.addEventListener('mousemove', function (event) {
+      if (!dragging) { return }
+      apply(pctOf(event.clientX));
+    });
+    window.addEventListener('mouseup', stopDrag);
+    window.addEventListener('blur', stopDrag);   // 拖到一半切走窗口，别留着 userSelect:none
+    // 双击复位：拖歪了不用自己找 40%
+    bar.addEventListener('dblclick', function () { apply(40) });
+    // 键盘：左右方向键各 2%
+    bar.addEventListener('keydown', function (event) {
+      var k = event.key;
+      if (k !== 'ArrowLeft' && k !== 'ArrowRight') { return }
+      event.preventDefault();
+      var cur = parseFloat(getComputedStyle(cols).getPropertyValue('--vol-split')) || 40;
+      apply(cur + (k === 'ArrowRight' ? 2 : -2));
+    });
+  }
+
   bindSwitch();
   bindCards();
+  bindSplitter();
   window.__dwChrome();
 
   /* 每个卷记着自己停在哪一段。滚动事件只记不恢复（恢复在 __dwBoot 里做，
@@ -4690,7 +4870,12 @@ function __dwMain(bootSnap) {
     var live = liveTrendPoint();
     if (live) { points.push(live); }
 
-    var width = 1040, height = 300;
+    /* 坐标系宽度跟容器实际宽度 1:1，高度按「1040 宽 → 300 高」的比例算并封顶 420。
+       原来固定 1040×300 靠 CSS 等比缩放：窗口越宽图越高，4K 上能拉到 800 多，把下面的
+       卷属性表挤出屏幕。现在窗口继续变宽只加宽、不再变高（2026-11-25 用户要求）。
+       代价是宽度变了要重画（resize 里调 __dwApi.redrawTrend），不重画会按原比例留白。 */
+    var width = Math.round(container.clientWidth) || 1040;
+    var height = Math.min(420, Math.max(240, Math.round(width * 300 / 1040)));
     // marginTop 留够「GB」单位标签与最高刻度之间的空隙，两者贴在一起会重叠；
     // marginRight 留出右轴（隐藏占用的量程跟左轴完全不同，只能用第二根轴）。
     /* marginRight 只放右轴的数字。标题不再单独占一条 —— 它跟数字同一个右边缘、往左
@@ -4716,7 +4901,8 @@ function __dwMain(bootSnap) {
       return marginTop + plotHeight - (bytes / (maxGiB * G)) * plotHeight;
     }
 
-    var svg = '<svg viewBox="0 0 ' + width + ' ' + height + '" width="100%" role="img" ' +
+    var svg = '<svg viewBox="0 0 ' + width + ' ' + height + '" width="100%" height="' + height +
+              '" role="img" ' +
               'aria-label="' + window.__dwVol + ' 盘已用与可用空间趋势折线图" style="display:block">';
 
     var gridCount = 5;
@@ -4884,6 +5070,16 @@ function __dwMain(bootSnap) {
      **每次 __dwMain 重新挂**：绑死闭包会把 series / renderChart 锁在第一个盘的闭包里（铁律 3）。 */
   __dwApi.applyLivePoint = function () {
     if (document.getElementById('chart')) { renderChart(); }
+  };
+
+  /* 窗口宽度变了要重画：坐标系宽度是容器的真实像素宽（见 renderChart 里 width/height
+     那两行），不重画的话 SVG 会按旧比例缩放出留白。只给总览页挂 —— 详情页里 #chart
+     是隐藏的，clientWidth 是 0，重画只会白算一遍。 */
+  __dwApi.redrawTrend = function () {
+    var chart = document.getElementById('chart');
+    var overview = document.getElementById('viewOverview');
+    if (!chart || !overview || overview.hidden) { return }
+    renderChart();
   };
 
   // ---------- 差异列表 ----------
