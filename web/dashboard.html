@@ -166,11 +166,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     --border-soft:rgba(255,255,255,.05);
     --border-hover:rgba(255,255,255,.16);
     --icon-muted:#3d444f; --fg-gone:#6d7480;
-    /* 滚动条：**半透明**，让底下的 2D 渐变参与决定最终色（2026-11-23）。
-       原来写死 #343a44 —— 那是按「整页偏蓝」挑的冷灰，可背景现在左上蓝、其余暗紫，
-       在紫区里就显出一截发蓝的亮条，在蓝光晕里反倒发灰。半透明后在哪都只比背景亮一档。
-       取带一点紫的白：纯白的 alpha 叠在紫底上会中性化，紫味被吃掉。 */
-    --scrollbar:rgba(190,182,196,.14); --scrollbar-hover:rgba(205,198,212,.24);
+    /* 滚动条：半透明中性灰，两个主题共用**同一组值**（2026-11-25 用户要求）。
+       灰是中间亮度：叠在暗底上比背景亮、叠在亮底上比背景暗，同一份 alpha 两边都成立。
+       之前两个主题各挑一组带色相的（深色带紫白、浅色带紫黑），底色一换就显出脏边。 */
+    --scrollbar:rgba(128,128,128,.16); --scrollbar-hover:rgba(128,128,128,.28);
     /* 遮罩：深色 60% 才够把内容推后（45% 时弹窗背后那层渐变还在抢注意力）；
        浅色 32% 即可分出前后 —— 再低压不住，再高整页就成灰板。 */
     --scrim:rgba(8, 10, 14, 0.60);
@@ -306,9 +305,8 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     --border-soft:rgba(20,32,52,.07);
     --border-hover:rgba(20,32,52,.24);
     --icon-muted:#cfd4dc; --fg-gone:#9aa0b4;
-    /* 滚动条同深色那套：半透明、带紫的黑，让底下的蓝紫渐变参与决定最终色。
-       原来 #d5d9e0 是中性浅灰，压在淡紫底上发闷、也不跟底色走。 */
-    --scrollbar:rgba(60,45,95,.16); --scrollbar-hover:rgba(60,45,95,.26);
+    /* 滚动条：跟深色**完全同一组值**（中性灰 + 同一个 alpha），灰在亮底上自然比背景暗一档 */
+    --scrollbar:rgba(128,128,128,.16); --scrollbar-hover:rgba(128,128,128,.28);
     --scrim:rgba(20, 24, 31, 0.32);
     --accent:#1A6CB8; --accent-soft:#E7F0FA; --accent-on:#FFFFFF;
     /* 选中 / 聚焦环，深色那套的半透明做法照搬（原因见深色主题同名变量） */
