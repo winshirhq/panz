@@ -1476,7 +1476,14 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .tree-head .sd{cursor:pointer;user-select:none;padding:1px 5px;border-radius:5px;white-space:nowrap}
   .tree-head .sd:hover{background:var(--accent-soft);color:var(--accent)}
   .tree-head .sd.on{color:var(--accent)}
-  .tree-head .sd i{font-style:normal;font-size:9px;opacity:.85}
+  /* 排序箭头用 CSS 三角形，不用 ▲ / ▼ 字形（2026-11-26）：字形在 13px 行里贴着基线走，
+     视觉上明显偏下，规则页和三视图目录树都这样。三角形走 vertical-align:middle，
+     跟文字光学居中；升 / 降只用 class 换方向，不换字。三视图和规则页共用这一条。 */
+  .sd i{display:inline-block; width:0; height:0; margin-left:4px; vertical-align:middle;
+        position:relative; top:-2px;
+        border-left:3.5px solid transparent; border-right:3.5px solid transparent;
+        border-bottom:5px solid currentColor; opacity:.9}
+  .sd i.dn{border-bottom:0; border-top:5px solid currentColor}
 
   /* 快照概述：AI 生成的文字摘要 */
   .sum-loading,.sum-empty{padding:12px 2px;color:var(--muted);font-size:13px;line-height:1.8}
@@ -1812,13 +1819,16 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .rl-table tr:last-child td{border-bottom:0}
   .rl-table th:nth-child(1),.rl-table td:nth-child(1){width:auto}
   .rl-table th:nth-child(2),.rl-table td:nth-child(2){width:76px}
-  .rl-table th:nth-child(3),.rl-table td:nth-child(3){width:22%}
-  .rl-table th:nth-child(4),.rl-table td:nth-child(4){width:16%}
-  /* 操作列三栏同一个宽度（2026-11-26 统一）：待复核最宽 —— 「确认 编辑 AI取证 删除」
-     四颗同时在（复核中还有一颗「取证中…」）。228 = 四颗按钮（「AI取证」比「AI」
-     宽两个字）+ td 左右各 10px 内边距。原来规则 / 指纹库窄一档（200），三栏切来切去时
-     列宽会跳一下，从此按最宽的那栏对齐，宁可规则那栏右边空一点。 */
-  .rl-table th:nth-child(5),.rl-table td:nth-child(5){width:228px}
+  /* 主体 / 分类两列按「最多几个中文字」定宽（2026-11-26 用户要求）：13px 字 × 字数
+     + 单元格左右各 10px。主体 12 字 = 176、分类 9 字 = 140，实测放得下
+     「Windows 系统组件」「社交与通讯」这类最长值，再长就换行（不是截断，字不丢）。
+     以前是 22% / 16%，窗口一宽就白吃路径那列的空间。 */
+  .rl-table th:nth-child(3),.rl-table td:nth-child(3){width:176px}
+  .rl-table th:nth-child(4),.rl-table td:nth-child(4){width:140px}
+  /* 操作列三栏同一个宽度（2026-11-26 统一）：待复核最宽 —— 「确认 编辑 取证 删除」
+     四颗同时在（取证中还有一颗「取证中…」）。180 = 四颗按钮里最长那行（取证中… 那颗
+     比「取证」宽一个字）+ 单元格左右各 10px；原来 228 是按「AI取证」算的，改名后收窄。 */
+  .rl-table th:nth-child(5),.rl-table td:nth-child(5){width:180px}
   /* 表头排序（2026-11-26）：跟三视图的 .tree-head .sd 长得一样 —— 点一次升序、
      再点一次降序，箭头只在当前列出现。负 margin 用来把 hover 底块往外撑 5px，
      文字仍落在别的表头那条 10px 内边距线上，否则这一列的表头会整体右移。 */
@@ -1826,7 +1836,6 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
                    border-radius:5px; white-space:nowrap}
   .rl-table th .sd:hover{background:var(--accent-soft); color:var(--accent)}
   .rl-table th .sd.on{color:var(--accent)}
-  .rl-table th .sd i{font-style:normal; font-size:9px; opacity:.85}
   .rl-table tbody tr:hover td{background:var(--surface-hover)}
   /* 规则的 note 是 derive 写的推导理由，动辄两三行 —— 不压成一行，一条规则就占
      小半屏，整张表没法扫。全文挂在 title 上，鼠标停一下看得到。 */
@@ -1858,12 +1867,15 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .rl-form{color:var(--fg-2)}
   .rl-form.app{color:var(--accent); font-weight:600}
   .rl-form.nonapp{color:var(--muted)}
-  /* 跟同表格其他列一样左对齐。整列只它一个右对齐，看着像没对齐 ——
-     而且四颗按钮宽度不一，右对齐后左边参差不齐，更乱。 */
-  .rl-act{text-align:left; white-space:nowrap}
-  /* 按钮自带 6px 左右内边距，第一颗的文字会因此比表头「操作」右移 6px（×1.5 DPI = 9px，
-     一眼就能看出没对齐）。负 margin 抵消，让表头文字和按钮文字同一条竖线上。 */
-  .rl-act > .rl-mini:first-child{margin-left:-6px}
+  /* 右对齐（2026-11-26 用户要求）：操作是每行的收尾，贴着右边看更像「这一行的动作区」，
+     左对齐时列宽一收就顶在路径后面，显得挤。跟数字列同一个道理 —— 右边缘对齐才扫得动。 */
+  .rl-act{text-align:right; white-space:nowrap}
+  /* 表头自己那条 `.rl-table th{text-align:left}` 权重比 `.rl-act` 高一位，
+     不单独点一次名的话「操作」两个字会留在左边，跟右对齐的按钮错开一整列。 */
+  .rl-table th.rl-act{text-align:right}
+  /* 最后一颗按钮自带 6px 右内边距，右对齐后它的文字会离单元格右边缘 6px，
+     看着比别的列往里缩。负 margin 把这段内边距抵掉。 */
+  .rl-act > .rl-mini:last-child{margin-right:-6px}
   .rl-mini{
     font:inherit; font-size:12px; color:var(--fg-2); background:transparent;
     border:0; border-radius:5px; padding:2px 6px; cursor:pointer;
@@ -2576,8 +2588,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
           <table class="rl-table">
             <thead>
               <tr><th><span class="sd" data-rlsort="path" data-label="路径 / 模式"
-                        title="点击按路径排序，再点一次切换升 / 降序">路径 / 模式</span></th><th>形态</th><th><span class="sd" data-rlsort="app" data-label="主体"
-                        title="点击按主体排序，再点一次切换升 / 降序（没主体的行始终垫底）">主体</span></th><th>分类</th><th class="rl-act">操作</th></tr>
+                        title="点击按路径排序，再点一次切换升 / 降序">路径 / 模式</span></th><th><span class="sd" data-rlsort="form" data-label="形态"
+                        title="点击按形态排序，再点一次切换升 / 降序（待定的行始终垫底）">形态</span></th><th><span class="sd" data-rlsort="app" data-label="主体"
+                        title="点击按主体排序，再点一次切换升 / 降序（没主体的行始终垫底）">主体</span></th><th><span class="sd" data-rlsort="cat" data-label="分类"
+                        title="点击按分类排序，再点一次切换升 / 降序（没分类的行始终垫底）">分类</span></th><th class="rl-act">操作</th></tr>
             </thead>
           </table>
         </div>
@@ -2594,8 +2608,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
           <table class="rl-table">
             <thead>
               <tr><th><span class="sd" data-rlsort="path" data-label="路径 / 模式"
-                        title="点击按路径排序，再点一次切换升 / 降序">路径 / 模式</span></th><th>形态</th><th><span class="sd" data-rlsort="app" data-label="主体"
-                        title="点击按主体排序，再点一次切换升 / 降序（没主体的行始终垫底）">主体</span></th><th>分类</th><th class="rl-act">操作</th></tr>
+                        title="点击按路径排序，再点一次切换升 / 降序">路径 / 模式</span></th><th><span class="sd" data-rlsort="form" data-label="形态"
+                        title="点击按形态排序，再点一次切换升 / 降序（待定的行始终垫底）">形态</span></th><th><span class="sd" data-rlsort="app" data-label="主体"
+                        title="点击按主体排序，再点一次切换升 / 降序（没主体的行始终垫底）">主体</span></th><th><span class="sd" data-rlsort="cat" data-label="分类"
+                        title="点击按分类排序，再点一次切换升 / 降序（没分类的行始终垫底）">分类</span></th><th class="rl-act">操作</th></tr>
             </thead>
           </table>
         </div>
@@ -2622,8 +2638,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
           <table class="rl-table">
             <thead>
               <tr><th><span class="sd" data-rlsort="path" data-label="路径 / 模式"
-                        title="点击按路径排序，再点一次切换升 / 降序">路径 / 模式</span></th><th>形态</th><th><span class="sd" data-rlsort="app" data-label="主体"
-                        title="点击按主体排序，再点一次切换升 / 降序（没主体的行始终垫底）">主体</span></th><th>分类</th><th class="rl-act">操作</th></tr>
+                        title="点击按路径排序，再点一次切换升 / 降序">路径 / 模式</span></th><th><span class="sd" data-rlsort="form" data-label="形态"
+                        title="点击按形态排序，再点一次切换升 / 降序（待定的行始终垫底）">形态</span></th><th><span class="sd" data-rlsort="app" data-label="主体"
+                        title="点击按主体排序，再点一次切换升 / 降序（没主体的行始终垫底）">主体</span></th><th><span class="sd" data-rlsort="cat" data-label="分类"
+                        title="点击按分类排序，再点一次切换升 / 降序（没分类的行始终垫底）">分类</span></th><th class="rl-act">操作</th></tr>
             </thead>
           </table>
         </div>
@@ -7499,7 +7517,9 @@ function __dwMain(bootSnap) {
     function sortHead(key, label, hint) {
       var active = currentSort === key;
       var arrow = '';
-      if (active) { arrow = ' <i>' + (sortDir === 'asc' ? '▲' : '▼') + '</i>'; }
+      // 箭头是 CSS 三角形（见样式里的 .sd i），不用 ▲ / ▼ 字形 —— 字形在 13px 行里
+      // 贴着基线，看着明显偏下。升 / 降只换 class。
+      if (active) { arrow = '<i' + (sortDir === 'asc' ? '' : ' class="dn"') + '></i>'; }
       return '<span class="sd' + (active ? ' on' : '') + '" data-sorthead="' + key +
              '" title="' + esc(hint) + '">' + esc(label) + arrow + '</span>';
     }
@@ -11603,11 +11623,18 @@ function __dwMain(bootSnap) {
       });
     }
 
-    // 排序按「现在实际生效的值」：固化过的行显示的是规则里的主体，拿指纹原值排
-    // 会跟眼睛看到的不一致（列是规则值、序是按指纹值的）。
-    list = rlSortRows(list,
-      function (row) { return row.it.key },
-      function (row) { return row.rule ? row.rule.app : row.it.app });
+    // 排序按「现在实际生效的值」：固化过的行显示的是规则里的主体 / 分类 / 形态，
+    // 拿指纹原值排会跟眼睛看到的不一致（列是规则值、序是按指纹值的）。
+    list = rlSortRows(list, function (row) {
+      var it = row.it, rule = row.rule;
+      var form = rule ? rule.form : it.form;
+      return {
+        path: it.key,
+        form: FORM_NAME[form] || form || '',
+        app: rule ? rule.app : it.app,
+        cat: rule ? rule.cat : it.cat
+      };
+    });
 
     if (!list.length) {
       body.innerHTML = '';
@@ -11776,31 +11803,35 @@ function __dwMain(bootSnap) {
      在一栏里点了主体，切到另一栏还是它。每栏各记一份的话，来回切时顺序变来变去，
      看着像排序没生效。默认路径升序 —— 复核时人是按目录位置找东西的（见 cmpKey）。
      dir=1 升序 / -1 降序；点同一列翻方向，点另一列回到升序（跟三视图的 sortHead 一致）。
-     只有路径和主体两列可排：形态、分类是判出来的结果，按它们排看不出信息。 */
+     四列可排：路径 / 形态 / 主体 / 分类。形态和分类按**看到的那串字**排（形态排的是
+     「主体 / 容器 / 杂项」，不是 app / wide 这种代码值），否则排出来的序没法用眼睛核对。 */
   var rlSort = { by: 'path', dir: 1 };
 
-  /* 主体比较：中文按拼音（localeCompare 走 ICU，跟资源管理器里按名称排的感觉接近），
-     sensitivity:base 让大小写和全半角不参与比较。没说主体的行（待复核里的「待定」）
-     不参与方向翻转、一律垫底 —— 否则按主体降序时，空值会聚到最上面冒充一类主体。 */
-  function rlSortRows(list, getPath, getApp) {
-    return list.slice().sort(function (a, b) {
-      if (rlSort.by === 'app') {
-        var x = String(getApp(a) || ''), y = String(getApp(b) || '');
+  /* 排序入口。pick() 给出这一行的四个可排值（path / form / app / cat），
+     取的就是列表上显示的那串字 —— 显示什么就按什么排，不另算一套口径。
+     非路径列：中文按拼音（localeCompare 走 ICU，跟资源管理器里按名称排的感觉接近），
+     sensitivity:base 让大小写和全半角不参与比较；空值（待复核的「待定」、没分类）
+     不随方向翻、恒垫底 —— 否则降序时空值会聚到最上面冒充一类。
+     主键相同再按路径升序兜底，不然每次重画，同值的几行位置都可能变。 */
+  function rlSortRows(list, pick) {
+    var dec = list.map(function (x) { return { x: x, v: pick(x) } });
+    dec.sort(function (a, b) {
+      var d;
+      if (rlSort.by === 'path') {
+        d = cmpKey(a.v.path, b.v.path) * rlSort.dir;
+      } else {
+        var x = String(a.v[rlSort.by] || ''), y = String(b.v[rlSort.by] || '');
         var ex = !x, ey = !y;
         if (ex !== ey) { return ex ? 1 : -1 }
-        if (x && y) {
-          var d = x.localeCompare(y, 'zh-Hans-CN', { sensitivity: 'base' });
-          if (d) { return d * rlSort.dir }
-        }
-        // 同一主体里按路径升序兜底，不然每次重画，同主体的几行位置都可能变
-        return cmpKey(getPath(a), getPath(b));
+        d = (x && y) ? x.localeCompare(y, 'zh-Hans-CN', { sensitivity: 'base' }) * rlSort.dir : 0;
       }
-      return cmpKey(getPath(a), getPath(b)) * rlSort.dir;
+      return d || cmpKey(a.v.path, b.v.path);
     });
+    return dec.map(function (d) { return d.x });
   }
 
   /* 箭头只画在当前列。三张表头一次全改 —— 只改当前栏的话，切过去才补会闪，
-     而且隐藏的那两栏表头会带着旧箭头。 */
+     而且隐藏的那两栏表头会带着旧箭头。箭头本身是 CSS 三角形（.sd i），升 / 降换 class。 */
   function paintRlSort() {
     Array.prototype.forEach.call(document.querySelectorAll('.rl-table th .sd'), function (el) {
       el.textContent = el.getAttribute('data-label');
@@ -11808,7 +11839,7 @@ function __dwMain(bootSnap) {
       el.classList.toggle('on', on);
       if (on) {
         var i = document.createElement('i');
-        i.textContent = rlSort.dir > 0 ? ' ▲' : ' ▼';
+        if (rlSort.dir < 0) { i.className = 'dn' }
         el.appendChild(i);
       }
     });
@@ -11836,9 +11867,15 @@ function __dwMain(bootSnap) {
       return !q || (p.key + ' ' + p.app + ' ' + p.cat + ' ' + p.note + ' ' + p.reason)
         .toLowerCase().indexOf(q) >= 0;
     });
-    return rlSortRows(list,
-      function (p) { return p.key || p.path },
-      function (p) { return p.app });
+    // 形态按显示名排：没形态的行写的是「待定」，排序也拿这三个字排，跟眼睛看到的一致
+    return rlSortRows(list, function (p) {
+      return {
+        path: p.key || p.path,
+        form: p.form ? (FORM_NAME[p.form] || p.form) : '待定',
+        app: p.app,
+        cat: p.cat
+      };
+    });
   }
 
   /* 通配匹配。跟 Core 的 `PathGlob` 同一套语义：只认 * 和 ?，没有字符类。
@@ -11953,13 +11990,13 @@ function __dwMain(bootSnap) {
           : st === 'del' ? '<span class="rl-st del">已删除</span>' : '';
 
       // 确认过的还能继续编辑（改主体名 / 分类），再点一次确认就撤回成未处理
-      // 按钮叫「AI取证」不叫「AI」：点了之后模型是去调取证工具（路径明细 / 卸载项 /
-      // 兄弟目录 …）再下结论，不是随便聊一句给个建议。名字写全，用户才知道会花时间。
+      // 按钮叫「取证」不叫「AI」（2026-11-26 用户改名）：点了之后模型是去调取证工具
+      // （路径明细 / 卸载项 / 兄弟目录 …）再下结论，不是随便聊一句给个建议。全称写在 tooltip 里。
       var aiBtn = p.aiBusy
         ? '<button type="button" class="rl-mini" disabled>取证中…</button>'
         : '<button type="button" class="rl-mini" data-pai="' + p.id + '"'
           + (window.__dwModelReady ? ' title="让模型自己取证，给形态 / 主体名 / 分类的建议"' : ' title="先在设置里配置模型"')
-          + '>AI取证</button>';
+          + '>取证</button>';
 
       var acts;
       if (st === 'del') {
@@ -12342,9 +12379,14 @@ function __dwMain(bootSnap) {
     }
     // 默认按路径字母序（跟待复核 / 指纹库一致），表头点了就按点的那列排。
     // 以前是入库顺序（volume, seq），加删几次之后顺序就没人看得懂了。
-    return rlSortRows(list,
-      function (r) { return r.key },
-      function (r) { return r.app });
+    return rlSortRows(list, function (r) {
+      return {
+        path: r.key,
+        form: FORM_NAME[r.form] || r.form,
+        app: r.app,
+        cat: r.cat
+      };
+    });
   }
 
   function changedCell(r, field) {
@@ -12406,16 +12448,16 @@ function __dwMain(bootSnap) {
     var aiBtn = r.aiBusy
       ? '<button type="button" class="rl-mini" disabled>取证中…</button>'
       : (r.pattern
-        ? '<button type="button" class="rl-mini" disabled title="通配规则不是真实目录，没有东西可以取证">AI取证</button>'
+        ? '<button type="button" class="rl-mini" disabled title="通配规则不是真实目录，没有东西可以取证">取证</button>'
         : '<button type="button" class="rl-mini" data-rai="' + r.id + '"'
           + (window.__dwModelReady ? ' title="让模型自己取证，给形态 / 主体名 / 分类的建议"' : ' title="先在设置里配置模型"')
-          + '>AI取证</button>');
+          + '>取证</button>');
 
     // 三态跟待复核那一栏完全一致（2026-11-06 用户要求）：
     //   已删除  → 撤销
-    //   改过    → 编辑 / 撤销        （没有 AI取证、没有删除 —— 这一行已经在"待确认"状态了）
-    //   其余    → 编辑 / AI取证 / 删除
-    // 有撤销时不给 AI取证，是怕两组动作混在一起，人不清楚「现在改的和 AI 给的是不是一回事」。
+    //   改过    → 编辑 / 撤销        （没有取证、没有删除 —— 这一行已经在"待确认"状态了）
+    //   其余    → 编辑 / 取证 / 删除
+    // 有撤销时不给取证，是怕两组动作混在一起，人不清楚「现在改的和 AI 给的是不是一回事」。
     var delBtn = opt.del
       ? '<button type="button" class="rl-mini danger" data-del="' + r.id + '">删除</button>'
       : '';

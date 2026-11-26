@@ -139,8 +139,8 @@
 
 ```
 路径                                                   依据                     操作
-C:\Program Files\DAUM                                  容器/壳目录 conf 92       编辑 AI取证 删除
-C:\Program Files\DAUM\PotPlayer                        卸载项/精确 conf 96       编辑 AI取证 删除
+C:\Program Files\DAUM                                  容器/壳目录 conf 92       编辑 取证 删除
+C:\Program Files\DAUM\PotPlayer                        卸载项/精确 conf 96       编辑 取证 删除
 ```
 
 - 「依据」= `appmap_rules.note`（写入时带上 `Deriver` 的 note，含分层标识与置信度）。分层标识是 `族/判据` 格式、不带序号，见 `SPEC-derive-layering.md` §4.1
