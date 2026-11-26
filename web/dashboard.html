@@ -4482,6 +4482,14 @@ function __dwMain(bootSnap) {
            ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
   }
 
+  /* 快照戳到显示时间：stamp 是 `yyyy-MM-dd_HHmm` 的标签，不是时间戳，
+     `new Date()` 认不出来，只能手拆。和基线、角标同屏时格式得一致，
+     两种格式并排（`2026-11-26_1639` 挨着 `2026-11-26 15:20`）很扎眼。 */
+  function stampTime(stamp) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})_(\d{2})(\d{2})$/.exec(String(stamp || ''));
+    return m ? m[1] + '-' + m[2] + '-' + m[3] + ' ' + m[4] + ':' + m[5] : String(stamp || '');
+  }
+
   // ---------- 头部与卡片 ----------
   // latest / diff / usedDelta 描述的是「当前展示的快照」，切换快照时整体换掉再重渲染。
 
@@ -9633,7 +9641,7 @@ function __dwMain(bootSnap) {
     if (tag) {
       tag.textContent = (diff && diff.toT)
         ? ((diff.fromT ? fmtTime(diff.fromT) + ' → ' : '') + fmtTime(diff.toT))
-        : (currentStamp || '—');
+        : (stampTime(currentStamp) || '—');
     }
 
     if (!snapId) {
@@ -9654,12 +9662,12 @@ function __dwMain(bootSnap) {
       return;
     }
     if (S.pending[key]) {
-      box.innerHTML = '<div class="sum-loading">正在加载 ' + esc(currentStamp || ('快照 #' + snapId)) + ' 的概述…</div>';
+      box.innerHTML = '<div class="sum-loading">正在加载 ' + esc(stampTime(currentStamp) || ('快照 #' + snapId)) + ' 的概述…</div>';
       return;
     }
 
     S.pending[key] = [snapId, cmpId];
-    box.innerHTML = '<div class="sum-loading">正在加载 ' + esc(currentStamp || ('快照 #' + snapId)) + ' 的概述…</div>';
+    box.innerHTML = '<div class="sum-loading">正在加载 ' + esc(stampTime(currentStamp) || ('快照 #' + snapId)) + ' 的概述…</div>';
     post({
       action: 'summary', op: 'get', id: snapId, cmp: cmpId,
       volume: vol,
@@ -9704,7 +9712,10 @@ function __dwMain(bootSnap) {
     if (typeof window.__dwOpenAiDialog !== 'function') { return }
 
     S.busy = true;
-    window.__dwOpenAiDialog('快照 ' + (stamp || ('#' + snapId)) +
+    /* 快照时间跟基线同一套写法（`2026-11-26 15:20`）：stamp 原样是
+       `yyyy-MM-dd_HHmm`，和后面的「基线 2026-11-26 15:20」并排就是两种格式。 */
+    var snapTime = stampTime(stamp) || ((diff && diff.toT) ? fmtTime(diff.toT) : '');
+    window.__dwOpenAiDialog('快照 ' + (snapTime || ('#' + snapId)) +
       (cmpId > 0 && diff && diff.fromT ? ' 基线 ' + fmtTime(diff.fromT) : '') +
       ' · 材料只含数字和路径', '生成快照概述');
     post({ action: 'summary', op: 'generate', id: snapId, cmp: cmpId, volume: vol });
@@ -12207,7 +12218,8 @@ function __dwMain(bootSnap) {
     if (aiAtBottom) { aiLog.scrollTop = aiLog.scrollHeight }
   }
 
-  /* 两个调用方：AI 取证（subtitle=待判路径）、生成概述（subtitle=快照 stamp）。
+  /* 两个调用方：AI 取证（subtitle=待判路径）、生成概述（subtitle=快照时间，已从
+     `yyyy-MM-dd_HHmm` 的 stamp 转成 `yyyy-MM-dd HH:MM`）。
      title 默认「AI 取证」，概述那边传「生成快照概述」。 */
   function openAiDialog(subtitle, title) {
     if (!aiMask) { return }
