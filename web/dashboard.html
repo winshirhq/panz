@@ -3050,10 +3050,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
    为什么不用 localeCompare：WebView2 的 ICU 中文 collation **先按脚本分组** —— 中文整块
    排在拉丁字母前面。实测 `zh` / `zh-u-co-pinyin` / `zh-Hant-TW` / 加 numeric 全都一样，
    于是「AI工具」落到「Bag」后面，看着像没排序。
-   这里自己算键：中文换成无调拼音、拉丁转小写、其余原样，拼成一串再按码位比，
+   这里自己算键：中文只取**拼音首字母**、拉丁转小写、其余原样，拼成一串再按码位比，
    中英就自然混在一起了（AI工具 → 安装包 → Bag）。
-   键相同（同音字、同拼音不同调、只有大小写差别）再交给 ICU 兜底 —— 它中文内部的相对
-   顺序是对的，只是没法跟拉丁字母放在一条线上比。
+   为什么只取首字母、不取整段拼音：整段的话「微信(weixin)」会排到 Windows 前面 ——
+   w-e-i < w-i-n，可中文名跟英文单词比的该是首字母，微信(wx) 才该落在 Windows 后面
+   （2026-11-26 用户定）。代价是同首字母的中文名要靠 ICU 兜底分先后，见下面 cmp。
    表是生成物，来源和重新生成的办法见 tools/gen_pinyin_table.py。 */
 window.__dwPy = (function () {
 /*__PY_TABLE_START__*/
@@ -3075,8 +3076,9 @@ window.__dwPy = (function () {
       var c = s.charCodeAt(i);
       if (c >= 0x4E00 && c <= 0x9FFF) {
         var k = TAB.charCodeAt(c - 0x4E00) - BASE;   // 0 = 表里没这个字
+        // 只取首字母：微信 → w，wx 才排在 windows 后面（见文件头那段说明）
         // 生僻字（表外）退化成原字：码位比字母大，会稳定地沉到后面，不会乱跳
-        out += k > 0 ? SYL[k - 1] : s.charAt(i);
+        out += k > 0 ? SYL[k - 1].charAt(0) : s.charAt(i);
       } else {
         out += s.charAt(i).toLowerCase();
       }
@@ -3093,6 +3095,8 @@ window.__dwPy = (function () {
   function cmp(a, b) {
     var ka = keyOf(a), kb = keyOf(b);
     if (ka !== kb) { return ka < kb ? -1 : 1 }
+    // 首字母相同（微信 / 万向都是 wx，或者只差大小写）就交给 ICU —— 它按整段拼音比，
+    // 中文内部的先后是对的，只是没法跟拉丁字母放在一条线上比（那正是上面要绕开的问题）。
     return icu(a, b);
   }
 

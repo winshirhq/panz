@@ -4,7 +4,7 @@
 为什么不靠浏览器自带排序：WebView2（Chromium + ICU）的中文 collation 是**先按脚本分组**
 的 —— 中文整块排在拉丁字母前面，跟「AI工具 / 安装包 / Bag」这种按发音混排的期望不符。
 调 `zh-u-co-pinyin` / `zh-Hant-TW` / 加 numeric 都试过，全部是同一个分组行为，所以只能
-自己带一张「字 → 无调读音」的表，再拼成排序键。
+自己带一张「字 → 无调读音」的表，再拼成排序键（JS 那边每个字只取首字母：微信 → wx）。
 
 数据来源：https://github.com/mozillazg/pinyin-data 的 pinyin.txt（MIT），
 取每条的第一个读音（多音字按该文件的常用顺序），去掉声调，只覆盖 U+4E00–U+9FFF。
