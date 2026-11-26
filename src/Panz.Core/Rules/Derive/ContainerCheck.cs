@@ -111,6 +111,12 @@ public static class ContainerCheck
     ///     哪怕兄弟全都判不出 —— <c>PF\CCBComponents</c> 四个子目录只认得出 Detector，
     ///     那种交给跨架构同构兜底。
     ///     判 app 的话用户看到「PotPlayer ← C:\Program Files\DAUM」。
+    ///
+    ///     ⚠️ **这是三条 wide 出口里人工代价最低的一条**（2026-11-26 用户纠正）：判 wide 之后
+    ///     只有这一条子目录浮出待复核，而它「能被判成独立产品」本身就说明有证据 —— P1 判壳时
+    ///     <c>allowExe:false</c>，子目录的产品只能来自卸载项 / AppX / 指纹，落到顶层候选是
+    ///     92~96 分，直接自动归档，人工为 0。别把它当收紧对象；要收紧的是「子目录是容器」
+    ///     那条链式传染和「多个产品族」那条的未判定项。
     ///     但有两类例外，父目录其实是应用自己的安装根：子目录名是版本号 / 架构名
     ///     （<see cref="IsLayoutDirName"/>），或父目录名是产品名的主体词
     ///     （<see cref="ParentNameInProduct"/>）。
