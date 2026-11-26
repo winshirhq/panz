@@ -932,6 +932,9 @@ internal static class Program
     /// <summary>
     /// 提示词维护。<c>prompt dump [summary|review]</c> 把**内置**的那份落到数据目录，
     /// 方便在它基础上改；改完保存在同一位置，程序下次就整份读它。
+    ///
+    /// summary 目前没有内置模板（开发阶段以本地那份为准，见 <c>SummaryPrompt.Builtin</c>）：
+    /// 指定 summary 只打印该改哪一份，不写文件。
     /// </summary>
     private static int PromptCommand(string[] args)
     {
@@ -962,10 +965,23 @@ internal static class Program
             : "all";
 
         var jobs = new List<(string Name, string Target, string Text, string Hint)>();
+        var skipped = false;
+
         if (which is "all" or "summary")
         {
-            jobs.Add(("summary", Panz.Core.Llm.SummaryPrompt.OverridePath,
-                Panz.Core.Llm.SummaryPrompt.Builtin, "下一次生成概述就读它"));
+            // summary 开发阶段不内置（为什么见 SummaryPrompt.Builtin 那段说明）。
+            // 没有模板就不写文件：写出去的只会是那段说明，而写进去等于把用户改过的那份顶掉。
+            if (Panz.Core.Llm.SummaryPrompt.HasBuiltin)
+            {
+                jobs.Add(("summary", Panz.Core.Llm.SummaryPrompt.OverridePath,
+                    Panz.Core.Llm.SummaryPrompt.Builtin, "下一次生成概述就读它"));
+            }
+            else
+            {
+                Console.Error.WriteLine("[summary] 开发阶段不内置概述提示词，没有可导出的模板。");
+                Console.Error.WriteLine($"          直接编辑这一份：{Panz.Core.Llm.SummaryPrompt.OverridePath}");
+                skipped = true;
+            }
         }
         if (which is "all" or "review")
         {
@@ -981,12 +997,14 @@ internal static class Program
 
         if (jobs.Count == 0)
         {
+            // summary 在开发阶段没有内置模板（不算「不认识的名字」）：上面已经说了该改哪一份。
+            if (skipped) return 1;
+
             Console.Error.WriteLine($"不认识的提示词：{which}");
             Console.Error.WriteLine("可选 summary / review，省略则两份都导。");
             return 2;
         }
 
-        var skipped = false;
         foreach (var job in jobs)
         {
             // 已经有文件就不动 —— 那份很可能是用户改过的。覆盖等于扔掉别人写的东西，

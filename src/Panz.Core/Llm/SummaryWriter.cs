@@ -39,10 +39,17 @@ public static class SummaryWriter
         if (!config.IsReady)
             return new SummaryResult(false, "模型未配置（设置 → 模型配置）", string.Empty, 0, 0);
 
+        // 提示词只有本地那一份（开发阶段不内置，见 SummaryPrompt 的说明）。
+        // 没有就问一句，别拿空串或说明文案去调模型 —— 那会写出一篇讲「开发阶段」的废文。
+        var systemPrompt = SummaryPrompt.System();
+        if (systemPrompt.Length == 0)
+            return new SummaryResult(false,
+                $"没有概述提示词：{SummaryPrompt.OverridePath} 不存在或是空的", string.Empty, 0, 0);
+
         var client = new LlmClient(config);
         var messages = new List<string>(2)
         {
-            LlmClient.Message("system", SummaryPrompt.System()),
+            LlmClient.Message("system", systemPrompt),
             LlmClient.Message("user", UserPrompt(digestJson)),
         };
 
