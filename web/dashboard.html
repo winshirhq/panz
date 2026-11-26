@@ -2959,7 +2959,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
           <div class="set-name">采集门槛</div>
           <!-- 两段说明并成一段、中间只换行：原本第二段是个独立行框，
                和上面那句被分隔线切成两块，看着像两个设置项。 -->
-          <div class="set-desc" id="scanLimitDesc">小于这个体积的目录不进目录树，也不进待复核（待复核就是从目录树里出来的）。1 KB 最细，目录最全、快照也最大；1 MB 最省空间。</div>
+          <div class="set-desc" id="scanLimitDesc">小于这个体积的目录不进目录树。1 KB 最细，目录最全、快照也最大；1 MB 最省空间。待复核另有固定门槛（1 MB），跟这一项无关：比它小的目录不会进待复核，想给它们归类就在树里点它手动加规则。</div>
         </div>
         <div class="set-num">
           <input class="rl-input" id="scanLimit" type="number" min="1" max="1024" step="1" value="1"

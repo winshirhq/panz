@@ -38,8 +38,12 @@ public sealed record ScanRequest
     public ScanMode Mode { get; init; } = ScanMode.Normal;
 
     /// <summary>
-    /// 小于这个体积（**字节**）的目录不进结果、不进 pending。
+    /// 小于这个体积（**字节**）的目录不进扫描结果。
     /// 对应 PS 版的 <c>-MinMB 1</c> 硬门槛 —— 这是口径的一部分，不是性能优化。
+    ///
+    /// **待复核是另一条门槛**：<see cref="Panz.Core.Rules.PendingScan.MinPendingBytes"/>
+    /// 固定 1 MB，跟这里无关。这里调到 1 KB，多出来的小目录会进目录树（多半落在
+    /// 「零散目录」或父目录那一行里），但**不会进待复核**。
     ///
     /// 用字节而不是 MB：门槛要能表达 1 KB 这种量级（整数 MB 最小只能到 1 MB）。
     /// **实际值由界面设置决定**（`settings.json` 的 `scanMinSizeKB`，1 KB–1 MB，默认 1 KB），
