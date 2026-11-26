@@ -43,20 +43,12 @@ public static class SummaryDigest
         var latest = root.GetProperty("latest");
         var diff = root.GetProperty("diff");
 
-        // 目录树里找卷根那一行：dirAlloc / linkAlloc 是「盘上到底占了多少」的正面回答
-        long dirAlloc = 0, linkAlloc = 0;
-        if (latest.TryGetProperty("dirs", out var dirs) && dirs.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var d in dirs.EnumerateArray())
-            {
-                if (d.ValueKind != JsonValueKind.Array || d.GetArrayLength() < 11) continue;
-                var p = d[0].GetString() ?? string.Empty;
-                if (p.Length != 3 || p[1] != ':') continue;
-                dirAlloc = Long(d[2]);
-                linkAlloc = Long(d[10]);
-                break;
-            }
-        }
+        // 目录树去重合计看 `latest.rootAlloc`（卷根那一行的 alloc），硬链接合计看 `linkTotal`。
+        // 以前这里是去 `latest.dirs` 里找卷根行 —— dirs 有 15 MB，走的是 BuildDirsJson 那条
+        // 单独的通道，**从来不在 latest 里**，所以这两个值一直是 0。模型拿到 dirAlloc=0，
+        // hidden 看上去就等于整个已用，怎么解释都对不上（2026-11-27 才发现）。
+        var dirAlloc = Long(latest, "rootAlloc");
+        var linkAlloc = Long(latest, "linkTotal");
 
         var sb = new StringBuilder(1 << 15);
         sb.Append("{\"stamp\":").Append(Str(root, "stamp"));
@@ -74,6 +66,10 @@ public static class SummaryDigest
         sb.Append(",\"dirDelta\":").Append(NullableLong(diff, "treeDelta"));
         sb.Append(",\"dirAlloc\":").Append(dirAlloc);
         sb.Append(",\"linkAlloc\":").Append(linkAlloc);
+        // 预留存储（Windows 保留空间 / NTFS 保留簇）。**usedDelta 与 dirDelta 的差里有它**，
+        // 不给的话模型会把整段差额都归给 hidden。没采到是 -1（不是 0）。
+        sb.Append(",\"reserved\":").Append(Long(latest, "reserved"));
+        sb.Append(",\"reservedPrev\":").Append(NullableLong(diff, "reservedPrev"));
         sb.Append(",\"fileCount\":").Append(Long(latest, "fileCount"));
         sb.Append(",\"dirCount\":").Append(Long(latest, "dirCount"));
         sb.Append(",\"cloudBytes\":").Append(Long(latest, "cloudBytes"));
@@ -82,8 +78,9 @@ public static class SummaryDigest
         sb.Append(",\"vssUsed\":").Append(Long(latest, "vssUsed"));
         sb.Append('}');
 
-        // ---- 隐藏（卷级 used − 已记录目录占用）----
-        // 两块之差必须能归因：差额就是 hidden 的变化。这里是唯一的口径出口。
+        // ---- 隐藏（卷级 used − 目录树去重合计 − 预留存储）----
+        // 恒等式：used = dirAlloc + reserved + hidden.cur（三块加起来正好是卷已用）。
+        // 差额就是 hidden 的变化，这里是唯一的口径出口。
         sb.Append(",\"hidden\":{\"prev\":").Append(NullableLong(diff, "hiddenPrev"))
           .Append(",\"cur\":").Append(Long(diff, "hiddenCur")).Append('}');
 
