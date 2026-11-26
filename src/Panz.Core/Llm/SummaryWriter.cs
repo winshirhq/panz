@@ -23,6 +23,10 @@ public static class SummaryWriter
     /// deepseek-flash 实测思考一两千 token，1600 时正文刚开头就被截断（2026-11-01，
     /// 界面上只剩「净涨 **359.1 MB**（」半句，然后报「模型返回了空内容」）。
     /// 给到 6000：思考 + 正文都装得下。
+    ///
+    /// 概述现在**显式关掉思考**（见 <see cref="RunAsync"/>），理论上 2000 就够；
+    /// 额度留着不动 —— 认不出 <c>thinking</c> 字段的服务会降级重发不带它的请求，
+    /// 那时思考照旧开着，预算得够。max_tokens 是上限不是预扣，给宽不花钱。
     /// </summary>
     private const int MaxTokens = 6000;
 
@@ -42,8 +46,10 @@ public static class SummaryWriter
             LlmClient.Message("user", UserPrompt(digestJson)),
         };
 
-        // 推理模型的思考对「写一段概述」没有价值，一屏英文草稿还会把正文挤走。
-        // 只留一句状态，正文照常流。
+        // 关思考：写一段概述不需要推理，开着只会慢、还会把正文挤出额度
+        // （见 MaxTokens 那段事故）。服务端认不出这个字段时 LlmClient 会降级重发。
+        // 下面仍留 reason 分支兜底 —— 降级重发的那一趟、或用老服务时思考还会回来，
+        // 那时只留一句状态，不把英文草稿贴上屏。
         var thinking = false;
         var reply = await client.ChatStreamAsync(messages, withTools: false, MaxTokens, delta =>
         {
@@ -55,7 +61,7 @@ public static class SummaryWriter
                 return;
             }
             onDelta?.Invoke(delta);
-        }, ct).ConfigureAwait(false);
+        }, ct, disableThinking: true).ConfigureAwait(false);
 
         if (!reply.Ok)
             return new SummaryResult(false, reply.Error, string.Empty, 0, 0);

@@ -127,7 +127,8 @@ public sealed class LlmClient
         Action<StreamDelta>? onDelta,
         CancellationToken ct,
         IReadOnlyList<string>? categories = null,
-        IReadOnlyList<string>? onlyTools = null)
+        IReadOnlyList<string>? onlyTools = null,
+        bool disableThinking = false)
     {
         if (!_config.IsReady)
             return ChatReply.Fail("模型未配置：设置里填接口地址、模型名和 API Key");
@@ -136,10 +137,22 @@ public sealed class LlmClient
         if (url.Length == 0)
             return ChatReply.Fail("接口地址为空");
 
-        // 最多两趟：第二趟是「服务端不认 stream_options」的降级重试
-        for (var attempt = 0; attempt < 2; attempt++)
+        // 降级重试，最多三趟，每趟只丢一个可选字段：先丢 stream_options，再丢 thinking。
+        //   · 丢 stream_options 要看报错原文 —— 别的 400 也长这样，不能把「模型名不存在」
+        //     当成字段问题重试。
+        //   · 丢 thinking 不看原文 —— 不认自定义字段的服务说法各异（unknown field /
+        //     Unrecognized request argument / extra inputs are not permitted），逐个枚举
+        //     不如直接降级；400 没有生成正文，重发不花钱。
+        // 只有 400 才降级；5xx / 429 直接报，别拿重试掩盖。
+        var includeUsage = true;
+        var thinkingOff = disableThinking;
+        var maxAttempts = disableThinking ? 3 : 2;
+        var lastError = "请求被拒";
+
+        for (var attempt = 0; attempt < maxAttempts; attempt++)
         {
-            var body = BuildBody(messages, withTools, maxTokens, stream: true, includeUsage: attempt == 0, categories, onlyTools);
+            var body = BuildBody(messages, withTools, maxTokens, stream: true, includeUsage,
+                categories, onlyTools, thinkingOff);
 
             HttpResponseMessage response;
             try
@@ -167,21 +180,36 @@ public sealed class LlmClient
             var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             response.Dispose();
 
-            if (attempt == 0 && status == HttpStatusCode.BadRequest
+            if (status != HttpStatusCode.BadRequest)
+                return ChatReply.Fail(DescribeHttpFailure(status, text));
+
+            lastError = DescribeHttpFailure(status, text);
+
+            if (includeUsage
                 && (text.Contains("stream_options", StringComparison.OrdinalIgnoreCase)
                     || text.Contains("include_usage", StringComparison.OrdinalIgnoreCase)))
+            {
+                includeUsage = false;
                 continue;
+            }
 
-            return ChatReply.Fail(DescribeHttpFailure(status, text));
+            if (thinkingOff)
+            {
+                thinkingOff = false;
+                continue;
+            }
+
+            return ChatReply.Fail(lastError);
         }
 
-        return ChatReply.Fail("请求被拒");
+        return ChatReply.Fail(lastError);
     }
 
     private string BuildBody(
         IReadOnlyList<string> messages, bool withTools, int maxTokens, bool stream, bool includeUsage,
         IReadOnlyList<string>? categories = null,
-        IReadOnlyList<string>? onlyTools = null)
+        IReadOnlyList<string>? onlyTools = null,
+        bool thinkingOff = false)
     {
         var body = new StringBuilder(8192);
         body.Append("{\"model\":").Append(Quote(_config.Model))
@@ -191,11 +219,19 @@ public sealed class LlmClient
             body.Append(",\"tools\":").Append(ReviewToolSpecs.ToOpenAiToolsJson(categories, onlyTools))
                 .Append(",\"tool_choice\":\"auto\"");
 
+        // 关思考要显式发：deepseek 从 V4 起两个模型（flash / v4-pro）都能思考，默认开，
+        // 不再靠模型名区分推理能力。`thinking` 优先于 `reasoning_effort`，所以只发这一个。
+        // 非 deepseek 的 OpenAI 兼容服务多半不认这个字段 → 上面有一趟不带它的重试。
+        if (thinkingOff)
+            body.Append(",\"thinking\":{\"type\":\"disabled\"}");
+
         // temperature 0：只压低随机性，**不保证可复现**。MoE 路由、模型版本漂移、厂商实现
         // 差异、以及 BYOK 下用户各配各的模型，都会让同一条证据得出不同结论 —— 这是生成式
         // 模型的固有性质，不是参数能解决的。审计靠 review_calls 记「这一轮模型到底看了什么」，
         // 不靠「两次跑出同一答案」。官方通道的意义在于指纹库命中后判定由规则给出（确定性），
-        // 而不是靠这个字段。另：deepseek-flash 的 thinking 模式下本字段无效。
+        // 而不是靠这个字段。另：deepseek-flash 的 thinking 模式下本字段无效 ——
+        // 概述那条请求发了 thinking:disabled，所以那边 temperature 0 是生效的；
+        // 复核不关思考，temperature 在思考模式下就是摆设。
         body.Append(",\"temperature\":0");
         if (maxTokens > 0)
             body.Append(",\"max_tokens\":").Append(maxTokens);
