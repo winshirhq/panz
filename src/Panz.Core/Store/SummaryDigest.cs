@@ -54,41 +54,38 @@ public static class SummaryDigest
         sb.Append("{\"stamp\":").Append(Str(root, "stamp"));
 
         // ---- 卷级 ----
+        // **体量一律给文字，不给字节**。模型自己换算会错，而且错得看不出：
+        // 实测把 129,912,639,488 写成「129.9 GB」（按 10 亿算），面板是 120.99 GB。
+        // 另外 2026-11-27 那次「预留存储被加到两个变化量上」也说明：材料里凡是能相加的
+        // 数，它就会试着加。只给结论，它就没有拼装的余地。
         sb.Append(",\"volume\":{");
-        sb.Append("\"total\":").Append(Long(latest, "total"));
-        sb.Append(",\"avail\":").Append(Long(latest, "avail"));
-        sb.Append(",\"used\":").Append(Long(latest, "used"));
-        // 用 NullableLong：第一份快照没有对比基线，这里必须给 null。
-        // Long() 会把 null 折成 0，模型看到的就是「已用变化 0」，跟页面上的「—」对不上。
-        sb.Append(",\"usedDelta\":").Append(NullableLong(diff, "usedDelta"));
+        sb.Append("\"totalText\":").Append(Quote(Human(Long(latest, "total"), signed: false)));
+        sb.Append(",\"availText\":").Append(Quote(Human(Long(latest, "avail"), signed: false)));
+        sb.Append(",\"usedText\":").Append(Quote(Human(Long(latest, "used"), signed: false)));
+        // 用 NullableHuman：第一份快照没有对比基线，这里必须给 null。
+        // 折成 0 的话模型看到的是「已用变化 0」，跟页面上的「—」对不上。
+        sb.Append(",\"usedDeltaText\":").Append(NullableHuman(diff, "usedDelta"));
         // 目录树合计的变化（Σ 自身变化）。跟面板「目录树变化」那张卡同一个数；
         // 概述里引用它时才对得上卡片，别让它自己拿 topGrown 去加。
-        sb.Append(",\"dirDelta\":").Append(NullableLong(diff, "treeDelta"));
-        sb.Append(",\"dirAlloc\":").Append(dirAlloc);
-        sb.Append(",\"linkAlloc\":").Append(linkAlloc);
+        sb.Append(",\"dirDeltaText\":").Append(NullableHuman(diff, "treeDelta"));
+        sb.Append(",\"dirAllocText\":").Append(Quote(Human(dirAlloc, signed: false)));
+        sb.Append(",\"linkText\":").Append(Quote(Human(linkAlloc, signed: false)));
         // 预留存储**不进材料**。2026-11-27 加过一次 reserved / reservedPrev，结果模型把它
         // 加到两个变化量上：`盘整体涨 +1.21 GB`（实际 1.18）`目录树 +1.22 GB`（实际 1.19），
-        // 各多出正好 36.7 MB。给了可加的数它就会加，所以只给结论、不给拼装件。
-        // 差额里确实可能夹着预留存储（几十 MB 级），提示词里用文字交代，不给数。
+        // 各多出正好 36.7 MB。差额里确实可能夹着它（几十 MB 级），提示词里用文字交代，不给数。
         sb.Append(",\"fileCount\":").Append(Long(latest, "fileCount"));
         sb.Append(",\"dirCount\":").Append(Long(latest, "dirCount"));
-        sb.Append(",\"cloudBytes\":").Append(Long(latest, "cloudBytes"));
+        sb.Append(",\"cloudText\":").Append(Quote(Human(Long(latest, "cloudBytes"), signed: false)));
+        sb.Append(",\"vssText\":").Append(Quote(Human(Long(latest, "vssUsed"), signed: false)));
         sb.Append(",\"deniedCount\":").Append(Long(latest, "deniedCount"));
         sb.Append(",\"scanSec\":").Append(Long(latest, "scanSec"));
-        sb.Append(",\"vssUsed\":").Append(Long(latest, "vssUsed"));
-        // 三个头部数字的**现成文字**，跟面板上排的一样（1024 进制、GB 两位小数）。
-        // 模型的字节换算不可靠：实测它把 129,912,639,488 写成「129.9 GB」（按 10 亿算），
-        // 面板是 120.99 GB。给文字就不会再算，也顺带把它「顺手加一项」的路堵死。
-        sb.Append(",\"usedText\":").Append(Quote(Human(Long(latest, "used"), signed: false)));
-        sb.Append(",\"usedDeltaText\":").Append(NullableHuman(diff, "usedDelta"));
-        sb.Append(",\"dirDeltaText\":").Append(NullableHuman(diff, "treeDelta"));
         sb.Append('}');
 
         // ---- 隐藏（卷级 used − 目录树去重合计 − 预留存储）----
         // 恒等式：used = dirAlloc + reserved + hidden.cur（三块加起来正好是卷已用）。
-        // 差额就是 hidden 的变化，这里是唯一的口径出口。
-        sb.Append(",\"hidden\":{\"prev\":").Append(NullableLong(diff, "hiddenPrev"))
-          .Append(",\"cur\":").Append(Long(diff, "hiddenCur")).Append('}');
+        // 差额就是 hidden 的变化，这里是唯一的口径出口。体量同样只给文字。
+        sb.Append(",\"hidden\":{\"prevText\":").Append(NullableHuman(diff, "hiddenPrev", signed: false))
+          .Append(",\"curText\":").Append(Quote(Human(Long(diff, "hiddenCur"), signed: false))).Append('}');
 
         // ---- 应用 / 类别：按变化量取前 N，同时把「占用最大」的也带上 ----
         // 只按变化排，第一份快照（全 0）就什么都拿不到；只按占用排，又看不到变化。
@@ -128,8 +125,8 @@ public static class SummaryDigest
             {
                 if (i > 0) sb.Append(',');
                 sb.Append("{\"p\":").Append(Quote(fresh[i].Path))
-                  .Append(",\"d\":").Append(fresh[i].Own)
-                  .Append(",\"t\":").Append(fresh[i].Total).Append('}');
+                  .Append(",\"dText\":").Append(Quote(Human(fresh[i].Own)))
+                  .Append(",\"tText\":").Append(Quote(Human(fresh[i].Total))).Append('}');
             }
         }
         sb.Append(']');
@@ -154,7 +151,7 @@ public static class SummaryDigest
                 if (goneCount >= TopGone) break;
                 if (goneCount > 0) sb.Append(',');
                 sb.Append("{\"p\":").Append(Quote(item[0].GetString() ?? string.Empty))
-                  .Append(",\"freed\":").Append(Long(item[1])).Append('}');
+                  .Append(",\"freedText\":").Append(Quote(Human(Long(item[1]), signed: false))).Append('}');
                 goneCount++;
             }
         }
@@ -215,8 +212,8 @@ public static class SummaryDigest
         {
             if (i > 0) sb.Append(',');
             sb.Append("{\"n\":").Append(Quote(picked[i].Name))
-              .Append(",\"alloc\":").Append(picked[i].Alloc)
-              .Append(",\"delta\":").Append(picked[i].Delta).Append('}');
+              .Append(",\"allocText\":").Append(Quote(Human(picked[i].Alloc, signed: false)))
+              .Append(",\"deltaText\":").Append(Quote(Human(picked[i].Delta))).Append('}');
         }
         sb.Append(']');
     }
@@ -254,10 +251,10 @@ public static class SummaryDigest
         for (var i = 0; i < n; i++)
         {
             if (i > 0) sb.Append(',');
-            // d = 自身变化，t = 含子树变化
+            // dText = 自身变化，tText = 含子树变化
             sb.Append("{\"p\":").Append(Quote(picked[i].Path))
-              .Append(",\"d\":").Append(picked[i].Own)
-              .Append(",\"t\":").Append(picked[i].Total).Append('}');
+              .Append(",\"dText\":").Append(Quote(Human(picked[i].Own)))
+              .Append(",\"tText\":").Append(Quote(Human(picked[i].Total))).Append('}');
         }
         sb.Append(']');
     }
@@ -284,9 +281,10 @@ public static class SummaryDigest
             : "null";
 
     /// <summary>
-    /// 字节 → 面板上的写法（1024 进制；GB 两位小数，MB / KB 一位）。<paramref name="signed"/>
-    /// 时带 + / − —— 变化量给的是面板上那种带符号的文字，模型直接抄，不用自己换算。
-    /// 它算错过：129,912,639,488 被写成「129.9 GB」（按 10 亿），面板是 120.99 GB。
+    /// 字节 → 面板上的写法。**逐条对过 dashboard.html 的 <c>fmt()</c> / <c>signed()</c>**：
+    /// 1024 进制，GB 两位小数、MB 一位、KB 整数，符号用 ASCII 的 '-'。
+    /// 模型自己换算会错，而且错得看不出：129,912,639,488 被写成「129.9 GB」（按 10 亿），
+    /// 面板是 120.99 GB。所以材料里只给文字，不给字节。
     /// </summary>
     private static string Human(long bytes, bool signed = true)
     {
@@ -297,21 +295,21 @@ public static class SummaryDigest
         else if (abs >= 1L << 20)
             text = (abs / 1048576.0).ToString("0.0", CultureInfo.InvariantCulture) + " MB";
         else if (abs >= 1L << 10)
-            text = (abs / 1024.0).ToString("0.0", CultureInfo.InvariantCulture) + " KB";
+            text = (abs / 1024.0).ToString("0", CultureInfo.InvariantCulture) + " KB";
         else
             text = abs.ToString(CultureInfo.InvariantCulture) + " B";
 
         if (!signed || bytes == 0) return text;
-        return (bytes > 0 ? "+" : "−") + text;
+        return (bytes > 0 ? "+" : "-") + text;
     }
 
     /// <summary>同 <see cref="NullableLong"/>，但输出的是面板写法的带引号文字，没有就是 null。</summary>
-    private static string NullableHuman(JsonElement obj, string name)
+    private static string NullableHuman(JsonElement obj, string name, bool signed = true)
         => obj.ValueKind == JsonValueKind.Object
            && obj.TryGetProperty(name, out var v)
            && v.ValueKind == JsonValueKind.Number
            && v.TryGetInt64(out var n)
-            ? Quote(Human(n))
+            ? Quote(Human(n, signed))
             : "null";
 
     private static long Long(JsonElement number)
