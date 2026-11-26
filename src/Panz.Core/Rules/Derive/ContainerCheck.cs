@@ -150,7 +150,8 @@ public static class ContainerCheck
 
         // 判据全在 DecideFromKids 里 —— 这里只回答「拆不拆」。
         var decision = DecideFromKids(path, verdicts, singleProductIsShell: true,
-            kid => HasExeNamedAfter(path, probe.MetadataOf(kid)), traits: probe.Traits);
+            kid => HasExeNamedAfter(path, probe.MetadataOf(kid)), traits: probe.Traits,
+            kidExeProduct: kid => ExeProductOf(probe, kid));
 
         return decision.Form == KidsForm.Wide;
     }
@@ -200,6 +201,45 @@ public static class ContainerCheck
     /// Audio 判成容器，再往上传一层，Realtek 也成了容器 —— 用户看到的是「Audio 为什么是容器」。
     /// 实际上 Audio 就是那个产品的目录，只是安装位置记到了子目录。
     /// </summary>
+    /// <summary>子目录名与产品名的相似度低于它 = 「基本无关」。</summary>
+    private const double ParentIsBodyKidMaxSim = 0.50;
+
+    /// <summary>父目录名与产品名的相似度达到它 = 「对得上」。</summary>
+    private const double ParentIsBodyParentMinSim = 0.80;
+
+    /// <summary>
+    /// 父目录才是产品本体：子目录名跟它装的产品**基本无关**（相似度 &lt; 0.5），
+    /// 而父目录名跟产品**高度相似**（≥ 0.8）。
+    ///
+    /// 跨书写系统不比 —— 中文产品名配拉丁目录名，相似度本来就没意义（同
+    /// <see cref="DifferentScript"/> 的口径），拿它当证据会把本地化命名的产品判错。
+    /// </summary>
+    private static bool IsParentTheProduct(string parentLeaf, string kidLeaf, string product)
+    {
+        var p = NameKey.Normalize(parentLeaf);
+        var k = NameKey.Normalize(kidLeaf);
+        var n = NameKey.Normalize(product);
+        if (p.Length == 0 || k.Length == 0 || n.Length == 0)
+            return false;
+
+        if (DifferentScript(k, n) || DifferentScript(p, n))
+            return false;
+
+        return NameKey.Similarity(k, n) < ParentIsBodyKidMaxSim
+            && NameKey.Similarity(p, n) >= ParentIsBodyParentMinSim;
+    }
+
+    /// <summary>
+    /// 子目录里 exe 的产品名（没有产品名就取公司名，都空返回空串）。
+    /// 给 <see cref="DecideFromKids"/> 的 <c>kidExeProduct</c> 用；只有 P2 / 容器判据
+    /// 这类读过 exe 的地方才提供，P1 不读盘，传 null。
+    /// </summary>
+    internal static string ExeProductOf(ProductProbe probe, string kidPath)
+    {
+        var meta = probe.MetadataCached(kidPath);
+        return meta.DominantProduct.Length > 0 ? meta.DominantProduct : meta.DominantCompany;
+    }
+
     private static bool LooksLikeProductRoot(string parentPath, string productName, string kidPath)
         => IsLayoutDirName(LeafOf(parentPath), LeafOf(kidPath))
            || ParentNameInProduct(LeafOf(parentPath), productName);
@@ -623,7 +663,8 @@ public static class ContainerCheck
         IReadOnlyList<KidVerdict> kids,
         bool singleProductIsShell,
         Func<string, bool> hasSameNameExe,
-        FingerprintTraits traits)
+        FingerprintTraits traits,
+        Func<string, string>? kidExeProduct = null)
     {
         if (kids.Count == 0)
             return default;
@@ -702,6 +743,27 @@ public static class ContainerCheck
                     "版本号、架构目录，或父目录名就是产品名的主体词 —— 这层是安装根",
                     "子目录是独立产品，但父目录就是它的安装根",
                     ScoreOfPath(kids, kidPath));
+
+            // 2026-11-26：子目录名跟它装的产品对不上、但产品名跟**父目录**对得上
+            // → 父目录才是本体，判主体而不是壳。
+            //
+            // 典型：`PF\Foo Suite\xyz\`（xyz 里装的都是 Foo）。判壳等于断言「Foo 的本体
+            // 就在 xyz 里」，但那层只是一个存放目录；产品名跟父目录对得上，说明父目录
+            // 才是 Foo 的安装根。判 app 比判 wide 便宜得多 —— 壳会把子树摊到待复核。
+            //
+            // 两道都要过：子目录名与产品名**基本无关**（<0.5），父目录名与产品名
+            // **高度相似**（≥0.8）。只过一道就可能是「父名带品牌词」的厂商根，
+            // 那种情况下面 706 行的名字守卫会把它留成待复核，不能封给单个产品。
+            var kidProduct = kidExeProduct?.Invoke(kidPath) ?? string.Empty;
+            if (kidProduct.Length > 0
+                && IsParentTheProduct(LeafOf(path), LeafOf(kidPath), kidProduct))
+            {
+                return new KidsDecision(KidsForm.App, only,
+                    "子目录/父目录是本体",
+                    $"子目录「{LeafOf(kidPath)}」里装的是「{kidProduct}」，与父目录「{LeafOf(path)}」对得上",
+                    "子目录名与产品无关，父目录才是本体",
+                    ScoreOfPath(kids, kidPath));
+            }
 
             // 子目录名跟它判出来的产品名对不上 → 证据不够，**不判壳**（2026-11-06 定）。
             // 判壳等于断言「本体就在下面那个目录里」，前提是那个目录确实属于这个产品。

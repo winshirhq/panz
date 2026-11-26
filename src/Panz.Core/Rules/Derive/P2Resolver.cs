@@ -294,7 +294,8 @@ internal static class P2Resolver
         var decision = ContainerCheck.DecideFromKids(path, verdicts,
             singleProductIsShell: true,
             kid => ContainerCheck.HasExeNamedAfter(path, probe.MetadataOf(kid)),
-            traits: map.Traits);
+            traits: map.Traits,
+            kidExeProduct: kid => ContainerCheck.ExeProductOf(probe, kid));
 
         // ④ 子目录汇总。这里**不是**「本层直接子 exe」—— 本层一个 exe 都没有才会走到这，
         //    标识必须单列（2026-11-25 修）。wide 的标识由 TryResolve 统一给「容器/P2汇总」，
