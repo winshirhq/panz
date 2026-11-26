@@ -5118,8 +5118,13 @@ internal static class Program
     /// 那时页面在规则页，不在扫描状态机上，发过去只会让扫描按钮闪一下「整理归属」。
     /// </param>
     private static async Task<Panz.Core.Store.AutoClassify.Result?> RunAutoClassifyAsync(
-        WebViewHost host, string db, string scanRoot, bool quiet = false)
+        WebViewHost host, string? dbPath, string scanRoot, bool quiet = false)
     {
+        // **必须在这里落默认库**（2026-11-26 修）：正常启动时 `dbPath` 是 null（只有 `--db` 才有值），
+        // 直接传下去 `Store.Open(null)` 会开一份 SQLite 临时空库 —— 建完表什么都查不到，
+        // 表现成「没有盘符根快照」直接跳过，实际库是好的。本文件其他地方都是
+        // `dbPath ?? DefaultDb()`，这里当初漏了。
+        var db = dbPath ?? DefaultDb();
         var vol = scanRoot.Length > 0 ? char.ToUpperInvariant(scanRoot[0]).ToString() : "C";
 
         long snapId;
@@ -5131,7 +5136,8 @@ internal static class Program
             {
                 // 扫的是子目录（比如测试扫 C://Windows//Fonts）时拿不到盘符根快照 ——
                 // 那种快照本来就不完整，不该拿它做自动归类。记一行，不然只能靠猜。
-                ErrorLog.Note("autoclassify", $"skip vol={vol}：没有盘符根快照（root={scanRoot}）");
+                // db 也打出来：库路径不对时同样落到这里，不打就只能看到「没有快照」。
+                ErrorLog.Note("autoclassify", $"skip vol={vol}：没有盘符根快照（root={scanRoot} db={db}）");
                 return null;
             }
             snapId = latest.Value;

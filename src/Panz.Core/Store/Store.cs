@@ -190,6 +190,14 @@ public sealed class Store : IDisposable
     {
         SqliteRuntime.EnsureInitialized();
 
+        // 空路径不会报错，SQLite 会开一份**临时库**（连接串 `Data Source=`），建完表查什么都是空 ——
+        // 调用方以为在查真库，实际上面全空。2026-11-26 踩过：重建后的自动归档传了 null
+        // （`dbPath` 在正常启动时就是 null），日志只说「没有盘符根快照」，查了半天才发现是空库。
+        // 宁可在这里早失败：一个连库路径都没有的调用点，本身就是 bug。
+        if (string.IsNullOrWhiteSpace(dbPath))
+            throw new ArgumentException(
+                "Store.Open 需要真实库路径；空路径会被 SQLite 当成临时库，所有查询都返回空", nameof(dbPath));
+
         var dir = Path.GetDirectoryName(dbPath);
         if (!string.IsNullOrEmpty(dir))
             Directory.CreateDirectory(dir);
