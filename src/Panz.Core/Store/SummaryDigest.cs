@@ -66,16 +66,22 @@ public static class SummaryDigest
         sb.Append(",\"dirDelta\":").Append(NullableLong(diff, "treeDelta"));
         sb.Append(",\"dirAlloc\":").Append(dirAlloc);
         sb.Append(",\"linkAlloc\":").Append(linkAlloc);
-        // 预留存储（Windows 保留空间 / NTFS 保留簇）。**usedDelta 与 dirDelta 的差里有它**，
-        // 不给的话模型会把整段差额都归给 hidden。没采到是 -1（不是 0）。
-        sb.Append(",\"reserved\":").Append(Long(latest, "reserved"));
-        sb.Append(",\"reservedPrev\":").Append(NullableLong(diff, "reservedPrev"));
+        // 预留存储**不进材料**。2026-11-27 加过一次 reserved / reservedPrev，结果模型把它
+        // 加到两个变化量上：`盘整体涨 +1.21 GB`（实际 1.18）`目录树 +1.22 GB`（实际 1.19），
+        // 各多出正好 36.7 MB。给了可加的数它就会加，所以只给结论、不给拼装件。
+        // 差额里确实可能夹着预留存储（几十 MB 级），提示词里用文字交代，不给数。
         sb.Append(",\"fileCount\":").Append(Long(latest, "fileCount"));
         sb.Append(",\"dirCount\":").Append(Long(latest, "dirCount"));
         sb.Append(",\"cloudBytes\":").Append(Long(latest, "cloudBytes"));
         sb.Append(",\"deniedCount\":").Append(Long(latest, "deniedCount"));
         sb.Append(",\"scanSec\":").Append(Long(latest, "scanSec"));
         sb.Append(",\"vssUsed\":").Append(Long(latest, "vssUsed"));
+        // 三个头部数字的**现成文字**，跟面板上排的一样（1024 进制、GB 两位小数）。
+        // 模型的字节换算不可靠：实测它把 129,912,639,488 写成「129.9 GB」（按 10 亿算），
+        // 面板是 120.99 GB。给文字就不会再算，也顺带把它「顺手加一项」的路堵死。
+        sb.Append(",\"usedText\":").Append(Quote(Human(Long(latest, "used"), signed: false)));
+        sb.Append(",\"usedDeltaText\":").Append(NullableHuman(diff, "usedDelta"));
+        sb.Append(",\"dirDeltaText\":").Append(NullableHuman(diff, "treeDelta"));
         sb.Append('}');
 
         // ---- 隐藏（卷级 used − 目录树去重合计 − 预留存储）----
@@ -275,6 +281,37 @@ public static class SummaryDigest
            && v.ValueKind == JsonValueKind.Number
            && v.TryGetInt64(out var n)
             ? n.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            : "null";
+
+    /// <summary>
+    /// 字节 → 面板上的写法（1024 进制；GB 两位小数，MB / KB 一位）。<paramref name="signed"/>
+    /// 时带 + / − —— 变化量给的是面板上那种带符号的文字，模型直接抄，不用自己换算。
+    /// 它算错过：129,912,639,488 被写成「129.9 GB」（按 10 亿），面板是 120.99 GB。
+    /// </summary>
+    private static string Human(long bytes, bool signed = true)
+    {
+        var abs = Math.Abs(bytes);
+        string text;
+        if (abs >= 1L << 30)
+            text = (abs / 1073741824.0).ToString("0.00", CultureInfo.InvariantCulture) + " GB";
+        else if (abs >= 1L << 20)
+            text = (abs / 1048576.0).ToString("0.0", CultureInfo.InvariantCulture) + " MB";
+        else if (abs >= 1L << 10)
+            text = (abs / 1024.0).ToString("0.0", CultureInfo.InvariantCulture) + " KB";
+        else
+            text = abs.ToString(CultureInfo.InvariantCulture) + " B";
+
+        if (!signed || bytes == 0) return text;
+        return (bytes > 0 ? "+" : "−") + text;
+    }
+
+    /// <summary>同 <see cref="NullableLong"/>，但输出的是面板写法的带引号文字，没有就是 null。</summary>
+    private static string NullableHuman(JsonElement obj, string name)
+        => obj.ValueKind == JsonValueKind.Object
+           && obj.TryGetProperty(name, out var v)
+           && v.ValueKind == JsonValueKind.Number
+           && v.TryGetInt64(out var n)
+            ? Quote(Human(n))
             : "null";
 
     private static long Long(JsonElement number)
