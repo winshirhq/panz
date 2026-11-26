@@ -1685,16 +1685,15 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* 每一栏都得撑满剩余高度，两个理由：
      ① min-height:0 不能省 —— flex 子项默认 min-height:auto，内容会把容器撑开，滚动条就不出来了；
      ② 不撑的话底下那句 rl-note 会顶在表格下沿，跟别的栏（贴着面板底部）对不上。
-     新加一栏记得补进这张列表（rlAutoPane 就是漏掉过的那次）。 */
+     新加一栏记得补进这张列表（rlAutoPane 就是漏掉过的那次；它 2026-11-26 并进
+     「规则」栏、带绿标签，所以又从这张表里去掉了）。 */
   #viewRules #rlRulesPane,
   #viewRules #rlPendingPane,
-  #viewRules #rlAutoPane,
   #viewRules #rlFpPane{flex:1 1 auto; min-height:0; display:flex; flex-direction:column}
   /* 和 .scan-btn / .vol-switch 同一条坑：作者样式里的 display:flex 会盖掉 UA 的
-     [hidden]{display:none}，不补这条，切 tab 时四个 pane 会全叠在一起显示。 */
+     [hidden]{display:none}，不补这条，切 tab 时几个 pane 会全叠在一起显示。 */
   #viewRules #rlRulesPane[hidden],
   #viewRules #rlPendingPane[hidden],
-  #viewRules #rlAutoPane[hidden],
   #viewRules #rlFpPane[hidden]{display:none}
   /* 分类那栏没有表格，自己滚就行，不用拆表头 */
   #viewRules #rlCatsPane{flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain}
@@ -1759,6 +1758,12 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     box-shadow:0 0 0 3px var(--accent-ring);
   }
   .rl-filter{width:210px}
+  /* 来源筛选（2026-11-26）。宽度钉死：选项只有「全部 / 自动」两个，
+     跟着内容自适应会窄到看不出是下拉。 */
+  .rl-src-wrap{flex:0 0 auto; width:92px}
+  /* .rl-select-wrap 是 display:block，会盖掉 UA 的 [hidden]{display:none} ——
+     renderTab 靠 hidden 控制它在哪些栏出现，所以得补这一条。 */
+  .rl-src-wrap[hidden]{display:none}
 
   /* 高度跟输入框齐平（2026-11-22）。输入框实测 32.63px（font-size 12.5 × line-height 1.65
      + 上下 padding 5 + 边框 1），按钮原来是 line-height:1 + padding 6 只有 26.5，
@@ -1838,6 +1843,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     display:inline-block; font-size:10.5px; font-weight:600; line-height:1.5;
     padding:0 5px; margin-left:6px; border-radius:4px; vertical-align:1px;
     color:var(--warn); background:color-mix(in srgb, var(--warn) 14%, transparent);
+  }
+  /* 「自动归档」（2026-11-26）：系统自己判的规则混在规则表里，靠这个标签区分。
+     绿色 = 已确认落盘（相对「待复核」的琥珀），别在这里用 warn —— 那是提醒有瑕疵。 */
+  .rl-tag.ok{
+    color:var(--success); background:color-mix(in srgb, var(--success) 14%, transparent);
   }
   .rl-form{color:var(--fg-2)}
   .rl-form.app{color:var(--accent); font-weight:600}
@@ -2525,6 +2535,14 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
           <span class="tag" id="rlScope">—</span>
         </div>
         <div class="rl-tools">
+          <!-- 来源筛选（2026-11-26）：原来「自动归档」是一栏 tab，跟「规则」是同一批数据、
+               只差 source，两栏看着像两套东西。并进规则表后用这个下拉分流。
+               自绘下拉，理由同分类下拉 —— 原生 <select> 的弹层深色下是白底白字。 -->
+          <span class="rl-select-wrap rl-src-wrap" id="rlSrcWrap">
+            <input class="rl-input rl-select-trigger" id="rlSrc" readonly value="全部"
+                   role="combobox" aria-expanded="false" aria-haspopup="listbox"
+                   aria-controls="rlSrcList" aria-label="按来源筛选" />
+          </span>
           <input class="rl-input rl-filter" id="rlFilter" type="search"
                  placeholder="筛路径 / 主体 / 分类" aria-label="筛选规则" />
           <button type="button" class="rl-btn" id="rlAddRule">新增规则</button>
@@ -2534,7 +2552,6 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 
       <div class="rl-tabs" id="rlTabs">
         <button type="button" class="rl-tab" data-tab="pending">待复核 <b id="rlPendCount">0</b></button>
-        <button type="button" class="rl-tab" data-tab="auto">自动归档 <b id="rlAutoCount">0</b></button>
         <button type="button" class="rl-tab is-on" data-tab="rules">规则 <b id="rlCount">0</b></button>
         <button type="button" class="rl-tab" data-tab="fp">指纹库 <b id="rlFpCount">0</b></button>
         <button type="button" class="rl-tab" data-tab="cats">分类 <b id="rlCatCount">0</b></button>
@@ -2569,22 +2586,6 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
             <tbody id="rlRows"></tbody>
           </table>
           <div class="rl-empty" id="rlEmpty" hidden></div>
-        </div>
-      </div>
-
-      <div id="rlAutoPane" hidden>
-        <div class="rl-thead">
-          <table class="rl-table">
-            <thead>
-              <tr><th>路径</th><th>形态</th><th>主体</th><th>分类</th><th class="rl-act">操作</th></tr>
-            </thead>
-          </table>
-        </div>
-        <div class="rl-tbody">
-          <table class="rl-table">
-            <tbody id="rlAutoRows"></tbody>
-          </table>
-          <div class="rl-empty" id="rlAutoEmpty" hidden></div>
         </div>
       </div>
 
@@ -2692,6 +2693,8 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      定位在 JS 里按输入框的 getBoundingClientRect 算（position:fixed）。 -->
 <div class="rl-combo-list" id="rfAppList" role="listbox" aria-label="已有主体" hidden></div>
 <div class="rl-combo-list" id="rfCatList" role="listbox" aria-label="分类" hidden></div>
+<!-- 规则表的来源筛选（全部 / 自动）。同上面两个：fixed 定位，挂弹窗外面。 -->
+<div class="rl-combo-list" id="rlSrcList" role="listbox" aria-label="规则来源" hidden></div>
 
 <!-- 保存时的重建方式选择。规则改动只影响「哪个目录归哪个主体」，已经扫过的快照里
      存的还是旧归属 —— 保存之后必须重算一遍才会在界面上生效，差别只是重算几份。 -->
@@ -10970,7 +10973,11 @@ function __dwMain(bootSnap) {
   var tab = 'rules';
   var autoPendTab = false;   // 刚进页面，等数据回来决定默认落在哪一栏
   // 哪几栏的 DOM 已经过期。「藏着的那两栏不重建」全靠它 —— 切过去时补上。
-  var dirty = { pending: true, rules: true, cats: true, auto: true };
+  var dirty = { pending: true, rules: true, cats: true };
+  // 规则表的来源筛选（2026-11-26）：'all' / 'auto'。原来「自动归档」是单独一栏 tab，
+  // 跟「规则」是同一批数据（只差 source），两栏并存看着像两套东西 —— 并进规则表后
+  // 用这个下拉分流，行尾挂绿标签。
+  var srcFilter = 'all';
   var seq = 0;
 
   // 三形态（代码值 app / wide / nonapp 是数据契约，别跟着改）。
@@ -11444,14 +11451,11 @@ function __dwMain(bootSnap) {
     $('rlPendCount').textContent = pends.filter(function (p) {
       return p.st !== 'del' && !p.mergedInto;   // 被通配并掉的不算独立的一条
     }).length;
-    $('rlAutoCount').textContent = rows.filter(function (r) {
-      return r.src === 'auto' && r.st !== 'del';
-    }).length;
 
     // 只渲染**当前**那一栏：另外两张表还藏着（display:none），重建它们的 DOM 纯属白干 ——
     // 273 行规则表每次切卷都拼一遍，切一次几十毫秒全砸在这上面。
     // 切到那一栏时 renderTab() 会看到脏标记再补渲染。
-    dirty.pending = dirty.rules = dirty.cats = dirty.auto = true;
+    dirty.pending = dirty.rules = dirty.cats = true;
     renderTab();
     syncSave();
   }
@@ -11465,11 +11469,15 @@ function __dwMain(bootSnap) {
     $('rlRulesPane').hidden = tab !== 'rules';
     $('rlCatsPane').hidden = tab !== 'cats';
     $('rlFpPane').hidden = tab !== 'fp';
-    $('rlAutoPane').hidden = tab !== 'auto';
     // 「新增规则」只在规则那一栏有意义（它往 rules 里加），别的栏连按钮都不该出现。
     // 注意 .rl-btn 是 display:inline-flex，会盖掉 UA 的 [hidden]{display:none}，
     // 下面那条 .rl-btn[hidden] 就是为这个写的。
     $('rlAddRule').hidden = tab !== 'rules';
+    // 来源筛选只对规则表有意义（待复核没有 source，指纹库和分类也不是规则）。
+    // 隐藏用 .rl-src-wrap[hidden]，同样得补一条 display:none —— 它是 flex 子项。
+    $('rlSrcWrap').hidden = tab !== 'rules';
+    // 收起状态下还开着的话，切走那一刻它会留在屏幕上（position:fixed）
+    if (tab !== 'rules') { closeSrcList() }
     // 筛选框只在有表格的栏里出现。分类那栏是「分类名 + 引用计数」的列表，
     // 没有可筛的列（分类名本来就没几条），留着只会让人以为能筛。
     $('rlFilter').hidden = tab === 'cats';
@@ -11486,51 +11494,7 @@ function __dwMain(bootSnap) {
     if (which === 'pending') { renderPending(); return }
     if (which === 'rules') { renderRules(); return }
     if (which === 'fp') { renderFp(); return }
-    if (which === 'auto') { renderAuto(); return }
     renderCats();
-  }
-
-  /* ---------- 自动归档 ----------
-     首扫时系统自己判掉的那些规则（source='auto'）。跟「规则」栏是同一批数据，
-     只是过滤条件不同 —— 所以行 HTML 共用 ruleRowHtml，操作也共用同一套事件处理。
-     区别只有两处：多一颗「确认」（把自动判定钉成人工确认），少一颗「删除」
-     （要删就去规则栏，那里本来就是它的家）。 */
-  function renderAuto() {
-    var body = $('rlAutoRows');
-    var empty = $('rlAutoEmpty');
-    if (!body) { return }
-    var autos = rows.filter(function (r) { return r.src === 'auto' && r.st !== 'del'; });
-    // 筛选在自动归档这一栏也生效（2026-11-22）。原来只有待复核 / 规则 / 指纹库接了这个框，
-    // 自动归档明明也是一张同类表却不吃筛选，用户会以为输入框坏了。
-    var q = trim($('rlFilter').value).toLowerCase();
-    var list = !q ? autos : autos.filter(function (r) {
-      return (r.key + ' ' + r.app + ' ' + r.cat + ' ' + r.note).toLowerCase().indexOf(q) >= 0;
-    });
-
-    if (!list.length) {
-      body.innerHTML = '';
-      empty.hidden = false;
-      // 和规则表同一个写法：分清「筛没了」和「本来就没有」，否则筛不到时会误报成盘里没数据。
-      empty.textContent = autos.length
-        ? '没有匹配的自动归档规则'
-        : (state.volume + ' 盘还没有自动归档的规则 —— '
-           + '扫描完，系统会把有把握的目录自己判掉，剩下的才进「待复核」。');
-      return;
-    }
-    empty.hidden = true;
-
-    body.innerHTML = list.map(function (r) {
-      return ruleRowHtml(r, { confirm: true, del: false });
-    }).join('');
-  }
-
-  /* 「确认」在这里只是把这一行标成待保存，跟待复核一样要点「保存」才落库。
-     不再是一条即时写库的消息 —— 那样点一下行就消失了，想反悔也没机会。 */
-  function confirmAutoRule(r) {
-    if (!r || saving) { return }
-    // 内容一个字不改，只做标记；撤销走 undoRow（这一行有原值，会回到「未确认」）
-    r.st = 'confirm';
-    renderAll();
   }
 
   /* ---------- 指纹库 ----------  /* ---------- 指纹库 ----------
@@ -12277,9 +12241,16 @@ function __dwMain(bootSnap) {
   /* ---------- 规则表 ---------- */
   function filtered() {
     var q = trim($('rlFilter').value).toLowerCase();
-    var list = !q ? rows : rows.filter(function (r) {
-      return (r.key + ' ' + r.app + ' ' + r.cat + ' ' + r.note).toLowerCase().indexOf(q) >= 0;
-    });
+    var list = rows;
+    // 来源筛选跟搜索框是「与」的关系，两个各管一维
+    if (srcFilter === 'auto') {
+      list = list.filter(function (r) { return r.src === 'auto' });
+    }
+    if (q) {
+      list = list.filter(function (r) {
+        return (r.key + ' ' + r.app + ' ' + r.cat + ' ' + r.note).toLowerCase().indexOf(q) >= 0;
+      });
+    }
     // 按路径字母序（跟待复核一致）。以前是入库顺序（volume, seq），
     // 加删几次之后顺序就没人看得懂了。
     return list.slice().sort(function (a, b) { return cmpKey(a.key, b.key) });
@@ -12303,23 +12274,30 @@ function __dwMain(bootSnap) {
     if (!list.length) {
       body.innerHTML = '';
       empty.hidden = false;
-      empty.textContent = rows.length
-        ? '没有匹配的规则'
-        : (state.volume + ' 盘还没有任何规则 —— 先扫一次盘，扫描时会把需要确认的目录列出来');
+      // 分清「筛没了」和「本来就没有」：后者要说清下一步该干什么，
+      // 否则一个空表看起来像坏了。
+      if (srcFilter === 'auto') {
+        empty.textContent = rows.length
+          ? (state.volume + ' 盘还没有自动归档的规则 —— 扫描完，系统会把有把握的目录自己判掉，剩下的才进「待复核」。')
+          : (state.volume + ' 盘还没有任何规则 —— 先扫一次盘，扫描时会把需要确认的目录列出来');
+      } else {
+        empty.textContent = rows.length
+          ? '没有匹配的规则'
+          : (state.volume + ' 盘还没有任何规则 —— 先扫一次盘，扫描时会把需要确认的目录列出来');
+      }
       return;
     }
     empty.hidden = true;
 
     body.innerHTML = list.map(function (r) {
-      return ruleRowHtml(r, { confirm: false, del: true });
+      return ruleRowHtml(r, { del: true });
     }).join('');
   }
 
-  /* 一行规则 / 自动归档的 HTML。两个表共用 —— 自动归档就是「source='auto' 的那些规则」，
-     长得不一样只会让人以为是两套东西（2026-11-13 用户要求跟待复核一样有操作栏）。
-
-       opt.confirm  多一颗「确认」（只有自动归档用：规则表里的规则本来就是人确认过的）
-       opt.del      要不要「删除」（自动归档不给：要删就去规则栏，那里本来就是它的家） */
+  /* 一行规则。2026-11-26 之前「自动归档」是另一张表，共用这个函数；
+     那一栏并进规则表之后只剩规则表在用，自动判定的行靠行尾那颗绿标签区分。
+     注意去掉的第 4 颗按钮「确认」—— 它只改 source（auto → manual），
+     等价于「编辑后原样保存」，并栏之后不再单独给。 */
   function ruleRowHtml(r, opt) {
     opt = opt || {};
     var form = FORM_NAME[r.form] || r.form;
@@ -12345,12 +12323,8 @@ function __dwMain(bootSnap) {
     // 三态跟待复核那一栏完全一致（2026-11-06 用户要求）：
     //   已删除  → 撤销
     //   改过    → 编辑 / 撤销        （没有 AI取证、没有删除 —— 这一行已经在"待确认"状态了）
-    //   其余    → [确认] / 编辑 / AI取证 / [删除]
+    //   其余    → 编辑 / AI取证 / 删除
     // 有撤销时不给 AI取证，是怕两组动作混在一起，人不清楚「现在改的和 AI 给的是不是一回事」。
-    var okBtn = opt.confirm
-      ? '<button type="button" class="rl-mini" data-aconfirm="' + r.id + '"'
-        + ' title="保持这条判定，并标记为人工确认 —— 之后不再算自动判定">确认</button>'
-      : '';
     var delBtn = opt.del
       ? '<button type="button" class="rl-mini danger" data-del="' + r.id + '">删除</button>'
       : '';
@@ -12365,8 +12339,7 @@ function __dwMain(bootSnap) {
       acts = '<button type="button" class="rl-mini" data-edit="' + r.id + '">编辑</button>'
         + '<button type="button" class="rl-mini" data-undo="' + r.id + '">撤销</button>';
     } else {
-      acts = okBtn
-        + '<button type="button" class="rl-mini" data-edit="' + r.id + '">编辑</button>'
+      acts = '<button type="button" class="rl-mini" data-edit="' + r.id + '">编辑</button>'
         + aiBtn
         + delBtn;
     }
@@ -12382,6 +12355,7 @@ function __dwMain(bootSnap) {
       + '<td><div class="rl-key' + openCls + changedCell(r, 'key') + '"' + openData + '>'
       + esc(r.key)
       + (r.pattern ? '<span class="rl-tag">通配</span>' : '')
+      + (r.src === 'auto' ? '<span class="rl-tag ok" title="这条是自动归档写的 —— 分数够、名字没冲突，没经人手">自动归档</span>' : '')
       + badge + '</div>'
       + (r.note
         ? '<div class="rl-hint" title="' + esc(r.note) + '">' + esc(r.note) + '</div>'
@@ -12395,8 +12369,6 @@ function __dwMain(bootSnap) {
   }
 
   // 事件委托挂在 tbody 上：行是 renderRules 反复重建的。
-  // 「规则」和「自动归档」两张表共用同一套处理 —— 它们操作的是同一批 rows
-  // （自动归档只多一颗 data-aconfirm），分成两份迟早走偏。
   function onRuleRowClick(e) {
     var hit = e.target.closest ? e.target.closest('.rl-open') : null;
     if (hit) { revealPath(hit.getAttribute('data-open')); return }
@@ -12404,9 +12376,7 @@ function __dwMain(bootSnap) {
     var btn = e.target.closest ? e.target.closest('button') : null;
     if (!btn || saving) { return }
 
-    if (btn.dataset.aconfirm !== undefined) {
-      confirmAutoRule(byId(btn.dataset.aconfirm));
-    } else if (btn.dataset.edit !== undefined) {
+    if (btn.dataset.edit !== undefined) {
       openEditor(byId(btn.dataset.edit));
     } else if (btn.dataset.rai !== undefined) {
       runAiReview(byId(btn.dataset.rai));
@@ -12418,7 +12388,6 @@ function __dwMain(bootSnap) {
   }
 
   $('rlRows').addEventListener('click', onRuleRowClick);
-  $('rlAutoRows').addEventListener('click', onRuleRowClick);
 
   // 新增的一行立刻删掉就是取消，不留在表里挂删除线
   function delRow(r) {
@@ -12449,9 +12418,86 @@ function __dwMain(bootSnap) {
   $('rlFilter').addEventListener('input', function () {
     if (tab === 'pending') { renderPending(); dirty.pending = false }
     else if (tab === 'rules') { renderRules(); dirty.rules = false }
-    else if (tab === 'auto') { renderAuto(); dirty.auto = false }
     else if (tab === 'fp') { renderFp() }
   });
+
+  /* 来源筛选（全部 / 自动）。自绘下拉，跟「分类」那个同一套做法 —— 原生 <select>
+     的弹层在深色主题下是白底白字（2026-11-22 踩过），所以只借 .rl-combo-list 的样式。
+     选项固定两条，不常驻 DOM。 */
+  var srcOpts = ['全部', '自动'];
+  var srcIdx = 0;
+  var srcBox = null;
+
+  function renderSrcList() {
+    if (!srcBox) { return }
+    var input = $('rlSrc');
+    srcIdx = srcFilter === 'auto' ? 1 : 0;
+    srcBox.innerHTML = srcOpts.map(function (n, i) {
+      return '<div class="rl-combo-item' + (i === srcIdx ? ' is-active' : '') + '" role="option"'
+        + ' data-i="' + i + '">' + esc(n) + '</div>';
+    }).join('');
+    var r = input.getBoundingClientRect();
+    srcBox.style.left = Math.round(r.left) + 'px';
+    srcBox.style.top = Math.round(r.bottom + 4) + 'px';
+    srcBox.style.width = Math.max(92, Math.round(r.width)) + 'px';
+    srcBox.style.maxHeight = '160px';
+    srcBox.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+  }
+
+  function closeSrcList() {
+    if (srcBox) { srcBox.hidden = true }
+    var input = $('rlSrc');
+    if (input) { input.setAttribute('aria-expanded', 'false') }
+  }
+
+  function pickSrc(i) {
+    srcFilter = i === 1 ? 'auto' : 'all';
+    $('rlSrc').value = srcOpts[i === 1 ? 1 : 0];
+    closeSrcList();
+    if (tab === 'rules') { renderRules(); dirty.rules = false }
+  }
+
+  (function bindSrcCombo() {
+    var input = $('rlSrc');
+    srcBox = $('rlSrcList');
+    if (!input || !srcBox || input.dataset.bound) { return }
+    input.dataset.bound = '1';
+
+    // 同分类下拉：不能 preventDefault，否则焦点进不来、键盘事件全收不到
+    input.addEventListener('mousedown', function () {
+      input.focus();
+      if (srcBox.hidden) { renderSrcList() } else { closeSrcList() }
+    });
+    input.addEventListener('keydown', function (e) {
+      var open = !srcBox.hidden;
+      if (e.key === 'Escape') { if (open) { e.stopPropagation(); closeSrcList() } return }
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        if (open) { pickSrc(srcIdx) } else { renderSrcList() }
+        return;
+      }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') { return }
+      e.preventDefault();
+      if (!open) { renderSrcList(); return }
+      srcIdx = (srcIdx + (e.key === 'ArrowDown' ? 1 : -1) + srcOpts.length) % srcOpts.length;
+      var items = srcBox.querySelectorAll('.rl-combo-item');
+      for (var i = 0; i < items.length; i++) {
+        items[i].classList.toggle('is-active', i === srcIdx);
+      }
+    });
+    srcBox.addEventListener('mousedown', function (e) {
+      var it = e.target.closest ? e.target.closest('.rl-combo-item') : null;
+      if (!it) { return }
+      e.preventDefault();
+      pickSrc(parseInt(it.getAttribute('data-i'), 10) || 0);
+    });
+    document.addEventListener('mousedown', function (e) {
+      if (!srcBox || srcBox.hidden) { return }
+      if (e.target === input || srcBox.contains(e.target)) { return }
+      closeSrcList();
+    }, true);
+  })();
 
   /* 切卷：有未保存改动就挡住。分类是跨卷共用的，一边攒着 C 盘规则一边切到 D 盘，
      保存时到底算谁的都说不清 —— 直接不让切，比事后猜安全。 */
@@ -13262,17 +13308,11 @@ function __dwMain(bootSnap) {
       rebuild: rbChoice,
       rules: p.rules.map(function (r) {
         var out = {
-          // 自动归档的「确认」对库来说就是原样重存一遍：内容一个字不改，只把 source
-          // 从 auto 写回 manual（UpsertAppMapRule 的默认值）。宿主只认 new/edit/del
-          // 三态，所以在这里翻成 edit —— 发 'confirm' 会被 ReadRuleChanges 静默降级成
-          // edit，结果一样，但别依赖那条降级路径。
-          st: r.st === 'confirm' ? 'edit' : r.st,
+          st: r.st,
           key: r.key, pattern: !!r.pattern, form: r.form,
           app: r.app, cat: r.cat, note: r.note
         };
         if (r.o) { out.prevKey = r.o.key; out.prevPattern = !!r.o.pattern }
-        // 只是回执文案用：宿主会把它说成「确认自动判定 N」，而不是「修改 N」
-        if (r.st === 'confirm') { out.auto = true }
         return out;
       }),
       cats: p.cats.map(function (c) {

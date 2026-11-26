@@ -25,13 +25,17 @@ internal static class RulesAdmin
     private static readonly string[] Forms = ["app", "wide", "nonapp"];
 
     /// <summary>
-    /// 一条规则改动的暂存形态（页面 → 宿主）。<c>FromAuto</c> = 这一条是自动归档页点「确认」来的：
-    /// 内容没改过，只是要把 <c>source</c> 从 auto 写回 manual。只影响回执文案（说「确认」
-    /// 而不是「修改」），不影响写入 —— 两者都走同一条 Upsert。
+    /// 一条规则改动的暂存形态（页面 → 宿主）。
+    /// <para>
+    /// 2026-11-26 删掉了 <c>FromAuto</c>：它原来区分「自动归档页点确认」和「人改的」，
+    /// 只影响回执文案。那一栏并进规则表之后（自动规则改为挂绿标签 + 来源筛选），
+    /// 页面上再没有「原样确认一条规则」这个动作 —— 字段和那截文案一起删了，
+    /// 待复核页的确认走 <c>PendChange</c> 那条路，不受影响。
+    /// </para>
     /// </summary>
     private sealed record RuleChange(
         string St, string Key, bool IsPattern, string Form, string App, string Cat, string Note,
-        string PrevKey, bool PrevPattern, bool FromAuto = false);
+        string PrevKey, bool PrevPattern);
 
     /// <summary>一条分类改动的暂存形态。</summary>
     private sealed record CatChange(string St, string Name, string From);
@@ -251,7 +255,7 @@ internal static class RulesAdmin
               .Append(",\"app\":").Append(JsonText.Quote(r.App ?? string.Empty))
               .Append(",\"cat\":").Append(JsonText.Quote(r.Cat ?? string.Empty))
               .Append(",\"note\":").Append(JsonText.Quote(r.Note ?? string.Empty))
-              // 'manual' / 'auto'。前端「自动归档」那一栏就靠它筛，不另发一份列表 ——
+              // 'manual' / 'auto'。规则表的绿标签和来源筛选都读它，不另发一份列表 ——
               // 同一批规则两个副本，迟早会走偏。
               .Append(",\"src\":").Append(JsonText.Quote(r.Source))
               .Append('}');
@@ -494,8 +498,7 @@ internal static class RulesAdmin
             list.Add(new RuleChange(
                 st, key, LooksLikePattern(key), Str(o["form"]).Trim().ToLowerInvariant(),
                 Str(o["app"]).Trim(), Str(o["cat"]).Trim(), Str(o["note"]).Trim(),
-                prevKey, prevPattern,
-                o["auto"] is JsonNode au && au.GetValueKind() == System.Text.Json.JsonValueKind.True));
+                prevKey, prevPattern));
         }
 
         return list;
@@ -705,7 +708,6 @@ internal static class RulesAdmin
             // ---- 写 ----
             var added = 0;
             var edited = 0;
-            var autoConfirmed = 0;
             var deleted = 0;
             var catAdded = 0;
             var catRenamed = 0;
@@ -815,7 +817,6 @@ internal static class RulesAdmin
                         r.Note.Length > 0 ? r.Note : null);
 
                     if (r.St == "new") added++;
-                    else if (r.FromAuto) autoConfirmed++;
                     else edited++;
                 }
 
@@ -901,7 +902,6 @@ internal static class RulesAdmin
             var parts = new List<string>();
             if (added > 0) parts.Add($"新增 {added}");
             if (edited > 0) parts.Add($"修改 {edited}");
-            if (autoConfirmed > 0) parts.Add($"确认自动判定 {autoConfirmed}");
             if (deleted > 0) parts.Add($"删除 {deleted}");
             if (synced > 0) parts.Add($"同步同主体分类 {synced} 条");
             if (catAdded > 0) parts.Add($"新分类 {catAdded}");

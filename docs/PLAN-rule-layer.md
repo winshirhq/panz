@@ -89,7 +89,7 @@
       安装缓存会从 nonapp 掉成 wide；放开后 Program Files 63 个顶层目录候选 36 → 41，人工核过无误判
 - [x] **主体（2026-11-13，`6019edf`）** —— `AutoClassify.Run` 收敛循环 + 三档阈值常量
       （80 / 88 / 90）+ 8 轮 + 构建阶段 60 s + 每轮 300 条；扫描收尾两条路径都接上；
-      规则页第 5 栏「自动归档」（只读）；CLI `panzcli autoclassify [--dry-run] [--no-refresh]`
+      规则页自动归档（2026-11-26 起是规则表的来源筛选 + 绿标签，原来那个 tab 已删）；CLI `panzcli autoclassify [--dry-run] [--no-refresh]`
   - **migration 写成 021，不是 SPEC 写的 013**：001~020 已经合并进 `schema.sql`（基线 v20），
     021 是基线之后的第一个增量。旧版客户端读到 v21 会拒绝启动（ADR-002）。
   - **加了 4 列而不是 1 列**：除 `confidence` 外还有 `cand_pattern` / `cat_inferred` / `name_review`。

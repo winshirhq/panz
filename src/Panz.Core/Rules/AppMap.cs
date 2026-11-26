@@ -21,7 +21,7 @@ public readonly record struct AppMapRule(string App, string Cat, bool Wide, bool
 public readonly record struct AppMapRuleRow(
     string Key, bool IsPattern, string Form, string? App, string? Cat, string? Note,
     // 'manual' = 人写的 / 改过的；'auto' = 首扫自动归类落的。
-    // 只给「自动归档页」和撤销用，**不参与任何判定** —— 判据只看 form / app / cat。
+    // 只给规则表的绿标签 / 来源筛选和撤销用，**不参与任何判定** —— 判据只看 form / app / cat。
     string Source = "manual");
 
 /// <summary>
