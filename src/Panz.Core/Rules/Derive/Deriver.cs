@@ -168,8 +168,19 @@ public static class Deriver
             // （交给 P2 看 exe）。所以放在最前面不会抢走后面几层的活。
             if (hasEvidence)
             {
-                var hit = P1Resolver.TryResolve(path, item.Alloc, map!, probe!, dirTree, out var p1Reason);
+                var hit = P1Resolver.TryResolve(
+                    path, item.Alloc, map!, probe!, dirTree, out var p1Reason, out var p1WideBlocked);
                 if (hit is not null) { raw.Add(hit); continue; }
+
+                if (p1WideBlocked)
+                {
+                    // P1 的子目录汇总**判成了 wide**，只是这一层不允许判容器（数据目录名 /
+                    // 层数太深）。结论已经定了：再让 P2 递归重判一遍也是同一个 wide，
+                    // 代价是把整棵子树的 exe 全扫一遍（2026-11-26 用户定）。
+                    skipped.Add(new DeriveSkip(path, "P1：" + p1Reason));
+                    continue;
+                }
+
                 if (p1Reason.Length > 0) p1Blocked = p1Reason;
             }
 

@@ -122,7 +122,11 @@ internal static class P2Resolver
                     Alloc: alloc);
 
             default:
-                blockReason = "本层和子目录都没有可用 exe 证据";
+                // 两种「没结论」分开报：汇总本来是 wide、被 WideBlocker 拦下（数据目录名 /
+                // 层数太深）时证据是有的，说「没有可用 exe 证据」会把排查带偏（2026-11-26 修）。
+                blockReason = j.Blocked.Length > 0
+                    ? j.Blocked
+                    : "本层和子目录都没有可用 exe 证据";
 
                 // 非布局目录到此为止，别让容器层兜底再用 probe 猜一次 —— 那会得出
                 // 同一个目录两种结论：SUR 说「QUEENCREEK 是独立产品」（兜底 probe 看到的），
@@ -295,7 +299,7 @@ internal static class P2Resolver
             singleProductIsShell: true,
             kid => ContainerCheck.HasExeNamedAfter(path, probe.MetadataOf(kid)),
             traits: map.Traits,
-            kidExeProduct: kid => ContainerCheck.ExeProductOf(probe, kid));
+            kidNames: kid => ContainerCheck.KidNamesOf(probe, kid));
 
         // ④ 子目录汇总。这里**不是**「本层直接子 exe」—— 本层一个 exe 都没有才会走到这，
         //    标识必须单列（2026-11-25 修）。wide 的标识由 TryResolve 统一给「容器/P2汇总」，
@@ -306,7 +310,9 @@ internal static class P2Resolver
                 "wide", string.Empty, decision.Rule, decision.Note, string.Empty, decision.Confidence),
             ContainerCheck.KidsForm.App => new Judgment(
                 "app", decision.Name, decision.Rule, decision.Note, decision.Rule, decision.Confidence),
-            _ => Judgment.None,
+            _ => decision.Blocker?.Length > 0
+                ? Judgment.None with { Blocked = decision.Blocker }
+                : Judgment.None,
         };
     }
 
@@ -441,7 +447,8 @@ internal static class P2Resolver
     /// 统一给「容器/P2汇总」，这里留空。
     /// </summary>
     private readonly record struct Judgment(
-        string Kind, string Name, string Evidence, string Note, string Rule, int Confidence)
+        string Kind, string Name, string Evidence, string Note, string Rule, int Confidence,
+        string Blocked = "")
     {
         public static readonly Judgment None =
             new(string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, 0);

@@ -43,8 +43,24 @@ internal static class P1Resolver
         ProductProbe probe,
         IReadOnlyDictionary<string, IReadOnlyList<string>>? tree,
         out string blockReason)
+        => TryResolve(path, alloc, map, probe, tree, out blockReason, out _);
+
+    /// <param name="wideBlocked">
+    /// P1 的子目录汇总**判成了 wide**，但被 <see cref="ContainerCheck.WideBlocker"/> 拦下
+    /// （数据目录名 / 层数太深）。这不是「没证据」—— 结论已经出来了，只是这一层不允许判容器。
+    /// 调用方应当就此收手：P2 递归重判一遍也是同一个结果，还要多扫一整棵子树。
+    /// </param>
+    internal static DeriveCandidate? TryResolve(
+        string path,
+        long alloc,
+        AppMap map,
+        ProductProbe probe,
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? tree,
+        out string blockReason,
+        out bool wideBlocked)
     {
         blockReason = string.Empty;
+        wideBlocked = false;
 
         if (IsInstallAreaRoot(path, map.Traits))
         {
@@ -102,6 +118,14 @@ internal static class P1Resolver
 
         if (agg.Form.Length == 0)
         {
+            if (agg.Blocked.Length > 0)
+            {
+                // 判出了 wide 却被拦：结论已定，交给调用方收手，别再让后面几层重判一遍。
+                blockReason = agg.Blocked;
+                wideBlocked = true;
+                return null;
+            }
+
             blockReason = "P1 没结论：子目录里没判出产品";
             return null;
         }
@@ -196,7 +220,11 @@ internal static class P1Resolver
                 decision.Confidence),
             ContainerCheck.KidsForm.App => new Judgment("app", decision.Name, decision.Evidence, decision.Note,
                 decision.Confidence, decision.Rule),
-            _ => Judgment.None,
+            // 汇总结果本来是 wide，但被 WideBlocker（数据目录名 / 层数）拦下 —— 把原因带出去，
+            // 调用方据此「定了待定」，不再往 P2 递归（见 P1Resolver.TryResolve 的 wideBlocked）。
+            _ => decision.Blocker?.Length > 0
+                ? Judgment.None with { Blocked = decision.Blocker }
+                : Judgment.None,
         };
     }
 
@@ -253,7 +281,8 @@ internal static class P1Resolver
     /// <see cref="TryResolve"/> 按固定字符串给。
     /// </param>
     private readonly record struct Judgment(
-        string Form, string Name, string Source, string Note, int Confidence, string Rule = "")
+        string Form, string Name, string Source, string Note, int Confidence, string Rule = "",
+        string Blocked = "")
     {
         public static readonly Judgment None =
             new(string.Empty, string.Empty, string.Empty, string.Empty, 0);

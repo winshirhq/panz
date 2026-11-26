@@ -262,11 +262,32 @@
 
 | 位置 | 允许判容器 | 典型 |
 |---|---|---|
-| **安装区内** | 只有安装区根的**直接子目录** | `Program Files\Tencent` ✅ / `Program Files\Tencent\WeChat` ❌ |
-| **安装区外** | 相对盘根最多 **4 段** | `Users\me\AppData\Local`（4 段）✅ / `…\Local\Google\Chrome`（5 段）❌ |
+| **安装区内** | 只有安装区根的**直接子目录**（相对路径只剩一段） | `Program Files\Tencent` ✅ / `Program Files\Tencent\WeChat` ❌ |
+| **安装区外** | 规范化路径里反斜杠 ≤ 3 个 = 盘根下最多 3 段 | `D:\a\b` ✅ / `D:\a\b\c` ✅ / `D:\a\b\c\d` ❌ |
+
+`Users\<user>\AppData\{Local, Local\Programs, LocalLow, Roaming}` 这四个走的是**安装区**分支
+（2026-11-06 同日把它们加进 `traits.installAreas`），不是「安装区外 4 段」那条。
 
 理由：再深的目录，子目录「分属不同产品」已经没有信息量了 —— 那一层往下基本都是同一个应用
 自己的组件 / 版本 / 缓存，判成容器只会把上一层、再上一层一路带成壳。
+
+**拦截点在最后**（2026-11-26 补）：守卫住在 `ContainerCheck.Wide()` 里，而 `KidsForm.Wide`
+全项目只有这一个产生点。所以流程是「P1/P2 先把子目录全判完 → 汇总出 wide → 才被
+`WideBlocker` 打回」。代价是 P2 那一层：递归已经扫完整棵子树的 exe，结论作废。
+因此加了一条早停 —— **P1 判出 wide 却被拦时直接定论（待定），不再走 P2**
+（`P1Resolver.TryResolve` 的 `wideBlocked`；P1 的子目录 verdict 是零 IO 证据，
+拦下它的理由（数据目录名 / 层数）P2 重判一遍也一样）。实测：
+
+```
+D:\...\my_data（两个子目录各有卸载项，名字含 data）
+  → 跳过：P1：目录名像数据目录 / 日期目录，不判容器      ← 没走到 P2
+
+D:\...\a\b\c\d1（深层，两个子目录各一个产品，只有 exe 证据）
+  → 跳过：P2：超出判容器的层数范围（安装区只到直接子目录、安装区外只到盘根三层）
+```
+
+`blockReason` 也分开了（2026-11-26）：「判出来但被守卫拦下」不再说成
+「本层和子目录都没有可用 exe 证据」—— 后者只在真的一条证据都没有时出现。
 
 **只管推导，不管指纹。** 指纹里的 wide 是出厂知识明确写死的
 （`appdata\local\programs` 在第 5 段，但它就是容器），走 `AppMap.IsContainer`，不进这条判据。
@@ -557,23 +578,74 @@ Foo\Bar           Bar vs Prd（都是拉丁）                              → 
 
 #### 判壳之前：父目录才是本体（2026-11-26 加）
 
-唯一子目录是产品、且不是版本号 / 布局目录之后，再看一眼**子目录里 exe 的产品名**：
+唯一子目录是产品、且不是版本号 / 布局目录之后，再看一眼**子目录里装的是谁**。
+比的是**一组名字**：exe 的产品名（没有就取公司名）+ 本层 exe 文件名。
 
-- 产品名与**子目录名**基本无关（相似度 < 0.5），且
-- 产品名与**父目录名**高度相似（≥ 0.8）
-
-→ 判父目录为 app（标识 `子目录/父目录是本体`），不判壳。
+**比之前先剥掉不携带身份的部分**（`ContainerCheck.KeyOf`）：归一化之后，再去掉版本号碎片
+和 `setup / start / install / installer / update / updater / launcher / bootstrap / helper / web` 这些词缀。
 
 ```
-PF\Foo Suite\xyz   xyz 里装的是 Foo
-                   xyz vs Foo       → 0     < 0.5
-                   Foo Suite vs Foo → 0.90  ≥ 0.8  → app「Foo」
+youku-app-updater            → youku-app
+youkuclient_setup_9.5.3.1001 → youkuclient
+pending                      → pending
 ```
 
-判壳等于把 `Foo Suite` 说成「装别人家产品的壳」，而它其实就是 Foo 的安装根。判 app 也比
-判 wide 便宜 —— 壳会把整棵子树摊到待复核。
+不剥这一步，「共享品牌词」永远判不出来：`youku-app-updater` 与 `youkuclient_setup_9.5.3.1001`
+的整名相似度只有 0.23，品牌词之外的部分（updater / setup / 版本号）全是噪声。
 
-数据来自 P2 扫过的子目录 exe（`ContainerCheck.ExeProductOf`）；**P1 不读盘，这道判据不生效**，
+然后用**最长公共连续子串**（`ContainerCheck.LongestRun`，不是相似度）量三步：
+
+| 步 | 比较 | 要求 |
+|---|---|---|
+| ① | 子目录名 ↔ 名字 | 连续命中 ≤ 2 → 基本无关 |
+| ② | 父目录名 ↔ 名字 | 连续命中 ≥ 5（共享品牌词），或整名相似度 ≥ 0.8（`Foo Suite` ↔ `Foo`） |
+| ③ | 父目录名 ↔ 子目录名 | 连续命中 ≤ 2 → 父子也无关 |
+
+```
+AppData\Local\youku-app-updater\pending   里面一个 youkuclient_setup_9.5.3.1001.exe
+ ① pending      ↔ youkuclient → 连续命中 1  → 无关
+ ② youku-app    ↔ youkuclient → 连续命中 5  → 同一品牌
+ ③ youku-app    ↔ pending     → 连续命中 1  → 父子也无关
+ → 子目录只是中间布局目录，父目录才是本体 → app「优酷」，不判壳
+```
+
+三步全过才判 app（标识 `子目录/父目录是本体`）。第 ③ 步是保险：子目录名要是跟父目录名
+连续命中一长段（`PendingQueue\pending` = 7），这层是自解释结构，说不清是布局目录还是兄弟产品。
+
+**剥完为空的名字按「不携带身份信息」处理**（2026-11-26 用户定）—— 整个名字都是词缀时
+（`setup` / `installer`）返回空串，不拿它当身份键：
+
+| 谁为空 | 处理 |
+|---|---|
+| exe 名 / 产品名 | 这个名字没法比，跳过，看下一个 |
+| 父目录名 | 整条判据退出 —— 父目录自己都没有身份，无从判它是本体 |
+| 子目录名 | 跳过 ① 和 ③，只比「父目录 ↔ exe 名」，够了就判 app |
+
+子目录名为空跳过 ①③ 的理由：`setup` 这种名字本身就是布局目录，不存在「子目录才是本体」
+的可能。实测 `youku-b\setup` 与 `youku-a\pending` 结论完全一致（app「优酷」85），
+而 `other-vendor\setup`（父名不共享品牌）和 `setup\pending`（父键空）都判 wide。
+
+**为什么必须把 exe 文件名也算进来**（2026-11-26 用户定）：更新器 / 安装包目录里那个 exe 的
+ProductName 常是中文商品名（「优酷」），跟拉丁目录名一个字都对不上；文件名 `youkuclient_…`
+反而留着品牌词，是唯一能把父子串起来的证据。只比产品名时这条目录会判成 wide。
+
+**两条守卫挡「共享厂家名就当本体」**：
+
+- **父目录名整段出现在名字里** → 厂商根，不是某一款产品的安装根。`PF\NVIDIA Corporation`
+  归一化后就是 `nvidia`、`PF\Adobe` 就是 `adobe`，它们被自己下面的 exe 命中时不能算本体。
+- 连 5 个字符都不到的共同段是巧合 —— `foo-suite` ↔ `foobar` 只有 `foo` 三个字符。
+
+实测（临时目录 + 最小库，D 盘区外 85 / C 盘区内 90，exe 用真实的 `youkuclient_setup_9.5.3.1001.exe`）：
+
+```
+C:\...\Local\youku-app-updater\pending  → app「优酷」90  子目录/父目录是本体
+D:\tmp\youku-app-updater\pending        → app「优酷」85  同上（区外档）
+youku\pending                           → wide（父名就是品牌词，按厂商根处理）
+Other Vendor\pending                    → wide（无连续命中）
+PendingQueue\pending                    → wide（父子连续命中 7，第 ③ 步拦下）
+Panz Suite\xyz                          → app「Panz」85（整名相似度 0.9 那条没退化）
+```
+数据来自 P2 扫过的子目录 exe（`ContainerCheck.KidNamesOf`）；**P1 不读盘，这道判据不生效**，
 只影响 P2 那条链。跨书写系统不比（同上面的口径）：中文产品名配拉丁目录名时不触发。
 
 不加这一条，所有本地化命名（QQ音乐 / 微信 / 网易云音乐）的单产品父目录都会卡在待复核。

@@ -151,7 +151,7 @@ public static class ContainerCheck
         // 判据全在 DecideFromKids 里 —— 这里只回答「拆不拆」。
         var decision = DecideFromKids(path, verdicts, singleProductIsShell: true,
             kid => HasExeNamedAfter(path, probe.MetadataOf(kid)), traits: probe.Traits,
-            kidExeProduct: kid => ExeProductOf(probe, kid));
+            kidNames: kid => KidNamesOf(probe, kid));
 
         return decision.Form == KidsForm.Wide;
     }
@@ -195,49 +195,215 @@ public static class ContainerCheck
     ///   1. 子目录名是版本号 / 架构名 —— 见 <see cref="IsLayoutDirName"/>
     ///   2. 父目录名是这个产品名的主体词 —— 见 <see cref="ParentNameInProduct"/>
     ///   3. 子树里有与父目录同名的 exe —— 见 <see cref="HasExeNamedAfter"/>（调用方另判）
+    ///   4. 子目录里 exe 的产品名 / 文件名与父目录名对得上 —— 见 <see cref="IsParentTheProduct"/>
+    ///      （判壳前单独一道，2026-11-26 加）
     ///
     /// 第 2 条是 2026-11-05 补的：<c>Program Files (x86)\Realtek\Audio</c> 里唯一的子目录
     /// <c>Drivers</c> 挂着卸载项「Realtek Audio Driver」，按「唯一子目录是产品 → 壳」会把
     /// Audio 判成容器，再往上传一层，Realtek 也成了容器 —— 用户看到的是「Audio 为什么是容器」。
     /// 实际上 Audio 就是那个产品的目录，只是安装位置记到了子目录。
     /// </summary>
-    /// <summary>子目录名与产品名的相似度低于它 = 「基本无关」。</summary>
-    private const double ParentIsBodyKidMaxSim = 0.50;
+    /// <summary>连续命中不超过它 = 「基本无关」。1~2 是巧合（`pending` ↔ `youkuclient` 只有 1）。</summary>
+    private const int ParentIsBodyUnrelatedRun = 2;
 
-    /// <summary>父目录名与产品名的相似度达到它 = 「对得上」。</summary>
+    /// <summary>父目录名与名字连续命中达到它 = 共享品牌词（<c>youku</c> 正好 5）。</summary>
+    private const int ParentIsBodyBrandRun = 5;
+
+    /// <summary>父目录名与名字的整名相似度达到它 = 「对得上」（整名约等的形态，`Foo Suite` ↔ `Foo`）。</summary>
     private const double ParentIsBodyParentMinSim = 0.80;
 
     /// <summary>
-    /// 父目录才是产品本体：子目录名跟它装的产品**基本无关**（相似度 &lt; 0.5），
-    /// 而父目录名跟产品**高度相似**（≥ 0.8）。
-    ///
-    /// 跨书写系统不比 —— 中文产品名配拉丁目录名，相似度本来就没意义（同
-    /// <see cref="DifferentScript"/> 的口径），拿它当证据会把本地化命名的产品判错。
+    /// 通用词缀：不携带身份信息的词，比较之前先丢掉。
     /// </summary>
-    private static bool IsParentTheProduct(string parentLeaf, string kidLeaf, string product)
+    private static readonly HashSet<string> NameNoiseTokens = new(StringComparer.Ordinal)
     {
-        var p = NameKey.Normalize(parentLeaf);
-        var k = NameKey.Normalize(kidLeaf);
-        var n = NameKey.Normalize(product);
-        if (p.Length == 0 || k.Length == 0 || n.Length == 0)
-            return false;
+        "setup", "set", "start", "install", "installer", "inst", "uninstall", "unins",
+        "update", "updater", "upgrade", "launcher", "bootstrapper", "bootstrap",
+        "helper", "web",
+    };
 
-        if (DifferentScript(k, n) || DifferentScript(p, n))
-            return false;
+    /// <summary>
+    /// 归一化之后再剥掉版本号与通用词缀，剩下的才是「身份键」。
+    ///
+    /// <code>
+    /// youku-app-updater            → youku-app
+    /// youkuclient_setup_9.5.3.1001 → youkuclient
+    /// pending                      → pending
+    /// setup / installer            → （空串：整个名字都是词缀，没有身份信息）
+    /// </code>
+    ///
+    /// 不剥这一步，「共享品牌词」永远判不出来：`youku-app-updater` 与
+    /// `youkuclient_setup_9.5.3.1001` 的整名相似度只有 0.23，品牌词之外的部分
+    /// （updater / setup / 版本号）全是噪声。
+    /// </summary>
+    private static string KeyOf(string raw)
+    {
+        var key = NameKey.Normalize(raw);
+        if (key.Length == 0)
+            return string.Empty;
 
-        return NameKey.Similarity(k, n) < ParentIsBodyKidMaxSim
-            && NameKey.Similarity(p, n) >= ParentIsBodyParentMinSim;
+        var parts = key.Split([' ', '-', '_', '.'], StringSplitOptions.RemoveEmptyEntries);
+        var kept = new List<string>(parts.Length);
+        foreach (var part in parts)
+        {
+            if (NameNoiseTokens.Contains(part))
+                continue;
+            if (part.All(char.IsAsciiDigit))     // 版本号被切成 9 / 5 / 3 / 1001
+                continue;
+            kept.Add(part);
+        }
+
+        // 全被剥光（`setup` / `installer` 这种纯词缀目录名）→ 返回空串，表示「这个名字
+        // 不携带任何身份信息」。调用方必须处理空值，不能拿它当身份名去比。
+        return kept.Count == 0 ? string.Empty : string.Join('-', kept);
     }
 
     /// <summary>
-    /// 子目录里 exe 的产品名（没有产品名就取公司名，都空返回空串）。
-    /// 给 <see cref="DecideFromKids"/> 的 <c>kidExeProduct</c> 用；只有 P2 / 容器判据
-    /// 这类读过 exe 的地方才提供，P1 不读盘，传 null。
+    /// 两个键的**最长公共连续子串**（不是子序列）：长度 + 在两侧的起点。
+    ///
+    /// 这里不用 <see cref="NameKey.Similarity"/>，因为它会把「共享品牌词」稀释掉：
+    /// `youku-app` 与 `youkuclient` 只有 0.31，而连续命中 `youku` 是 5 个字符 ——
+    /// 后者才是「同一个品牌」该有的证据形态。
     /// </summary>
-    internal static string ExeProductOf(ProductProbe probe, string kidPath)
+    private static (int Length, int StartParent, int StartName) LongestRun(string parent, string name)
+    {
+        var best = 0;
+        var bestParent = 0;
+        var bestName = 0;
+
+        var prev = new int[name.Length + 1];
+        for (var i = 1; i <= parent.Length; i++)
+        {
+            var cur = new int[name.Length + 1];
+            for (var j = 1; j <= name.Length; j++)
+            {
+                if (parent[i - 1] != name[j - 1])
+                    continue;
+
+                cur[j] = prev[j - 1] + 1;
+                if (cur[j] <= best)
+                    continue;
+
+                best = cur[j];
+                bestParent = i - cur[j];
+                bestName = j - cur[j];
+            }
+            prev = cur;
+        }
+
+        return (best, bestParent, bestName);
+    }
+
+    /// <summary>
+    /// 父目录才是产品本体。三步，全部用**连续命中字符数**判，比之前先剥通用词缀（见 <see cref="KeyOf"/>）。
+    ///
+    /// <code>
+    /// 子目录 pending       vs exe 名 youkuclient → 连续命中 1  → 无关
+    /// 父目录 youku-app     vs exe 名 youkuclient → 连续命中 5  → 同一品牌
+    /// 父目录 youku-app     vs 子目录 pending     → 连续命中 1  → 父子也无关
+    /// </code>
+    ///
+    /// 三条同时成立，才能说「子目录只是中间布局目录，它跟父目录、跟 exe 都没关系，
+    /// 而父目录名对得上这个 exe」—— 这时候父目录才是本体，判它而不是判壳。
+    ///
+    /// **剥完为空的名字按「不携带身份信息」处理**（2026-11-26 用户定，见 <see cref="KeyOf"/>）：
+    ///   · exe 名 / 产品名为空 → 这个名字没法比，跳过，看下一个；
+    ///   · 父目录名为空 → 整条判据退出（父目录自己就没有身份，无从判它是本体）；
+    ///   · 子目录名为空 → 跳过 ① 和 ③，只比「父目录 ↔ exe 名」，够了就判 app。
+    ///     典型是子目录叫 <c>setup</c> —— 它就是个布局名，不存在「子目录才是本体」的可能。
+    ///
+    /// 比的是<b>一组名字</b>而不是单个产品名：产品名 + 本层 exe 文件名。只看产品名会漏掉
+    /// 更新器一类目录 —— <c>youkuclient_setup_9.5.3.1001.exe</c> 的 ProductName 是中文
+    /// 「优酷」，跟 <c>youku-app-updater</c> 一个字都对不上，文件名才留着品牌词。
+    ///
+    /// 跨书写系统不比 —— 中文产品名配拉丁目录名，连续命中本来就没意义（同
+    /// <see cref="DifferentScript"/> 的口径），拿它当证据会把本地化命名的产品判错。
+    /// </summary>
+    private static bool IsParentTheProduct(
+        string parentLeaf, string kidLeaf, IReadOnlyList<string> names, out string matched, out string basis)
+    {
+        matched = basis = string.Empty;
+
+        var parent = KeyOf(parentLeaf);
+        if (parent.Length == 0 || names.Count == 0)
+            return false;
+
+        var kid = KeyOf(kidLeaf);
+
+        // 父子本身就得是「生人」：子目录名要是跟父目录名连续命中一长段，
+        // 这层是「Foo\FooData」那种自解释结构，说不清它是布局目录还是兄弟产品。
+        // 子目录名剥完为空（`setup` / `installer`）就没有这句可问，跳过。
+        if (kid.Length > 0 && LongestRun(parent, kid).Length > ParentIsBodyUnrelatedRun)
+            return false;
+
+        foreach (var raw in names)
+        {
+            var name = KeyOf(raw);
+            if (name.Length == 0)
+                continue;       // exe 名 / 产品名剥完为空，没法比
+
+            if (DifferentScript(parent, name))
+                continue;
+
+            if (kid.Length > 0)
+            {
+                if (DifferentScript(kid, name))
+                    continue;
+
+                // ① 子目录名与这个名字基本无关 —— 有关就说明子目录才是本体，这层是壳
+                if (LongestRun(kid, name).Length > ParentIsBodyUnrelatedRun)
+                    continue;
+            }
+
+            // ② 父目录名与这个名字共享品牌词（连续命中 ≥5），或整名高度相似
+            var hit = LongestRun(parent, name);
+
+            // 父目录名整段出现在名字里 = 厂商根（`youku` ⊂ `youkuclient`），不是某一款
+            // 产品的安装根。`PF\NVIDIA Corporation`（归一化后就是 `nvidia`）、`PF\Adobe`
+            // 都落在这一条 —— 否则 `youku` 这种纯品牌目录也会被自己下面的 exe 认成本体。
+            if (hit.StartParent == 0 && hit.Length == parent.Length)
+                continue;
+
+            var shareBrand = hit.Length >= ParentIsBodyBrandRun
+                             && !(hit.StartName == 0 && hit.Length == name.Length);
+            var parentSim = NameKey.Similarity(parent, name);
+            if (!shareBrand && parentSim < ParentIsBodyParentMinSim)
+                continue;
+
+            matched = raw;
+            basis = shareBrand
+                ? $"父目录名与「{raw}」连续命中「{parent.Substring(hit.StartParent, hit.Length)}」"
+                : $"父目录名与「{raw}」相似度 {parentSim:0.00}";
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 子目录里能证明「这里面装的是谁」的名字：产品名（没有就取公司名）+ 本层 exe 文件名。
+    /// 给 <see cref="DecideFromKids"/> 的 <c>kidNames</c> 用；只有 P2 / 容器判据这类读过
+    /// exe 的地方才提供，P1 不读盘，传 null。
+    ///
+    /// **产品名和 exe 名都要**（2026-11-26 用户定）：更新器目录里那一个 exe 的 ProductName
+    /// 常是中文商品名（<c>youkuclient_setup_*.exe</c> →「优酷」），跟父目录名一个字都对不上；
+    /// 文件名 <c>youkuclient_…</c> 反而留着品牌词，是唯一能把父子串起来的证据。
+    /// </summary>
+    internal static IReadOnlyList<string> KidNamesOf(ProductProbe probe, string kidPath)
     {
         var meta = probe.MetadataCached(kidPath);
-        return meta.DominantProduct.Length > 0 ? meta.DominantProduct : meta.DominantCompany;
+
+        var product = meta.DominantProduct.Length > 0 ? meta.DominantProduct : meta.DominantCompany;
+        if (product.Length == 0 && meta.ExeNames.Count == 0)
+            return [];
+
+        var list = new List<string>(meta.ExeNames.Count + 1);
+        if (product.Length > 0)
+            list.Add(product);
+        foreach (var name in meta.ExeNames)
+            if (name.Length > 0)
+                list.Add(name);
+        return list;
     }
 
     private static bool LooksLikeProductRoot(string parentPath, string productName, string kidPath)
@@ -369,8 +535,14 @@ public static class ContainerCheck
     /// <param name="Note">判据说明。</param>
     /// <param name="Evidence">给证据栏的一句话（可以为空）。</param>
     /// <param name="Confidence">这个结论值多少分。判 wide 时由子目录的达标情况决定（见 <see cref="WideScore"/>）。</param>
+    /// <param name="Blocker">
+    /// 汇总结果本来是 wide、但被 <see cref="WideBlocker"/> 拦下时，这里写拦下的原因。
+    /// 调用方拿它区分「真没证据」和「有证据但这一层不允许判容器」—— 两者都返回
+    /// <see cref="KidsForm.None"/>，只差这一句。空 = 不是这种情况。
+    /// </param>
     internal readonly record struct KidsDecision(
-        KidsForm Form, string Name, string Rule, string Note, string Evidence, int Confidence);
+        KidsForm Form, string Name, string Rule, string Note, string Evidence, int Confidence,
+        string Blocker = "");
 
     /// <summary>
     /// 判 wide（容器）的唯一出口。**数据目录 / 日期目录不判容器**（2026-11-06 定）。
@@ -391,15 +563,34 @@ public static class ContainerCheck
     private static KidsDecision Wide(
         string path, FingerprintTraits traits, string rule, string note, string evidence, int confidence)
     {
+        var blocker = WideBlocker(path, traits);
+        if (blocker.Length > 0)
+            return new KidsDecision(KidsForm.None, string.Empty, string.Empty, string.Empty, string.Empty, 0, blocker);
+
+        return new KidsDecision(KidsForm.Wide, string.Empty, rule, note, evidence, confidence);
+    }
+
+    /// <summary>
+    /// 这一层为什么不能判容器 —— 能判时返回空串。两道门都在这：
+    ///
+    ///   1. 目录名像数据目录 / 日期目录（见 <see cref="IsDataDirName"/>）；
+    ///   2. 层数太深（见 <see cref="WithinWideScope"/>）：安装区只到直接子目录，
+    ///      安装区外只到盘根下三层。
+    ///
+    /// 单独拆出来是给调用方报原因用的：<see cref="KidsDecision.Blocker"/> 和 P2 的
+    /// blockReason 都拿它，否则「超层数被拦」会被说成「没有可用证据」（2026-11-26 修）。
+    /// </summary>
+    internal static string WideBlocker(string path, FingerprintTraits traits)
+    {
         var leaf = LeafOf(path);
         if (IsDataDirName(leaf) || IsDateDirName(leaf))
-            return default;
+            return "目录名像数据目录 / 日期目录，不判容器";
 
         // 层数守卫（2026-11-06 用户定）：容器只在前几层有意义，再深就不是「装了很多东西的壳」了。
         if (!WithinWideScope(path, traits))
-            return default;
+            return "超出判容器的层数范围（安装区只到直接子目录、安装区外只到盘根三层）";
 
-        return new KidsDecision(KidsForm.Wide, string.Empty, rule, note, evidence, confidence);
+        return string.Empty;
     }
 
     /// <summary>
@@ -664,7 +855,7 @@ public static class ContainerCheck
         bool singleProductIsShell,
         Func<string, bool> hasSameNameExe,
         FingerprintTraits traits,
-        Func<string, string>? kidExeProduct = null)
+        Func<string, IReadOnlyList<string>>? kidNames = null)
     {
         if (kids.Count == 0)
             return default;
@@ -744,23 +935,26 @@ public static class ContainerCheck
                     "子目录是独立产品，但父目录就是它的安装根",
                     ScoreOfPath(kids, kidPath));
 
-            // 2026-11-26：子目录名跟它装的产品对不上、但产品名跟**父目录**对得上
-            // → 父目录才是本体，判主体而不是壳。
+            // 2026-11-26：子目录名跟它装的产品对不上、但产品名（或 exe 文件名）跟**父目录**
+            // 对得上 → 父目录才是本体，判主体而不是壳。
             //
             // 典型：`PF\Foo Suite\xyz\`（xyz 里装的都是 Foo）。判壳等于断言「Foo 的本体
             // 就在 xyz 里」，但那层只是一个存放目录；产品名跟父目录对得上，说明父目录
             // 才是 Foo 的安装根。判 app 比判 wide 便宜得多 —— 壳会把子树摊到待复核。
             //
-            // 两道都要过：子目录名与产品名**基本无关**（<0.5），父目录名与产品名
-            // **高度相似**（≥0.8）。只过一道就可能是「父名带品牌词」的厂商根，
-            // 那种情况下面 706 行的名字守卫会把它留成待复核，不能封给单个产品。
-            var kidProduct = kidExeProduct?.Invoke(kidPath) ?? string.Empty;
-            if (kidProduct.Length > 0
-                && IsParentTheProduct(LeafOf(path), LeafOf(kidPath), kidProduct))
+            // 两道都要过：子目录名与那个名字**基本无关**（<0.5），父目录名与它**高度相似**
+            // （≥0.8）或**共享品牌词开头**（`youku-app-updater` ↔ `youkuclient_setup_*`）。
+            // 只过一道就可能是「父名带品牌词」的厂商根，那种情况下面 857 行的名字守卫
+            // 会把它留成待复核，不能封给单个产品。
+            var names = kidNames?.Invoke(kidPath);
+            if (names is { Count: > 0 }
+                && IsParentTheProduct(LeafOf(path), LeafOf(kidPath), names,
+                    out var matchedName, out var matchBasis))
             {
                 return new KidsDecision(KidsForm.App, only,
                     "子目录/父目录是本体",
-                    $"子目录「{LeafOf(kidPath)}」里装的是「{kidProduct}」，与父目录「{LeafOf(path)}」对得上",
+                    $"子目录「{LeafOf(kidPath)}」里装的是「{matchedName}」，{matchBasis}"
+                    + $"（父目录「{LeafOf(path)}」）",
                     "子目录名与产品无关，父目录才是本体",
                     ScoreOfPath(kids, kidPath));
             }
