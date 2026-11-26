@@ -19,6 +19,7 @@
 |---|---|
 | `SPEC-desktop-client.md` | v1.0 总规格：功能边界、P0 清单、性能与体验指标、对外表述红线 |
 | `SPEC-derive-layering.md` | 规则层核心。目录归属怎么推导：`族/判据` 分层、五态（主体 / 容器 / 杂项 / 未归类 / 零散，规则表只声明前三种）、单一出处 |
+| `SPEC-derive-criteria.md` | 判据与分数的单一出处：29 个判据各多少分、在哪段代码、自动归档要满足什么 |
 | `SPEC-path-fingerprint.md` | 路径指纹库：把形如 `C:\Users\<user>\AppData` 的路径归一成模式，解决同类目录的批量识别 |
 | `SPEC-firstscan-autoclassify.md` | 首次扫描的自动归类收敛循环：判据、阈值、人工复核怎么减少 |
 | `PLAN-rule-layer.md` | 规则层的实施顺序与进度台账 |
