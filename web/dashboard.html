@@ -1923,6 +1923,34 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   }
   .rb-desc{font-size:11.5px; line-height:1.6; color:var(--muted)}
 
+  /* 「重建后自动归档」勾选项：只在重建模式出现（保存模式刚手动改过规则，不该再动一遍）。
+     原生 checkbox 在深色面板上几乎看不见，这里自绘一个：底色走 --accent，勾走
+     --surface-solid（和 .rb-dot 挖空同色，弹窗是实色面板）。 */
+  #rebuildMask[data-mode="save"] .rb-check{display:none}
+  .rb-check{
+    display:flex; gap:9px; align-items:flex-start; margin-top:12px; padding:10px 12px;
+    cursor:pointer; border:0.5px solid var(--border-soft); border-radius:10px;
+    transition:background .12s,border-color .12s;
+  }
+  .rb-check:hover{background:var(--surface-hover)}
+  .rb-check input{
+    appearance:none; -webkit-appearance:none; margin:1px 0 0; flex:0 0 auto; position:relative;
+    width:14px; height:14px; border-radius:4px; cursor:pointer;
+    border:1.5px solid var(--border-hover); background:transparent;
+    transition:background .12s,border-color .12s;
+  }
+  .rb-check input:checked{background:var(--accent); border-color:var(--accent)}
+  /* 勾用「两条边框 + 旋转」画，不用字符也不用 SVG —— 字符在不同字体下大小不一，
+     SVG 里写不了 var()。translate 定中心，别用 left/top 硬调像素：方框只有 14px，
+     差 1px 就看着偏。 */
+  .rb-check input:checked::after{
+    content:""; position:absolute; left:50%; top:50%;
+    width:3.5px; height:7px; border:solid var(--surface-solid);
+    border-width:0 1.6px 1.6px 0;
+    transform:translate(-50%,-58%) rotate(43deg);
+  }
+  .rb-check input:focus-visible{outline:2px solid var(--accent-ring); outline-offset:2px}
+
   .rl-catbar{display:flex; gap:8px; margin-bottom:10px}
   /* 从指纹库「提取到规则」时路径只读：它必须与那条指纹一致，改了就提取出另一条规则。
      禁用态要自己给样式 —— 浏览器默认会把文字淡化到几乎看不清。 */
@@ -2725,6 +2753,14 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
           </span>
         </div>
       </div>
+      <label class="rb-check" for="rbAuto">
+        <input type="checkbox" id="rbAuto">
+        <span class="rb-text">
+          <span class="rb-name">重建后自动归档</span>
+          <span class="rb-desc">按新归属再跑一遍自动归档：分数够、名称没有冲突的候选直接落成规则。
+            会写库，之后要改只能去规则表里改。</span>
+        </span>
+      </label>
       <div class="rl-actions">
         <button type="button" class="rl-btn" id="rbCancel">取消</button>
         <button type="button" class="rl-btn primary" id="rbOk">保存</button>
@@ -13125,6 +13161,8 @@ function __dwMain(bootSnap) {
       : '这个卷还没有历史快照，选了也没有可重算的。';
 
     setRb('latest');
+    // 保存模式也清一次：这个勾选项在上一种用途里可能被勾上，留着会在下次切回重建时骗人。
+    if ($('rbAuto')) { $('rbAuto').checked = false }
     rbMask.hidden = false;
   }
 
@@ -13162,6 +13200,8 @@ function __dwMain(bootSnap) {
       : '这个卷还没有历史快照，选了也没有可重算的。';
 
     setRb('latest');
+    // 每次打开都回到未勾选：自动归档会写规则，不能靠上次的选择替这次做决定。
+    if ($('rbAuto')) { $('rbAuto').checked = false }
     rbMask.hidden = false;
   }
   window.__dwOpenBuildDialog = openBuildDialog;
@@ -13174,6 +13214,8 @@ function __dwMain(bootSnap) {
     // 重建：不写规则，只让宿主重算
     if (rbMode === 'build') {
       var vol = String(state.volume).toUpperCase();
+      // 先取值再关弹窗：closeSave 只改 hidden，DOM 还在，但别依赖这个顺序。
+      var wantAuto = !!($('rbAuto') && $('rbAuto').checked);
       saving = true;
       closeSave();
       syncSave();
@@ -13183,7 +13225,7 @@ function __dwMain(bootSnap) {
       // 沙漏放按钮上，不只是 toast —— 重建期间这颗按钮按下去不会有第二次请求，
       // 但看起来「还亮着」会让人重复点。回执由 __dwRules 收回。
       if (window.__dwRebuildState) { window.__dwRebuildState('busy') }
-      post({ action: 'rules', op: 'rebuild', volume: vol, rebuild: rb });
+      post({ action: 'rules', op: 'rebuild', volume: vol, rebuild: rb, autoArchive: wantAuto });
       // 看门狗带心跳（见 watchRebuild）：大卷几十秒很正常，不能一到点就报失联
       watchRebuild(
         function () { return saving },

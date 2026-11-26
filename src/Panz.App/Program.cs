@@ -4254,8 +4254,39 @@ internal static class Program
                     // 只重建归属，不写规则 —— 规则页右上角那颗「重建 X 盘」。
                     // 跟保存后的重建走同一个函数，差别只是这里一定有回执（用户点了就期待有结果）。
                     var mode = msg?["rebuild"]?.GetValue<string>() ?? "latest";
+                    var autoArchive = msg?["autoArchive"]?.GetValue<bool>() ?? false;
                     var (receipt, blocked) = await RebuildAttributionAsync(dbPath, vol, mode, RebuildProgressTo(host));
-                    ErrorLog.Note("rules", $"rebuild vol={vol} mode={mode} blocked={blocked} {receipt}");
+                    ErrorLog.Note("rules", $"rebuild vol={vol} mode={mode} blocked={blocked} autoArchive={autoArchive} {receipt}");
+
+                    // 勾了「重建后自动归档」：归属已经按当前规则重算完，再让自动归档把
+                    // 够格的候选落成规则。重建不新增快照，所以这里跟扫描后的那一遍同源
+                    // （同一条最新快照 + 同一套规则），只是不走扫描状态机（quiet）。
+                    var autoText = string.Empty;
+                    if (autoArchive && !blocked)
+                    {
+                        // 自动归档没有进度回调，先给一次心跳 —— 页面的看门狗 110 s 没进度
+                        // 就判「宿主没有响应」，大卷首跑归档可能接近这个量级。
+                        try
+                        {
+                            await host.ExecuteScriptAsync(
+                                "window.__dwRebuildProgress&&window.__dwRebuildProgress(0,0)");
+                        }
+                        catch (Exception ex) { ErrorLog.Note("rebuild-ping", ex.Message); }
+
+                        // scanRoot 只用来定位「哪块盘的最新快照」，页面传上来的是盘符字母。
+                        var autoRoot = (vol ?? "C").TrimEnd(':', '\\') + ":\\";
+                        var auto = await RunAutoClassifyAsync(host, dbPath, autoRoot, quiet: true);
+                        if (auto is not null)
+                        {
+                            autoText = $"；自动归档 {auto.Written} 条"
+                                       + (auto.Inferred > 0 ? $"（其中 {auto.Inferred} 条类别是推断的）" : string.Empty)
+                                       + $"，待复核剩 {auto.PendingAfter} 条";
+                        }
+                        else
+                        {
+                            autoText = "；自动归档没跑起来（没有快照或出错，详见日志）";
+                        }
+                    }
 
                     if (receipt is not null && !blocked)
                         await InjectDashboardAsync(host, dbPath, vol, withVolumes: false);
@@ -4264,7 +4295,8 @@ internal static class Program
                     // 被挡时用 error：这一步什么都没做，走绿色的「已成功」提示会误导。
                     payload = blocked
                         ? RulesAdmin.BuildJson(dbPath, vol, error: receipt)
-                        : RulesAdmin.BuildJson(dbPath, vol, msg: receipt ?? "这个卷还没有快照，没什么可重建的");
+                        : RulesAdmin.BuildJson(dbPath, vol,
+                            msg: (receipt ?? "这个卷还没有快照，没什么可重建的") + autoText);
                 }
                 else
                 {
@@ -5081,8 +5113,12 @@ internal static class Program
     /// 不开新进程：扫描完成时 Helper 已经退出，App 自己写库（跟 UpsertAsync 同权限）。
     /// 失败只记日志、不影响「扫描完成」这条消息 —— 归类是加分项，扫到了数据才是主结果。
     /// </summary>
+    /// <param name="quiet">
+    /// 不往页面发 <c>__dwScanState(autoclassify)</c>。重建弹窗里勾了「重建后自动归档」时用 ——
+    /// 那时页面在规则页，不在扫描状态机上，发过去只会让扫描按钮闪一下「整理归属」。
+    /// </param>
     private static async Task<Panz.Core.Store.AutoClassify.Result?> RunAutoClassifyAsync(
-        WebViewHost host, string db, string scanRoot)
+        WebViewHost host, string db, string scanRoot, bool quiet = false)
     {
         var vol = scanRoot.Length > 0 ? char.ToUpperInvariant(scanRoot[0]).ToString() : "C";
 
@@ -5112,7 +5148,7 @@ internal static class Program
         //
         // Helper 路径已经在进入 build 时发过「整理归属」了，这里不再发 —— 两段按钮文字一样，
         // 副标题又是 sr-only，界面上看不出任何区别，白发一次（2026-11-15 用户指出）。
-        if (!_scanBuildStateSent)
+        if (!quiet && !_scanBuildStateSent)
         {
             await host.ExecuteScriptAsync(
                 $"window.__dwScanState({{\"state\":\"autoclassify\",\"vol\":{JsonLiteral(vol)}}})");
