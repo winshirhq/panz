@@ -27,14 +27,14 @@ namespace Panz.Core.Rules.Derive;
 /// </summary>
 internal static class P1Resolver
 {
-    /// <summary>安装区根的置信度。这是结构事实（traits 里写死的数据），给满分档。</summary>
-    private const int InstallAreaRootConfidence = 92;
+    /// <summary>安装区根的置信度。这是结构事实（traits 里写死的数据）。</summary>
+    private const int InstallAreaRootConfidence = Confidence.InstallAreaRoot;
 
     /// <summary>安装缓存（nonapp）的置信度。跟兜底层那条保持一致。</summary>
-    private const int InstallCacheConfidence = 90;
+    private const int InstallCacheConfidence = Confidence.InstallCache;
 
-    /// <summary>子目录汇总得出结论的置信度。比结构事实低一档：产品识别链路的误差会传上来。</summary>
-    private const int AggregatedConfidence = 85;
+    /// <summary>子目录汇总得出结论的置信度。具体值由 <see cref="ContainerCheck.DecideFromKids"/> 给。</summary>
+    private const int AggregatedConfidence = Confidence.Exe;
 
     internal static DeriveCandidate? TryResolve(
         string path,
@@ -117,7 +117,7 @@ internal static class P1Resolver
                 Category: string.Empty,
                 CatInferred: false,
                 NameReview: false,
-                Confidence: AggregatedConfidence,
+                Confidence: agg.Confidence,
                 Rule: "容器/P1汇总",
                 Evidence: agg.Evidence,
                 Note: "自动推导 · 容器：" + agg.Note + "，子目录各自判。",
@@ -145,7 +145,7 @@ internal static class P1Resolver
             Category: category,
             CatInferred: inferred,
             NameReview: false,
-            Confidence: AggregatedConfidence,
+            Confidence: agg.Confidence,
             // 判的是 app，别跟着上面的容器那支一起标「容器/P1汇总」（2026-11-25 修）。
             Rule: "子目录/同族汇总",
             Evidence: agg.Evidence,
@@ -163,14 +163,14 @@ internal static class P1Resolver
         IReadOnlyDictionary<string, IReadOnlyList<string>>? tree)
     {
         if (IsInstallAreaRoot(path, map.Traits))
-            return new Judgment("wide", string.Empty, string.Empty, "安装区根目录");
+            return new Judgment("wide", string.Empty, string.Empty, "安装区根目录", Confidence.InstallAreaRoot);
 
         if (ContainerCheck.IsInstallCacheLeaf(path, map.Traits))
-            return new Judgment("nonapp", string.Empty, "安装缓存目录", "安装缓存目录");
+            return new Judgment("nonapp", string.Empty, "安装缓存目录", "安装缓存目录", Confidence.InstallCache);
 
         // 不读盘的两档：卸载项 / AppX / 指纹（ProductProbe 的 L1 + L2）
         if (probe.Probe(path, allowExe: false) is { } hit)
-            return new Judgment("app", hit.Name, hit.Source, string.Empty);
+            return new Judgment("app", hit.Name, hit.Source, string.Empty, Confidence.OfSource(hit.Source));
 
         var kids = KidsOf(path, tree);
         if (kids.Count == 0)
@@ -183,7 +183,7 @@ internal static class P1Resolver
         foreach (var kid in kids)
         {
             var r = Judge(kid, map, probe, tree);
-            verdicts.Add(new ContainerCheck.KidVerdict(kid, r.Form, r.Name));
+            verdicts.Add(new ContainerCheck.KidVerdict(kid, r.Form, r.Name, r.Confidence));
         }
 
         var decision = ContainerCheck.DecideFromKids(path, verdicts,
@@ -191,8 +191,10 @@ internal static class P1Resolver
 
         return decision.Form switch
         {
-            ContainerCheck.KidsForm.Wide => new Judgment("wide", string.Empty, decision.Evidence, decision.Note),
-            ContainerCheck.KidsForm.App => new Judgment("app", decision.Name, decision.Evidence, decision.Note),
+            ContainerCheck.KidsForm.Wide => new Judgment("wide", string.Empty, decision.Evidence, decision.Note,
+                decision.Confidence),
+            ContainerCheck.KidsForm.App => new Judgment("app", decision.Name, decision.Evidence, decision.Note,
+                decision.Confidence),
             _ => Judgment.None,
         };
     }
@@ -245,9 +247,10 @@ internal static class P1Resolver
         return i < 0 ? path : path[(i + 1)..];
     }
 
-    private readonly record struct Judgment(string Form, string Name, string Source, string Note)
+    private readonly record struct Judgment(string Form, string Name, string Source, string Note, int Confidence)
     {
-        public static readonly Judgment None = new(string.Empty, string.Empty, string.Empty, string.Empty);
+        public static readonly Judgment None =
+            new(string.Empty, string.Empty, string.Empty, string.Empty, 0);
 
         /// <summary>给候选人用的依据文案。容器和 app 两个形态共用。</summary>
         public string Evidence => Source.Length > 0 ? Source : Note;

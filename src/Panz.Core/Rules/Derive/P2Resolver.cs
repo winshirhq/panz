@@ -18,8 +18,8 @@ namespace Panz.Core.Rules.Derive;
 /// </summary>
 internal static class P2Resolver
 {
-    private const int ExeConfidence = 85;
-    private const int AggregateConfidence = 85;
+    private const int ExeConfidence = Confidence.Exe;
+    private const int AggregateConfidence = Confidence.Exe;
 
     /// <summary>
     /// 安装区外的递归深度上限，**相对待复核目录**算（0 = 目录自己，4 = 往下第四层）。
@@ -81,7 +81,7 @@ internal static class P2Resolver
                     Category: string.Empty,
                     CatInferred: false,
                     NameReview: false,
-                    Confidence: AggregateConfidence,
+                    Confidence: j.Confidence,
                     Rule: "容器/P2汇总",
                     Evidence: j.Evidence,
                     Note: "自动推导 · 容器：" + j.Note + "，子目录各自判。",
@@ -108,7 +108,7 @@ internal static class P2Resolver
                     Category: category,
                     CatInferred: inferred,
                     NameReview: false,
-                    Confidence: ExeConfidence,
+                    Confidence: j.Confidence,
                     // 层标识由 <see cref="Judge"/> 的各个出口自己报（<see cref="Judgment.Rule"/>）。
                     // 以前这里拿 <see cref="Judgment.Note"/> 的前缀三选一，零 IO 证据和子目录汇总
                     // 两种来源全被兜底成「exe/直接子exe」—— 2026-11-25 用户按「这层没有直接 exe」
@@ -143,14 +143,16 @@ internal static class P2Resolver
     {
         // ① 安装区根：和 P1 同一条判据。递归下来的子目录也可能命中。
         if (IsInstallAreaRoot(path, map))
-            return new Judgment("wide", string.Empty, "安装区根目录", "安装区根目录", string.Empty);
+            return new Judgment("wide", string.Empty, "安装区根目录", "安装区根目录", string.Empty,
+                Confidence.InstallAreaRoot);
 
         // ①.5 安装缓存 → nonapp。**必须和 P1 的 Judge 保持一致**：同一条目录，
         // 自己当待复核项时判 nonapp（P1 的 TryResolve 先命中），被父目录递归看到时却
         // 走了另一条路 —— 实测 `Intel\SUR\QUEENCREEK\Updater` 在上层被说成「是容器」，
         // 自己那一行却是「安装缓存」。一个目录两套结论，用户没法信。
         if (ContainerCheck.IsInstallCacheLeaf(path, map.Traits))
-            return new Judgment("nonapp", string.Empty, "安装缓存目录", "安装缓存目录", "非应用/安装缓存");
+            return new Judgment("nonapp", string.Empty, "安装缓存目录", "安装缓存目录", "非应用/安装缓存",
+                Confidence.InstallCache);
 
         // ② 零 IO 的产品证据（卸载项 / AppX / 指纹）。走到这里说明卸载项层已经试过了，
         //    剩下的基本是指纹命中 —— 名字直接用，不再追求快捷方式那套。
@@ -159,7 +161,7 @@ internal static class P2Resolver
         //    `exe/直接子exe`，用户看到「这层没有直接 exe」才发现。
         if (probe.Probe(path, allowExe: false) is { } hit)
             return new Judgment("app", hit.Name, hit.Source,
-                $"「{hit.Name}」（{hit.Source}）", RuleOfSource(hit.Source));
+                $"「{hit.Name}」（{hit.Source}）", RuleOfSource(hit.Source), Confidence.OfSource(hit.Source));
 
         // ②.5 跨安装区同相对位置（零 IO，比 exe 便宜，必须排在 ③ 之前）。
         //
@@ -174,7 +176,8 @@ internal static class P2Resolver
         //      早就用 92 分接走了（两者守卫相同）。这里主要服务递归下来的子目录。
         if (probe.CrossAreaProduct(path) is { } cross)
             return new Judgment("app", cross.Name, "卸载项/跨区",
-                $"「{cross.Name}」的卸载项登记在另一个安装区的同一相对位置", "卸载项/跨区");
+                $"「{cross.Name}」的卸载项登记在另一个安装区的同一相对位置", "卸载项/跨区",
+                Confidence.CrossArea);
 
         // ③ 本层直接子 exe
         //    走 MetadataCached：预热 / 上一轮扫过的直接命中缓存，没扫过才读盘。
@@ -199,7 +202,7 @@ internal static class P2Resolver
 
                 return new Judgment("app", ownName, "同名主程序",
                     $"同名主程序，本层 {families.Count} 个产品族，但目录里有同名 exe「{own}.exe」"
-                    + NameProvenance.Suffix(own, ownName, ownMatch), "exe/同名主程序");
+                    + NameProvenance.Suffix(own, ownName, ownMatch), "exe/同名主程序", Confidence.Exe);
             }
 
             // 布局目录例外：同一个产品的组件常各带各的 ProductName ——
@@ -222,13 +225,13 @@ internal static class P2Resolver
                     // <see cref="ContainerCheck.IsLayoutLeaf"/>，布局目录会被直接 block。
                     return new Judgment("app", pickName, "布局目录对得上上级",
                         $"布局目录，本层 {families.Count} 个产品族，其中「{pick}」对得上上级目录「{anchor}」"
-                        + NameProvenance.Suffix(pick, pickName, pickMatch), "exe/布局目录");
+                        + NameProvenance.Suffix(pick, pickName, pickMatch), "exe/布局目录", Confidence.Exe);
                 }
             }
 
             return new Judgment("pending", string.Empty, "同层多个产品族",
                 $"本层 {meta.ExeRead} 个 exe 分属 {families.Count} 个产品族（{string.Join('、', families)}）",
-                string.Empty);
+                string.Empty, 0);
         }
 
         if (families.Count == 1 && meta.ExeRead >= 1)
@@ -238,7 +241,7 @@ internal static class P2Resolver
             var name = match.Name.Length > 0 ? match.Name : product.Trim();
             return new Judgment("app", name, $"{meta.ExeRead} 个 exe，同一产品族",
                 $"本层 {meta.ExeRead} 个 exe 同属「{product}」" + NameProvenance.Suffix(product, name, match),
-                "exe/直接子exe");
+                "exe/直接子exe", Confidence.Exe);
         }
 
         // ④ 本层没有可用的 exe → 递归子目录
@@ -254,12 +257,12 @@ internal static class P2Resolver
             // 到深度上限就不再下钻：子目录照旧占一个 verdict 位，结论是「判不出」
             if (depth >= maxDepth)
             {
-                verdicts.Add(new ContainerCheck.KidVerdict(kid, string.Empty, string.Empty));
+                verdicts.Add(new ContainerCheck.KidVerdict(kid, string.Empty, string.Empty, 0));
                 continue;
             }
 
             var r = Judge(kid, map, matcher, probe, tree, depth + 1, maxDepth);
-            verdicts.Add(new ContainerCheck.KidVerdict(kid, r.Kind, r.Name));
+            verdicts.Add(new ContainerCheck.KidVerdict(kid, r.Kind, r.Name, r.Confidence));
         }
 
         // 唯一子目录是产品时，P2 能看本层 exe，可以判「壳 / 本体」；
@@ -275,9 +278,9 @@ internal static class P2Resolver
         return decision.Form switch
         {
             ContainerCheck.KidsForm.Wide => new Judgment(
-                "wide", string.Empty, decision.Rule, decision.Note, string.Empty),
+                "wide", string.Empty, decision.Rule, decision.Note, string.Empty, decision.Confidence),
             ContainerCheck.KidsForm.App => new Judgment(
-                "app", decision.Name, decision.Rule, decision.Note, "子目录/同族汇总"),
+                "app", decision.Name, decision.Rule, decision.Note, "子目录/同族汇总", decision.Confidence),
             _ => Judgment.None,
         };
     }
@@ -380,9 +383,9 @@ internal static class P2Resolver
     /// 统一给「容器/P2汇总」，这里留空。
     /// </summary>
     private readonly record struct Judgment(
-        string Kind, string Name, string Evidence, string Note, string Rule)
+        string Kind, string Name, string Evidence, string Note, string Rule, int Confidence)
     {
         public static readonly Judgment None =
-            new(string.Empty, string.Empty, string.Empty, string.Empty, string.Empty);
+            new(string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, 0);
     }
 }

@@ -52,13 +52,13 @@ public static class AutoClassify
     /// 有子目录认不出 → 那几条必然要人点 → 低分。这个判据待落地（2026-11-26 定方向）。
     /// </para>
     /// </summary>
-    public const int WideMinConfidence = 90;
+    public const int WideMinConfidence = Confidence.AutoArchive;
 
     /// <summary>app（主体）自动落盘门槛。判错会让整棵子树归错应用且数字静默出错。</summary>
-    public const int AppMinConfidence = 90;
+    public const int AppMinConfidence = Confidence.AutoArchive;
 
     /// <summary>nonapp（杂项）自动落盘门槛。判错等于整块被藏起来。</summary>
-    public const int NonAppMinConfidence = 90;
+    public const int NonAppMinConfidence = Confidence.AutoArchive;
 
     /// <summary>最多几轮。逐层剥最坏见过 9 层，第 9 层通常是 <c>AppData\Local\&lt;app&gt;\…</c>，价值低。</summary>
     public const int MaxRounds = 8;

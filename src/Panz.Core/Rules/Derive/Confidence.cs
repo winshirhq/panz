@@ -1,0 +1,81 @@
+namespace Panz.Core.Rules.Derive;
+
+/// <summary>
+/// 推导层用到的置信度常量。**单一出处**：门槛和分数都从这里读，别在调用点写字面量。
+///
+/// <para>
+/// 门槛（<c>AutoClassify</c> 的三档）与这里的分数是同一把尺子 —— 分数 ≥
+/// <see cref="AutoArchive"/> 才可能自动落盘，否则留在待复核。改门槛时改这里一处，
+/// 三个形态的常量都跟着变。
+/// </para>
+///
+/// <para>
+/// 分数的含义不是「判得有多准」，而是**「判错之后要赔多少」**（2026-11-26 用户定）。
+/// 判错 app = 整棵子树归错，数字静默出错；判错 wide = 子目录摊到待复核，代价是人工；
+/// 判错 nonapp = 整块被藏起来。所以同一档证据在不同形态下可能有不同含义，
+/// 但门槛只有一个。
+/// </para>
+/// </summary>
+internal static class Confidence
+{
+    /// <summary>
+    /// 自动归档门槛。三形态同值（2026-11-26 户定，旧值 wide 80 / app 88 / nonapp 90）。
+    /// <c>AutoClassify</c> 的三个公开常量都指向它。
+    /// </summary>
+    internal const int AutoArchive = 90;
+
+    /* ---------- 证据档位：子目录判定与顶层候选共用 ---------- */
+
+    /// <summary>指纹命中。出厂前人工确认过的知识，视为事实（用户 2026-11-26 定）。</summary>
+    internal const int Fingerprint = 100;
+
+    /// <summary>卸载项精确命中（<c>InstallLocation</c> 就是这个目录）。</summary>
+    internal const int Uninstall = 96;
+
+    /// <summary>AppX 安装位置命中。</summary>
+    internal const int Appx = 94;
+
+    /// <summary>跨安装区同相对位置（<c>卸载项/跨区精确</c> / <c>卸载项/跨区</c>）。</summary>
+    internal const int CrossArea = 92;
+
+    /// <summary>安装区根：结构公理，这些目录不可能是某个应用。</summary>
+    internal const int InstallAreaRoot = 92;
+
+    /// <summary>安装缓存目录（<c>非应用/安装缓存</c>）。</summary>
+    internal const int InstallCache = 90;
+
+    /// <summary>只靠 exe 版本资源（<c>exe/*</c>）。</summary>
+    internal const int Exe = 85;
+
+    /* ---------- 容器汇总：按「子目录能不能全部自动归档」分档 ----------
+       判 wide 的代价 = 判完之后浮出来、要人点的条数。所以分数只看一件事：
+       子目录自己达不达标。达标 = 落盘后它自己会消失，不占人工。
+
+       2026-11-26 用户定：
+         ① 子目录全部达标                    → 92
+         ② ≥3 个子目录，只有 1 个不达标且它不是容器 → 90
+         ③ 其余                              → 90 以下
+       「不达标的是容器」单列最低档：容器会继续往下摊，浮出条数随深度放大。 */
+
+    /// <summary>子目录全部达 <see cref="AutoArchive"/>：判 wide 后一条都不会浮出来。</summary>
+    internal const int ContainerAllCovered = 92;
+
+    /// <summary>≥3 个子目录里只有 1 个不达标，且那个不是容器 —— 代价是 1 条人工。</summary>
+    internal const int ContainerOneGap = 90;
+
+    /// <summary>其它不达标情形（非容器）：比例说不清，留待复核。</summary>
+    internal const int ContainerGap = 85;
+
+    /// <summary>不达标的子目录本身是容器 —— 会逐层放大，最贵。</summary>
+    internal const int ContainerChained = 76;
+
+    /// <summary>把 <see cref="ProductHit.Source"/> 映射成证据分。</summary>
+    internal static int OfSource(string source) => source switch
+    {
+        ProductHit.FromFingerprint => Fingerprint,
+        ProductHit.FromUninstall => Uninstall,
+        ProductHit.FromAppx => Appx,
+        ProductHit.FromExe => Exe,
+        _ => 0,
+    };
+}

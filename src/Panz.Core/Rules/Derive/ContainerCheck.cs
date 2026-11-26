@@ -145,8 +145,8 @@ public static class ContainerCheck
         var verdicts = new List<KidVerdict>(kids.Count);
         foreach (var kid in kids)
             verdicts.Add(probe.Probe(kid, allowExe) is { } hit
-                ? new KidVerdict(kid, "app", hit.Name)
-                : new KidVerdict(kid, "none", string.Empty));
+                ? new KidVerdict(kid, "app", hit.Name, Confidence.OfSource(hit.Source))
+                : new KidVerdict(kid, "none", string.Empty, 0));
 
         // 判据全在 DecideFromKids 里 —— 这里只回答「拆不拆」。
         var decision = DecideFromKids(path, verdicts, singleProductIsShell: true,
@@ -321,14 +321,16 @@ public static class ContainerCheck
     /// <param name="Path">子目录完整路径（文案要叶子名，报错要全路径）。</param>
     /// <param name="Kind">app / wide / nonapp / 空（判不出来）。</param>
     /// <param name="Name">app 时的应用名。</param>
-    internal readonly record struct KidVerdict(string Path, string Kind, string Name);
+    internal readonly record struct KidVerdict(string Path, string Kind, string Name, int Confidence);
 
     internal enum KidsForm { None, Wide, App }
 
     /// <param name="Rule">判据标识，写进候选的 rule 字段。</param>
     /// <param name="Note">判据说明。</param>
     /// <param name="Evidence">给证据栏的一句话（可以为空）。</param>
-    internal readonly record struct KidsDecision(KidsForm Form, string Name, string Rule, string Note, string Evidence);
+    /// <param name="Confidence">这个结论值多少分。判 wide 时由子目录的达标情况决定（见 <see cref="WideScore"/>）。</param>
+    internal readonly record struct KidsDecision(
+        KidsForm Form, string Name, string Rule, string Note, string Evidence, int Confidence);
 
     /// <summary>
     /// 判 wide（容器）的唯一出口。**数据目录 / 日期目录不判容器**（2026-11-06 定）。
@@ -346,7 +348,8 @@ public static class ContainerCheck
     /// 例外：`Program Files` / `ProgramData` 名字里也带 files / data，但它们走的是
     /// 「安装区根」那条（P1 第一步直接判 wide），根本不进这里；其余系统路径有指纹兜底。
     /// </summary>
-    private static KidsDecision Wide(string path, FingerprintTraits traits, string rule, string note, string evidence)
+    private static KidsDecision Wide(
+        string path, FingerprintTraits traits, string rule, string note, string evidence, int confidence)
     {
         var leaf = LeafOf(path);
         if (IsDataDirName(leaf) || IsDateDirName(leaf))
@@ -356,7 +359,42 @@ public static class ContainerCheck
         if (!WithinWideScope(path, traits))
             return default;
 
-        return new KidsDecision(KidsForm.Wide, string.Empty, rule, note, evidence);
+        return new KidsDecision(KidsForm.Wide, string.Empty, rule, note, evidence, confidence);
+    }
+
+    /// <summary>
+    /// 容器该得多少分 —— **唯一判据是「判完之后浮出来的子目录自己能不能落盘」**
+    /// （2026-11-26 用户定，不看出口名字）。
+    ///
+    /// 三档：
+    ///   ① 全部子目录达到 <see cref="Confidence.AutoArchive"/> → 92。它们自己会走掉，人工为 0。
+    ///   ② ≥3 个子目录、只有 1 个不达标、且那个不是容器 → 90。代价恰好 1 条人工。
+    ///   ③ 其余 → 90 以下：不达标的是容器给 76（会继续往下摊，放大最厉害），
+    ///      其它给 85（比例说不清，留待复核）。
+    ///
+    /// 「容器子目录」单独压到最低：它不达标意味着它自己也判不出，往下还有一层要摊。
+    /// </summary>
+    private static int WideScore(IReadOnlyList<KidVerdict> kids)
+    {
+        List<KidVerdict>? below = null;
+        foreach (var kid in kids)
+        {
+            if (kid.Confidence >= Confidence.AutoArchive)
+                continue;
+            (below ??= []).Add(kid);
+        }
+
+        if (below is null)
+            return Confidence.ContainerAllCovered;
+
+        if (kids.Count >= 3 && below.Count == 1 && below[0].Kind != "wide")
+            return Confidence.ContainerOneGap;
+
+        foreach (var kid in below)
+            if (kid.Kind == "wide")
+                return Confidence.ContainerChained;
+
+        return Confidence.ContainerGap;
     }
 
     /// <summary>
@@ -560,12 +598,12 @@ public static class ContainerCheck
             return DecideLayoutKids(path, kids);
 
         var products = new List<(string Name, string Path)>(kids.Count);
+        var wideKid = (string?)null;
 
         foreach (var kid in kids)
         {
-            if (kid.Kind == "wide")
-                return Wide(path, traits, "子目录是容器",
-                    $"子目录「{LeafOf(kid.Path)}」是容器", "子目录是容器");
+            if (kid.Kind == "wide" && wideKid is null)
+                wideKid = LeafOf(kid.Path);
 
             if (kid.Kind != "app" || kid.Name.Length == 0)
                 continue;
@@ -593,15 +631,23 @@ public static class ContainerCheck
             }
 
             products.Add((kid.Name, kid.Path));
-
-            if (ProductFamilyCount(products.Select(p => p.Name).ToList()) >= 2)
-                return Wide(path, traits, "子目录分属不同产品族",
-                    $"{products.Count} 个子目录分属不同产品族（{string.Join('、', products.Select(p => p.Name))}）",
-                    "子目录分属不同产品族");
         }
+
+        // 分数只看「子目录自己能不能落盘」，跟走哪个出口无关（见 WideScore）。
+        // 注意这里**不能早退**：要遍历完所有子目录才知道有几个不达标。
+        var score = WideScore(kids);
+
+        if (wideKid is not null)
+            return Wide(path, traits, "子目录是容器",
+                $"子目录「{wideKid}」是容器", "子目录是容器", score);
 
         if (products.Count == 0)
             return default;
+
+        if (ProductFamilyCount(products.Select(p => p.Name).ToList()) >= 2)
+            return Wide(path, traits, "子目录分属不同产品族",
+                $"{products.Count} 个子目录分属不同产品族（{string.Join('、', products.Select(p => p.Name))}）",
+                "子目录分属不同产品族", score);
 
         if (products.Count == 1)
         {
@@ -615,7 +661,8 @@ public static class ContainerCheck
                 return new KidsDecision(KidsForm.App, only,
                     "子目录名是版本号/架构名，或父名是产品主体词",
                     "版本号、架构目录，或父目录名就是产品名的主体词 —— 这层是安装根",
-                    "子目录是独立产品，但父目录就是它的安装根");
+                    "子目录是独立产品，但父目录就是它的安装根",
+                    Confidence.Exe);
 
             // 子目录名跟它判出来的产品名对不上 → 证据不够，**不判壳**（2026-11-06 定）。
             // 判壳等于断言「本体就在下面那个目录里」，前提是那个目录确实属于这个产品。
@@ -641,7 +688,7 @@ public static class ContainerCheck
                 return default;
 
             return Wide(path, traits, "唯一子目录是独立产品",
-                $"子目录「{LeafOf(kidPath)}」是独立产品，这层是壳", "唯一子目录是独立产品");
+                $"子目录「{LeafOf(kidPath)}」是独立产品，这层是壳", "唯一子目录是独立产品", score);
         }
 
         // 多个子目录、同一个产品族 → 整棵归这个应用。
@@ -653,7 +700,8 @@ public static class ContainerCheck
                 shortest = name;
 
         return new KidsDecision(KidsForm.App, shortest, "子目录同族",
-            $"该目录是应用「{shortest}」的安装区，{products.Count} 个子目录同属一族", "子目录同族");
+            $"该目录是应用「{shortest}」的安装区，{products.Count} 个子目录同属一族", "子目录同族",
+            Confidence.Exe);
     }
 
     /// <summary>
@@ -685,7 +733,8 @@ public static class ContainerCheck
         {
             var only = ShortestOf(names);
             return new KidsDecision(KidsForm.App, only, "布局目录单族",
-                $"布局目录，子树内容同属「{only}」", "布局目录，子树里只有一个产品族");
+                $"布局目录，子树内容同属「{only}」", "布局目录，子树里只有一个产品族",
+                Confidence.Exe);
         }
 
         var anchor = AncestorWord(path);
@@ -695,7 +744,7 @@ public static class ContainerCheck
 
         return new KidsDecision(KidsForm.App, pick, "布局目录对得上上级",
             $"布局目录，子树里「{pick}」对得上上级目录「{anchor}」",
-            "布局目录，产品名对得上上级目录");
+            "布局目录，产品名对得上上级目录", Confidence.Exe);
     }
 
     /// <summary>
