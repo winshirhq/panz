@@ -398,6 +398,42 @@ public static class ContainerCheck
     }
 
     /// <summary>
+    /// app 结论的分数：**跟着支撑它的那个子目录走**（2026-11-26 用户定）。
+    ///
+    /// 以前「子目录同族」「版本号目录 → 安装根」一律给 85，理由是「产品识别链路的误差会
+    /// 传上来」。但那个误差已经体现在子目录自己的分里了 —— 它靠卸载项精确认出来是 96，
+    /// 靠 exe 认出来是 85。父级再无条件降一档，等于把 96 的证据白扔掉：
+    /// `…\Tencent\QQMusic` 的安装位置就记在子目录上，却因为「落在版本号目录下面」被判 85。
+    /// </summary>
+    private static int ScoreOfPath(IReadOnlyList<KidVerdict> kids, string path)
+    {
+        foreach (var kid in kids)
+            if (string.Equals(kid.Path, path, StringComparison.OrdinalIgnoreCase))
+                return kid.Confidence;
+        return Confidence.Exe;
+    }
+
+    /// <summary>名字 → 那个子目录的分。同名多个时取最强的一条。</summary>
+    private static int ScoreOfProduct(IReadOnlyList<KidVerdict> kids, string name)
+    {
+        var best = 0;
+        foreach (var kid in kids)
+            if (kid.Kind == "app" && string.Equals(kid.Name, name, StringComparison.Ordinal))
+                best = Math.Max(best, kid.Confidence);
+        return best > 0 ? best : Confidence.Exe;
+    }
+
+    /// <summary>参与汇总的子目录里**最弱**的那一条 —— 整棵归给它，木桶看短板。</summary>
+    private static int MinScoreOf(
+        IReadOnlyList<KidVerdict> kids, IReadOnlyList<(string Name, string Path)> products)
+    {
+        var min = int.MaxValue;
+        foreach (var (_, path) in products)
+            min = Math.Min(min, ScoreOfPath(kids, path));
+        return min == int.MaxValue ? Confidence.Exe : min;
+    }
+
+    /// <summary>
     /// 这一层**允许**被判成容器的范围。
     ///
     ///   · 安装区内 —— 只有安装区根的**直接子目录**：<c>Program Files\Tencent</c> 可以，
@@ -658,11 +694,14 @@ public static class ContainerCheck
             // 认不成产品的兄弟目录，拿第一个判「壳」会把依据和版本号例外一起判错。
             var (only, kidPath) = products[0];
             if (LooksLikeProductRoot(path, only, kidPath) || hasSameNameExe(kidPath))
+                // 分数跟着那个子目录走：这个结论完全建立在「子目录是独立产品」上，
+                // 它是靠卸载项精确认出来的就该是 96，不该因为「落在版本号目录下面」
+                // 这个排布特征被拉回 85（`…\Tencent\QQMusic` 的实测）。
                 return new KidsDecision(KidsForm.App, only,
-                    "子目录名是版本号/架构名，或父名是产品主体词",
+                    "子目录/安装根",
                     "版本号、架构目录，或父目录名就是产品名的主体词 —— 这层是安装根",
                     "子目录是独立产品，但父目录就是它的安装根",
-                    Confidence.Exe);
+                    ScoreOfPath(kids, kidPath));
 
             // 子目录名跟它判出来的产品名对不上 → 证据不够，**不判壳**（2026-11-06 定）。
             // 判壳等于断言「本体就在下面那个目录里」，前提是那个目录确实属于这个产品。
@@ -699,9 +738,9 @@ public static class ContainerCheck
             if (name.Length < shortest.Length)
                 shortest = name;
 
-        return new KidsDecision(KidsForm.App, shortest, "子目录同族",
+        return new KidsDecision(KidsForm.App, shortest, "子目录/同族汇总",
             $"该目录是应用「{shortest}」的安装区，{products.Count} 个子目录同属一族", "子目录同族",
-            Confidence.Exe);
+            MinScoreOf(kids, products));
     }
 
     /// <summary>
@@ -732,9 +771,9 @@ public static class ContainerCheck
         if (ProductFamilyCount(names) == 1)
         {
             var only = ShortestOf(names);
-            return new KidsDecision(KidsForm.App, only, "布局目录单族",
+            return new KidsDecision(KidsForm.App, only, "布局目录/单族",
                 $"布局目录，子树内容同属「{only}」", "布局目录，子树里只有一个产品族",
-                Confidence.Exe);
+                ScoreOfProduct(kids, only));
         }
 
         var anchor = AncestorWord(path);
@@ -742,9 +781,9 @@ public static class ContainerCheck
         if (pick.Length == 0)
             return default;
 
-        return new KidsDecision(KidsForm.App, pick, "布局目录对得上上级",
+        return new KidsDecision(KidsForm.App, pick, "布局目录/对得上上级",
             $"布局目录，子树里「{pick}」对得上上级目录「{anchor}」",
-            "布局目录，产品名对得上上级目录", Confidence.Exe);
+            "布局目录，产品名对得上上级目录", ScoreOfProduct(kids, pick));
     }
 
     /// <summary>

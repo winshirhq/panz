@@ -280,7 +280,7 @@ internal static class P2Resolver
             ContainerCheck.KidsForm.Wide => new Judgment(
                 "wide", string.Empty, decision.Rule, decision.Note, string.Empty, decision.Confidence),
             ContainerCheck.KidsForm.App => new Judgment(
-                "app", decision.Name, decision.Rule, decision.Note, "子目录/同族汇总", decision.Confidence),
+                "app", decision.Name, decision.Rule, decision.Note, decision.Rule, decision.Confidence),
             _ => Judgment.None,
         };
     }
