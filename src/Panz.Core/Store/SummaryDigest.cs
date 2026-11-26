@@ -89,8 +89,13 @@ public static class SummaryDigest
 
         // ---- 应用 / 类别：按变化量取前 N，同时把「占用最大」的也带上 ----
         // 只按变化排，第一份快照（全 0）就什么都拿不到；只按占用排，又看不到变化。
-        AppendGroup(sb, "apps", latest, "apps", TopApps);
-        AppendGroup(sb, "cats", latest, "cats", TopApps);
+        //
+        // **从根读，不是从 latest 读**：apps / cats 的 d 依赖基线，属于 BuildTail 那一段，
+        // 跟 `diff` 同级挂在根上（见 DashboardExport.BuildPart 的注释）。以前这里读
+        // `latest.apps`，结果永远是空数组 —— 材料里一个主体都没有，模型只能靠路径猜
+        // 「这是哪个应用的缓存」（2026-11-26 才发现，一直在错）。
+        AppendGroup(sb, "apps", root, "apps", TopApps);
+        AppendGroup(sb, "cats", root, "cats", TopApps);
 
         // ---- 目录级变化（自身口径）----
         // 从 diff.nodes 里现排：宿主已经不再单独发 grown / shrunk 两个截断列表，
@@ -126,7 +131,16 @@ public static class SummaryDigest
         }
         sb.Append(']');
 
-        // ---- 整块删掉的目录：alloc 是真正释放的量，bytes（默认 alloc+link）在提示词里说清了 ----
+        // ---- 整块删掉的目录 ----
+        // 字段叫 `freed` 而不是 `alloc`：这批路径**在这份快照里已经不存在**，
+        // 数字是已释放的占用。叫 alloc 时模型会当成「盘上还占着、可以删」，
+        // 把已删目录写进清理建议（2026-11-26 实际发生：72f 已删，被和 57c 并成
+        // 「两套驱动包合计 4.5GB 可删」）。
+        //
+        // 口径是**自身**（该目录直接文件），不是含子树 —— 72f 自身 803.8 MB、
+        // 它的子目录 post-processing\72f 3.17 GB，父比子小。原来的提示词写着
+        // 「含子树 / 父子数值相同」，两句都不成立，模型照做会少算一个子目录。
+        // `files` 不再输出：导出那边 x[3] 是硬编码 0，给模型看等于说「0 个文件」。
         sb.Append(",\"goneTop\":[");
         var goneCount = 0;
         if (diff.TryGetProperty("gone", out var gone) && gone.ValueKind == JsonValueKind.Array)
@@ -136,11 +150,8 @@ public static class SummaryDigest
                 if (item.ValueKind != JsonValueKind.Array || item.GetArrayLength() < 4) continue;
                 if (goneCount >= TopGone) break;
                 if (goneCount > 0) sb.Append(',');
-                var alloc = Long(item[1]);
                 sb.Append("{\"p\":").Append(Quote(item[0].GetString() ?? string.Empty))
-                  .Append(",\"alloc\":").Append(alloc)
-                  .Append(",\"bytes\":").Append(alloc)
-                  .Append(",\"files\":").Append(Long(item[3])).Append('}');
+                  .Append(",\"freed\":").Append(Long(item[1])).Append('}');
                 goneCount++;
             }
         }
@@ -166,11 +177,11 @@ public static class SummaryDigest
     }
 
     /// <summary>应用 / 类别：取「变化绝对值最大」和「占用最大」的并集，各取前 N。</summary>
-    private static void AppendGroup(StringBuilder sb, string key, JsonElement latest, string field, int take)
+    private static void AppendGroup(StringBuilder sb, string key, JsonElement source, string field, int take)
     {
         sb.Append(',').Append(Quote(key)).Append(':').Append('[');
 
-        if (!latest.TryGetProperty(field, out var list) || list.ValueKind != JsonValueKind.Array)
+        if (!source.TryGetProperty(field, out var list) || list.ValueKind != JsonValueKind.Array)
         {
             sb.Append(']');
             return;
