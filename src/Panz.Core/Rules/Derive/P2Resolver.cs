@@ -194,6 +194,12 @@ internal static class P2Resolver
         // 多条不算 —— 厂商根下面每条指向不同子目录，「哪条代表本层」没有答案。
         var kidUninstall = probe.SingleKidUninstallName(path);
 
+        // exe 证据本身不看路径，但**在安装区内**是产品的正常位置，区外更可能是用户自建目录
+        // 或便携软件 —— 差 5 分表达这个差别（2026-11-26 用户定）。
+        var exeScore = ContainerCheck.IsInstallArea(path, map.Traits)
+            ? Confidence.ExeInInstallArea
+            : Confidence.Exe;
+
         if (families.Count >= 2)
         {
             // 本层有跟目录同名的 exe → 那就是主程序，多族只是它自己的组件。
@@ -215,7 +221,7 @@ internal static class P2Resolver
                     $"同名主程序，本层 {families.Count} 个产品族，但目录里有同名 exe「{own}.exe」"
                     + NameProvenance.Suffix(own, ownName, ownMatch),
                     confirmed ? RuleKidUninstall : "exe/同名主程序",
-                    confirmed ? Confidence.ExeKidUninstall : Confidence.Exe);
+                    confirmed ? Confidence.ExeKidUninstall : exeScore);
             }
 
             // 布局目录例外：同一个产品的组件常各带各的 ProductName ——
@@ -238,7 +244,7 @@ internal static class P2Resolver
                     // <see cref="ContainerCheck.IsLayoutLeaf"/>，布局目录会被直接 block。
                     return new Judgment("app", pickName, "布局目录对得上上级",
                         $"布局目录，本层 {families.Count} 个产品族，其中「{pick}」对得上上级目录「{anchor}」"
-                        + NameProvenance.Suffix(pick, pickName, pickMatch), "exe/布局目录", Confidence.Exe);
+                        + NameProvenance.Suffix(pick, pickName, pickMatch), "exe/布局目录", exeScore);
                 }
             }
 
@@ -259,7 +265,7 @@ internal static class P2Resolver
             return new Judgment("app", name, $"{meta.ExeRead} 个 exe，同一产品族",
                 $"本层 {meta.ExeRead} 个 exe 同属「{product}」" + NameProvenance.Suffix(product, name, match),
                 confirmed ? RuleKidUninstall : "exe/直接子exe",
-                confirmed ? Confidence.ExeKidUninstall : Confidence.Exe);
+                confirmed ? Confidence.ExeKidUninstall : exeScore);
         }
 
         // ④ 本层没有可用的 exe → 递归子目录

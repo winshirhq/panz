@@ -66,7 +66,7 @@ internal static class RuleAppx
                 if (evidence.AppxByPkg.TryGetValue(pkgKey, out var found))
                     appxEntry = found;
                 pattern = PkgRoot + pkgKey + "*";
-                confidence = 88;
+                confidence = Confidence.AppxPackage;
                 ruleName = "AppX/包目录";
             }
         }

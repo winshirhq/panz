@@ -32,8 +32,20 @@ internal static class Confidence
     /// <summary>卸载项精确命中（<c>InstallLocation</c> 就是这个目录）。</summary>
     internal const int Uninstall = 96;
 
+    /// <summary>
+    /// 卸载项祖先命中（<c>卸载项/祖先</c>）：目录在某个 <c>InstallLocation</c> 之下，
+    /// 且名字对得上。比精确低一档 —— 产品装在父级下的哪个子目录是猜的。
+    /// </summary>
+    internal const int UninstallAncestor = 90;
+
     /// <summary>AppX 安装位置命中。</summary>
     internal const int Appx = 94;
+
+    /// <summary>
+    /// AppX 包目录（<c>AppX/包目录</c>）：<c>Packages\&lt;包名&gt;_&lt;发布者哈希&gt;</c>。
+    /// 目录名已经唯一确定包，只差「这层是包根」这一步。
+    /// </summary>
+    internal const int AppxPackage = 90;
 
     /// <summary>跨安装区同相对位置（<c>卸载项/跨区精确</c> / <c>卸载项/跨区</c>）。</summary>
     internal const int CrossArea = 92;
@@ -53,6 +65,14 @@ internal static class Confidence
 
     /// <summary>只靠 exe 版本资源（<c>exe/*</c>）。</summary>
     internal const int Exe = 85;
+
+    /// <summary>
+    /// 只靠 exe，但目录**在安装区内**（<c>exe/*</c>）。
+    ///
+    /// exe 证据本身不看路径，但安装区内是产品的正常位置，区外更可能是用户自建目录
+    /// 或便携软件。差 5 分表达这个差别（2026-11-26 用户定）。
+    /// </summary>
+    internal const int ExeInInstallArea = 90;
 
     /// <summary>
     /// 本层直接子 exe 判出主体，**且**本层直接子目录下挂着唯一一条卸载项、两边名字对得上

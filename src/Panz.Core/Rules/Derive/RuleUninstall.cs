@@ -95,7 +95,7 @@ internal static class RuleUninstall
                     if (one is not null)
                     {
                         hitEntry = only;
-                        hitConf = 88;
+                        hitConf = Confidence.UninstallAncestor;
                         hitRule = "卸载项/祖先";
                     }
                     else
@@ -121,7 +121,7 @@ internal static class RuleUninstall
                     if (pick is { } p)
                     {
                         hitEntry = p.Entry;
-                        hitConf = 88;
+                        hitConf = Confidence.UninstallAncestor;
                         hitRule = "卸载项/祖先";
                         note = $"安装路径 {found.Loc} 下有 {group.Count} 个产品，按目录名取了「{p.Entry.DisplayName}」。";
                     }
