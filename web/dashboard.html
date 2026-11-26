@@ -1814,14 +1814,19 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .rl-table th:nth-child(2),.rl-table td:nth-child(2){width:76px}
   .rl-table th:nth-child(3),.rl-table td:nth-child(3){width:22%}
   .rl-table th:nth-child(4),.rl-table td:nth-child(4){width:16%}
-  /* 操作列最宽的一行是待复核的「确认 编辑 AI取证 删除」——四颗同时在。
-     200px 是按 12px 字号算的（四颗合计约 170 + 单元格左右 10）。字号加到 13 之后
-     四颗约 184，仍在 200 内；再往上加就得同步加宽这一列。 */
-  .rl-table th:nth-child(5),.rl-table td:nth-child(5){width:200px}
-  /* 待复核的操作列比规则多两个按钮（「确认 编辑 AI取证 删除」，复核中会变成
-     「取证中…」），132px 装不下，最后一个按钮会被 ellipsis 吃掉显示成「…」。
-     228 = 四颗按钮（「AI取证」比「AI」宽两个字） + td 左右各 10px 内边距。 */
-  .rl-table.rl-pend th:nth-child(5),.rl-table.rl-pend td:nth-child(5){width:228px}
+  /* 操作列三栏同一个宽度（2026-11-26 统一）：待复核最宽 —— 「确认 编辑 AI取证 删除」
+     四颗同时在（复核中还有一颗「取证中…」）。228 = 四颗按钮（「AI取证」比「AI」
+     宽两个字）+ td 左右各 10px 内边距。原来规则 / 指纹库窄一档（200），三栏切来切去时
+     列宽会跳一下，从此按最宽的那栏对齐，宁可规则那栏右边空一点。 */
+  .rl-table th:nth-child(5),.rl-table td:nth-child(5){width:228px}
+  /* 表头排序（2026-11-26）：跟三视图的 .tree-head .sd 长得一样 —— 点一次升序、
+     再点一次降序，箭头只在当前列出现。负 margin 用来把 hover 底块往外撑 5px，
+     文字仍落在别的表头那条 10px 内边距线上，否则这一列的表头会整体右移。 */
+  .rl-table th .sd{cursor:pointer; user-select:none; padding:1px 5px; margin-left:-5px;
+                   border-radius:5px; white-space:nowrap}
+  .rl-table th .sd:hover{background:var(--accent-soft); color:var(--accent)}
+  .rl-table th .sd.on{color:var(--accent)}
+  .rl-table th .sd i{font-style:normal; font-size:9px; opacity:.85}
   .rl-table tbody tr:hover td{background:var(--surface-hover)}
   /* 规则的 note 是 derive 写的推导理由，动辄两三行 —— 不压成一行，一条规则就占
      小半屏，整张表没法扫。全文挂在 title 上，鼠标停一下看得到。 */
@@ -2568,14 +2573,16 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 
       <div id="rlPendingPane" hidden>
         <div class="rl-thead">
-          <table class="rl-table rl-pend">
+          <table class="rl-table">
             <thead>
-              <tr><th>路径</th><th>形态</th><th>主体</th><th>分类</th><th class="rl-act">操作</th></tr>
+              <tr><th><span class="sd" data-rlsort="path" data-label="路径 / 模式"
+                        title="点击按路径排序，再点一次切换升 / 降序">路径 / 模式</span></th><th>形态</th><th><span class="sd" data-rlsort="app" data-label="主体"
+                        title="点击按主体排序，再点一次切换升 / 降序（没主体的行始终垫底）">主体</span></th><th>分类</th><th class="rl-act">操作</th></tr>
             </thead>
           </table>
         </div>
         <div class="rl-tbody">
-          <table class="rl-table rl-pend">
+          <table class="rl-table">
             <tbody id="rlPendRows"></tbody>
           </table>
           <div class="rl-empty" id="rlPendEmpty" hidden></div>
@@ -2586,7 +2593,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
         <div class="rl-thead">
           <table class="rl-table">
             <thead>
-              <tr><th>路径 / 模式</th><th>形态</th><th>主体</th><th>分类</th><th class="rl-act">操作</th></tr>
+              <tr><th><span class="sd" data-rlsort="path" data-label="路径 / 模式"
+                        title="点击按路径排序，再点一次切换升 / 降序">路径 / 模式</span></th><th>形态</th><th><span class="sd" data-rlsort="app" data-label="主体"
+                        title="点击按主体排序，再点一次切换升 / 降序（没主体的行始终垫底）">主体</span></th><th>分类</th><th class="rl-act">操作</th></tr>
             </thead>
           </table>
         </div>
@@ -2610,14 +2619,16 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 
       <div id="rlFpPane" hidden>
         <div class="rl-thead">
-          <table class="rl-table rl-pend">
+          <table class="rl-table">
             <thead>
-              <tr><th>路径</th><th>形态</th><th>主体</th><th>分类</th><th class="rl-act">操作</th></tr>
+              <tr><th><span class="sd" data-rlsort="path" data-label="路径 / 模式"
+                        title="点击按路径排序，再点一次切换升 / 降序">路径 / 模式</span></th><th>形态</th><th><span class="sd" data-rlsort="app" data-label="主体"
+                        title="点击按主体排序，再点一次切换升 / 降序（没主体的行始终垫底）">主体</span></th><th>分类</th><th class="rl-act">操作</th></tr>
             </thead>
           </table>
         </div>
         <div class="rl-tbody">
-          <table class="rl-table rl-pend">
+          <table class="rl-table">
             <tbody id="rlFpRows"></tbody>
           </table>
           <div class="rl-empty" id="rlFpEmpty" hidden></div>
@@ -11592,6 +11603,12 @@ function __dwMain(bootSnap) {
       });
     }
 
+    // 排序按「现在实际生效的值」：固化过的行显示的是规则里的主体，拿指纹原值排
+    // 会跟眼睛看到的不一致（列是规则值、序是按指纹值的）。
+    list = rlSortRows(list,
+      function (row) { return row.it.key },
+      function (row) { return row.rule ? row.rule.app : row.it.app });
+
     if (!list.length) {
       body.innerHTML = '';
       empty.hidden = false;
@@ -11740,7 +11757,7 @@ function __dwMain(bootSnap) {
     return Math.max(1, Math.round(n / 1024)) + ' KB';
   }
 
-  /* 两条列表（待复核 / 规则）都按路径字母序显示。
+  /* 三条列表（待复核 / 规则 / 指纹库）都按路径字母序显示。
      以前待复核是按占用降序来的（宿主 ORDER BY alloc DESC），看着像「排行榜」，
      但复核的时候人是在按目录位置找东西 —— 大小顺序反而让人对不上号。
      排序放前端：宿主给什么序都不影响显示，加行、改路径之后也会落到该在的位置。
@@ -11754,6 +11771,63 @@ function __dwMain(bootSnap) {
     return 0;
   }
 
+  /* ---------- 三栏表头排序（2026-11-26） ----------
+     待复核 / 规则 / 指纹库 是同一批目录的三种视图，排序**共用一份状态**：
+     在一栏里点了主体，切到另一栏还是它。每栏各记一份的话，来回切时顺序变来变去，
+     看着像排序没生效。默认路径升序 —— 复核时人是按目录位置找东西的（见 cmpKey）。
+     dir=1 升序 / -1 降序；点同一列翻方向，点另一列回到升序（跟三视图的 sortHead 一致）。
+     只有路径和主体两列可排：形态、分类是判出来的结果，按它们排看不出信息。 */
+  var rlSort = { by: 'path', dir: 1 };
+
+  /* 主体比较：中文按拼音（localeCompare 走 ICU，跟资源管理器里按名称排的感觉接近），
+     sensitivity:base 让大小写和全半角不参与比较。没说主体的行（待复核里的「待定」）
+     不参与方向翻转、一律垫底 —— 否则按主体降序时，空值会聚到最上面冒充一类主体。 */
+  function rlSortRows(list, getPath, getApp) {
+    return list.slice().sort(function (a, b) {
+      if (rlSort.by === 'app') {
+        var x = String(getApp(a) || ''), y = String(getApp(b) || '');
+        var ex = !x, ey = !y;
+        if (ex !== ey) { return ex ? 1 : -1 }
+        if (x && y) {
+          var d = x.localeCompare(y, 'zh-Hans-CN', { sensitivity: 'base' });
+          if (d) { return d * rlSort.dir }
+        }
+        // 同一主体里按路径升序兜底，不然每次重画，同主体的几行位置都可能变
+        return cmpKey(getPath(a), getPath(b));
+      }
+      return cmpKey(getPath(a), getPath(b)) * rlSort.dir;
+    });
+  }
+
+  /* 箭头只画在当前列。三张表头一次全改 —— 只改当前栏的话，切过去才补会闪，
+     而且隐藏的那两栏表头会带着旧箭头。 */
+  function paintRlSort() {
+    Array.prototype.forEach.call(document.querySelectorAll('.rl-table th .sd'), function (el) {
+      el.textContent = el.getAttribute('data-label');
+      var on = el.getAttribute('data-rlsort') === rlSort.by;
+      el.classList.toggle('on', on);
+      if (on) {
+        var i = document.createElement('i');
+        i.textContent = rlSort.dir > 0 ? ' ▲' : ' ▼';
+        el.appendChild(i);
+      }
+    });
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll('.rl-table th .sd'), function (el) {
+    el.addEventListener('click', function () {
+      var by = el.getAttribute('data-rlsort');
+      if (rlSort.by === by) { rlSort.dir = -rlSort.dir }
+      else { rlSort.by = by; rlSort.dir = 1 }
+      // 另外两栏的行还是上一次的序：标脏，切过去时重画（指纹库那栏本来每次切都重画）
+      dirty.pending = true; dirty.rules = true;
+      paintRlSort();
+      renderOne(tab);
+      dirty[tab] = false;   // 当前这栏刚画完，别再让 renderTab 多画一次
+    });
+  });
+  paintRlSort();
+
   function filteredPends() {
     var q = trim($('rlFilter').value).toLowerCase();
     // 被通配吃掉的先剔掉：它们在页面上已经没有自己的行，只是等撤销时放回来。
@@ -11762,7 +11836,9 @@ function __dwMain(bootSnap) {
       return !q || (p.key + ' ' + p.app + ' ' + p.cat + ' ' + p.note + ' ' + p.reason)
         .toLowerCase().indexOf(q) >= 0;
     });
-    return list.slice().sort(function (a, b) { return cmpKey(a.key || a.path, b.key || b.path) });
+    return rlSortRows(list,
+      function (p) { return p.key || p.path },
+      function (p) { return p.app });
   }
 
   /* 通配匹配。跟 Core 的 `PathGlob` 同一套语义：只认 * 和 ?，没有字符类。
@@ -12264,9 +12340,11 @@ function __dwMain(bootSnap) {
         return (r.key + ' ' + r.app + ' ' + r.cat + ' ' + r.note).toLowerCase().indexOf(q) >= 0;
       });
     }
-    // 按路径字母序（跟待复核一致）。以前是入库顺序（volume, seq），
-    // 加删几次之后顺序就没人看得懂了。
-    return list.slice().sort(function (a, b) { return cmpKey(a.key, b.key) });
+    // 默认按路径字母序（跟待复核 / 指纹库一致），表头点了就按点的那列排。
+    // 以前是入库顺序（volume, seq），加删几次之后顺序就没人看得懂了。
+    return rlSortRows(list,
+      function (r) { return r.key },
+      function (r) { return r.app });
   }
 
   function changedCell(r, field) {
