@@ -41,3 +41,7 @@ desktop.ini
 # 匹配不到东西。留着是防御性的：万一有人在仓库里建了同名目录，
 # 也不会被提交 —— 那些文件含本机绝对路径和开发进度。
 /.workbuddy/
+
+# 拼音表的数据源（mozillazg/pinyin-data，约 1 MB）—— 只在生成 web/dashboard.html
+# 里那张表时需要，用完就删；真要留就留在本地，别进仓库。
+/pinyin.txt
