@@ -283,8 +283,10 @@ public static class AutoClassify
         {
             "wide" => row.Confidence >= WideMinConfidence,
 
-            // 类别是猜的、或者名称有真冲突 → 整棵子树的数字都会跟着错，留给人工
-            "app" => row.Confidence >= AppMinConfidence && !row.CatInferred && !row.NameReview,
+            // 名称有真冲突（快捷方式名与卸载项名互不包含）→ 主体可能选错，留给人工。
+            // **类别是猜的不再拦**（2026-11-26 用户定）：类别错了人一眼就能看出来、改一下
+            // 就行，为它把整条候选钉在待复核上不划算。
+            "app" => row.Confidence >= AppMinConfidence && !row.NameReview,
 
             "nonapp" => row.Confidence >= NonAppMinConfidence,
 
