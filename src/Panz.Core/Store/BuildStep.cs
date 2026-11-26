@@ -53,7 +53,8 @@ public static class BuildStep
         string? engineRev = null,
         EvidenceIndex? evidence = null,
         int scanSec = 0,
-        string? evidenceDir = null)
+        string? evidenceDir = null,
+        int minKB = 0)
     {
         // DirRec 列表（CLI 从 TSV 读）转成 path → 去重占用，交给字典重载。
         IReadOnlyDictionary<string, long>? previousAlloc = null;
@@ -65,7 +66,8 @@ public static class BuildStep
             previousAlloc = dict;
         }
 
-        return Run(store, dirs, map, previousAlloc, mode, engine, concurrency, engineRev, evidence, scanSec, evidenceDir);
+        return Run(store, dirs, map, previousAlloc, mode, engine, concurrency, engineRev, evidence, scanSec,
+            evidenceDir, minKB: minKB);
     }
 
     /// <summary>
@@ -86,7 +88,8 @@ public static class BuildStep
         string? evidenceDir = null,
         long vssUsed = -1,
         long vssMax = -1,
-        int vssCount = -1)
+        int vssCount = -1,
+        int minKB = 0)
     {
         ArgumentNullException.ThrowIfNull(dirs);
         ArgumentNullException.ThrowIfNull(map);
@@ -138,7 +141,13 @@ public static class BuildStep
                          // 卷影副本（VSS 差异区）：-1 = 本次没采到（非提权），0 = 确实没有。
                          // 目录树里那条 C:\System Volume Information 的占用是按这个数补的，
                          // 所以 hidden（used − 目录树合计）不会再把卷影算进去。
-                         $"\"vssUsed\":{vssUsed},\"vssMax\":{vssMax},\"vssCount\":{vssCount}}}";
+                         $"\"vssUsed\":{vssUsed},\"vssMax\":{vssMax},\"vssCount\":{vssCount}" +
+                         // 这次采集的体积门槛（KB），界面设置 scanMinSizeKB 决定。
+                         // 跟着快照存是因为它属于「这一份的口径」：概述里的「首见」、页面脚注
+                         // 「过滤 X 以下」都要按当时的门槛说，事后再也查不回来。
+                         // 0 / 缺字段 = 不知道（老快照、脚本导入的），别当 1 KB。
+                         (minKB > 0 ? $",\"minKB\":{minKB}" : string.Empty) +
+                         "}";
 
         var snapshotId = store.BeginSnapshot(root, mode, engine, concurrency, engineRev ?? string.Empty, totalsJson);
 

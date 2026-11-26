@@ -171,7 +171,8 @@ internal static class Program
             var summary = BuildStep.Run(store, dirs, map, previousAlloc, mode: "elevated", engine: "ntquery",
                 evidenceDir: Panz.Core.Evidence.EvidenceFiles.DefaultDirectory,
                 scanSec: (int)Math.Round(tScan / 1000.0),
-                vssUsed: shadow.Used, vssMax: shadow.Max, vssCount: shadow.Count);
+                vssUsed: shadow.Used, vssMax: shadow.Max, vssCount: shadow.Count,
+                minKB: minKb);
 
             // 汇总一行：主程序那边也有 timing 行，两边加起来就是「点按钮到看见新数字」的全账。
             // 进程启动（AOT 加载到 Main）在这一行之外 —— 拿主程序的「helper launch 返回 → 完成」减去这里即可。

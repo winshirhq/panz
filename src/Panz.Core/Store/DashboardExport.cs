@@ -1332,7 +1332,12 @@ public static class DashboardExport
         sb.Append(",\"vssCur\":").Append(vssCur);
         sb.Append(",\"vssMax\":").Append(Num(totals, "vssMax", -1));
         sb.Append(",\"vssCount\":").Append(Num(totals, "vssCount", -1));
-        sb.Append(",\"minKB\":1");
+        // 采集门槛跟着快照存（BuildStep 从设置取），这里只负责搬出来。
+        // **没有就不发**：老快照 / 脚本导入的 totals 里没这个字段，页面会自动退成「阈值」，
+        // 比编一个值强。以前这里写死 1，用户把门槛调到 1 MB 时脚注还写着「过滤 1 KB 以下」。
+        var minKB = Num(totals, "minKB");
+        if (minKB > 0)
+            sb.Append(",\"minKB\":").Append(minKB);
 
         /* 目录树合计的变化 = Σ 所有目录的「自身变化」= 根目录 alloc 之差。
            必须由后端给：页面原来拿 diff.all 求和，而 all 只留了 |变化| 最大的 250 条 ——

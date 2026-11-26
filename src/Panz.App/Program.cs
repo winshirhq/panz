@@ -5395,7 +5395,8 @@ internal static class Program
             // 重采（pending 非空 ⇒ 跳过 7 天缓存），跟 PS derive_rules.ps1 同一语义。
             return BuildStep.Run(store, dirs, mapLoaded, previousAlloc, mode: "normal", engine: "ntquery",
                 evidenceDir: Panz.Core.Evidence.EvidenceFiles.DefaultDirectory,
-                scanSec: (int)Math.Round(scanWatch.Elapsed.TotalSeconds));
+                scanSec: (int)Math.Round(scanWatch.Elapsed.TotalSeconds),
+                minKB: SettingsStore.ScanMinSizeKB);
         });
 
         // 3) 界面刷新不在这里做：屏幕要不要切到新快照由用户在「扫描完成」框里定，
