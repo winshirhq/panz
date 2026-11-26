@@ -1109,7 +1109,7 @@ public static class ContainerCheck
     ///
     /// <c>C:\Program Files (x86)\Tencent\QQMusic</c> 下只有 <c>QQMusic2276.17.51.43</c>，
     /// exe 全在那一层，扫出来父子完全相同（Product=QQ音乐）。按「唯一子目录是产品 → 壳」
-    /// 会把它判成容器，用户看到「QQMusic ← 容器 / 未归入任何应用」。
+    /// 会把它判成容器，用户看到「QQMusic ← 容器 / 未归入任何主体」。
     ///
     /// 三条判据（任一成立即认为这层是「同一个东西的另一种排布」，不是独立产品）：
     ///   1. **父名 + 数字开头**：<c>QQMusic2276.17.51.43</c>、<c>vim92</c>、<c>d3d11</c>

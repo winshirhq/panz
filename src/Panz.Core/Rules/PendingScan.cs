@@ -122,7 +122,9 @@ internal static class PendingScan
                 // 所以字段留着、恒空 —— 不用再按路径关键词猜「这像音乐还是代码」。
                 SubCat: string.Empty,
                 WideParent: parent.Length > 0 && map.IsContainer(parent) ? parent : string.Empty,
-                Reason: "未归入任何应用"));
+                // 2026-11-26 从「应用」改成「主体」：待复核里除 app 还有容器 / 杂项，
+                // 说「未归入任何应用」跟那两形态自相矛盾。WhyCommand 那边有同名常量要一起改。
+                Reason: "未归入任何主体"));
         }
 
         list.Sort(static (a, b) => b.Alloc.CompareTo(a.Alloc));

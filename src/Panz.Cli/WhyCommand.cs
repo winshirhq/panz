@@ -202,10 +202,13 @@ internal static class WhyCommand
                           + $"   app={Dash(row.App)}   cat={Dash(row.Cat)}");
 
         // note 才是推导写的判据（含置信度和层标识）；reason 那一列是 PendingScan 填的
-        // 固定串「未归入任何应用」，只有当它被换成别的内容时才值得打出来。
+        // 固定串「未归入任何主体」，只有当它被换成别的内容时才值得打出来。
+        // 旧库里的行还存着改名前的「未归入任何应用」，一样按缺省处理，别当成「换了原因」。
         if (!string.IsNullOrWhiteSpace(row.Note))
             Console.WriteLine($"判据     {row.Note}");
-        if (!string.IsNullOrWhiteSpace(row.Reason) && row.Reason != "未归入任何应用")
+        if (!string.IsNullOrWhiteSpace(row.Reason)
+            && row.Reason != "未归入任何主体"
+            && row.Reason != "未归入任何应用")
             Console.WriteLine($"入列原因 {row.Reason}");
     }
 

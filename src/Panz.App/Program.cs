@@ -4278,13 +4278,13 @@ internal static class Program
                         var auto = await RunAutoClassifyAsync(host, dbPath, autoRoot, quiet: true);
                         if (auto is not null)
                         {
-                            autoText = $"；自动归档 {auto.Written} 条"
+                            autoText = $"；自动判定 {auto.Written} 条"
                                        + (auto.Inferred > 0 ? $"（其中 {auto.Inferred} 条类别是推断的）" : string.Empty)
                                        + $"，待复核剩 {auto.PendingAfter} 条";
                         }
                         else
                         {
-                            autoText = "；自动归档没跑起来（没有快照或出错，详见日志）";
+                            autoText = "；自动判定没跑起来（没有快照或出错，详见日志）";
                         }
                     }
 

@@ -1760,7 +1760,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .rl-filter{width:210px}
   /* 来源筛选（2026-11-26）。宽度钉死：选项只有「全部 / 自动」两个，
      跟着内容自适应会窄到看不出是下拉。 */
-  .rl-src-wrap{flex:0 0 auto; width:92px}
+  .rl-src-wrap{flex:0 0 auto; width:66px}
   /* .rl-select-wrap 是 display:block，会盖掉 UA 的 [hidden]{display:none} ——
      renderTab 靠 hidden 控制它在哪些栏出现，所以得补这一条。 */
   .rl-src-wrap[hidden]{display:none}
@@ -1844,7 +1844,8 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     padding:0 5px; margin-left:6px; border-radius:4px; vertical-align:1px;
     color:var(--warn); background:color-mix(in srgb, var(--warn) 14%, transparent);
   }
-  /* 「自动归档」（2026-11-26）：系统自己判的规则混在规则表里，靠这个标签区分。
+  /* 「自动判定」（2026-11-26）：系统自己判的规则混在规则表里，靠这个标签区分。
+     注意界面词和代码词不同：界面上叫自动判定，代码 / 文档里仍叫自动归档（source='auto'）。
      绿色 = 已确认落盘（相对「待复核」的琥珀），别在这里用 warn —— 那是提醒有瑕疵。 */
   .rl-tag.ok{
     color:var(--success); background:color-mix(in srgb, var(--success) 14%, transparent);
@@ -1933,7 +1934,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   }
   .rb-desc{font-size:11.5px; line-height:1.6; color:var(--muted)}
 
-  /* 「重建后自动归档」勾选项：只在重建模式出现（保存模式刚手动改过规则，不该再动一遍）。
+  /* 「重建后自动判定」勾选项：只在重建模式出现（保存模式刚手动改过规则，不该再动一遍）。
      原生 checkbox 在深色面板上几乎看不见，这里自绘一个：底色走 --accent，勾走
      --surface-solid（和 .rb-dot 挖空同色，弹窗是实色面板）。 */
   #rebuildMask[data-mode="save"] .rb-check{display:none}
@@ -2024,9 +2025,17 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   }
   /* caret-color:transparent 藏掉输入光标（2026-11-22）：readonly 的 input 聚焦后
      Chromium 仍然画那根竖线，看着像能打字。它是下拉，不是输入框。
-     聚焦本身要留着 —— 键盘事件挂在上面，光圈也靠 :focus 那套。 */
-  .rl-select-trigger{cursor:pointer; padding-right:26px; user-select:none; width:100%;
-                     caret-color:transparent}
+     聚焦本身要留着 —— 键盘事件挂在上面，光圈也靠 :focus 那套。
+
+     不可选中（2026-11-26 用户报）：双击会选中「自动」两个字，蓝底白字像在编辑。
+     `user-select:none` 对 `<input>` 里的内容不可靠（Chromium 只把它当元素级提示），
+     所以再补一条 `::selection` 把选中底色做成透明 —— 双保险；真正挡住选区的是
+     各触发器 mousedown 里那句 preventDefault（见 bindSrcCombo / bindCatCombo），
+     那里已经先 focus() 过，不会连焦点一起挡掉。 */
+  .rl-select-trigger{cursor:pointer; padding-right:26px; width:100%;
+                     caret-color:transparent;
+                     user-select:none; -webkit-user-select:none}
+  .rl-select-trigger::selection{background:transparent; color:inherit}
   /* readonly 的 input 仍然能聚焦（要的），但别让它选中文字 */
   .rl-select-trigger:focus{outline:none}
 
@@ -2043,7 +2052,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   }
   .rl-combo-item:hover,.rl-combo-item.is-active{background:var(--surface-hover)}
   .rl-combo-empty{padding:8px 9px; font-size:12px; color:var(--muted)}
-  /* 说明行（「1.2 MB · 未归入任何应用」、规则推导理由、弹窗里那句提示）。
+  /* 说明行（「1.2 MB · 未归入任何主体」、规则推导理由、弹窗里那句提示）。
      2026-11-22：11.5 → 12，muted → fg-2。它是每行第二个信息层，不是脚注 ——
      原来比表头还淡，整张表读下来第一眼只看到路径。 */
   .rl-hint{margin:6px 0 0; font-size:12px; line-height:1.6; color:var(--fg-2)}
@@ -2759,8 +2768,8 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
       <label class="rb-check" for="rbAuto">
         <input type="checkbox" id="rbAuto">
         <span class="rb-text">
-          <span class="rb-name">重建后自动归档</span>
-          <span class="rb-desc">按新归属再跑一遍自动归档：分数够、名称没有冲突的候选直接落成规则。
+          <span class="rb-name">重建后自动判定</span>
+          <span class="rb-desc">按新归属再跑一遍自动判定：分数够、名称没有冲突的候选直接落成规则。
             会写库，之后要改只能去规则表里改。</span>
         </span>
       </label>
@@ -11827,12 +11836,16 @@ function __dwMain(bootSnap) {
   }
 
   /* 待复核行副标题。
-     p.reason 是 PendingScan 落库那一刻的状态（恒为「未归入任何应用」，见 PendingScan.Run），
+     p.reason 是 PendingScan 落库那一刻的状态（恒为「未归入任何主体」，见 PendingScan.Run），
      不代表这一行现在的草稿 —— 右边三列已经有形态 / 主体名 / 分类了，副标题再喊
-     「未归入任何应用」就是自相矛盾（2026-11-24 报）。有形态就按草稿说保存后归到哪。 */
+     「未归入任何主体」就是自相矛盾（2026-11-24 报）。有形态就按草稿说保存后归到哪。
+     存量行里还存着改名前的「未归入任何应用」（2026-11-26 改词），一并按新词显示。 */
   function pendStatus(p) {
     if (p.st === 'del') { return '保存后从清单里移除' }
-    if (!p.form) { return p.reason || '没有给出原因' }
+    if (!p.form) {
+      var why = p.reason || '没有给出原因';
+      return why === '未归入任何应用' ? '未归入任何主体' : why;
+    }
     if (p.form === 'app') {
       var who = (p.app || '').trim();
       return who ? '保存后归入「' + who + '」' : '保存后归入一个主体';
@@ -12278,7 +12291,7 @@ function __dwMain(bootSnap) {
       // 否则一个空表看起来像坏了。
       if (srcFilter === 'auto') {
         empty.textContent = rows.length
-          ? (state.volume + ' 盘还没有自动归档的规则 —— 扫描完，系统会把有把握的目录自己判掉，剩下的才进「待复核」。')
+          ? (state.volume + ' 盘还没有自动判定的规则 —— 扫描完，系统会把有把握的目录自己判掉，剩下的才进「待复核」。')
           : (state.volume + ' 盘还没有任何规则 —— 先扫一次盘，扫描时会把需要确认的目录列出来');
       } else {
         empty.textContent = rows.length
@@ -12355,7 +12368,7 @@ function __dwMain(bootSnap) {
       + '<td><div class="rl-key' + openCls + changedCell(r, 'key') + '"' + openData + '>'
       + esc(r.key)
       + (r.pattern ? '<span class="rl-tag">通配</span>' : '')
-      + (r.src === 'auto' ? '<span class="rl-tag ok" title="这条是自动归档写的 —— 分数够、名字没冲突，没经人手">自动归档</span>' : '')
+      + (r.src === 'auto' ? '<span class="rl-tag ok" title="这条是自动判定写的 —— 分数够、名字没冲突，没经人手">自动判定</span>' : '')
       + badge + '</div>'
       + (r.note
         ? '<div class="rl-hint" title="' + esc(r.note) + '">' + esc(r.note) + '</div>'
@@ -12464,9 +12477,10 @@ function __dwMain(bootSnap) {
     if (!input || !srcBox || input.dataset.bound) { return }
     input.dataset.bound = '1';
 
-    // 同分类下拉：不能 preventDefault，否则焦点进不来、键盘事件全收不到
-    input.addEventListener('mousedown', function () {
+    // 同分类下拉：先 focus() 再 preventDefault，双击就不会选中框里的字
+    input.addEventListener('mousedown', function (e) {
       input.focus();
+      e.preventDefault();
       if (srcBox.hidden) { renderSrcList() } else { closeSrcList() }
     });
     input.addEventListener('keydown', function (e) {
@@ -12744,7 +12758,7 @@ function __dwMain(bootSnap) {
     // 已经在清单里的应用不该让人再选一遍分类。
     if (!(src && src.cat)) { applyCatForApp(src ? src.app : '') }
 
-    // 待复核项可能还没形态（build 只标了「未归入任何应用」），空值就默认按主体起手
+    // 待复核项可能还没形态（build 只标了「未归入任何主体」），空值就默认按主体起手
     setForm(src && src.form ? src.form : 'app');
     ruleMask.hidden = false;
     // 必须在解除 hidden 之后算：藏着的元素没有布局，scrollHeight 是 0，
@@ -12913,12 +12927,13 @@ function __dwMain(bootSnap) {
     if (!catInput || !catBox || catInput.dataset.bound) { return }
     catInput.dataset.bound = '1';
 
-    /* 这里**不能** preventDefault（2026-11-22 踩的）：它会连「默认聚焦」一起挡掉，
-       于是 readonly 的框点进去了也没焦点、activeElement 还停在上一格输入框，
-       下面的 keydown 自然一条都收不到（↑↓ 导航失效就是这么来的）。
-       焦点必须留在触发器上 —— 键盘事件是挂在它身上的。 */
-    catInput.addEventListener('mousedown', function () {
+    /* 先 focus() 再 preventDefault（2026-11-26 改，原来只 focus 不挡默认）：
+       不挡的话双击会把框里的文字选中，蓝底白字像在编辑 —— 它只是个下拉。
+       焦点不受影响：focus() 是显式调用，跟「默认聚焦」被挡没关系；键盘事件照旧收得到。
+       2026-11-22 那次把 preventDefault 当成「焦点全废」的原因，是当时没先 focus()。 */
+    catInput.addEventListener('mousedown', function (e) {
       catInput.focus();
+      e.preventDefault();
       if (catBox.hidden) { renderCatList() } else { closeCatList() }
     });
     // 键盘和主体名那套对齐：↓↑ 循环移动高亮、Enter 选中、Esc 收起。

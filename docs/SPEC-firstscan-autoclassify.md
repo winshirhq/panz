@@ -80,7 +80,7 @@
 | **收敛循环** | 扫描完成后反复「推导 → 落盘 → 重建」直到没有够格候选的循环 |
 | **够格** | 满足 §4.1 全部判据的候选（**只针对推导候选，不针对指纹**） |
 | **本轮** | 循环的一次迭代，粒度 = 待复核的一层 |
-| **自动归档标记** | 规则表里 `source='auto'` 的行，路径后面挂一颗绿色「自动归档」标签；搜索框左边的下拉按它筛（全部 / 自动） |
+| **自动判定标记** | 规则表里 `source='auto'` 的行，路径后面挂一颗绿色「自动判定」标签；搜索框左边的下拉按它筛（全部 / 自动）。界面词叫「自动判定」，代码 / 文档里仍叫自动归档 |
 
 **「指纹命中」和「自动归档」不是一回事**，别混：前者是知识查表（零成本、不进待办），
 后者是推导 + 系统替你确认（写规则、可撤销）。
@@ -118,13 +118,18 @@
 
 同一条路径。若没有够格候选，第 1 轮就退出，用户感知不到差别（只多几百毫秒）。
 
-### 3.3 规则表里的自动归档标记
+### 3.3 规则表里的自动判定标记
 
 **2026-11-26 改**：原来是规则页第 4 个 tab「自动归档」。那一栏和「规则」栏列的是同一批数据
 （只差 `source`），两栏并存看着像两套东西，删掉之后用两样东西替代：
 
-- 规则表里 `source = auto` 的行，路径后面挂一颗**绿色「自动归档」**标签（`通配` 那颗是琥珀色，别混）；
+- 规则表里 `source = auto` 的行，路径后面挂一颗**绿色「自动判定」**标签（`通配` 那颗是琥珀色，别混）；
 - 搜索框左边一个**来源下拉**（全部 / 自动），默认全部。它跟搜索框是「与」的关系。
+  下拉只有两字宽（用户 2026-11-26 定），所以选项是「自动」而不是「自动判定」—— 长词塞不进去。
+
+**界面词叫「自动判定」，代码 / 文档里仍叫自动归档**（`AutoClassify`、`source='auto'`、`autoclassify` 日志标识
+都没改）。改名只落在用户能看见的三处：标签 + 它的悬停说明、重建弹窗那个勾选项、重建回执里的条数。
+理由：它写的是规则表，「判定」比「归档」更贴用户看到的东西，但不值得为此重命名一套内部标识。
 
 原来那一栏独有的「确认」按钮一并去掉 —— 它只是把 `source` 从 `auto` 写回 `manual`，内容一个字不改，
 等价于「编辑后原样保存」，并栏之后不值得单独占一颗按钮。
@@ -249,7 +254,7 @@ C:\Program Files\DAUM\PotPlayer                        卸载项/精确 conf 96 
 **位置**：`Panz.App/Program.cs`，`RunScanCoreAsync` 里扫描 build 成功之后、注入页面前。
 **不开新进程**：扫描完成时 Helper 已退出，App 进程直接写库（既有 `UpsertAsync` 同权限）。
 
-**第二个触发点（2026-11-26）**：规则页「重建 X 盘」弹窗里勾了「重建后自动归档」时，
+**第二个触发点（2026-11-26）**：规则页「重建 X 盘」弹窗里勾了「重建后自动判定」时，
 重建完（`op == "rebuild"`）再跑一遍同一个 `RunAutoClassifyAsync`。差别只有两点：
 不往页面发扫描状态（`quiet` —— 那时页面在规则页，不在扫描状态机），回执里多报
 「自动归档 N 条 / 待复核剩 M 条」。仍然只处理**最新快照**：选「重建全部历史」时
@@ -391,7 +396,7 @@ ALTER TABLE pending_items ADD COLUMN confidence INTEGER NOT NULL DEFAULT 0;
 | `src/Panz.Core/Store/migrations/021_auto_rules.sql` | 新增 |
 | `src/Panz.App/Program.cs` | `RunScanCoreAsync` 里插入循环 + 进度推送 + 完成文案；`RulesAdmin` 消息分发加 `autorules` / `autorule` 两个 action |
 | `src/Panz.App/Platform/RulesAdmin.cs` | `BuildJson` 带上 `autoRules` 列表；`ApplyBatch` 写 `source` |
-| `web/dashboard.html` | 第 4 个 tab + 自动归档表；`__dwScanState` 支持 `state:'autoclassify'` |
+| `web/dashboard.html` | 规则表的绿标签 + 来源筛选（原第 4 个 tab 已删，2026-11-26）；`__dwScanState` 支持 `state:'autoclassify'` |
 | `src/Panz.Cli/Program.cs` | 新增 `autoclassify --db --vol [--dry-run]`（运维 + 冒烟用） |
 
 **不动**：`PendingScan` / `Deriver` / `Labeler` / `Reclassify` 的既有逻辑。本 SPEC 是「谁来点确认」的改动，不是推导算法的改动。
