@@ -36,6 +36,31 @@ internal static class InstallArea
         return i <= 2 ? string.Empty : p[..i];
     }
 
+    /// <summary>
+    /// <see cref="Canon"/> 之后再去掉盘符。<b>跨盘比较同一个相对位置</b>用它
+    /// （<see cref="RuleCrossArch"/>：程序装 D 盘、组件登记在 C 盘的 PF (x86) 是常态）。
+    ///
+    /// 只去盘符，不折 (x86) —— 那一层仍由 <see cref="Canon"/> 负责，所以「PF ↔ PF (x86)」
+    /// 的口径不变。UNC（<c>\\server\share\…</c>）没有盘符，原样返回，不会误配。
+    /// </summary>
+    internal static string CanonNoVolume(string path)
+    {
+        var canonical = Canon(path);
+        return canonical.Length >= 2 && canonical[1] == ':' ? canonical[2..] : canonical;
+    }
+
+    /// <summary>
+    /// 两条路径在同一个卷上。UNC 视为不同卷 —— 共享目录不参与「同盘优先」。
+    /// </summary>
+    internal static bool SameVolume(string a, string b)
+    {
+        var x = Canon(a);
+        var y = Canon(b);
+        return x.Length >= 2 && y.Length >= 2
+            && x[1] == ':' && y[1] == ':'
+            && x[0] == y[0];
+    }
+
     /// <summary>这条路径落在 <c>Program Files (x86)</c> 这个 32 位安装区里吗。</summary>
     internal static bool IsX86(string path)
     {

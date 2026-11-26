@@ -100,7 +100,7 @@ internal static class RuleDataDir
             Category: profile.Category,
             CatInferred: false,
             NameReview: false,
-            Confidence: 88,
+            Confidence: Confidence.DataDir,
             Rule: RuleName,
             Evidence: evidence,
             Note: $"自动推导 · 数据目录：{evidence}。这类目录可以建在任意盘任意位置，路径指纹覆盖不到，"

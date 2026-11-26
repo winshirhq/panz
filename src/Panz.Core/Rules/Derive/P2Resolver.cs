@@ -21,6 +21,9 @@ internal static class P2Resolver
     private const int ExeConfidence = Confidence.Exe;
     private const int AggregateConfidence = Confidence.Exe;
 
+    /// <summary>本层 exe + 本层直接子目录唯一卸载项，两边名字吻合时的判据标识。</summary>
+    private const string RuleKidUninstall = "exe/子目录卸载项";
+
     /// <summary>
     /// 安装区外的递归深度上限，**相对待复核目录**算（0 = 目录自己，4 = 往下第四层）。
     ///
@@ -185,6 +188,12 @@ internal static class P2Resolver
         var meta = probe.MetadataCached(path);
         var families = Families(meta);
 
+        // 本层直接子目录挂着**唯一一条**卸载项时，它是对「本层 exe 结论」的独立佐证：
+        // 产品装在下一层（卸载项指向那里），本层根上摆着它的 exe。
+        // 典型：PF (x86)\CCBComponents 根上有 Uninstall.exe，卸载项登记在 ..\Detector。
+        // 多条不算 —— 厂商根下面每条指向不同子目录，「哪条代表本层」没有答案。
+        var kidUninstall = probe.SingleKidUninstallName(path);
+
         if (families.Count >= 2)
         {
             // 本层有跟目录同名的 exe → 那就是主程序，多族只是它自己的组件。
@@ -200,9 +209,13 @@ internal static class P2Resolver
                 var ownMatch = matcher.Find(NameKey.Normalize(own));
                 var ownName = ownMatch.Name.Length > 0 ? ownMatch.Name : own;
 
+                var confirmed = KidUninstallAgrees(kidUninstall, ownName);
+
                 return new Judgment("app", ownName, "同名主程序",
                     $"同名主程序，本层 {families.Count} 个产品族，但目录里有同名 exe「{own}.exe」"
-                    + NameProvenance.Suffix(own, ownName, ownMatch), "exe/同名主程序", Confidence.Exe);
+                    + NameProvenance.Suffix(own, ownName, ownMatch),
+                    confirmed ? RuleKidUninstall : "exe/同名主程序",
+                    confirmed ? Confidence.ExeKidUninstall : Confidence.Exe);
             }
 
             // 布局目录例外：同一个产品的组件常各带各的 ProductName ——
@@ -239,9 +252,14 @@ internal static class P2Resolver
             var product = families[0];
             var match = matcher.Find(NameKey.Normalize(product));
             var name = match.Name.Length > 0 ? match.Name : product.Trim();
+
+            // 本层 exe 的结论 + 子目录唯一卸载项的名字，两条独立证据指向同一个产品。
+            var confirmed = KidUninstallAgrees(kidUninstall, product, name);
+
             return new Judgment("app", name, $"{meta.ExeRead} 个 exe，同一产品族",
                 $"本层 {meta.ExeRead} 个 exe 同属「{product}」" + NameProvenance.Suffix(product, name, match),
-                "exe/直接子exe", Confidence.Exe);
+                confirmed ? RuleKidUninstall : "exe/直接子exe",
+                confirmed ? Confidence.ExeKidUninstall : Confidence.Exe);
         }
 
         // ④ 本层没有可用的 exe → 递归子目录
@@ -283,6 +301,39 @@ internal static class P2Resolver
                 "app", decision.Name, decision.Rule, decision.Note, decision.Rule, decision.Confidence),
             _ => Judgment.None,
         };
+    }
+
+    /// <summary>
+    /// 本层直接子目录那条卸载项，跟 exe 判出的主体是不是同一个产品。
+    ///
+    /// 比归一化后的名字（剥版本、大小写、括号、版本档位词都归到 <see cref="NameKey"/>）：
+    /// 相等或短名被长名完整包含（相似度 ≥ 0.9）才算同一个。**不看 Publisher** ——
+    /// 同厂商不同产品的 Publisher 必然相同，拿它判等于没判（与
+    /// <see cref="EvidenceIndex.SelectEntryForDir"/> 同口径）。
+    ///
+    /// 传多个候选名是因为 exe 那一侧既有版本资源里的 ProductName（<c>product</c>），
+    /// 也有归并到规则表后的应用名（<c>name</c>），任一命中即可。
+    /// </summary>
+    private static bool KidUninstallAgrees(string? uninstallName, params string[] names)
+    {
+        if (string.IsNullOrWhiteSpace(uninstallName))
+            return false;
+
+        var key = NameKey.Normalize(EvidenceIndex.NameNoVersion(uninstallName));
+        if (key.Length == 0)
+            return false;
+
+        foreach (var name in names)
+        {
+            var other = NameKey.Normalize(name);
+            if (other.Length == 0)
+                continue;
+
+            if (NameKey.Similarity(key, other) >= 0.90)
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>

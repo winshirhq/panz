@@ -79,6 +79,14 @@ public sealed class ProductProbe
     private readonly Dictionary<string, List<(string Loc, InstallArea.AreaRef Peer, List<UninstallEntry> Group)>>? _byRel;
 
     /// <summary>
+    /// 父目录 → 登记在它**直接子目录**下的全部卸载项。<see cref="SingleKidUninstallName"/> 用。
+    ///
+    /// 用途：本层 exe 判出主体之后，看这个目录里有没有「产品装在下一层」的卸载项佐证。
+    /// 键是规范化后的小写反斜杠路径，跟 <see cref="Normalize"/> 同口径。
+    /// </summary>
+    private readonly Dictionary<string, List<UninstallEntry>>? _byParent;
+
+    /// <summary>
     /// 路径 → exe 扫描结果。命中时不消耗 <see cref="ExeScanBudget"/>。
     ///
     /// 这是唯一的缓存：只存证据，不存「是不是产品」这种判断 ——
@@ -100,6 +108,7 @@ public sealed class ProductProbe
         _budget = budget;
         _locGroup = locGroup;
         _byRel = BuildRelIndex(locGroup, map.Traits.InstallAreas);
+        _byParent = BuildParentIndex(locGroup);
         _exeCache = cache?.Exe
             ?? new System.Collections.Concurrent.ConcurrentDictionary<string, ExeMetadata?>(StringComparer.Ordinal);
     }
@@ -124,6 +133,32 @@ public sealed class ProductProbe
                 index[peer.Rel] = list = [];
 
             list.Add((loc, peer, group));
+        }
+
+        return index;
+    }
+
+    /// <summary>
+    /// 建「父目录 → 直接子目录上的卸载项」索引。loc 已经是规范化的小写反斜杠，
+    /// <see cref="InstallArea.Parent"/> 直接取父即可（盘符根返回空串，跳过）。
+    /// </summary>
+    private static Dictionary<string, List<UninstallEntry>>? BuildParentIndex(
+        IReadOnlyDictionary<string, List<UninstallEntry>>? locGroup)
+    {
+        if (locGroup is null || locGroup.Count == 0)
+            return null;
+
+        var index = new Dictionary<string, List<UninstallEntry>>(StringComparer.Ordinal);
+
+        foreach (var (loc, group) in locGroup)
+        {
+            if (InstallArea.Parent(loc) is not { Length: > 0 } parent)
+                continue;
+
+            if (!index.TryGetValue(parent, out var list))
+                index[parent] = list = [];
+
+            list.AddRange(group);
         }
 
         return index;
@@ -179,6 +214,25 @@ public sealed class ProductProbe
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// 本目录**直接子目录**下挂着的唯一一条卸载项名。0 条或多条都返回 <c>null</c>。
+    ///
+    /// 只认唯一一条是刻意的：厂商根（<c>PF\Tencent</c>、<c>PF\NVIDIA Corporation</c>）下面
+    /// 常常多条卸载项指向不同子目录，那种情况下「哪一条代表本层」没有答案，交给别的层。
+    ///
+    /// 消费者只有 P2 的 ③：本层 exe 判出主体后，拿它对个名字，对得上就是两条独立证据。
+    /// </summary>
+    public string? SingleKidUninstallName(string path)
+    {
+        if (_byParent is null)
+            return null;
+
+        if (!_byParent.TryGetValue(Normalize(path), out var list) || list.Count != 1)
+            return null;
+
+        return list[0].DisplayName;
     }
 
     /// <summary>这个路径是不是独立产品。不确定时返回 <c>null</c>。</summary>

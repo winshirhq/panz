@@ -109,7 +109,7 @@ public static class ContainerCheck
     ///     <c>Tencent\QQMusic</c>（x86 那层：Tencent → QQMusic）。
     ///     必须真的是这层只有一个子目录（2026-11-26 收紧）：有兄弟目录就不判，
     ///     哪怕兄弟全都判不出 —— <c>PF\CCBComponents</c> 四个子目录只认得出 Detector，
-    ///     那种交给跨架构同构兜底。
+    ///     那种交给跨区同构层（取对侧同名目录的结论，不拿一条卸载项封整棵）。
     ///     判 app 的话用户看到「PotPlayer ← C:\Program Files\DAUM」。
     ///
     ///     ⚠️ **这是三条 wide 出口里人工代价最低的一条**（2026-11-26 用户纠正）：判 wide 之后
@@ -721,8 +721,9 @@ public static class ContainerCheck
 
             // 严格口径（2026-11-26 用户定）：**这层真的只有一个子目录**才判壳。
             // 有兄弟目录就不判 —— 哪怕兄弟全都判不出（`PF\CCBComponents` 四个子目录里
-            // 只有 Detector 认得出）。那种目录更像混装根，交给后面的跨架构同构兜底：
-            // 它拿一条子集卸载项整棵命名，结论更保守，也不会把兄弟目录当成「不存在」。
+            // 只有 Detector 认得出）。那种目录更像混装根，交给后面的跨区同构层：
+            // 它拿「另一个安装区里同名目录」的推导结论，不会把这层封给某个子集产品，
+            // 也不会把兄弟目录当成「不存在」。
             if (kids.Count > 1)
                 return default;
 

@@ -42,8 +42,9 @@ public sealed class DeriveResult
 ///   P1（免 IO）→ 卸载项 → AppX → P2（exe + 递归）→〔跨安装区同构〕→ 路径词 → 快捷方式 → 布局杂项
 ///
 /// 跨安装区同构（<see cref="RuleCrossArch"/>）夹在 P2 后面、而且只在 P2「判不出来」时才试：
-/// 它拿一条**子集**卸载项去命名整棵子树，`PF\Tencent`（QQ / Weixin / QQMusic）在同一个路径
-/// 的另一个安装区下也有一份结构完全一致的，早跑就会把整个 Tencent 判成 QQ。
+/// 它去另一个安装区找结构一致的目录，**把那个目录的推导结论整条搬过来**（<see cref="DerivePeer"/>）。
+/// 不能早跑 —— `PF\Tencent`（QQ / Weixin / QQMusic）在另一个安装区下也有一份结构完全一致的，
+/// 早跑等于让一侧的结论去覆盖另一侧的容器判定。
 ///
 /// 分层标识写进 <see cref="DeriveCandidate.Rule"/> 的格式是 <c>族/判据</c>
 /// （如 <c>卸载项/精确</c>、<c>容器/多产品</c>），**不带序号** —— 序号会把「这一层是什么」
@@ -217,7 +218,9 @@ public static class Deriver
                     if (!p2MultiProduct)
                     {
                         var arch = RuleCrossArch.TryResolve(
-                            path, item.Alloc, evidence!, matcher!, map!, dirTree, out _);
+                            path, item.Alloc, evidence!, dirTree,
+                            peer => DerivePeer(peer, item.Alloc, evidence!, matcher!, map!, probe!, dirTree),
+                            out _);
                         if (arch is not null) { raw.Add(arch); continue; }
                     }
 
@@ -353,6 +356,51 @@ public static class Deriver
     {
         var i = path.LastIndexOf('\\');
         return i < 0 ? path : path[(i + 1)..];
+    }
+
+    /// <summary>
+    /// 对「另一个安装区里的同构目录」跑一遍前置层，把它的结论当本目录的结论用
+    /// （<see cref="RuleCrossArch"/> 的唯一入口，2026-11-26）。
+    ///
+    /// **故意不调用 <see cref="RuleCrossArch"/> 本身**：两个安装区互相调用会成环。
+    /// 也**不到快捷方式 / 布局杂项**：这条兜底要的是对侧有硬结论（数据目录 / 安装区根 /
+    /// 卸载项 / AppX / exe），对侧只靠快捷方式名或「布局目录 → 杂项」判出来的东西搬过来，
+    /// 只是把一条低分结论复制一份。
+    ///
+    /// 占用（alloc）用本目录的：这里只借对侧的归属，不借它的体积。
+    /// </summary>
+    private static DeriveCandidate? DerivePeer(
+        string peerPath,
+        long alloc,
+        EvidenceIndex evidence,
+        ExistingAppMatcher matcher,
+        AppMap map,
+        ProductProbe probe,
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? tree)
+    {
+        var path = peerPath.ToLowerInvariant().TrimEnd('\\');
+        if (path.Length == 0)
+            return null;
+
+        var kids = KidsOf(path, tree);
+
+        if (RuleDataDir.TryResolve(path, alloc, kids, out _) is { } dataDir)
+            return dataDir;
+
+        if (P1Resolver.TryResolve(path, alloc, map, probe, tree, out _) is { } p1)
+            return p1;
+
+        if (RuleUninstall.TryResolve(path, alloc, evidence, matcher, map, out _) is { } uninstall)
+            return uninstall;
+
+        if (RuleAppx.TryResolve(path, alloc, evidence, matcher, map, out _) is { } appx)
+            return appx;
+
+        if (P2Resolver.TryResolve(path, alloc, map, matcher, probe, tree,
+                out _, out _, out _) is { } p2)
+            return p2;
+
+        return null;
     }
 
     /// <summary>子目录：优先查目录树（零 IO），树里没有这一层才实时枚举。</summary>

@@ -41,11 +41,29 @@ internal static class Confidence
     /// <summary>安装区根：结构公理，这些目录不可能是某个应用。</summary>
     internal const int InstallAreaRoot = 92;
 
+    /// <summary>
+    /// 数据目录形态（<c>数据目录/子树特征</c>）：两条独立证据同时成立 ——
+    /// 目录名在表里，且子目录命名符合该应用的形态（<c>wxid_*</c> / 纯数字 QQ 号）。
+    /// 名字像但子树不像的一律不判，所以它比单靠 exe 硬得多。
+    /// </summary>
+    internal const int DataDir = 92;
+
     /// <summary>安装缓存目录（<c>非应用/安装缓存</c>）。</summary>
     internal const int InstallCache = 90;
 
     /// <summary>只靠 exe 版本资源（<c>exe/*</c>）。</summary>
     internal const int Exe = 85;
+
+    /// <summary>
+    /// 本层直接子 exe 判出主体，**且**本层直接子目录下挂着唯一一条卸载项、两边名字对得上
+    /// （<c>exe/子目录卸载项</c>）。
+    ///
+    /// 典型：<c>PF (x86)\CCBComponents</c> 根上摆着 <c>Uninstall.exe</c>，卸载项登记在
+    /// <c>…\CCBComponents\Detector</c>。exe 的 ProductName 与卸载项名是两条独立证据，
+    /// 同时指向同一个产品，所以比单靠 exe 硬一档。**只认唯一一条**：多条说明这个目录是
+    /// 厂商共用根，「哪条代表本层」没有答案。
+    /// </summary>
+    internal const int ExeKidUninstall = 92;
 
     /* ---------- 容器汇总：按「子目录能不能全部自动归档」分档 ----------
        判 wide 的代价 = 判完之后浮出来、要人点的条数。所以分数只看一件事：
