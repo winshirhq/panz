@@ -27,6 +27,12 @@ namespace Panz.Core.Store;
 /// 安装区根 / 跨区精确），wide 85、app 88、nonapp 80 全部落在线下。这是预期状态 ——
 /// 接下来按「判错之后能不能被自动归档覆盖」逐条给判据重打分数，把该自动的抬回线上。
 ///
+/// **不看路径在哪**（2026-11-26 用户定）。原来还有一道「必须在 <c>traits.installAreas</c> 内」
+/// 的守卫，已摘掉 —— 安装区不该是一票否决，将来作为**判据分数的加分项**（在安装区内 → 加分），
+/// 而不是闸门。理由：范围外也有大量真应用（`D:\Program Files\X`、便携软件目录），
+/// 一刀切拦掉等于把它们永久钉在待复核上；而真正的风险（`C:\Windows` 里的系统组件）
+/// 该由分数和判据表达，不该靠路径白名单。
+///
 /// wide 的口径仍然最高：判错它不写错数字，但会把子目录摊到待复核，代价落在人身上。
 /// 判 wide 的正当前提只有两条：① 结构公理（AppData 系列等，子目录确实各归各的主）；
 /// ② 子目录之间确实互不相干。能并进一个共同主题（开发仓库 / 下载 / 媒体库 / 游戏库 /
@@ -108,9 +114,6 @@ public static class AutoClassify
         /// <summary>没落盘就被跳过的条数（够格但被每轮上限截掉的）。</summary>
         public int Deferred { get; set; }
 
-        /// <summary>落在安装区之外、被直接排除的条数（不参与自动归类，留给人工）。</summary>
-        public int OutOfScope { get; set; }
-
         /// <summary>dry-run 时为 true：只算不写。</summary>
         public bool DryRun { get; set; }
     }
@@ -144,8 +147,8 @@ public static class AutoClassify
         var result = new Result { DryRun = dryRun };
         var clock = Stopwatch.StartNew();
 
-        // 安装区名单：自动归类只在这个范围内生效（见 IsEligible）。
-        // 指纹库是静态的，整个收敛循环取一次就够。
+        // 指纹库是静态的，整个收敛循环取一次就够。traits 只给 SeedInstallAreaRoots 用 ——
+        // **自动落盘本身不看路径在哪**（安装区守卫已摘，将来作为加分项）。
         var map0 = AppMap.Load(store, vol);
         var traits = map0.Traits;
 
@@ -183,15 +186,7 @@ public static class AutoClassify
             var pending = PendingOf(store, vol);
             var eligible = new List<PendingRow>();
             foreach (var row in pending)
-            {
-                if (IsEligible(row, traits)) { eligible.Add(row); }
-                else if (traits.InstallAreas.Count > 0 && !ContainerCheck.IsInstallArea(row.Path, traits))
-                {
-                    // 单列出来：这几条不是「置信度不够」，是「根本不在安装区」，
-                    // 用户看到数字才知道为什么它们一直不动
-                    result.OutOfScope++;
-                }
-            }
+                if (IsEligible(row)) eligible.Add(row);
 
             if (eligible.Count == 0)
             {
@@ -266,7 +261,6 @@ public static class AutoClassify
         ErrorLog.Note("autoclassify",
             $"done vol={vol} snap=#{snapshotId} rounds={result.Rounds} written={result.Written} " +
             $"inferred={result.Inferred} pending={result.PendingAfter} deferred={result.Deferred} " +
-            $"outOfScope={result.OutOfScope} " +
             $"elapsed={result.ElapsedMs}ms stop={result.StopReason}");
 
         return result;
@@ -276,25 +270,15 @@ public static class AutoClassify
     /// 够不够格自动落盘。**纯函数**，CLI / 页面要用同一个判据时调这里，别各写一份。
     ///
     /// <para>
-    /// <paramref name="traits"/> 非空时还要过一道**安装区**：只自动归类落在
-    /// <c>traits.installAreas</c> 里的目录（Program Files、ProgramData、AppData 各档、
-    /// WindowsApps）。范围外的一律留给人 —— <c>C:\Windows</c>、用户自建的
-    /// <c>D:\项目</c>、根目录下的临时目录，这些位置的「应用」往往是系统组件或用户自己的东西，
-    /// 判错了不会有任何人去翻，而 pending 至少摆在那儿（2026-11-15 用户定）。
-    /// </para>
-    ///
-    /// <para>
-    /// 传 <c>null</c> = 不限范围（单测 / 排查用），生产路径必须传。
+    /// 只看形态和分数，**不看路径在哪**（2026-11-26 用户定）。这里原来还有一道守卫：
+    /// 「必须在 <c>traits.installAreas</c> 内才自动归档」，判定理由是范围外的「应用」
+    /// 往往是系统组件或用户自己的东西，判错了没人会去翻。现在摘掉了 —— 安装区不该是
+    /// 一票否决，将来作为**判据分数的加分项**处理（在安装区内 → 分数更高）。
+    /// 加分项落地前，范围外的候选跟范围内一样按分数判。
     /// </para>
     /// </summary>
-    public static bool IsEligible(PendingRow row, FingerprintTraits? traits = null)
+    public static bool IsEligible(PendingRow row)
     {
-        if (traits is not null && traits.InstallAreas.Count > 0 &&
-            !ContainerCheck.IsInstallArea(row.Path, traits))
-        {
-            return false;
-        }
-
         return row.Form switch
         {
             "wide" => row.Confidence >= WideMinConfidence,

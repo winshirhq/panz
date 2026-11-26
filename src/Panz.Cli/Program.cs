@@ -2305,7 +2305,7 @@ internal static class Program
                 Console.WriteLine($"round {round} | written {written} | pending {pending} | elapsed {ms}ms"));
 
         Console.WriteLine($"written={r.Written} inferred={r.Inferred} pending={r.PendingAfter} " +
-                          $"deferred={r.Deferred} outOfScope={r.OutOfScope} " +
+                          $"deferred={r.Deferred} " +
                           $"rounds={r.Rounds} elapsed={r.ElapsedMs}ms stop={r.StopReason}");
         return 0;
     }
