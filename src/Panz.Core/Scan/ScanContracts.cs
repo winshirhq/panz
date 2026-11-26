@@ -42,11 +42,13 @@ public sealed record ScanRequest
     /// 对应 PS 版的 <c>-MinMB 1</c> 硬门槛 —— 这是口径的一部分，不是性能优化。
     ///
     /// 用字节而不是 MB：门槛要能表达 1 KB 这种量级（整数 MB 最小只能到 1 MB）。
-    /// 生产默认就是 <see cref="DefaultMinSizeBytes"/>（1 MB）。
+    /// **实际值由界面设置决定**（`settings.json` 的 `scanMinSizeKB`，1 KB–1 MB，默认 1 KB），
+    /// App 扫描时把它传给 Helper 的 <c>--min-kb</c>；<see cref="DefaultMinSizeBytes"/>
+    /// 只是没传参时的兜底。
     /// </summary>
     public long MinSizeBytes { get; init; } = DefaultMinSizeBytes;
 
-    /// <summary>生产门槛 1 MB。Helper / App 都用它，改这里等于改全产品的口径。</summary>
+    /// <summary>没收到 <c>--min-kb</c> 时的兜底门槛（1 MB）。实际值看界面设置 scanMinSizeKB。</summary>
     public const long DefaultMinSizeBytes = 1024 * 1024;
 
     /// <summary>
