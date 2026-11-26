@@ -147,7 +147,8 @@ internal static class P1Resolver
             NameReview: false,
             Confidence: agg.Confidence,
             // 判的是 app，别跟着上面的容器那支一起标「容器/P1汇总」（2026-11-25 修）。
-            Rule: "子目录/同族汇总",
+            // 标识由 DecideFromKids 的出口给（同族 / 布局目录…），别在这里再兜一层。
+            Rule: agg.Rule,
             Evidence: agg.Evidence,
             Note: "自动推导 · " + agg.Note,
             Alloc: alloc);
@@ -194,7 +195,7 @@ internal static class P1Resolver
             ContainerCheck.KidsForm.Wide => new Judgment("wide", string.Empty, decision.Evidence, decision.Note,
                 decision.Confidence),
             ContainerCheck.KidsForm.App => new Judgment("app", decision.Name, decision.Evidence, decision.Note,
-                decision.Confidence),
+                decision.Confidence, decision.Rule),
             _ => Judgment.None,
         };
     }
@@ -247,7 +248,12 @@ internal static class P1Resolver
         return i < 0 ? path : path[(i + 1)..];
     }
 
-    private readonly record struct Judgment(string Form, string Name, string Source, string Note, int Confidence)
+    /// <param name="Rule">
+    /// 对外标识。只有递归汇总出的 app 会用到（同族 / 布局目录…），wide 与 nonapp 由
+    /// <see cref="TryResolve"/> 按固定字符串给。
+    /// </param>
+    private readonly record struct Judgment(
+        string Form, string Name, string Source, string Note, int Confidence, string Rule = "")
     {
         public static readonly Judgment None =
             new(string.Empty, string.Empty, string.Empty, string.Empty, 0);
