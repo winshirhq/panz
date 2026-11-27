@@ -1828,11 +1828,23 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .rl-table tr:last-child td{border-bottom:0}
   .rl-table th:nth-child(1),.rl-table td:nth-child(1){width:auto}
   .rl-table th:nth-child(2),.rl-table td:nth-child(2){width:76px}
-  /* 主体列按表格宽度的 20%（2026-11-27 用户要求，不再定宽）：176px 里
-     「中国建设银行龙蟠路网络安全组件」这种长名要折两行，百分比跟着窗口走，
-     宽屏下能一行放下。分类仍是 140px —— 那列的产值最多 9 个中文字，
-     换成百分比只会在宽屏上白吃路径那列的空间。 */
+  /* 主体列：表宽的 20%，封顶 320px（2026-11-27 用户要求）。原来是定宽 176，
+     「中国建设银行龙蟠路网络安全组件」这种长名只能折两行 —— 换百分比就跟窗口走，
+     宽屏能一行放下。封顶是因为 20% 在宽屏上能到 400 往上，而主体名 16 字也就
+     ≈230px，多出来的宽度留给路径列更划算。
+     分类仍是 140px —— 那列的值最多 9 个中文字，换成百分比只会在宽屏上白吃路径列。
+
+     **这个上限只能用媒体查询做**，三条路都试过（实测值取表宽 1353 / 3000 两档）：
+       · `max-width:320px`  → 被忽略，3000 宽的表里 20% 照样算出 600px
+       · `min(20%,320px)`   → 整列退化成 auto，478（剩余宽度在路径列和它之间对半分）
+       · `calc()` / `clamp()` 里掺百分比 → 同上
+     所以下面用两条：窄屏吃 20%，宽到 20% 超过 320 时切成定宽。
+     阈值 1679 = 目标表宽 1600 + 79。那 79 是固定 px 的和：body 左右内边距 40 +
+     面板外边距 20 + 面板内边距 32 + 边框 1 + 滚动条槽 6。改这几个数记得同步阈值。 */
   .rl-table th:nth-child(3),.rl-table td:nth-child(3){width:20%}
+  @media (min-width:1679px){
+    .rl-table th:nth-child(3),.rl-table td:nth-child(3){width:320px}
+  }
   .rl-table th:nth-child(4),.rl-table td:nth-child(4){width:140px}
   /* 操作列三栏同一个宽度（2026-11-26 统一）：待复核最宽 —— 「确认 编辑 取证 删除」
      四颗同时在（取证中还有一颗「取证中…」）。180 = 四颗按钮里最长那行（取证中… 那颗
