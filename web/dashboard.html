@@ -1828,11 +1828,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .rl-table tr:last-child td{border-bottom:0}
   .rl-table th:nth-child(1),.rl-table td:nth-child(1){width:auto}
   .rl-table th:nth-child(2),.rl-table td:nth-child(2){width:76px}
-  /* 主体 / 分类两列按「最多几个中文字」定宽（2026-11-26 用户要求）：13px 字 × 字数
-     + 单元格左右各 10px。主体 12 字 = 176、分类 9 字 = 140，实测放得下
-     「Windows 系统组件」「社交与通讯」这类最长值，再长就换行（不是截断，字不丢）。
-     以前是 22% / 16%，窗口一宽就白吃路径那列的空间。 */
-  .rl-table th:nth-child(3),.rl-table td:nth-child(3){width:176px}
+  /* 主体列按表格宽度的 20%（2026-11-27 用户要求，不再定宽）：176px 里
+     「中国建设银行龙蟠路网络安全组件」这种长名要折两行，百分比跟着窗口走，
+     宽屏下能一行放下。分类仍是 140px —— 那列的产值最多 9 个中文字，
+     换成百分比只会在宽屏上白吃路径那列的空间。 */
+  .rl-table th:nth-child(3),.rl-table td:nth-child(3){width:20%}
   .rl-table th:nth-child(4),.rl-table td:nth-child(4){width:140px}
   /* 操作列三栏同一个宽度（2026-11-26 统一）：待复核最宽 —— 「确认 编辑 取证 删除」
      四颗同时在（取证中还有一颗「取证中…」）。180 = 四颗按钮里最长那行（取证中… 那颗
