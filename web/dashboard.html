@@ -2413,7 +2413,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     <!-- 左上角：返回（只在规则页出现）+ 盘符切换。规则页也用这一排，
          不再在面板里放第二个卷下拉 —— 两个地方各选一次，早晚对不上。 -->
     <div class="head-left">
-      <button type="button" class="rl-back" id="rlBack" title="返回" aria-label="返回" hidden>
+      <!-- 不写 title：按钮里就写着「返回」，鼠标停上去再弹一层同样的字纯属挡路
+           （2026-11-27 用户要求）。无障碍靠 aria-label。 -->
+      <button type="button" class="rl-back" id="rlBack" aria-label="返回" hidden>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M14.5 5.5L8 12l6.5 6.5"/>
@@ -11624,18 +11626,44 @@ function __dwMain(bootSnap) {
     }
   };
 
+  /* 说明只占一行，放不下时尾部省略（样式见 .rl-desc）。**只有真被裁掉才挂 title**：
+     完整显示时鼠标停上去再弹一份一模一样的字是多余的（2026-11-27 用户要求）。
+     判据是 scrollWidth > clientWidth —— overflow:hidden + nowrap 下前者就是整句宽度。
+     视图藏着时两个值都是 0，量不出来，所以另挂一个 ResizeObserver：从隐藏变可见、
+     窗口变宽变窄、工具条增减（切栏时「新增规则」会显隐），宽度一变就来量一次。
+     title 由全局 tooltip 委托摘走自绘，所以这儿写普通 title 就行。 */
+  function refreshDescTip() {
+    var d = $('rlDesc');
+    if (!d) { return }
+    // 浮层正开着（title 已被摘进 data-tip）时别写回去：Chromium 会立刻补一份原生提示
+    if (d.hasAttribute('data-tip')) { return }
+    if (d.scrollWidth > d.clientWidth + 1) { d.title = d.textContent }
+    else { d.removeAttribute('title') }
+  }
+
   function paintTabMeta() {
     var meta = TAB_META[tab] || TAB_META.rules;
     var desc = $('rlDesc');
     $('rlTitle').textContent = meta.name;
     desc.textContent = meta.desc;
-    // 只占一行，放不下时尾部省略（样式见 .rl-desc）。省略掉的那半句靠 title 补：
-    // 全局 tooltip 委托会摘它、自绘浮层，所以这里写普通 title 就行。
-    desc.title = meta.desc;
+    // 文案换了宽度未必变（两栏都被裁到同一个宽度时 ResizeObserver 不触发），这里直接量一次。
+    // 量之前先把旧 title 清掉，否则上一栏的整句会挂在新的短文案上；data-tip 也清 ——
+    // 那是浮层开着时 title 被摘走的落脚点，不清的话移开鼠标会把上一栏的句子还回 title。
+    desc.removeAttribute('title');
+    desc.removeAttribute('data-tip');
+    refreshDescTip();
   }
 
+  // 宽度变化（窗口缩放 / 视图从隐藏变可见 / 切栏时工具条显隐）就重新判一次要不要挂 title。
+  // 守卫挂在元素自己身上：这段代码每次 boot 都会跑到，不挡的话观察器会一层层叠上去。
+  (function () {
+    var d = $('rlDesc');
+    if (!d || !window.ResizeObserver || d.__dwTipRO) { return }
+    d.__dwTipRO = new ResizeObserver(refreshDescTip);
+    d.__dwTipRO.observe(d);
+  })();
+
   function renderTab() {
-    paintTabMeta();
     var tabs = $('rlTabs').querySelectorAll('.rl-tab');
     for (var i = 0; i < tabs.length; i++) {
       tabs[i].classList.toggle('is-on', tabs[i].dataset.tab === tab);
@@ -11656,6 +11684,11 @@ function __dwMain(bootSnap) {
     // 筛选框只在有表格的栏里出现。分类那栏是「分类名 + 引用计数」的列表，
     // 没有可筛的列（分类名本来就没几条），留着只会让人以为能筛。
     $('rlFilter').hidden = tab === 'cats';
+
+    // 标题 + 说明必须放在工具条显隐**之后**：说明要不要省略取决于它还剩多宽，而
+    // 「新增规则」「来源筛选」切栏才显隐 —— 先摆文字再动工具条，量到的是上一栏的宽度，
+    // 会平白给一句放得下的文案挂上 title（2026-11-27 实测分类那栏就是这么中的）。
+    paintTabMeta();
 
     // 数据变过就补渲染这一栏（隐藏时不渲染，见 renderAll）
     if (dirty[tab]) { renderOne(tab); dirty[tab] = false }
