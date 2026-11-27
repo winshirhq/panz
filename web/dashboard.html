@@ -1738,8 +1738,12 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     padding:12px 16px 10px; margin-top:10px;
   }
   .rl-head{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
-  .rl-title{display:flex; align-items:baseline; gap:9px}
-  .rl-title h2{margin:0; font-size:16px; font-weight:700; color:var(--fg)}
+  .rl-title{display:flex; align-items:baseline; gap:9px; flex:1 1 auto; min-width:0}
+  .rl-title h2{margin:0; font-size:16px; font-weight:700; color:var(--fg); flex:0 0 auto}
+  /* 栏说明（2026-11-27）：原来是「C 盘 · 21 条规则」那种计数，数字 tab 上已经有了，
+     这里改成一句话讲清「当前这一栏是什么」。得能换行、能收缩 —— 窄窗口下它会折两行，
+     把工具条挤到下一排（.rl-head 本来就是 flex-wrap，不用另做处理）。 */
+  .rl-desc{flex:1 1 auto; min-width:0; font-size:11.5px; line-height:1.6; color:var(--fg-2)}
   .rl-tools{display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-left:auto}
 
   /* 输入框要一眼看出「这里能打字」：实心可辨的边框 + 悬停加深 + 焦点光圈。
@@ -2578,8 +2582,8 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     <section class="rl-panel">
       <div class="rl-head">
         <div class="rl-title">
-          <h2>规则</h2>
-          <span class="tag" id="rlScope">—</span>
+          <h2 id="rlTitle">规则</h2>
+          <span class="rl-desc" id="rlDesc">—</span>
         </div>
         <div class="rl-tools">
           <!-- 来源筛选（2026-11-26）：原来「自动归档」是一栏 tab，跟「规则」是同一批数据、
@@ -11370,6 +11374,9 @@ function __dwMain(bootSnap) {
       tab = pends.length ? 'pending' : 'rules';
       renderAll();
     }
+    // 标题和说明先按上面这步定下的 tab 摆一次：走 post 那条路时 renderTab 要等
+    // payload 回来才跑，中间这 100~300 ms 面板顶上还写着上一栏的标题。
+    paintTabMeta();
   }
   window.__dwOpenRules = openRules;
 
@@ -11569,13 +11576,10 @@ function __dwMain(bootSnap) {
   };
 
   function renderAll() {
-    // 卷的切换在上方那排盘符里（跟首页同一排），面板里不再放第二个下拉
-    var cur = String(state.volume).toUpperCase();
-
+    // 卷的切换在上方那排盘符里（跟首页同一排），面板里不再放第二个下拉。
+    // 面板顶部的「C 盘 · N 条规则 · M 处改动待保存」2026-11-27 换成栏说明：
+    // 卷看那排盘符，条数看 tab，改动的条数保存按钮上写着，这行留出来讲清这一栏是什么。
     var live = rows.filter(function (r) { return r.st !== 'del' }).length;
-    var n = pending().n;
-    $('rlScope').textContent = cur + ' 盘 · ' + live + ' 条规则'
-      + (n ? ' · ' + n + ' 处改动待保存' : '');
     $('rlCount').textContent = live;
     $('rlCatCount').textContent = cats.filter(function (c) { return c.st !== 'del' }).length;
     $('rlPendCount').textContent = pends.filter(function (p) {
@@ -11590,7 +11594,35 @@ function __dwMain(bootSnap) {
     syncSave();
   }
 
+  /* 各栏的标题 + 说明。两句话都跟着 tab 走，不跟卷走。
+     改文案只动这张表 —— 别散回 renderTab 里写死，否则加一栏就要再翻一遍渲染代码。 */
+  var TAB_META = {
+    pending: {
+      name: '待复核',
+      desc: '扫描时判不出主体的目录堆在这里。逐条定下形态 / 主体 / 分类，就攒成一条规则，点「保存」才写库。'
+    },
+    rules: {
+      name: '规则',
+      desc: '已确认过的归属：路径或通配 → 形态 + 主体 + 分类。下次扫描照这里判；已有快照要「重建归属」才跟着变。'
+    },
+    fp: {
+      name: '指纹库',
+      desc: '出厂就认下的常见目录知识，跨机器共用、不随本机改。判归属时直接用它；想调整就「提取到规则」固化成本机规则。'
+    },
+    cats: {
+      name: '分类',
+      desc: '跨卷共用的分类表，规则里的「分类」只能从这里选。删之前得先把引用它的规则改到别处。'
+    }
+  };
+
+  function paintTabMeta() {
+    var meta = TAB_META[tab] || TAB_META.rules;
+    $('rlTitle').textContent = meta.name;
+    $('rlDesc').textContent = meta.desc;
+  }
+
   function renderTab() {
+    paintTabMeta();
     var tabs = $('rlTabs').querySelectorAll('.rl-tab');
     for (var i = 0; i < tabs.length; i++) {
       tabs[i].classList.toggle('is-on', tabs[i].dataset.tab === tab);
