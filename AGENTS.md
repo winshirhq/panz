@@ -50,6 +50,28 @@ export PANZ_DATA_DIR="$TEMP/panz-test"
 
 `--smoke` 自带这一条：不传 `--data-dir` 时它写 `%TEMP%\panz-smoke\panz.db`，跨轮复用（第二轮能验「已有数据」的路径），每轮裁到 30 份。`~/.panz/model.json` 是例外，放家目录，因此永不进版本库。
 
+### 2.1 临时产物一律进 `%TEMP%`
+
+截图、探针库、夹具目录、对比用的 html —— 全部写到 `%TEMP%\panz-xxx`。取目录用 `mktemp -d`，它在这个 shell 里直接给 Windows 路径：
+
+```bash
+T="$(mktemp -d "$TEMP/panz-XXXXXX")"    # 得到 C:\Users\...\Temp\panz-xxxxxx
+./Panz.exe --smoke "$T" --data-dir "$T"
+```
+
+**不许写 `/tmp`。** 同一个字符串在两套解释里指向两个地方：
+
+| 谁 | `/tmp/x` 指向 |
+| --- | --- |
+| Git Bash 自己（`cp`、`mv`、`>` 重定向） | `%TEMP%\x` —— 就是真临时目录，`/tmp` 和 `%TEMP%` 是同一个 inode |
+| cmd / PowerShell / .NET / node（含**作为参数传给 exe**） | **当前盘根下的 `tmp`** —— `D:\tmp\x`、`C:\tmp\x` |
+
+所以「在 bash 里写 `/tmp` 一直没事」这条经验，一旦被带进参数就变成事故：`--out /tmp/x.js`、`node shot.js --out /tmp/y.png` 全都在盘根建 `tmp\`。
+
+**也不在盘根造夹具目录。** `D:/tmp-panz-case`、`D:/tmp-ac` 这类「tmp + 后缀」是同一类错误：`tmp-ac` 那个探针库 428 MB，`tmp` 里 75 个调试截图，横跨 11-21 → 11-26 的多次会话，清了两回。造三例对照、复制库做探针，一律 `%TEMP%\panz-xxx`。
+
+判据：**同一条命令换个 shell 重跑，产物还落在同一个地方吗？** 不落就是错的。
+
 ## 3. 反斜杠别写字面量
 
 heredoc 会把 `\\` 折成 `/`。C# 里写 Windows 路径：
