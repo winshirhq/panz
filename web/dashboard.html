@@ -511,6 +511,12 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   #chart .gl{stroke:var(--border)}
   #chart .ax{fill:var(--muted)}
   *{box-sizing:border-box;margin:0;padding:0}
+  /* 键盘焦点的兜底色。没写 :focus-visible 的元素会落到 Chromium 的默认焦框上，
+     那个色是系统给的（Windows 深色下画出来是纯黑），在整片蓝调的界面上读作
+     「一块黑框」（2026-11-27 用户截图：规则页那排 tab）。标题栏和卷切换器早就
+     各自写了主色，只有主体内容里的按钮漏了 —— 与其逐个补，这里给一条全局兜底，
+     组件要特殊 offset / 圆角再各自覆盖（权重比这一条高一位就能盖掉）。 */
+  :focus-visible{outline:2px solid var(--accent); outline-offset:1px}
   /* 滚动容器从 body 换成「body 自己」：html 不滚动，body 高 = 视口 - 标题栏，
      这样滚动条从标题栏下沿才开始，不会顶上去盖住标题栏。
      代价是 body 有了固定高度，所以 .wrap 的居中得靠它自己的 margin:auto。 */
@@ -1806,6 +1812,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .rl-tab b{font-weight:600; margin-left:4px; font-variant-numeric:tabular-nums}
   .rl-tab:hover{color:var(--fg-2)}
   .rl-tab.is-on{color:var(--fg-max); border-bottom-color:var(--accent)}
+  /* tab 下面是页签条的分界线，淡框画在外面会跟那条线叠成两截，所以往里收 1px。
+     圆角只给焦点框用，tab 自己没有圆角（贴边的一排页签要连成一条）。 */
+  .rl-tab:focus-visible{outline:2px solid var(--accent); outline-offset:-1px; border-radius:4px}
 
   /* 字号 13（2026-11-22 从 12.5 加）：整屏表格是逐行扫的，12.5 在高 DPI 下偏小。
      表头从 --muted 改 --fg-2 —— 表头是导航，不是注释，不该比正文淡那么多。 */
@@ -2318,8 +2327,8 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* ---------- 全局 tooltip ----------
      title 的原生提示是系统画的，样式一点都不受页面控制：Windows 深色主题下
      黑底 + 1px 白边，摆在浅色界面上最扎眼；而且切页面主题它也不跟着变白。
-     所以统一接管 —— 悬停时把 title 摘下来存进 data-tip（不摘的话原生提示会
-     同时再弹一份），用自己的浮层显示，移开再还回去。见文件末尾那段脚本。 */
+     所以统一接管 —— 悬停（或键盘 Tab 到它）时把 title 摘下来存进 data-tip（不摘的话
+     原生提示会同时再弹一份），用自己的浮层显示，移开再还回去。见文件末尾那段脚本。 */
   #dwTip{
     position:fixed; z-index:140; max-width:380px;
     padding:5px 9px; border-radius:6px;
@@ -13579,6 +13588,10 @@ function __dwMain(bootSnap) {
    逐个绑既不现实也会在重绘后失效。节点被重绘掉时 mouseout 不一定来，所以
    mouseover 落到没有 title 的元素上也顺手收一次。
 
+   两路触发：**鼠标悬停**（mouseover / mouseout）和**键盘焦点**（focusin / focusout）——
+   Tab 到按钮上 Chromium 也会照着 title 弹原生提示，只挂鼠标那一路就会在键盘操作时
+   露出系统浮层（2026-11-27 用户截图）。
+
    摘 title 要摘**整条祖先链**，不能只摘最内层：Chromium 取原生提示文本时沿父链
    往上兜底，小标签（title 已被摘）会退回父节点那条，原生提示照样弹（2026-11-24）。 */
 (function () {
@@ -13731,6 +13744,46 @@ function __dwMain(bootSnap) {
     if (!a || a !== current) { return }
     // 移到自己的子元素上不算离开（按钮里的 svg 会一路触发 mouseout）
     if (e.relatedTarget && a.contains(e.relatedTarget)) { return }
+    release();
+    if (owner === a) { hide() }
+  });
+
+  /* 键盘 Tab 到带 title 的按钮上，Chromium 同样会照着 title 弹一份**原生**提示 ——
+     不是只有鼠标悬停才弹。同一条接管逻辑再挂一遍焦点：摘 title → 自绘浮层，
+     失焦时还回去。延迟共用 DELAY，连按 Tab 扫过去不会闪一串。
+     `current` 是鼠标和焦点共用的一个槽：谁后到谁接手，先 release 再摘新的，
+     否则两处各留一份 data-tip，浮层归谁都说不清。 */
+  __dwBindOnce(document, 'dwTipFocusIn', 'focusin', function (e) {
+    var el = e.target;
+    if (!el || !el.closest) { return }
+    var a = el.closest('[title]') || el.closest('[data-tip]');
+    if (!a) {
+      // 焦点落到没提示的地方。鼠标还停在旧锚点上就不动它 —— 还原 title 等于
+      // 给浏览器递一份新提示，原生浮窗立刻补出来（跟 mouseout 才还原同一条规矩）。
+      if (current && current.matches && current.matches(':hover')) { return }
+      dismiss();
+      return;
+    }
+    var text = a.getAttribute('title') || a.getAttribute('data-tip') || '';
+    if (!text) { return }
+    if (a === current) { return }        // 鼠标已经接手了同一个锚点，别重来一遍
+    release();
+    current = a;
+    park(a);
+    a.setAttribute('data-tip', text);
+    a.removeAttribute('title');
+    hide();
+    timer = setTimeout(function () {
+      if (current === a) { show(a, text) }
+    }, DELAY);
+  });
+
+  __dwBindOnce(document, 'dwTipFocusOut', 'focusout', function (e) {
+    var a = e.target && e.target.closest ? e.target.closest('[data-tip]') : null;
+    if (!a || a !== current) { return }
+    if (e.relatedTarget && a.contains(e.relatedTarget)) { return }
+    // 鼠标还停在锚点上（按了 Tab、手没动）：只收浮层不还 title，理由同上一条注释
+    if (a.matches && a.matches(':hover')) { hide(); return }
     release();
     if (owner === a) { hide() }
   });
