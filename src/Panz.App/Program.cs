@@ -175,7 +175,18 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        // **第一件事**：定数据根。日志、原生库、设置、数据库、WebView2 缓存、概述
+        // **真正的第一件事**：挡住 Git Bash 风格的路径。
+        // `--db /c/Users/…` 会被解析成 C:\c\Users\…，`--data-dir /tmp/x` 会落在 C:\tmp\x，
+        // 而 AppPaths.Use / Store.Open / ErrorLog 都会顺手把父目录建出来。
+        // 必须在 Use 之前 —— 晚一步目录已经建好了，再报错也白报（2026-11-05 盘根丢过一个库）。
+        var posix = PosixPathGuard.Find(args, Environment.GetEnvironmentVariable(AppPaths.EnvVar));
+        if (posix is not null)
+        {
+            Console.Error.WriteLine(PosixPathGuard.Message(posix));
+            return 2;
+        }
+
+        // 第二件事：定数据根。日志、原生库、设置、数据库、WebView2 缓存、概述
         // 全按它算，晚一步就会有东西写进正式目录。
         //
         // 测试用 --data-dir 或环境变量 PANZ_DATA_DIR 指到临时目录，正式数据一个字节都不碰。
@@ -201,10 +212,23 @@ internal static class Program
             return 2;
         }
 
+        // 截图目录同样不许相对路径：从仓库根跑 `--smoke out` 就是往源码目录里写几十张图
+        // （2026-11-15 那次是值成了 `--data-dir`，同一类错，写错了落点都在仓库根）。
+        if (!string.IsNullOrEmpty(smokeArg) && !Path.IsPathFullyQualified(smokeArg))
+        {
+            Console.Error.WriteLine($"--smoke 输出目录「{smokeArg}」不是绝对路径。写法：--smoke C:\\temp\\panz-shots");
+            return 2;
+        }
+
         if (string.IsNullOrEmpty(dataDirArg) && !string.IsNullOrEmpty(smokeArg))
             dataDirArg = Path.Combine(Path.GetTempPath(), "panz-smoke");
 
-        AppPaths.Use(dataDirArg);
+        // 值错了（开关名被当成路径、相对路径）宁可起不来：启动起来就是「数据写进了源码目录」。
+        if (AppPaths.Use(dataDirArg) is { } dataDirError)
+        {
+            Console.Error.WriteLine(dataDirError);
+            return 2;
+        }
 
         // 升过 Format 之后旧版本目录不会再被读，但 Gc 只收当前目录 —— 不清就一直占着。
         // 每升一次版最多多留 34 MB（2026-11-17 实测 v1 留了 29 MB）。
@@ -224,15 +248,6 @@ internal static class Program
         // 日志保留 30 天，启动时扫一遍。放这么早是因为后面每一条 T() 都在写日志 ——
         // 先清掉过期的，再开始写。删不掉的文件（被占用）留着，下次启动再来。
         ErrorLog.Prune();
-
-        // Git Bash 路径挡在最前面：`--db /c/Users/…` 会被解析成 C:\c\Users\…，
-        // 父目录照样被建出来（AppPaths.Use / Store.Open 都会建目录）。
-        var posix = PosixPathGuard.Find(args, Environment.GetEnvironmentVariable(AppPaths.EnvVar));
-        if (posix is not null)
-        {
-            Console.Error.WriteLine(PosixPathGuard.Message(posix));
-            return 2;
-        }
 
         var selfTest = args.Contains("--self-test", StringComparer.OrdinalIgnoreCase);
         var dbPath = OptionValue(args, "--db");

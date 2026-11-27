@@ -50,9 +50,18 @@ internal static class Program
             var dir = dataDirOpt is { Length: > 0 }
                 ? dataDirOpt
                 : Path.Combine(Path.GetTempPath(), "panz-derive-test");
+
+            // 先校验再建目录。反过来的话，值写错（开关名 / 相对路径）时垃圾目录已经落到仓库根了，
+            // 报错也追不回来 —— 2026-11-21 就是这么在 client 下建出 `--data-dir\verify-prompt` 的。
+            if (AppPaths.Use(dir) is { } dataDirError)
+            {
+                Console.Error.WriteLine(dataDirError);
+                return 2;
+            }
+
             Directory.CreateDirectory(dir);
 
-            // 源库在 AppPaths.Use 之前算：DefaultRoot 是纯函数，不会把 Root 锁死
+            // 源库在 AppPaths.Use 之后算仍然安全：DefaultRoot 是纯函数，不受覆盖影响
             var sourceDb = Opt(args, "--db") ?? Path.Combine(AppPaths.DefaultRoot, "panz.db");
             if (!File.Exists(sourceDb))
             {
@@ -66,8 +75,6 @@ internal static class Program
             // 临时库的规则全清：测的是推导算法本身，不是"用户已经教过它什么"。
             // 目录树必须留着 —— 清了它 P1/P2 的递归判据全失效（内部 KidsOf 不回退枚举）。
             var purged = PurgeRules(copy);
-
-            AppPaths.Use(dir);
 
             Console.WriteLine($"隔离   数据目录 {dir}（库从 {sourceDb} 复制一份，日志/证据都落这里）");
             Console.WriteLine($"       appmap_rules 已清空（本次删 {purged} 条；副本复用时会显示 0）；目录树与类别表保留");
@@ -723,8 +730,14 @@ internal static class Program
     private static string? Opt(string[] args, string name)
     {
         for (var i = 0; i < args.Length - 1; i++)
-            if (args[i].Equals(name, StringComparison.OrdinalIgnoreCase))
-                return args[i + 1];
+        {
+            if (!args[i].Equals(name, StringComparison.OrdinalIgnoreCase)) continue;
+            var value = args[i + 1];
+            // 下一个是开关 → 这个参数没给值。三处参数解析（App / Cli / 这里）必须同一口径，
+            // 否则「值里混进开关名」只在其中一处不会报错，而垃圾目录照样建出来。
+            if (value.StartsWith("--", StringComparison.Ordinal)) return null;
+            return value;
+        }
 
         return null;
     }

@@ -50,31 +50,83 @@ public static class AppPaths
             if (_root is not null) return _root;
 
             var env = Environment.GetEnvironmentVariable(EnvVar);
-            _root = string.IsNullOrWhiteSpace(env) ? DefaultRoot : Path.GetFullPath(env);
+            if (string.IsNullOrWhiteSpace(env))
+            {
+                _root = DefaultRoot;
+                return _root;
+            }
+
+            // 环境变量和命令行参数走同一套校验：PANZ_DATA_DIR 写错一样会建出垃圾目录。
+            if (Check(env, out var full) is { } err) throw new ArgumentException(err);
+            _root = full;
             return _root;
         }
     }
 
     /// <summary>
-    /// 显式指定数据根。传 null / 空串回默认。
+    /// 校验一个候选数据根，合法时输出规范化后的绝对路径。
+    ///
+    /// 两条都是**踩出来的**，不是洁癖：
+    /// ① 以 <c>-</c> 开头的值一定是被误当成路径的开关名（2026-11-21 值成了
+    ///    <c>--data-dir\verify-prompt</c>，仓库根下真建出这一棵目录，一个空库躺了六天，
+    ///    <c>.gitignore</c> 还替它挡着，谁都没看见）。
+    /// ② 相对路径按当前工作目录解析 —— 从仓库根跑就是「数据写进源码目录」，
+    ///    跟 AGENTS.md 第 2 条「测试一律用临时目录」正好相反。示例里的 <c>%TEMP%</c>
+    ///    在 Git Bash 里根本不展开，照抄就是这个结果。
+    /// </summary>
+    private static string? Check(string dir, out string full)
+    {
+        full = string.Empty;
+        var value = dir.Trim();
+
+        if (value.Length == 0) return "数据目录是空字符串。";
+
+        if (value[0] == '-')
+            return $"数据目录「{value}」以 '-' 开头，这是个命令行开关，不是路径。"
+                 + "多半是把 --data-dir 自己也拼进了值里。写法：--data-dir C:\\temp\\panz-test";
+
+        if (!Path.IsPathFullyQualified(value))
+            return $"数据目录「{value}」不是绝对路径。相对路径会落在当前目录（通常就是仓库根），"
+                 + "数据会跟着源码跑。写法：--data-dir C:\\temp\\panz-test"
+                 + "（Git Bash 里 %TEMP% 不会展开，用 $TEMP 或直接写 C:/temp/...）。";
+
+        try
+        {
+            full = Path.GetFullPath(value);
+        }
+        catch (Exception ex)
+        {
+            return $"数据目录「{value}」解析失败：{ex.Message}";
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 显式指定数据根。传 null / 空串回落到环境变量，再回落到默认。
     ///
     /// **必须在任何 <c>Root</c> 读取之前调用**（也就是 Main 的最开头）。
     /// 已经算过的值不会跟着变 —— 那会让「先写日志后换目录」这种顺序安静地写错地方。
     /// </summary>
-    public static void Use(string? dir)
+    /// <returns>错误消息；<c>null</c> 表示已设置。调用方必须打到 stderr 并退出（退出码 2），
+    /// 不许忽略 —— 忽略等于拿一个不知道在哪里的目录继续跑。</returns>
+    public static string? Use(string? dir)
     {
-        if (string.IsNullOrWhiteSpace(dir))
+        var value = string.IsNullOrWhiteSpace(dir) ? Environment.GetEnvironmentVariable(EnvVar) : dir;
+
+        if (string.IsNullOrWhiteSpace(value))
         {
             _root = null;
-            return;
+            return null;
         }
 
-        var full = Path.GetFullPath(dir);
+        if (Check(value, out var full) is { } err) return err;
+
         if (_root is not null && !string.Equals(_root, full, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException(
-                $"数据目录已经用过（{_root}），不能在运行中改成 {full}。--data-dir 必须在启动最前面设置。");
+            return $"数据目录已经用过（{_root}），不能在运行中改成 {full}。--data-dir 必须在启动最前面设置。";
 
         _root = full;
+        return null;
     }
 
     public static string Db => Path.Combine(Root, "panz.db");

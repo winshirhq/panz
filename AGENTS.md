@@ -7,7 +7,7 @@
 
 | 场景 | 用什么 | 耗时 |
 | --- | --- | --- |
-| 改 CSS / 小交互 / 量一个数字 | `Panz.exe --eval "<js>"` | ~3 s |
+| 改 CSS / 小交互 / 量一个数字 | `Panz.exe --data-dir <临时目录> --eval "<js>"` | ~3 s |
 | 单个功能点的回归 | 同一段 `--eval`，或临时写个脚本 | ~5 s |
 | **改推导规则（`Rules/Derive`）** | `dotnet run --project tools/Panz.DeriveCases` | 3 s ~ 1 min |
 | **准备交付** | `Panz.exe --smoke <目录>` 整套 | ~40 s |
@@ -30,10 +30,18 @@
 
 光把库指到临时位置不够——日志、证据缓存、概述、设置、WebView2 用户数据全跟库放在一起，只换库等于一半写进正式数据。
 
+**路径写绝对路径，且必须单独成一个参数。** `--data-dir` 收到相对路径、或者值里带着 `--data-dir` 自己，会直接报错退出（退出码 2），不会建目录：
+
 ```bash
+# cmd
 Panz.exe --data-dir %TEMP%\panz-test --eval "<js>"
 set PANZ_DATA_DIR=%TEMP%\panz-test
+# Git Bash —— %TEMP% 在这里不展开，写成 /c/... 还会被解析成 C:\c\...
+./Panz.exe --data-dir "$TEMP/panz-test" --eval "<js>"
+export PANZ_DATA_DIR="$TEMP/panz-test"
 ```
+
+为什么会定这么死：相对路径按**当前目录**解析，从仓库根跑就等于把库和日志写进源码目录。2026-11-21 在 `client\` 下真建出过 `--data-dir\verify-prompt`——值被拼成了 `--data-dir/verify-prompt`，一个空库在那儿躺了六天没人发现（`.gitignore` 还替它挡着）。同类事故 2026-11-15 也有一次，冒烟把 `--data-dir` 当成了截图目录，往仓库根写了 26 张图。
 
 优先级：`--data-dir` > `PANZ_DATA_DIR` > `%LOCALAPPDATA%\Winshir\Panz`。
 覆盖 `panz.db` / `logs` / `evidence` / `summaries` / `native` / `cache` / `WebView2` / `settings.json` / `review_prompt.md` / `summary_prompt.md`。路径唯一出口是 `Panz.Core.AppPaths`，代码里不许再拼 `Path.Combine(LocalApplicationData, "Panz", ...)`。

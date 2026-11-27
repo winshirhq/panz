@@ -40,7 +40,20 @@ internal static class Program
 
         // 数据根必须在任何 Store / ErrorLog / SummaryStore 之前定下来。
         // 不给就用默认的 %LOCALAPPDATA%\Winshir\Panz；测试请自己指到临时目录。
-        AppPaths.Use(OptionValue(args, "--data-dir"));
+        // 值不合法（开关名 / 相对路径）不许忽略：那等于拿一个不知道在哪的目录继续跑。
+        // 「写了 --data-dir 却没给值」也必须停：静默退到正式库比报错危险得多（同 App）。
+        var dataDirOpt = OptionValue(args, "--data-dir");
+        if (Array.Exists(args, static a => a == "--data-dir") && string.IsNullOrEmpty(dataDirOpt))
+        {
+            Console.Error.WriteLine("--data-dir 后面缺少目录路径。");
+            return 2;
+        }
+
+        if (AppPaths.Use(dataDirOpt) is { } dataDirError)
+        {
+            Console.Error.WriteLine(dataDirError);
+            return 2;
+        }
 
         // 提权跑的时候进程在另一个控制台窗口里，输出读不到 —— 用 --out 落到文件。
         var outPath = ExtractOutPath(args);
@@ -922,8 +935,16 @@ internal static class Program
     private static string? OptionValue(string[] args, string name)
     {
         for (var i = 0; i < args.Length - 1; i++)
-            if (args[i] == name)
-                return args[i + 1];
+        {
+            if (args[i] != name) continue;
+            var value = args[i + 1];
+            // 下一个 token 又是一个开关 → 这个参数根本没给值。
+            // 与 App 的 OptionValue 保持同一口径：这里曾经没有这道判断，于是
+            // `--data-dir --data-dir\verify-prompt` 把 "--data-dir\verify-prompt" 整个当成路径，
+            // 在仓库根建出 `--data-dir\verify-prompt` 一棵目录（2026-11-21）。
+            if (value.StartsWith("--", StringComparison.Ordinal)) return null;
+            return value;
+        }
         return null;
     }
 
