@@ -325,6 +325,12 @@ public static class Deriver
             skipped.Add(new DeriveSkip(path, why));
         }
 
+        // 包根的键统一改写成通配（见 <see cref="WithAppxPattern"/>）。放在闸门**之前**、并且
+        // 在 map 为 null 的出口**之上**：闸门要判最终形状（作用域、会不会反向吞掉精确规则），
+        // 而离线工具（不带 appmap）跑出来的候选集也得跟线上一个样子。
+        for (var i = 0; i < raw.Count; i++)
+            raw[i] = WithAppxPattern(raw[i]);
+
         // ---- 闸门：候选是"猜"的，落盘前必须过一遍合法性 ----
         if (map is null)
             return new DeriveResult { Candidates = raw, Skipped = skipped, Blocked = [], BudgetUsed = budget.Used, BudgetLimit = budget.Max };
@@ -346,7 +352,9 @@ public static class Deriver
                 continue;
             }
 
-            rejected.Add(new DeriveSkip(candidate.Path, string.Join("；", errors.Select(e => $"{e.Code}: {e.Message}"))));
+            // 通配候选没有 Path，报样本目录 —— 否则拦下的日志里只有一串没头没尾的错误码
+            rejected.Add(new DeriveSkip(candidate.Path.Length > 0 ? candidate.Path : candidate.Sample,
+                string.Join("；", errors.Select(e => $"{e.Code}: {e.Message}"))));
         }
 
         // 一轮推导的收支：候选几条、放行几条、闸门拦下几条。排查「明明推出来了却没落盘」时
@@ -358,9 +366,41 @@ public static class Deriver
             Panz.Core.Diagnostics.ErrorLog.Note("derive-reject", $"{rej.Path}：{rej.Reason}");
         foreach (var acc in approved.Take(12))
             Panz.Core.Diagnostics.ErrorLog.Note("derive-accept",
-                $"{acc.Path} → {acc.Kind}/{acc.App}/{acc.Category}（{acc.Rule}）");
+                // 通配候选没有 Path，打 Pattern —— 否则日志里全是空箭头，看不出落的是什么键
+                $"{(acc.Path.Length > 0 ? acc.Path : acc.Pattern)} → {acc.Kind}/{acc.App}/{acc.Category}（{acc.Rule}）");
 
         return new DeriveResult { Candidates = approved, Skipped = skipped, Blocked = rejected, BudgetUsed = budget.Used, BudgetLimit = budget.Max };
+    }
+
+    /// <summary>
+    /// 包根的规则键必须写成通配 —— **这跟「能不能解析出友好名」是两件事**。
+    ///
+    /// 2026-11-27 用户报：别的电脑上 7 条 <c>WindowsApps\Microsoft.WindowsAppRuntime.*</c>
+    /// 被自动归档成精确路径。链路是：<see cref="Panz.Core.Evidence.AppxReader"/> 的
+    /// <c>FrameworkRx</c> 把 <c>windowsappruntime</c> / <c>vclibs</c> / <c>ui.xaml</c> 这类框架包
+    /// 排除在索引外 → AppX 层查不到 <c>AppxByPkg</c> → <c>displayName</c> 空 →
+    /// <c>confidence = 0</c> → 整条候选退掉，**连上面刚拼好的 pattern 一起丢了**。
+    /// 落到 exe 层，名字从 ProductName 来（「Windows App SDK」），键却是精确路径 ——
+    /// 包里带着版本号，更新一次规则就失效，同一个包又落回待复核。
+    ///
+    /// 形态不参与判定：目录名带版本这件事与判成主体 / 容器 / 杂项无关。
+    /// 只收 WindowsApps 根（跟闸门 <c>E_PATTERN_UNSCOPED</c> 同一口径）—— 别的盘上也有叫
+    /// <c>WindowsApps</c> 的目录，给它们生成 pattern 会被闸门整条打回，还不如退回精确路径、
+    /// 至少落得下一条规则。
+    /// </summary>
+    private static DeriveCandidate WithAppxPattern(DeriveCandidate c)
+    {
+        if (c.Pattern.Length > 0 || c.Path.Length == 0)
+            return c;
+
+        var pattern = Panz.Core.Rules.AppxKey.PatternOf(c.Path);
+        if (pattern.Length == 0
+            || !pattern.StartsWith(RuleAppx.AllowedPatternPrefixes[0], StringComparison.Ordinal))
+            return c;
+
+        // 形状对齐 AppX 层产出的候选：Path 空、样本目录在 Sample
+        // （<see cref="Panz.Core.Store.PendingBuilder"/> 用 Sample 当键，cand_pattern 取 Pattern）。
+        return c with { Path = string.Empty, Pattern = pattern, Sample = c.Path };
     }
 
     private static string LeafOf(string path)
