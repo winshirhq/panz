@@ -1738,12 +1738,21 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     padding:12px 16px 10px; margin-top:10px;
   }
   .rl-head{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
-  .rl-title{display:flex; align-items:baseline; gap:9px; flex:1 1 auto; min-width:0}
+  /* flex-basis 用**小的定值**（150px），不能用 auto：.rl-head 是 flex-wrap，换行判定
+     发生在收缩之前，basis:auto 取的是「标题 + 整句说明」的宽度 —— 窗口一窄就直接换行，
+     说明独占第一排、工具条顶到第二排，一个字都省不掉（2026-11-27 实测 859 宽时这样）。
+     给 150 之后它永远进得了第一排，余下的空间由 flex-grow 吃掉，吃不下才尾部省略。 */
+  .rl-title{display:flex; align-items:baseline; gap:9px; flex:1 1 150px; min-width:0}
   .rl-title h2{margin:0; font-size:16px; font-weight:700; color:var(--fg); flex:0 0 auto}
   /* 栏说明（2026-11-27）：原来是「C 盘 · 21 条规则」那种计数，数字 tab 上已经有了，
-     这里改成一句话讲清「当前这一栏是什么」。得能换行、能收缩 —— 窄窗口下它会折两行，
-     把工具条挤到下一排（.rl-head 本来就是 flex-wrap，不用另做处理）。 */
-  .rl-desc{flex:1 1 auto; min-width:0; font-size:11.5px; line-height:1.6; color:var(--fg-2)}
+     这里改成一句话讲清「当前这一栏是什么」。
+     只占一行（2026-11-27 用户要求）：放不下就尾部省略，完整文案走 title ——
+     鼠标停上去由全局 #dwTip 接管（那个委托会摘 title 来自绘，见文件末尾）。
+     别让它折行：折了会把下面那排工具条顶到第二排，整块头变两行高，切栏时高度还跳。 */
+  .rl-desc{
+    flex:1 1 auto; min-width:0; font-size:11.5px; line-height:1.6; color:var(--fg-2);
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
   .rl-tools{display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-left:auto}
 
   /* 输入框要一眼看出「这里能打字」：实心可辨的边框 + 悬停加深 + 焦点光圈。
@@ -11617,8 +11626,12 @@ function __dwMain(bootSnap) {
 
   function paintTabMeta() {
     var meta = TAB_META[tab] || TAB_META.rules;
+    var desc = $('rlDesc');
     $('rlTitle').textContent = meta.name;
-    $('rlDesc').textContent = meta.desc;
+    desc.textContent = meta.desc;
+    // 只占一行，放不下时尾部省略（样式见 .rl-desc）。省略掉的那半句靠 title 补：
+    // 全局 tooltip 委托会摘它、自绘浮层，所以这里写普通 title 就行。
+    desc.title = meta.desc;
   }
 
   function renderTab() {
