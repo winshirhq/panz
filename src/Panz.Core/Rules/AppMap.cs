@@ -30,7 +30,7 @@ public readonly record struct AppMapRuleRow(
 ///
 ///   · <c>nonapp</c> 带 <c>cat</c> → 忽略 cat（类别留空），记警告
 ///   · 只写 cat 不写 app 的精确规则（盘符根除外）→ 按 nonapp 处理，记警告
-///   · 同一应用多条规则写了不同 cat → 记警告，**以第一条为准**（否则类别随遍历顺序变）
+///   · 同一应用多条规则写了不同 cat → 记警告，**以载入顺序第一条为准**（key 字母序，与遍历无关）
 ///   · <c>skip</c> / <c>appRoot</c> 是 wide 的旧名，按 wide 处理，记警告
 ///
 /// ⚠️ 这些不是洁癖：它们直接决定 <c>appIdx</c> / <c>catIdx</c> 的取值，
@@ -233,13 +233,14 @@ public sealed class AppMap
         if (app.Length > 0)
             _appNames.Add(app);
 
-        // 同一应用只能有一个类别。写岔了虽然 app 仍封闭，但子树各层类别会随遍历顺序变化，
-        // 所以钉在**第一条**上，并提示。只提示不改数据 —— 与 PS 一致。
+        // 同一应用只能有一个类别，钉在**载入顺序第一条带 cat 的规则**上（key 字母序，
+        // 不是遍历顺序、也不是入库顺序），后面的不同 cat 一律不用 —— 结果稳定，但仍然是数据问题：
+        // 同主体落在两个类别下，规则页与面板会对不上，所以要提示。
         if (app.Length > 0 && cat.Length > 0)
         {
             if (_catOfApp.TryGetValue(app, out var existing) && existing != cat)
                 _warnings.Add($"应用「{app}」的多条规则写了不同类别（{existing} / {cat}），" +
-                              "请统一 —— 子目录的类别会取决于遍历顺序");
+                              $"按路径排序取第一条「{existing}」，其余忽略 —— 请统一");
             else
                 _catOfApp[app] = cat;
         }
