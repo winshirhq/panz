@@ -368,7 +368,7 @@ internal sealed class WebViewHost : IDisposable
     /// 在 UI 线程上手动跑一小段消息循环。
     /// </summary>
     /// <remarks>
-    /// 关闭收尾时主消息循环已经退出（<c>WM_CLOSE</c> 里 <c>PostQuitMessage</c> 了），
+    /// 真正退出的那一次，主消息循环已经退出（`WM_CLOSE` 里 PostQuitMessage），
     /// 但「导航到空白页」的完成通知还得靠消息泵送进来。这里自己转几百毫秒，
     /// 让卸载真正落地，再去拆 controller。
     ///

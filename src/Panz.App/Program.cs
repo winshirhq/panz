@@ -61,15 +61,6 @@ internal static class Program
         if (Win32Native.IsIconic(hwnd))
             Win32Native.ShowWindow(hwnd, Win32Native.SW_RESTORE);
 
-        // 关闭后驻留期内窗口是 SW_HIDE：跨进程 SetForegroundWindow 对隐藏窗口不起作用，
-        // 交给窗口自己显示并取消那个退出定时器（只有目标进程能 KillTimer）。
-        if (!Win32Native.IsWindowVisible(hwnd))
-        {
-            Win32Native.PostMessageW(hwnd, AppWindow.ShowRequestMessage, IntPtr.Zero, IntPtr.Zero);
-            T($"已有实例处于隐藏状态（关闭后驻留期），已请求它显示 hwnd={hwnd}");
-            return;
-        }
-
         // 第二个实例是用户刚启动的（前台进程），有资格把目标窗口拉到前台。
         // 记下返回值：false 说明被前台锁挡了，用户会看到「双击没反应」。
         var ok = Win32Native.SetForegroundWindow(hwnd);
