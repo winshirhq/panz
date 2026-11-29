@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- S3：官方 WebView2 SDK + 裸 Win32 宿主（不是 WinForms），**不 AOT**。
+
+       回答一个还没验的问题：零增量配置（host 带 WS_EX_TRANSPARENT + 建完 controller
+       立刻 MoveFocus）只在「官方 SDK + WinForms 顶层窗口」上证过。Panz 的顶层是自绘窗口
+       （WM_NCCALCSIZE 返回 0），中间加一层透明子窗口之后是不是同样零增量 —— 这个探针
+       就是那个形态：自绘顶层 + STATIC 透明子窗口 + 官方 SDK 的裸 controller。
+
+       host=plain       controller 直接挂顶层窗口（负参照，应该涨）
+       host=transparent 挂透明子窗口 + 建完 MoveFocus（候选配置）
+
+       不 AOT 是刻意的：官方 SDK 在 NativeAOT 下起不来。这个探针跑通，只说明「换官方
+       SDK 后零增量成立」，不说明 Panz 能继续用 AOT。 -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PlatformTarget>x64</PlatformTarget>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>PanzS3Official</AssemblyName>
+    <RootNamespace>Panz.S3</RootNamespace>
+    <!-- 三样都要显式关掉：Directory.Build.props 在仓库根上开着 AOT + 单文件。 -->
+    <PublishAot>false</PublishAot>
+    <PublishSingleFile>false</PublishSingleFile>
+    <SelfContained>false</SelfContained>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
+  </ItemGroup>
+
+</Project>

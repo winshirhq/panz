@@ -1,0 +1,548 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Drawing;
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Web.WebView2.Core;
+
+namespace Panz.S3;
+
+/// <summary>
+/// S3 探针：官方 WebView2 SDK + 裸 Win32 自绘宿主，**不 AOT**。
+///
+/// 它要回答的问题是 2026-11-29 最后一轮二分留下的那个：
+///
+///   S2（WebView2Aot）上，「透明子窗口 + MoveFocus」四种形态全是 +7.8，
+///   而同一套配置在官方 WinForms 控件上是 9/9 零增量。
+///   如果差别真在绑定层，那换官方 SDK 就该能拿到零增量 —— 但代价是放弃 NativeAOT。
+///
+/// 在付那个代价之前，先验一件事：**自绘顶层窗口**（WM_NCCALCSIZE 返回 0，Panz 的形态）
+/// 上面挂一层 WS_EX_TRANSPARENT 子窗口，官方 SDK 是不是同样零增量。
+/// 上一轮零增量只在 WinForms 顶层上验过，Panz 不是 WinForms。
+///
+///   --host plain        controller 直接挂顶层窗口
+///   --host transparent  挂 STATIC 透明子窗口 + 建完 controller 立刻 MoveFocus
+///
+/// 判据和之前一致：每轮由外部脚本 kill ctfmon 归零，只看工作集和私有内存的增量。
+/// </summary>
+internal static class Program
+{
+    private const string WndClass = "PanzS3Official";
+
+    private static readonly ManualResetEventSlim Done = new(false);
+    private static readonly Native.WndProcDelegate WndProcRef = WndProc;
+
+    private static string? _error;
+    private static string _pagePath = "";
+    private static string _userData = "";
+    private static string _logPath = "";
+    private static int _rounds;
+    private static int _myPid;
+    private static bool _transparent;
+    private static bool _visibleFirst;
+    private static IntPtr _controllerHost;
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        Native.SetProcessDPIAware();
+        _myPid = Environment.ProcessId;
+
+        var host = "plain";
+        for (var i = 0; i < args.Length - 1; i++)
+        {
+            switch (args[i])
+            {
+                case "--page": _pagePath = args[i + 1]; break;
+                case "--userdata": _userData = args[i + 1]; break;
+                case "--log": _logPath = args[i + 1]; break;
+                case "--rounds": int.TryParse(args[i + 1], out _rounds); break;
+                case "--host": host = args[i + 1]; break;
+                case "--visible-first": _visibleFirst = true; break;
+            }
+        }
+
+        _transparent = host.Equals("transparent", StringComparison.OrdinalIgnoreCase);
+
+        if (string.IsNullOrEmpty(_pagePath) || !File.Exists(_pagePath))
+        {
+            Console.WriteLine($"page not found: {_pagePath}");
+            return 2;
+        }
+        if (string.IsNullOrEmpty(_userData))
+            _userData = Path.Combine(Path.GetTempPath(), "panz-s3-udf");
+        Directory.CreateDirectory(_userData);
+        if (string.IsNullOrEmpty(_logPath))
+            _logPath = Path.Combine(Path.GetTempPath(), "panz-s3.log");
+
+        Console.WriteLine("== S3: official SDK, raw Win32 host, no AOT ==");
+        Console.WriteLine($"page     = {_pagePath} ({new FileInfo(_pagePath).Length} B)");
+        Console.WriteLine($"host     = {host}");
+        Console.WriteLine($"userdata = {_userData}");
+        Console.WriteLine($"ctfmon before: {Ctfmon()}");
+
+        try
+        {
+            var ver = CoreWebView2Environment.GetAvailableBrowserVersionString();
+            Console.WriteLine($"browser  = {ver}");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"RESULT: FAIL no webview2 runtime ({ex.GetType().Name})");
+            return 1;
+        }
+
+        var uiThread = new Thread(UiThreadMain) { IsBackground = true };
+        uiThread.SetApartmentState(ApartmentState.STA);
+        uiThread.Start();
+
+        if (!Done.Wait(TimeSpan.FromMinutes(10)))
+        {
+            Console.WriteLine("RESULT: FAIL timeout");
+            return 1;
+        }
+        if (_error is not null)
+        {
+            Console.WriteLine(_error);
+            return 1;
+        }
+        return 0;
+    }
+
+    private static void UiThreadMain()
+    {
+        var hInst = Native.GetModuleHandleW(null);
+
+        var wc = new Native.WNDCLASSEXW
+        {
+            cbSize = (uint)Marshal.SizeOf<Native.WNDCLASSEXW>(),
+            lpfnWndProc = Marshal.GetFunctionPointerForDelegate(WndProcRef),
+            hInstance = hInst,
+            hCursor = Native.LoadCursorW(IntPtr.Zero, (IntPtr)Native.IDC_ARROW),
+            hbrBackground = (IntPtr)(Native.COLOR_WINDOW + 1),
+            lpszClassName = WndClass,
+        };
+
+        if (Native.RegisterClassExW(ref wc) == 0)
+        {
+            _error = $"RegisterClassExW failed, err={Marshal.GetLastWin32Error()}";
+            Done.Set();
+            return;
+        }
+
+        var hwnd = Native.CreateWindowExW(
+            0, WndClass, "panz S3 official",
+            Native.WS_OVERLAPPEDWINDOW | Native.WS_CLIPCHILDREN,
+            120, 120, 1100, 760,
+            IntPtr.Zero, IntPtr.Zero, hInst, IntPtr.Zero);
+
+        if (hwnd == IntPtr.Zero)
+        {
+            _error = $"CreateWindowExW failed, err={Marshal.GetLastWin32Error()}";
+            Done.Set();
+            return;
+        }
+
+        var ctx = new UiSynchronizationContext(hwnd);
+        SynchronizationContext.SetSynchronizationContext(ctx);
+
+        _controllerHost = hwnd;
+        if (_transparent)
+        {
+            Native.GetClientRect(hwnd, out var crc);
+            // 系统 STATIC 类当纯宿主：不绘图，消息全走 DefWindowProc。
+            _controllerHost = Native.CreateWindowExW(
+                Native.WS_EX_TRANSPARENT, "STATIC", "",
+                Native.WS_CHILD | Native.WS_VISIBLE,
+                0, 0, crc.right, crc.bottom,
+                hwnd, IntPtr.Zero, hInst, IntPtr.Zero);
+            if (_controllerHost == IntPtr.Zero)
+            {
+                _error = $"透明子窗口创建失败, err={Marshal.GetLastWin32Error()}";
+                Done.Set();
+                return;
+            }
+            Console.WriteLine($"transparent host = 0x{_controllerHost:X} size={crc.right}x{crc.bottom}");
+        }
+
+        // 官方对照程序的顺序是「窗口已经显示、并且是前台窗口，才建 controller」。
+        // Panz 反过来：先把 controller 建好、页面加载完才 Show。这一条是两者最后的结构差异。
+        if (_visibleFirst)
+        {
+            Native.ShowWindow(hwnd, Native.SW_SHOW);
+            Native.UpdateWindow(hwnd);
+            Native.SetForegroundWindow(hwnd);
+            Console.WriteLine("window shown before controller (visible-first)");
+        }
+
+        _ = RunAsync(hwnd);
+
+        while (true)
+        {
+            var r = Native.GetMessageW(out var msg, IntPtr.Zero, 0, 0);
+            if (r <= 0) break;
+            Native.TranslateMessage(ref msg);
+            Native.DispatchMessageW(ref msg);
+        }
+    }
+
+    private static async Task RunAsync(IntPtr hwnd)
+    {
+        try
+        {
+            await Task.Delay(600);
+
+            var env = await CoreWebView2Environment.CreateAsync(null, _userData, null);
+            Console.WriteLine($"env ok, browser={env.BrowserVersionString}");
+
+            var html = File.ReadAllText(_pagePath, Encoding.UTF8);
+
+            for (var round = 0; round <= _rounds; round++)
+            {
+                var line = await OneRoundAsync(env, hwnd, html, round);
+                Console.WriteLine(line);
+                File.AppendAllText(_logPath, line + Environment.NewLine);
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.ToString();
+        }
+        finally
+        {
+            Done.Set();
+            Native.PostQuitMessage(0);
+        }
+    }
+
+    private static async Task<string> OneRoundAsync(
+        CoreWebView2Environment env, IntPtr hwnd, string html, int round)
+    {
+        var before = CtfmonStat();
+
+        var controller = await env.CreateCoreWebView2ControllerAsync(_controllerHost);
+        Native.GetClientRect(_controllerHost, out var rc);
+        controller.Bounds = new Rectangle(0, 0, rc.right, rc.bottom);
+        if (!_visibleFirst) controller.IsVisible = false;
+
+        if (_transparent)
+        {
+            controller.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
+        }
+
+        var webView = controller.CoreWebView2;
+
+        webView.Settings.IsNonClientRegionSupportEnabled = true;
+        webView.Settings.AreDefaultContextMenusEnabled = false;
+        webView.Settings.AreBrowserAcceleratorKeysEnabled = false;
+
+        var navDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        webView.NavigationCompleted += (_, e) => navDone.TrySetResult(e.IsSuccess);
+
+        webView.NavigateToString(html);
+        var navOk = await navDone.Task.WaitAsync(TimeSpan.FromSeconds(60));
+
+        if (!_visibleFirst) Native.ShowWindow(hwnd, Native.SW_SHOW);
+        controller.IsVisible = true;
+        if (!_transparent)
+        {
+            controller.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
+        }
+
+        await Task.Delay(2500);
+
+        string dom;
+        try
+        {
+            dom = await webView.ExecuteScriptAsync(
+                "document.querySelectorAll('*').length + '|' + document.body.innerText.length");
+        }
+        catch (Exception ex) { dom = "<" + ex.GetType().Name + ">"; }
+
+        // 失焦 → 聚焦，全走真实鼠标。这两下就是触发 ctfmon 增量的动作。
+        Native.SetForegroundWindow(hwnd);
+        await Task.Delay(400);
+        Native.ClickTaskbarBlank(0);
+        await Task.Delay(700);
+        var blurOk = Native.ForegroundPid() != _myPid;
+
+        if (!blurOk)
+        {
+            Native.ShowWindow(hwnd, Native.SW_RESTORE);
+            Native.SetForegroundWindow(hwnd);
+            await Task.Delay(400);
+        }
+
+        Native.ClickBody(hwnd);
+        await Task.Delay(700);
+        var focusOk = Native.ForegroundPid() == _myPid;
+        await Task.Delay(1200);
+
+        var after = CtfmonStat();
+        var crashed = before.Key != after.Key;
+
+        controller.Close();
+        Native.ShowWindow(hwnd, Native.SW_HIDE);
+
+        var tag = _visibleFirst ? "visible-first" : "hidden-first";
+        return $"[{tag}] round {round}: blur={(blurOk ? "ok" : "FAIL")} focus={(focusOk ? "ok" : "FAIL")} " +
+               $"nav={navOk} dom={dom}  " +
+               $"ws {before.Ws:N1}->{after.Ws:N1}  priv {before.Priv:N1}->{after.Priv:N1}" +
+               (crashed ? "  <== ctfmon CRASHED" : "");
+    }
+
+    // ---- ctfmon 采样（判据只认 PID）------------------------------
+
+    private static (string Key, double Ws, double Priv) CtfmonStat()
+    {
+        Process[] ps;
+        try { ps = Process.GetProcessesByName("ctfmon"); }
+        catch { return ("none", 0, 0); }
+        if (ps.Length == 0) return ("none", 0, 0);
+
+        Array.Sort(ps, (a, b) => a.Id.CompareTo(b.Id));
+        var key = string.Join(",", Array.ConvertAll(ps, p => p.Id));
+        double ws = 0, priv = 0;
+        foreach (var p in ps)
+        {
+            try
+            {
+                p.Refresh();
+                ws += p.WorkingSet64 / 1048576.0;
+                priv += p.PrivateMemorySize64 / 1048576.0;
+            }
+            catch { }
+        }
+        return (key, ws, priv);
+    }
+
+    private static string Ctfmon()
+    {
+        var (key, ws, _) = CtfmonStat();
+        return key == "none" ? "none" : $"pid={key} ws={ws:N1}MB";
+    }
+
+    private static IntPtr WndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
+    {
+        switch (msg)
+        {
+            // 客户区 = 整窗，非客户区为零 —— Panz 的形态，也是触发 ctfmon 那条路径的前提。
+            case Native.WM_NCCALCSIZE:
+                if (wParam != IntPtr.Zero) return IntPtr.Zero;
+                break;
+
+            case UiSynchronizationContext.WM_RUN_CALLBACK:
+                UiSynchronizationContext.Current?.Drain();
+                return IntPtr.Zero;
+            case Native.WM_DESTROY:
+                Native.PostQuitMessage(0);
+                return IntPtr.Zero;
+        }
+        return Native.DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+}
+
+internal sealed class UiSynchronizationContext : SynchronizationContext
+{
+    public const uint WM_RUN_CALLBACK = 0x8000 + 1;
+
+    public static UiSynchronizationContext? Current { get; private set; }
+
+    private readonly IntPtr _hwnd;
+    private readonly int _uiThreadId = Environment.CurrentManagedThreadId;
+    private readonly ConcurrentQueue<(SendOrPostCallback Callback, object? State)> _queue = new();
+
+    public UiSynchronizationContext(IntPtr hwnd)
+    {
+        _hwnd = hwnd;
+        Current = this;
+    }
+
+    public override void Post(SendOrPostCallback d, object? state)
+    {
+        _queue.Enqueue((d, state));
+        Native.PostMessageW(_hwnd, WM_RUN_CALLBACK, IntPtr.Zero, IntPtr.Zero);
+    }
+
+    public override void Send(SendOrPostCallback d, object? state)
+    {
+        if (Environment.CurrentManagedThreadId != _uiThreadId)
+            throw new NotSupportedException("cross-thread Send is not supported");
+        d(state);
+    }
+
+    public void Drain()
+    {
+        while (_queue.TryDequeue(out var item))
+        {
+            try { item.Callback(item.State); }
+            catch (Exception ex) { Console.WriteLine($"callback threw: {ex}"); }
+        }
+    }
+}
+
+internal static class Native
+{
+    public const int WS_OVERLAPPEDWINDOW = 0x00CF0000;
+    public const int WS_CLIPCHILDREN = 0x02000000;
+    public const int WS_CHILD = 0x40000000;
+    public const int WS_VISIBLE = 0x10000000;
+    public const int WS_EX_TRANSPARENT = 0x00000020;
+    public const int SW_SHOW = 5;
+    public const int SW_RESTORE = 9;
+    public const int SW_HIDE = 0;
+    public const uint WM_DESTROY = 0x0002;
+    public const uint WM_NCCALCSIZE = 0x0083;
+    public const int COLOR_WINDOW = 5;
+    public const int IDC_ARROW = 32512;
+
+    public delegate IntPtr WndProcDelegate(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct WNDCLASSEXW
+    {
+        public uint cbSize;
+        public uint style;
+        public IntPtr lpfnWndProc;
+        public int cbClsExtra;
+        public int cbWndExtra;
+        public IntPtr hInstance;
+        public IntPtr hIcon;
+        public IntPtr hCursor;
+        public IntPtr hbrBackground;
+        [MarshalAs(UnmanagedType.LPWStr)] public string? lpszMenuName;
+        [MarshalAs(UnmanagedType.LPWStr)] public string lpszClassName;
+        public IntPtr hIconSm;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MSG
+    {
+        public IntPtr hwnd;
+        public uint message;
+        public IntPtr wParam;
+        public IntPtr lParam;
+        public uint time;
+        public int ptX;
+        public int ptY;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RECTI { public int left, top, right, bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINTI { public int x, y; }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern IntPtr GetModuleHandleW([MarshalAs(UnmanagedType.LPWStr)] string? name);
+
+    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    public static extern ushort RegisterClassExW(ref WNDCLASSEXW wc);
+
+    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    public static extern IntPtr CreateWindowExW(
+        int exStyle, [MarshalAs(UnmanagedType.LPWStr)] string className,
+        [MarshalAs(UnmanagedType.LPWStr)] string windowName, int style,
+        int x, int y, int w, int h,
+        IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
+
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int cmd);
+    [DllImport("user32.dll")] public static extern bool UpdateWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECTI r);
+    [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hwnd, out RECTI r);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern void mouse_event(uint flag, int dx, int dy, uint data, IntPtr extra);
+    [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr DefWindowProcW(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetMessageW(out MSG msg, IntPtr hwnd, uint min, uint max);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern bool TranslateMessage(ref MSG msg);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr DispatchMessageW(ref MSG msg);
+
+    [DllImport("user32.dll")] public static extern bool PostQuitMessage(int code);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern bool PostMessageW(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr LoadCursorW(IntPtr instance, IntPtr cursorName);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr FindWindowW(string? cls, string? name);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetClassNameW(IntPtr hwnd, StringBuilder sb, int max);
+
+    [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINTI p);
+    [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+
+    public static int ForegroundPid()
+    {
+        GetWindowThreadProcessId(GetForegroundWindow(), out var pid);
+        return (int)pid;
+    }
+
+    private static void ClickAt(int x, int y)
+    {
+        SetCursorPos(x, y);
+        Thread.Sleep(120);
+        mouse_event(0x0002, 0, 0, 0, IntPtr.Zero);
+        Thread.Sleep(60);
+        mouse_event(0x0004, 0, 0, 0, IntPtr.Zero);
+    }
+
+    /// <summary>点窗口正中间 —— 必定落在 WebView 子窗口里，就是触发增量的那个动作。</summary>
+    public static bool ClickBody(IntPtr hwnd)
+    {
+        if (!GetWindowRect(hwnd, out var r)) return false;
+        ClickAt((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+        return true;
+    }
+
+    // 与 tools/repro-ctfmon.ps1 同一套：先找外壳自己的空白，再退到任务按钮容器；
+    // 托盘按类名精确排除（"Shell_TrayWnd" 自己含 Tray）。
+    public static string ClickTaskbarBlank(int skip)
+    {
+        var tb = FindWindowW("Shell_TrayWnd", null);
+        if (tb == IntPtr.Zero) return "";
+        if (!GetWindowRect(tb, out var r)) return "";
+
+        var y = r.top + (r.bottom - r.top) / 2;
+        var seen = 0;
+
+        for (var pass = 0; pass < 2; pass++)
+        {
+            for (var x = r.right - 380; x > r.left + 160; x -= 6)
+            {
+                var pt = new POINTI { x = x, y = y };
+                var w = WindowFromPoint(pt);
+                if (w == IntPtr.Zero) continue;
+                if (GetAncestor(w, 2) != tb) continue;
+
+                var sb = new StringBuilder(256);
+                GetClassNameW(w, sb, sb.Capacity);
+                var cls = sb.ToString();
+
+                if (cls.Equals("TrayNotifyWnd", StringComparison.OrdinalIgnoreCase)) continue;
+                if (cls.Contains("MSTaskList", StringComparison.OrdinalIgnoreCase)) continue;
+                if (cls.Contains("Button", StringComparison.OrdinalIgnoreCase)) continue;
+                if (pass == 0 && !cls.Equals("Shell_TrayWnd", StringComparison.OrdinalIgnoreCase)) continue;
+
+                if (seen++ < skip) continue;
+                ClickAt(x, y);
+                return $"{x},{y},{cls}";
+            }
+        }
+        return "";
+    }
+}
