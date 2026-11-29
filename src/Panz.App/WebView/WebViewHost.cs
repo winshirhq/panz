@@ -78,8 +78,10 @@ internal sealed class WebViewHost : IDisposable
     {
         // 2026-11-23 排查 ctfmon 崩溃时试过在这里传
         //   AdditionalBrowserArguments = "--disable-features=TSFImeSupport"
-        // 想让 Chromium 走 IMM32、不接 TSF。实测 12 轮崩 4 次，与基线（3/12）无差别 ——
+        // 想让 Chromium 走 IMM32、不接 TSF。12 轮崩 4 次，与基线（3/12）无差别 ——
         // 要么这个 feature 名不对，要么 Chromium 忽略。已回滚，别重复试。
+        // （那 12 轮是事件日志判的，不可信；11-29 用 ctfmon 的 PID 重测同类开关
+        //  --disable-renderer-accessibility，增量一模一样。结论方向没变。）
         return await WebView2.Functions.CreateCoreWebView2EnvironmentWithOptionsAsync(
                    null, UserDataFolder(), null)
                ?? throw new InvalidOperationException("CreateCoreWebView2EnvironmentWithOptionsAsync returned null");
@@ -181,36 +183,18 @@ internal sealed class WebViewHost : IDisposable
         _msgHandler = (_, e) => OnWebMessageReceived(e);
         _events.WebMessageReceived += _msgHandler;
 
-        // 把输入焦点交给 WebView。**这一句是 ctfmon 崩溃的修法，不要删。**
+        // 这里原本直接调一次 MoveFocus，注释写着「这是 ctfmon 崩溃的修法，不要删」。
         //
-        // 不调它，Chromium 不会建立自己的 TSF 文档管理器；窗口销毁时 TSF 那边留下一个
-        // 没有主人认领的输入上下文，ctfmon.exe 下去回收就 fail-fast
-        // （c0000602 / CoreUIComponents.dll+0xb04b5）。用户看到的是：反复开关本程序几次后，
-        // 开始菜单和任务栏右键要卡好几秒。
+        // **2026-11-29 证伪了。** 位置就是错的：InitializeAsync 跑在 AppWindow.Show() 之前，
+        // 窗口还隐藏着，MoveFocus 是空操作 —— 所以 11-24 那批「删掉这句、复现数据一分不变」
+        // 的对照不是「它没用」，而是「它从来没执行过」。11-24 的崩溃次数还是拿 Application
+        // 事件日志判的，而 WER 对重复崩溃节流（每 3 次记 1 条），那份数据本身也不可信。
         //
-        // 2026-11-24 的对照数据（同一份 dashboard.html、同样按住 80ms 的点击、同样 600ms 后关闭）：
-        //   自绘窗口（非客户区为零）+ 手写消息泵 + 不调用     崩 6/24 ~ 9/48
-        //   同上 + controller 建好后调用这一句               崩 0/24、0/48
-        //   官方 SDK + WinForms（它的控件在 OnGotFocus 里本来就调 MoveFocus）  0/48
-        // 缺这一步才会 18-25% 命中；窗口是否有非客户区是另一个必要条件（标准窗口不崩）。
-        //
-        // **这一步只管「点一下窗口、然后关闭」那条路径，不覆盖「点输入框」。**
-        //
-        // 2026-11-24 深夜复测（分离检测：点击后先查一次崩溃、关闭后再查一次）：
-        //   真实点击窗口 + 关闭（从不碰输入框）      本句修好后 0/60
-        //   真实点击窗口 + 输入框获得焦点            仍然 7~8/24，且**全部崩在聚焦那一刻**
-        //                                            关闭阶段 0/48 —— 关闭完全不参与
-        // 所以「点输入框」是另一条独立路径，症状相同（ctfmon fail-fast）但触发点不同，
-        // 这一句治不了它。别因为这里写了"修法"就以为输入框那条已经兜住了。
-        try
-        {
-            _controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON.COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
-        }
-        catch (Exception ex)
-        {
-            // 拿不到焦点不该让窗口起不来，但要留痕 —— 这一句失效等于崩溃复发
-            Core.Diagnostics.ErrorLog.Report("webview-focus", ex);
-        }
+        // 现在改成窗口真正被激活之后再要焦点，见下面的 FocusContent（由 AppWindow 的
+        // 首次 WM_ACTIVATE 触发）。这一步修的是「页面加载完没有文档焦点」这个真问题：
+        // 不修的话用户第一次点窗口，Chromium 走的是异常聚焦路径（同一毫秒两次 focus、
+        // 一次 blur 都没有）。但它**不修 ctfmon** —— ctfmon 的增量按 controller 计费，
+        // 和焦点无关（同进程换新 controller 实测 25 → 30 → 40 → 崩，见 MEMORY.md）。
 
         // 承载窗口从这里开始盖住整个客户区（IsVisible 上面已置 true），宿主不必再在
         // WM_ERASEBKGND 里铺整窗底色 —— 那一块 320 万像素，而交互中每秒会被擦 100+ 次。
@@ -441,14 +425,16 @@ internal sealed class WebViewHost : IDisposable
 
         // 顺序不能换：先关 controller，再放 webView，最后放 environment
         //
-        // 【2026-11-23 起排查，2026-11-24 已修 —— 修法不在这段，在 InitializeAsync 的 MoveFocus】
+        // 【2026-11-23 起排查；11-24 判成「加 MoveFocus 就修好了」，11-29 证伪】
         // 关闭时 ctfmon.exe 会偶发 fail-fast（CoreUIComponents.dll / c0000602），
         // 崩掉的几秒里整个桌面收不到输入。12 轮一组的 A/B 确认过表面特征：
         //   无点击   + 关闭   12 轮崩 0 次
         //   点标题栏 + 关闭   12 轮崩 4 次
         //   点正文   + 关闭   12 轮崩 3 次
-        // 根因是 controller 建好后没调 MoveFocus，Chromium 不建立自己的 TSF 文档管理器，
-        // 销毁时留下无人认领的输入上下文。补上之后 0/48，与本段无关。
+        // 11-24 把它判成「没调 MoveFocus」，那批数据是拿 Application 事件日志判的，
+        // 而 WER 对重复崩溃节流（每 3 次记 1 条）——不可信。11-29 用 ctfmon 的 PID
+        // 做判据重测：**跟本段无关，跟 MoveFocus 也无关**，只跟「这个 WebView2 会话被
+        // 鼠标激活过」有关，代价按 controller 计费（见 MEMORY.md）。
         //
         // 这一段仍然别加等待或者调顺序 —— 下面这些都试过，统计上都无效（每组 12 轮、基线 3/12）：
         //   延迟激活 600ms / 页面关闭按钮延迟 200ms / 关闭宽限期 400ms /
