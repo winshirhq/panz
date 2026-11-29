@@ -278,6 +278,17 @@ internal static class Program
             return 0;
         }
 
+        // 每次正常启动都把输入法进程换掉，理由与实测见 Platform/CtfmonReset.cs 顶部。
+        //
+        // 自动化（--smoke / --self-test / --eval）跳过：回归要连跑多轮，每轮换一次输入法进程
+        // 会让 ctfmon 相关的对照数据全部失真，测试期间也不该去打断用户的输入。
+        // --keep-ctfmon 是给排查用的反向开关：开着它就能复现「不重置」的原始行为。
+        if (smokeDir is null && !selfTest && evalScript is null
+            && !args.Contains("--keep-ctfmon", StringComparer.OrdinalIgnoreCase))
+        {
+            CtfmonReset.TryReset("启动重置");
+        }
+
         try
         {
             // Clock 从类型初始化算起，比进程启动晚一点点；这一段（EXE 加载 + AOT runtime 初始化）
