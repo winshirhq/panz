@@ -1097,6 +1097,21 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 
   .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
   .card{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:16px 18px}
+  /* 右上角那颗说明按钮是 absolute 的，基准是这个卡片盒 */
+  .card{position:relative}
+  /* 卡片右上角的「?」（2026-11-29）：点了弹这张卡的口径说明，见下面 .card-q。
+     标题右让 20px —— 「隐藏的目录 / 大小」这种 8 字标题在 22px 的按钮下面会被压住。 */
+  .card.has-help .k{padding-right:20px}
+  .card-q{
+    position:absolute; top:6px; right:7px; width:16px; height:16px; padding:0;
+    display:flex; align-items:center; justify-content:center;
+    font:600 10.5px/1 "Segoe UI",system-ui,-apple-system,sans-serif;
+    color:var(--muted); background:transparent;
+    border:1px solid var(--border-hover); border-radius:50%;
+    cursor:pointer; transition:color .12s,border-color .12s,background .12s;
+  }
+  .card-q:hover{color:var(--accent); border-color:var(--accent); background:var(--accent-wash)}
+  .card-q:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
   /* 卡片上的标签和注释（2026-11-22）：12 → 12.5。
      标签（第一行）用 --fg-max：它是这张卡的标题，和表格表头是同一类东西 ——
      之前 muted → fg-2 走过两档，用户还是觉得读不出来，直接给最高一档。
@@ -2278,6 +2293,21 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* ---------- 关于 ---------- */
   /* 内容比设置面板窄，套 520 会显得空。 */
   #aboutMask .modal{width:min(420px, calc(100vw - 48px))}
+
+  /* ---------- 卡片说明弹窗 ----------
+     跟「关于」同一个弹窗组件（.modal-mask / .modal / .modal-head / .modal-body），
+     只是宽度用默认的 520 —— 这几段是口径说明，一行能多放十来个字就少滚两屏。 */
+  .help-body{font-size:13px; line-height:1.85; color:var(--fg-2)}
+  .help-body p + p{margin-top:9px}
+  .help-body b{color:var(--fg); font-weight:600}
+  .help-body ul{margin:6px 0 0 18px}
+  .help-body li{margin-top:5px}
+  .help-body li + li{margin-top:5px}
+  /* 命令和路径：跟摘要正文里那套 code 样式同一份（--btn-soft 底 + 细边） */
+  .help-body code{
+    background:var(--btn-soft); border:1px solid var(--border); border-radius:4px;
+    padding:1px 5px; font-size:12px; color:var(--fg-2); white-space:nowrap;
+  }
   .about-brand{display:flex; align-items:center; gap:12px; padding:2px 0 14px}
   .about-logo{width:34px; height:34px; flex:0 0 auto; color:var(--accent)}
   .about-name{font-size:16px; font-weight:700; color:var(--fg); line-height:1.25}
@@ -3078,6 +3108,23 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
         <button type="button" class="rl-btn" id="aboutCheck">检查更新</button>
       </div>
     </div>
+  </div>
+</div>
+
+<!-- 概览四张卡的说明。内容由 CARD_HELP 填，标题和正文都跟着点的那张卡走 ——
+     四段口径写死在 HTML 里的话，「隐藏的目录 / 大小」这种会随数据变的卡片就没法复用了。 -->
+<div class="modal-mask" id="cardHelpMask" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="cardHelpTitle">
+    <div class="modal-head">
+      <h2 id="cardHelpTitle">说明</h2>
+      <button type="button" class="modal-x" id="cardHelpClose" title="关闭" aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" aria-hidden="true">
+          <path d="M6 6l12 12M18 6L6 18"/>
+        </svg>
+      </button>
+    </div>
+    <div class="modal-body help-body" id="cardHelpBody"></div>
   </div>
 </div>
 
@@ -4621,7 +4668,13 @@ function __dwMain(bootSnap) {
 
   function cardHtml(item, small) {
     var noteClass = item.bad ? ' class="n bad"' : (item.warn ? ' class="n warn"' : ' class="n"');
-    return '<div class="card' + (small ? ' sm' : '') + '">' +
+    return '<div class="card' + (small ? ' sm' : '') + (item.help ? ' has-help' : '') + '">' +
+           (item.help
+             // 右上角那颗「?」：点了弹 CARD_HELP 里对应的那段口径说明。给 aria-label 不给
+             // title —— 悬停再弹一层「说明」是多余的，按钮本身已经说明了自己是说明。
+             ? '<button type="button" class="card-q" data-help="' + esc(item.help) +
+               '" aria-label="这张卡的说明">?</button>'
+             : '') +
            '<div class="k">' + esc(item.k) + '</div>' +
            '<div class="v ' + (item.cls || '') + '">' + esc(item.v) +
              (item.u ? '<small>' + esc(item.u) + '</small>' : '') +
@@ -4757,6 +4810,7 @@ function __dwMain(bootSnap) {
       reservedNote,
       {
         cls: 'warn',
+        help: 'reserved',
         delta: (reservedCur >= 0 && reservedPrev !== null) ? (reservedCur - reservedPrev) : null
       }
     ));
@@ -4782,7 +4836,7 @@ function __dwMain(bootSnap) {
         '隐藏的目录 / 大小',
         (denied === null ? '' : denied + ' / ') + fmt(hiddenCur),
         '无权限目录和 NTFS 元数据等',
-        { cls: 'warn', delta: hiddenDelta }
+        { cls: 'warn', help: 'hidden', delta: hiddenDelta }
       ));
     }
 
@@ -4828,6 +4882,7 @@ function __dwMain(bootSnap) {
             // 黄段是「卷级已用 − 目录树合计」，也就是 预留存储 + 隐藏的目录/大小 两块之和。
             // 光看一条细黄线看不出来，title 里写明白。
             barTip: '紫：目录树合计　黄：预留存储 + 隐藏的目录 / 大小',
+            help: 'tree',
             delta: recon ? recon.treeDelta : null
           }));
       }
@@ -4838,7 +4893,7 @@ function __dwMain(bootSnap) {
       // 云端 / 手机占位：放最后。它只计入「大小」、本地一个簇都不占，跟上面几张不同类
       if (typeof top.cloudBytes === 'number') {
         cards.push(cardOf('云端 / 手机占位', fmt(top.cloudBytes), '只计入「大小」，本地一个簇都不占',
-          { cls: 'dim' }));
+          { cls: 'dim', help: 'cloud' }));
       }
     }
 
@@ -4846,6 +4901,102 @@ function __dwMain(bootSnap) {
       return cardHtml(item, true);
     }).join('');
   }
+
+  /* ---------- 四张卡的说明弹窗（2026-11-29） ----------
+     卡片的按钮只带一个 data-help 键，文案全在这张表里 —— 卡片本身是 innerHTML 整块
+     重画的，把段落写进 HTML 就得随着每次重画再拼一遍。
+     弹窗复用「关于」那套组件（.modal-mask / .modal / .modal-head / .modal-body），
+     宽度用默认的 520：这几段是口径说明，一行多放十来个字就少滚两屏。 */
+  var CARD_HELP = {
+    tree: {
+      title: '目录树合计',
+      html:
+        '<p>这一格是「扫到的目录里，文件实际占了多少盘」—— 按簇算，跟资源管理器的' +
+        '「占用空间」一个口径，不是文件大小。</p>' +
+        '<p><b>和「已使用」的差别</b>：卷级那个数是 Windows 报的「总容量 − 可用空间」，' +
+        '它等于 <b>目录树合计 + 预留存储 + 隐藏的目录 / 大小</b>。后两块不对应任何目录，' +
+        '扫描看不见 —— 所以这一格一定比「已使用」小。卡片下面那条进度条说的就是这件事：' +
+        '紫的是目录树，黄的是后两块。</p>' +
+        '<p><b>已去重</b>：同一份数据被硬链接挂在多处（典型是 ' +
+        '<code>C:\\Windows\\WinSxS</code> 和 <code>System32</code>），只算一次。' +
+        '「按路径」是把每条路径各算一遍，它减掉这里显示的数，就是括号里那点硬链接量。</p>' +
+        '<p>云端 / 手机占位不计入 —— 那些文件本地不占簇。</p>'
+    },
+    reserved: {
+      title: '预留存储',
+      html:
+        '<p>卷上有一块空间被系统提前划走，不对应任何目录或文件 —— 扫描永远看不到它，' +
+        '但资源管理器照样把它算进「已用」。</p>' +
+        '<p><b>它分两块：</b></p>' +
+        '<ul>' +
+        '<li><b>系统更新预留</b>：Windows 的「保留存储」（Win10 2004 起默认开启），' +
+        '给更新包、临时文件和系统缓存留的余量。系统盘上通常几个 GB，' +
+        '大小随语言包、可选功能的多少浮动。</li>' +
+        '<li><b>满盘保护</b>：NTFS 自己留的一小段，几 MB 到几十 MB。盘写满时靠它还能写元数据，' +
+        '不至于彻底写不进去。数据盘上一般只剩这一块。</li>' +
+        '</ul>' +
+        '<p><b>系统更新预留怎么清</b>：管理员身份开命令提示符，先查 ' +
+        '<code>DISM /Online /Get-ReservedStorageState</code>，再关 ' +
+        '<code>DISM /Online /Set-ReservedStorageState /State:Disabled</code>；' +
+        '想恢复就把 Disabled 换回 Enabled，Windows 会重新划走。' +
+        '图形界面在「设置 → 系统 → 存储 → 系统和保留」里也能看到这块。</p>' +
+        '<p><b>清理的影响</b>：关掉等于撤掉更新时的空间保险。空间宽裕时更新照常；' +
+        '空间紧张时更新可能因为腾不出临时空间而失败（典型报错 0x80070070）。' +
+        '所以只有系统盘长期告急才值得关，而且关掉后空间不一定立刻回来，' +
+        '可能要重启或跑一次磁盘清理。</p>' +
+        '<p>满盘保护不建议动，也没有对应的清理开关 —— 那是 NTFS 的机制，不是缓存。</p>'
+    },
+    hidden: {
+      title: '隐藏的目录 / 大小',
+      html:
+        '<p>卷上已经用掉、但扫描没算到的部分。算法就一句：' +
+        '<b>卷级已用 − 目录树合计 − 预留存储</b>。</p>' +
+        '<p>主要是两样东西：<b>读不到的目录</b>（前面那个数就是这类目录的个数，' +
+        '普通权限下不少系统目录会被跳过）和 <b>NTFS 元数据</b>' +
+        '（$MFT、日志、索引，几十 MB 到几百 MB，不挂在任何文件名上）。</p>' +
+        '<p>它只说明「还有多少没被统计」，不用管。想让它变小只有一条路：用管理员权限重扫。</p>'
+    },
+    cloud: {
+      title: '云端 / 手机占位',
+      html:
+        '<p>OneDrive、iCloud、各家网盘的「按需文件」，以及手机同步过来的占位文件 —— ' +
+        '内容在云端，本地只留一个很小的标记。</p>' +
+        '<p>所以这个数只代表它们在云上有多大，本地一个簇都不占（数字因此压暗一档）。' +
+        '删掉本地这份也不会丢数据，云端那份还在。</p>'
+    }
+  };
+
+  var cardHelpMask = document.getElementById('cardHelpMask');
+  var cardHelpTitle = document.getElementById('cardHelpTitle');
+  var cardHelpBody = document.getElementById('cardHelpBody');
+
+  function openCardHelp(id) {
+    var spec = CARD_HELP[id];
+    if (!spec || !cardHelpMask) { return }
+    cardHelpTitle.textContent = spec.title;
+    cardHelpBody.innerHTML = spec.html;   // 只有本文件写死的文案，没有任何外部数据
+    cardHelpMask.hidden = false;
+    var x = document.getElementById('cardHelpClose');
+    if (x) { x.focus() }
+  }
+
+  function closeCardHelp() {
+    if (cardHelpMask) { cardHelpMask.hidden = true }
+  }
+
+  // 卡片整块重画，按钮只能委托：逐个绑会在下一次数据推送时失效
+  __dwBindOnce(document.getElementById('cards'), 'cardHelp', 'click', function (e) {
+    var b = e.target && e.target.closest ? e.target.closest('.card-q') : null;
+    if (!b) { return }
+    openCardHelp(b.getAttribute('data-help'));
+  });
+  __dwBindOnce(document.getElementById('cardHelpClose'), 'cardHelpX', 'click', closeCardHelp);
+  __dwBindOnce(cardHelpMask, 'cardHelpMaskDown', 'mousedown', function (e) {
+    if (e.target === cardHelpMask) { closeCardHelp() }
+  });
+  __dwBindOnce(document, 'cardHelpEsc', 'keydown', function (e) {
+    if (e.key === 'Escape' && cardHelpMask && !cardHelpMask.hidden) { closeCardHelp() }
+  });
 
   /* 「这份是不是该卷最新的一份」比的是 id，不是 stamp。 */
   function isLatestSnap(snapId) {
