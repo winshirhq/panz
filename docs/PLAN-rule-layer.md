@@ -39,7 +39,8 @@
 | 11-20 | `2bf1238` | AppX 包目录的规则键收敛到包名通配：`AppxKey` 收进 Core（`RuleAppx` 与 `RulesAdmin` 共用一份包名正则），待复核 payload 带出 `pattern`，**人工确认和打开编辑框都优先用它**；同一批 x64 + x86 归并成一条，形态或主体不一致整批打回；已有精确规则不自动改写 |
 | 11-20 | `8d7aeff` | 通配落地即合并：页面上确认一条通配后，被它覆盖的其他待复核行立即隐藏、占用并入主行（撤销放出）；宿主保存时把 `pending_items` 里被本批通配盖住的行一起删掉 —— 否则「先不重建」会把这些已经有归属的行一直留在待办里 |
 | 11-20 | 见提交 | migration 023 `fingerprint_hits`：build 时对内存里的完整目录列表算一遍「哪些出厂指纹落到了目录上」，规则页读表（192 ms → 6 ms）。**只存键不存内容**（form/app/cat 永远从当前 fingerprints.json 读，库改名或删条目不会留下过期副本）。`fingerprint_hits_meta` 记库签名。规则页**任何时候都不实时算**，表空就空着（只可能是没扫过、或一条都没命中）。两条回填路径：扫描每次重算（目录已在内存里），**重建只在表非空且签名对不上时**重算。历史命中保留（目录这次没了、库还在的仍列出） |
-| 11-27 | 待提交 | 包根的规则键一律收敛到通配，**与能否解析出友好名脱钩**：`Deriver.WithAppxPattern` 在闸门前统一改写（Path 清空、样本落 `Sample`、`Pattern` 取 `AppxKey.PatternOf`），app / wide / nonapp 都适用。起因：`AppxReader` 把 `windowsappruntime` / `vclibs` / `ui.xaml` 这类框架包排除在索引外（本机 `Frameworks: 29`），AppX 层拿不到 DisplayName 就整条退掉、连拼好的 pattern 一起丢，落到 exe 层成了精确路径；包一更新规则失效，同一个包重新进待复核 |
+| 11-27 | `8d7ce5e` | 包根的规则键一律收敛到通配，**与能否解析出友好名脱钩**：`Deriver.WithAppxPattern` 在闸门前统一改写（Path 清空、样本落 `Sample`、`Pattern` 取 `AppxKey.PatternOf`），app / wide / nonapp 都适用。起因：`AppxReader` 把 `windowsappruntime` / `vclibs` / `ui.xaml` 这类框架包排除在索引外（本机 `Frameworks: 29`），AppX 层拿不到 DisplayName 就整条退掉、连拼好的 pattern 一起丢，落到 exe 层成了精确路径；包一更新规则失效，同一个包重新进待复核 |
+| 11-29 | 待提交 | `RuleAppx` 的 `NameReview` 对齐卸载项层：**新建主体不置 `nameReview`**（原来 `match.Name` 为空即置，首扫空表时每条 UWP 都是「新名字」→ 全被 `IsEligible` 的 `!NameReview` 挡住，200 分也落不了盘）。保留两条真冲突判据：复用既有名字且 `Score < 0.85`、快捷方式名与卸载项名互不包含。note 里补「（新建主体，名字取自包清单）」便于回溯 |
 
 ### 0.2 未完成
 

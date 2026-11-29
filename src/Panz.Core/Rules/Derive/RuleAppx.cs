@@ -94,13 +94,21 @@ internal static class RuleAppx
 
         var appName = match.Name;
         var nameReview = false;
+        var nameIsNew = false;
 
         if (appName.Length == 0)
         {
             if (displayName.Length > 0)
             {
                 appName = displayName.Trim();
-                nameReview = true;
+
+                // ⚠️ 这里只标记「新建主体」，**不设 nameReview** —— 和 <see cref="RuleUninstall"/>
+                // 同一条口径（2026-11-29 对齐，那边 2026-11-04 就改了）。
+                // 包清单里的 DisplayName 本身就是权威名字来源，第一次出现不需要人确认。
+                // 混在一起过的后果实测过：首扫时规则表是空的，每个 UWP 都是新名字 →
+                // name_review 全为 1 → `AutoClassify.IsEligible` 的 app 档要求 !NameReview →
+                // 分数再高也一条都不自动归档（用户 2026-11-29 报的 10 条 conf 92）。
+                nameIsNew = true;
             }
             else
             {
@@ -109,6 +117,7 @@ internal static class RuleAppx
         }
         else if (match.Score < 0.85)
         {
+            // 复用了既有应用名、但相似度只有 0.70~0.84 —— 这个才真要人看一眼（选错主体比新建更贵）
             nameReview = true;
         }
 
@@ -130,7 +139,7 @@ internal static class RuleAppx
             Confidence: confidence,
             Rule: ruleName,
             Evidence: $"AppX {displayName} | {path}",
-            Note: $"自动推导 · AppX：AppX 包「{displayName}」。",
+            Note: $"自动推导 · AppX：AppX 包「{displayName}」。" + (nameIsNew ? "（新建主体，名字取自包清单）" : string.Empty),
             Alloc: alloc);
     }
 }
