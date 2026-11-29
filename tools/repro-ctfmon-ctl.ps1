@@ -32,6 +32,9 @@
 #>
 param(
     [int]$Rounds = 5,
+    # 只跑指定的组（名字见下面的 $targets）。空 = 全跑。
+    # 名字不能叫 -Targets：PowerShell 变量名不区分大小写，会跟下面的 $targets 数组撞车。
+    [string[]]$Only = @(),
     [string]$PanzExe = "$PSScriptRoot\..\src\Panz.App\bin\Release\net10.0\win-x64\publish\Panz.exe",
     [string]$SpikeExe = "$PSScriptRoot\..\spike\S2-ControllerCycle\bin\Release\net10.0\win-x64\PanzS2ControllerCycle.exe",
     [string]$SdkProbeExe = "$env:TEMP\panz-sdk-probe\bin\Release\net10.0-windows\SdkProbe.exe",
@@ -239,7 +242,15 @@ $targets = @(
     @{ Name = 'aot-spike'; Kind = 'tool'; Exe = $SpikeExe;  Args = @('--page', $page, '--rounds', '0', '--log', "$env:TEMP\panz-ctl-spike.log", '--userdata', "$env:TEMP\panz-s2-udf") }
 )
 
-Log ""
+if ($Only.Count -gt 0) {
+    # -File 传参时 "panz,sdk-ctl" 进来是**一个字符串**（-File 模式不按逗号拆），
+    # 所以这里自己拆开再比。直接按元素比会一个都匹配不上。
+    $Only = @((($Only -join ',') -split ',') |
+        ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    $targets = @($targets | Where-Object { $Only -contains $_.Name })
+    if ($targets.Count -eq 0) { Log ("没有匹配的组：{0}" -f ($Only -join ',')); exit 2 }
+}
+
 Log "=== ctfmon 严格对照（每轮归零） ==="
 Log ("rounds per target = {0}   page = {1}" -f $Rounds, $page)
 Log ""
