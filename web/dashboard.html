@@ -7161,17 +7161,20 @@ function __dwMain(bootSnap) {
   var VOLUME_ROOT_TIP = '直接放在磁盘最外层、不属于任何文件夹的文件。\n' +
                         '虚拟内存、休眠文件这类系统文件在这里，不要手动删。';
 
+  /* 名字格的提示文案。只留**说明性**的，路径类的走 data-tip-path（截断才显示，
+     见 renderTree 末尾那段委托）。2026-11-29 用户要求：
+       · 四个无主桶 + 卷根：整句说明，一直挂着 —— 那不是路径，截不截断都该看得见
+       · 主体 / 类别这类汇总行：path 是 app:2、cat:1/form:3 这种内部键，悬停弹出来
+         是一串看不懂的字符串，整条不给提示
+       · 真实目录：这里返回空串，由挂载处的 data-tip-path 按需补 */
   function rowTipOf(node) {
     var form = (node.bucketForm !== undefined) ? node.bucketForm
              : (node.formIdx !== undefined ? node.formIdx : -1);
     var spec = BUCKET_TIPS[form];
-    if (spec && String(node.name) === spec.label) { return spec.tip; }
+    if (spec && String(node.name) === spec.label) { return spec.tip }
 
-    // 卷根：'c:\' 或 'c:' 都认。它是个真实路径，说明之后仍然把路径缀上。
-    if (/^[a-z]:\\?$/i.test(String(node.path || ''))) {
-      return VOLUME_ROOT_TIP + '\n' + node.path;
-    }
-    return node.path;
+    if (/^[a-z]:\\?$/i.test(String(node.path || ''))) { return VOLUME_ROOT_TIP }
+    return '';
   }
 
   // ---------- 树渲染 ----------
@@ -7561,6 +7564,12 @@ function __dwMain(bootSnap) {
         ? '该目录自身无权限读取，自身占用只统计到读得到的文件'
         : '';
 
+      // 名字格的两套提示，二选一（理由见 rowTipOf 上面那段）：
+      //   nameTip  —— 桶 / 卷根的说明，随行一起输出
+      //   namePath —— 真实目录的路径，先存起来，鼠标停上去量过「确实被裁掉了」才转成 title
+      var nameTip = rowTipOf(node);
+      var namePath = (nameTip || node.isApp || node.isCat) ? '' : String(node.path || '');
+
       lines.push(
         '<div class="tree-row' + ((node.gone || deadAgg) ? ' gone' : '') + tailCls +
           (rowRuleSt ? ' rule-edit' : '') +
@@ -7568,7 +7577,9 @@ function __dwMain(bootSnap) {
           '" style="padding-left:' + indent + 'px">' +
           '<span class="tw' + (hasChildren ? '' : ' leaf') + '" data-toggle="1">' + caret + '</span>' +
           '<span class="tl">' +
-            '<span class="tnm' + formCls + '' + '" title="' + esc(rowTipOf(node)) + '">' +
+            '<span class="tnm' + formCls + '"' +
+              (nameTip ? ' title="' + esc(nameTip) + '"' : '') +
+              (namePath ? ' data-tip-path="' + esc(namePath) + '"' : '') + '>' +
               catDot + '<span class="tnm-t">' + esc(displayName) + '</span>' + badges +
             '</span>' +
             '<span class="tbar"><i class="' + barCls + '" style="width:' + barWidth.toFixed(1) + '%"></i></span>' +
@@ -7667,6 +7678,27 @@ function __dwMain(bootSnap) {
 
     box.innerHTML = html;
     bindTreeEvents();
+
+    /* 路径提示按需挂（2026-11-29 用户要求）：名字被裁掉才给 title，完整显示时鼠标停上去
+       不该弹一串跟眼前一模一样的字。
+       ① 挂在 #exploreBox 上而不是 .tree-body —— 后者每次渲染都随 innerHTML 重建，
+          监听绑上去就没了；#exploreBox 一直都在，__dwBindOnce 也只会真绑一次。
+       ② 冒泡阶段就够：这个容器在 document 内层，比全局 tooltip 那个委托先跑，
+          委托读 title 时这里已经写好了。
+       ③ 在鼠标停下这一刻量，而不是渲染时量 —— 渲染时容器可能还藏着（宽度全是 0），
+          而且窗口一缩放「谁被截断」就变了，只有悬停时的值是最新的。 */
+    __dwBindOnce(box, 'tipTruncPath', 'mouseover', function (e) {
+      var nm = e.target && e.target.closest ? e.target.closest('[data-tip-path]') : null;
+      if (!nm) { return }
+      // 浮层已经开着（title 被摘进 data-tip）：别写 title，浏览器会再补一份原生提示
+      if (nm.hasAttribute('data-tip')) { return }
+      var t = nm.querySelector('.tnm-t');
+      var cut = !!t && t.scrollWidth > t.clientWidth + 1;
+      if (cut) {
+        if (!nm.hasAttribute('title')) { nm.title = nm.getAttribute('data-tip-path') }
+      }
+      else if (nm.hasAttribute('title')) { nm.removeAttribute('title') }
+    });
 
     if (keepScroll || restore) {
       var wrap = box.querySelector('.tree-body');
