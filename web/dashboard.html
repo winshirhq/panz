@@ -7158,12 +7158,16 @@ function __dwMain(bootSnap) {
     4: { label: '零散目录', tip: '一堆小目录凑成的地方，每个都不到 1 MB。\n单独列出来没有意义，所以合成一行。' }
   };
 
+  /* 「卷根散文件」这个名字是宿主那边的口径常量（Labeler.VolumeRootFiles），
+     这里按名字认行，跟上面四个桶同一套做法。 */
   var VOLUME_ROOT_TIP = '直接放在磁盘最外层、不属于任何文件夹的文件。\n' +
-                        '虚拟内存、休眠文件这类系统文件在这里，不要手动删。';
+                        '虚拟内存、休眠文件这类系统文件就放在这里。';
 
   /* 名字格的提示文案。只留**说明性**的，路径类的走 data-tip-path（截断才显示，
      见 renderTree 末尾那段委托）。2026-11-29 用户要求：
-       · 四个无主桶 + 卷根：整句说明，一直挂着 —— 那不是路径，截不截断都该看得见
+       · 四个无主桶：整句说明，一直挂着 —— 那不是路径，截不截断都该看得见
+       · 「卷根散文件」：这段话讲的是盘符根下那堆散文件，挂在**它自己这一行**上，
+         不挂在目录树的「C:\」上（2026-11-29 用户要求，原来是挂在卷根的）
        · 主体 / 类别这类汇总行：path 是 app:2、cat:1/form:3 这种内部键，悬停弹出来
          是一串看不懂的字符串，整条不给提示
        · 真实目录：这里返回空串，由挂载处的 data-tip-path 按需补 */
@@ -7173,7 +7177,7 @@ function __dwMain(bootSnap) {
     var spec = BUCKET_TIPS[form];
     if (spec && String(node.name) === spec.label) { return spec.tip }
 
-    if (/^[a-z]:\\?$/i.test(String(node.path || ''))) { return VOLUME_ROOT_TIP }
+    if (String(node.name) === '卷根散文件') { return VOLUME_ROOT_TIP }
     return '';
   }
 
