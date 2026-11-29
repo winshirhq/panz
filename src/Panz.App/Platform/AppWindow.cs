@@ -37,6 +37,23 @@ internal sealed unsafe class AppWindow : IDisposable
     /// <summary>UI 线程心跳的定时器 id。</summary>
     private static readonly IntPtr HeartbeatTimerId = 1;
 
+    /// <summary>关闭后延时退出的定时器 id（心跳占了 1）。</summary>
+    private static readonly IntPtr CloseDeferTimerId = 2;
+
+    /// <summary>
+    /// 关窗口后进程再驻留多久，超时才真正退出。见 <see cref="Win32Native.WM_CLOSE"/> 分支的注释。
+    ///
+    /// 5 分钟的依据：用户反复开关的间隔是秒级，5 分钟足够把一串开关并成一次会话；
+    /// 再长就开始占着内存不放，再短则"关掉去干别的事，回来再打开"会重新加载。
+    /// </summary>
+    private const int CloseDeferMs = 5 * 60 * 1000;
+
+    /// <summary>
+    /// 第二个实例请求把隐藏的窗口显示回来。0x8000+1 被
+    /// <see cref="UiSynchronizationContext.RunCallbackMessage"/> 占了。
+    /// </summary>
+    public const uint ShowRequestMessage = 0x8000 + 2;
+
     /// <summary>上一次心跳的时间（TickCount64）。</summary>
     private static long _heartbeatAt;
 
@@ -945,7 +962,13 @@ internal sealed unsafe class AppWindow : IDisposable
         {
             var result = Win32Native.GetMessageW(out var msg, IntPtr.Zero, 0, 0);
             if (result <= 0)
+            {
+                // 退出原因必须留痕：0 = 收到 WM_QUIT，-1 = GetMessage 本身出错。
+                // 两者表现一样（进程安静消失），不记就永远分不清。
+                Core.Diagnostics.ErrorLog.Note("lifecycle",
+                    $"msg loop exit: GetMessage={result} msg=0x{msg.message:X4} w=0x{msg.wParam:X}");
                 break;
+            }
 
             Win32Native.TranslateMessage(ref msg);
             Win32Native.DispatchMessageW(ref msg);
@@ -976,6 +999,14 @@ internal sealed unsafe class AppWindow : IDisposable
                         Core.Diagnostics.ErrorLog.Note("stall", $"host-ui {gap} ms");
                         Console.WriteLine(text);
                     }
+                    return IntPtr.Zero;
+                }
+                // 关闭后驻留到期：这时候才真正退出消息循环，Main 继续走收尾。
+                if (wParam == CloseDeferTimerId)
+                {
+                    Win32Native.KillTimer(hwnd, CloseDeferTimerId);
+                    Core.Diagnostics.ErrorLog.Note("lifecycle", "close: defer expired, quitting");
+                    Win32Native.PostQuitMessage(0);
                     return IntPtr.Zero;
                 }
                 break;
@@ -1171,10 +1202,41 @@ internal sealed unsafe class AppWindow : IDisposable
                 // showCmd 会变，保存出来的「上次是最小化」就错了。
                 CapturePlacement(hwnd);
 
+                // 关窗口只是藏起来，进程再驻留 CloseDeferMs 才真正退出。
+                //
+                // 为什么不再"关了就走"：ctfmon.exe 每回收一次 WebView2 会话，就在自己
+                // 进程里留一份页面的 TSF 文本快照不释放（实测每会话 4.3 MB，与页面文本量
+                // 近线性，约 780 KB 的 dashboard 就是这个数）。累积到 36–42 MB 时它 fail-fast
+                // （c0000602 / CoreUIComponents.dll+0xb04b5），崩掉的几秒里整个桌面收不到
+                // 输入 —— 用户看到的是「反复开关几次后开始菜单点不开」。
+                //
+                // 宿主侧所有清理手段（MoveFocus / 关闭前卸载 DOM / blur / IsVisible=false /
+                // 交还焦点 / 先最小化 / 跳过整套 COM 释放 / --disable-features=TSFImeSupport）
+                // 全部实测无效：泄漏发生在 Chromium 退出时，我们够不着。能控制的只有
+                // **产生多少次会话**，所以关掉之后先别退。
+                //
+                // 顺带的好处：5 分钟内再打开是同一个进程、同一个 WebView2 环境和页面状态，
+                // 不用重新加载。用户看不到窗口，也看不到内存；5 分钟不用就自己退。
+                // 代价是任务管理器里会看到 Panz 还在，5 分钟后消失。
                 Win32Native.ShowWindow(hwnd, Win32Native.SW_HIDE);
-                Core.Diagnostics.ErrorLog.Note("lifecycle", "close: window hidden, quitting");
+                Win32Native.SetTimer(hwnd, CloseDeferTimerId, CloseDeferMs, IntPtr.Zero);
+                Core.Diagnostics.ErrorLog.Note("lifecycle",
+                    $"close: window hidden, exit in {CloseDeferMs / 60000} min unless reopened");
+                return IntPtr.Zero;
+            }
 
-                Win32Native.PostQuitMessage(0);
+            // 第二个实例请求显示（关闭后驻留期内用户又双击了 exe）。
+            case ShowRequestMessage:
+            {
+                Win32Native.KillTimer(hwnd, CloseDeferTimerId);
+                var wasHidden = !Win32Native.IsWindowVisible(hwnd);
+                if (wasHidden)
+                {
+                    Win32Native.ShowWindow(hwnd, Win32Native.SW_SHOW);
+                    Win32Native.SetForegroundWindow(hwnd);
+                    Core.Diagnostics.ErrorLog.Note("lifecycle",
+                        "show: restored from hidden (close deferred)");
+                }
                 return IntPtr.Zero;
             }
 

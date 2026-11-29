@@ -351,6 +351,10 @@ internal static class Win32Native
     [DllImport("user32.dll")]
     public static extern bool SetForegroundWindow(IntPtr hwnd);
 
+    /// <summary>窗口当前是否可见。关闭后驻留期窗口是 SW_HIDE 状态，要用它判断。</summary>
+    [DllImport("user32.dll")]
+    public static extern bool IsWindowVisible(IntPtr hwnd);
+
     public const uint MOUSEEVENTF_RIGHTDOWN = 0x0008;
     public const uint MOUSEEVENTF_RIGHTUP = 0x0010;
 
