@@ -44,10 +44,15 @@
   - 现状：反复开关仍然会让 ctfmon 涨，十次以内到崩溃线。根治办法未定。
   - 排查边界（2026-11-29 收口，别再重复）：**不是窗口形态的问题**。自绘窗口（客户区=整窗）、
     标准窗口（系统标题栏+边框）、`WM_NCCALCSIZE` 两种写法、`WS_EX_TRANSPARENT` 透明子窗口宿主、
-    `MoveFocus` 时机、建 controller 前后窗口是否可见——全部实测同样的每轮 +5 MB。也不是绑定层
-    的问题：换成官方 `Microsoft.Web.WebView2` 照样 +5.3（代价是安装包 21.75 → 181 MB，见
-    `docs/impl/official-sdk-migration-cost.md`，结论是不要换）。唯一零增量的组合是官方 SDK 套在
-    **WinForms 的 Form/控件**上（14 轮 +0.3），裸 Win32 宿主复刻不了，差异在哪还没定位。
+    建 controller 前后窗口是否可见——全部实测同样的每轮 +5 MB。也不是绑定层的问题：换成官方
+    `Microsoft.Web.WebView2` 照样 +5.3（代价是安装包 21.75 → 181 MB，见
+    `docs/impl/official-sdk-migration-cost.md`，结论是不要换）。
+  - **窗口属性、消息循环、Settings、焦点时机也全部排除**（`spike/S3-OfficialCycle`，每轮 kill
+    ctfmon 归零）：复刻 WinForms 的 `CS_DBLCLKS` / `WS_EX_CONTROLPARENT` / `WS_TABSTOP` /
+    `WS_CLIPSIBLINGS` / `WS_CLIPCHILDREN`、改用 `Application.Run` 的消息循环、不设任何
+    `CoreWebView2Settings`、在 `WM_SETFOCUS` 时才调 `MoveFocus`——全是 +5.3，私有堆 +5.0。
+  - 唯一零增量的组合是官方 SDK 套在 **WinForms 的 Form/控件**上（4 轮复核 +0.4/+0.4/+0.4/+0.3，
+    私有堆只 +0.1）。裸 Win32 宿主复刻不到，差异在控件对象内部，没有公开 API 可搬。
   - **托盘图标尚未实现**：下面这节的托盘菜单是目标形态，当前版本还没有托盘交互。
 - 通知（仅两类，避免骚扰）：
   1. **扫描完成**：`C 盘扫描完成 · 占用 612.4 GB · 较 7 天前 +18.4 GB`（点击 → 打开首屏）。
