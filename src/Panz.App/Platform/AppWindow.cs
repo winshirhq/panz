@@ -1012,6 +1012,11 @@ internal sealed unsafe class AppWindow : IDisposable
             }
 
             // 自绘标题栏的核心：让客户区等于整个窗口矩形，系统标题栏那一行就不再占地方。
+            //
+            // 2026-11-29 拿 ctfmon 的 PID 判据复测过两种写法（直接返 0 / 先 DefWindowProc
+            // 再把上边界拉回窗口顶）和退回标准窗口，三种都一样：该涨的涨、该崩的崩。
+            // 「标准窗口不崩」是假象 —— 点到的是系统标题栏，根本没碰到 WebView。
+            // 别再往窗口形态上找了。
             case Win32Native.WM_NCCALCSIZE:
                 if (wParam != IntPtr.Zero)
                 {

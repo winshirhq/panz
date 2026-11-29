@@ -169,6 +169,9 @@ internal sealed class WebViewHost : IDisposable
             //
             // 2026-11-23 排查 ctfmon.exe 崩溃（CoreUIComponents.dll / c0000602）时
             // 把它临时关过一版验证，结果照样崩 —— 不是它。已经改回来了。
+            //
+            // 2026-11-29 用 ctfmon 的 PID 判据复测，确认这条不是触发条件：
+            // 关掉之后照样每轮 +6 MB、照样崩。真正相关的是「点击落在 WebView 上」。
             settings.IsNonClientRegionSupportEnabled = true;
         }
 

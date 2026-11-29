@@ -43,6 +43,9 @@ param(
     [int]$StartWaitMs = 25000,
     [int]$LoadWaitMs = 3500,
     [int]$SampleSettleMs = 1200,
+    [ValidateSet('titlebar', 'body')]
+    [string]$ClickTarget = 'titlebar',
+    [string]$Eval = '',
     [string]$LogPath,
     [switch]$KillExisting
 )
@@ -132,6 +135,19 @@ public static class PanzNav
         double dpr = GetDpiForWindow(h) / 96.0;
         int x = r.L + (r.R - r.L) / 2;
         int y = r.T + (int)(14 * dpr);
+        ClickXY(x, y);
+        return x + "," + y;
+    }
+
+    // 点窗口正中间 —— 这一下必定落在 WebView 子窗口里。
+    // 和点标题栏区分开：标题栏在标准窗口形态下是非客户区，点击根本进不了 WebView，
+    // 两件事不能混着比（2026-11-29 差点被这个骗到）。
+    public static string ClickBody(IntPtr h)
+    {
+        RC r;
+        if (!GetWindowRect(h, out r)) return "fail";
+        int x = (r.L + r.R) / 2;
+        int y = (r.T + r.B) / 2;
         ClickXY(x, y);
         return x + "," + y;
     }
@@ -338,7 +354,9 @@ for ($i = 1; $i -le $Rounds; $i++) {
     Write-Line "--- 第 $i 轮 ---" 'Cyan'
 
     # 1) 启动
-    $proc = Start-Process -FilePath $Exe -ArgumentList @('--data-dir', $DataDir, '--no-elevate') -PassThru
+    $argList = @('--data-dir', $DataDir, '--no-elevate')
+    if ($Eval) { $argList += @('--eval', $Eval) }
+    $proc = Start-Process -FilePath $Exe -ArgumentList $argList -PassThru
     $hwnd = [IntPtr]::Zero
     $deadline = (Get-Date).AddMilliseconds($StartWaitMs)
     while ((Get-Date) -lt $deadline) {
@@ -395,10 +413,17 @@ for ($i = 1; $i -le $Rounds; $i++) {
     $s2 = Add-Sample -Round $i -Stage 'after-blur' -Note $(if ($blurred) { 'ok' } else { 'not-blurred' })
 
     # 3) 点标题栏 → 聚焦
-    $titleHit = [PanzNav]::ClickTitleBar($hwnd)
+    if ($ClickTarget -eq 'body') {
+        $titleHit = [PanzNav]::ClickBody($hwnd)
+        Write-Line "  点正文：$titleHit" 'DarkGray'
+    }
+    else {
+        $titleHit = [PanzNav]::ClickTitleBar($hwnd)
+        Write-Line "  点标题栏：$titleHit" 'DarkGray'
+    }
     Start-Sleep -Milliseconds 700
     $focused = [int][PanzNav]::ForePid() -eq $proc.Id
-    Write-Line "  点标题栏：$titleHit  聚焦=$(if ($focused) { 'ok' } else { 'fail' })" 'DarkGray'
+    Write-Line "  聚焦=$(if ($focused) { 'ok' } else { 'fail' })" 'DarkGray'
     $s3 = Add-Sample -Round $i -Stage 'after-focus' -Note $(if ($focused) { 'ok' } else { 'not-focused' })
 
     # 4) 点关闭按钮 → 退出
