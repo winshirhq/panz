@@ -59,6 +59,14 @@ internal static class Program
     private static int _rounds = 5;
     private static int _myPid;
 
+    /// <summary>
+    /// --minimal：把所有「Panz 才有的配置」全关掉，逼到和官方 SDK 对照程序一样的朴素形态。
+    /// 用来二分：如果这个形态不涨，就一项项加回来，加到哪一项开始涨，那一项就是触发点。
+    /// 关掉的东西：自绘窗口（WM_NCCALCSIZE）、三个 Settings、MoveFocus、先加载后显示。
+    /// </summary>
+    private static bool _minimal;
+    private static bool _scale;
+
     private static readonly List<string> Report = new();
 
     [STAThread]
@@ -75,6 +83,8 @@ internal static class Program
                 case "--userdata": _userData = args[i + 1]; break;
                 case "--log": _logPath = args[i + 1]; break;
                 case "--rounds": int.TryParse(args[i + 1], out _rounds); break;
+                case "--minimal": _minimal = true; break;
+                case "--scale": _scale = true; break;
             }
         }
 
@@ -148,7 +158,10 @@ internal static class Program
 
         var hwnd = Native.CreateWindowExW(
             0, WndClass, "panz S2 controller cycle",
-            Native.WS_OVERLAPPEDWINDOW,
+            // WS_CLIPCHILDREN：WinForms 的 Form 默认就有这一位，裸 CreateWindowEx 没有。
+            // WebView2 是子窗口，父窗口不带这一位时子窗口的重绘/命中测试路径不一样。
+            // 这是和官方对照程序之间最后一个还没排除的结构差异。
+            Native.WS_OVERLAPPEDWINDOW | Native.WS_CLIPCHILDREN,
             120, 120, 1100, 760,
             IntPtr.Zero, IntPtr.Zero, hInst, IntPtr.Zero);
 
@@ -165,6 +178,12 @@ internal static class Program
         // 窗口不在这里显示。Panz 是「controller 就绪、页面加载完才 Show」，
         // 早显示出来的是空白客户区，TSF 那一下就错过了激活时机。
         // 这里跟着走同一顺序：每轮 OneRoundAsync 导航完再 Show。
+        // --minimal 时退回「先显示」，和官方对照程序一致。
+        if (_minimal)
+        {
+            Native.ShowWindow(hwnd, Native.SW_SHOW);
+            Native.UpdateWindow(hwnd);
+        }
 
         _ = RunAsync(hwnd);
 
@@ -250,14 +269,38 @@ internal static class Program
         // 和 Panz 一样铺满：客户区覆盖整窗（WM_NCCALCSIZE 返回 0），WebView 从 (0,0) 起。
         // 留 ClientBorder 的那版是标准窗口形态 —— 而标准窗口根本不触发这条路径。
         controller.Bounds = new RECT(0, 0, rc.right, rc.bottom);
-        controller.IsVisible = false;
+        // Panz 是「先 IsVisible=false 挡住白帧，导航完再置 true」。
+        // 作者的示例和官方 WinForms 控件都不做这个切换（controller 建出来就可见）。
+        // --minimal 时跟着不做，把这一步也变成对照变量。
+        if (!_minimal) controller.IsVisible = false;
+
+        // ★ 关键差异点：官方 SDK 的 CoreWebView2Controller 会自动按窗口 DPI 维护
+        // RasterizationScale（ShouldDetectMonitorScaleChanges 默认 true）。裸接口包装没有这层，
+        // 不设的话 Chromium 按 1.0 去渲染一个 150% 缩放的窗口 —— 页面视口、文本度量、
+        // 光标插入点的坐标全是错的。--scale 打开这一步做对照。
+        if (_scale)
+        {
+            var dpi = (int)Native.GetDpiForWindow(hwnd);
+            var sc = dpi / 96.0;
+            if (controller.As<ICoreWebView2Controller3>() is { } c3)
+            {
+                c3.Object.ShouldDetectMonitorScaleChanges = true;
+                c3.Object.RasterizationScale = sc;
+                Console.WriteLine($"    rasterizationScale = {sc:F2} (dpi={dpi})");
+            }
+            else
+            {
+                Console.WriteLine("    ICoreWebView2Controller3 unavailable");
+            }
+        }
 
         using var webView = controller.CoreWebView2
             ?? throw new InvalidOperationException("controller.CoreWebView2 is null");
 
         // 自绘标题栏的另一半：让 app-region:drag 的元素被 Chromium 当成非客户区，
         // 点它就是系统标题栏行为。Panz 开着这一条，探针必须一致。
-        if (webView.Settings is { } st)
+        // --minimal 时全关，和官方控件默认值对齐。
+        if (!_minimal && webView.Settings is { } st)
         {
             st.IsNonClientRegionSupportEnabled = true;
             st.AreDefaultContextMenusEnabled = false;
@@ -271,14 +314,17 @@ internal static class Program
         webView.NavigateToString(html);
         var navOk = await navDone.Task.WaitAsync(TimeSpan.FromSeconds(60));
 
-        // 页面加载完才显示，和 Panz 的 Show 时机一致。
-        Native.ShowWindow(hwnd, Native.SW_SHOW);
+        // 页面加载完才显示，和 Panz 的 Show 时机一致。--minimal 时窗口早就显示过了。
+        if (!_minimal) Native.ShowWindow(hwnd, Native.SW_SHOW);
         controller.IsVisible = true;
 
         // 和 WebViewHost.InitializeAsync 对齐：controller 备好后要把焦点交给 WebView，
-        // Chromium 才会建立自己的 TSF 文档管理器。少了这一步，ctfmon 根本不介入，
-        // 量出来「不涨」是假的（第一版探针就栽在这里，5 轮全平）。
-        controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON.COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+        // Chromium 才会建立自己的 TSF 文档管理器。
+        // --minimal 时不调，和官方控件之外的最小用法对齐。
+        if (!_minimal)
+        {
+            controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON.COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+        }
 
         // 等页面真正画完：泄漏量跟「已渲染的文本量」走，没画完就关量出来偏小。
         await Task.Delay(2500);
@@ -368,7 +414,9 @@ internal static class Program
         {
             // 客户区 = 整窗，非客户区为零。这一条是触发 ctfmon 那条路径的必要条件，
             // 标准窗口形态测不出泄漏（见 WebViewHost 里 11-24 那段注释）。
+            // --minimal 时走默认，保留系统标题栏和边框。
             case Native.WM_NCCALCSIZE:
+                if (_minimal) break;
                 if (wParam != IntPtr.Zero) return IntPtr.Zero;
                 break;
 
@@ -425,6 +473,7 @@ internal sealed class UiSynchronizationContext : SynchronizationContext
 internal static class Native
 {
     public const int WS_OVERLAPPEDWINDOW = 0x00CF0000;
+    public const int WS_CLIPCHILDREN = 0x02000000;
     public const int SW_SHOW = 5;
     public const int SW_RESTORE = 9;
     public const int SW_HIDE = 0;
@@ -493,6 +542,7 @@ internal static class Native
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern void mouse_event(uint flag, int dx, int dy, uint data, IntPtr extra);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern IntPtr DefWindowProcW(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
