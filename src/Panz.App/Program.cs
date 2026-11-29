@@ -278,16 +278,16 @@ internal static class Program
             return 0;
         }
 
-        // 每次正常启动都把输入法进程换掉，理由与实测见 Platform/CtfmonReset.cs 顶部。
+        // 启动时重置 ctfmon（Platform/CtfmonReset.cs）2026-11-30 暂时撤下。
         //
-        // 自动化（--smoke / --self-test / --eval）跳过：回归要连跑多轮，每轮换一次输入法进程
-        // 会让 ctfmon 相关的对照数据全部失真，测试期间也不该去打断用户的输入。
-        // --keep-ctfmon 是给排查用的反向开关：开着它就能复现「不重置」的原始行为。
-        if (smokeDir is null && !selfTest && evalScript is null
-            && !args.Contains("--keep-ctfmon", StringComparer.OrdinalIgnoreCase))
-        {
-            CtfmonReset.TryReset("启动重置");
-        }
+        // 撤下的原因：那个做法是每次正常启动都 TerminateProcess 一次，没有任何门控。
+        // 冷启动时 ctfmon 本来就在基线（私有堆 ~5 MB），根本没东西可归零；
+        // 而连续开关时每轮都杀一遍，收益只有第一次。代价是输入法状态重置、
+        // 正在组词的字断掉，对陌生用户还有「客户端在杀系统进程」的观感问题。
+        //
+        // 恢复办法：在上面单实例判定之后、WebViewHost 建 controller 之前，调
+        //   CtfmonReset.TryReset("启动重置");
+        // 原实现与实测数据都还在 CtfmonReset.cs 和 .workbuddy/memory/MEMORY-ctfmon.md。
 
         try
         {
