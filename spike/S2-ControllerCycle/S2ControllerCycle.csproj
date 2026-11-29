@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- S2 探针：ctfmon 泄漏到底绑在 WebView2 的哪一层。
+
+       问题：进程内复用同一个 Environment、每次都新建 controller，
+       会不会又让 ctfmon 涨 4~6 MB？
+         会 → 泄漏绑在 controller/会话上，「驻留 + 重建 controller」没戏；
+         不会 → 绑在进程/环境上，那条路就能走（关闭只销毁 controller，进程留着）。
+
+       结构照抄 S1b（同一套 AOT 约束：STA、窗口与消息循环同线程、装同步上下文）。
+       另外自带真实鼠标点击：SetForegroundWindow 激活不会让 ctfmon 涨，
+       必须走鼠标点击（2026-11-29 实测），所以这里直接 mouse_event。
+       页面内容用 web/dashboard.html 原文 —— 泄漏量与页面文本量近线性，
+       换成小页面量出来的就是假数。 -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>PanzS2ControllerCycle</AssemblyName>
+    <RootNamespace>Panz.S2</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <PlatformTarget>x64</PlatformTarget>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WebView2Aot" Version="1.7.0" />
+    <!-- WebView2Aot 只带 C# 绑定，不带原生 loader。从微软官方包取文件，
+         ExcludeAssets="all" 挡掉它自带的 WPF / WinForms 程序集。 -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35"
+                      ExcludeAssets="all" GeneratePathProperty="true" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 190 KB 的微软 bootstrapper，实际逻辑都在已安装的运行时里。
+         不签入仓库：和产品项目同源，都从包取，仓库里零二进制。 -->
+    <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)\runtimes\win-x64\native\WebView2Loader.dll" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="DirectN" />
+    <Using Include="DirectN.Extensions.Com" />
+    <Using Include="WebView2" />
+    <Using Include="WebView2.Utilities" />
+    <Using Include="System.Runtime.InteropServices" />
+  </ItemGroup>
+
+</Project>
