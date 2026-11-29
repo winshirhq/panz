@@ -440,6 +440,13 @@ internal static class Program
             // 2026-11-23 试过 ShowNoActivate + 延迟 600ms 抢前台（想错开 ctfmon 建输入上下文的
             // 瞬间），实测照样崩，已回滚。与启动时序无关 —— 真正的修法是 controller 就绪后把
             // 焦点交给 WebView（MoveFocus），见 WebViewHost.InitializeAsync。
+            // 焦点要在窗口**真正被激活之后**再要。InitializeAsync 末尾那次 MoveFocus
+            // 发生在 Show 之前 —— 窗口隐藏时 Chromium 不建立文档焦点，等于空操作
+            // （2026-11-29 实测：删掉那句，复现数据一分不变，就是因为它本来就没生效）。
+            // 在 Show 之后立刻补一次也不行：那一刻激活还没发生，同样无效。
+            // 挂到 WM_ACTIVATE 上才是对的位置。见 WebViewHost.FocusContent。
+            AppWindow.OnFirstActivated(host.FocusContent);
+
             window.Show();
             T("窗口已显示（WebView 已就绪，客户区不会空白）");
 

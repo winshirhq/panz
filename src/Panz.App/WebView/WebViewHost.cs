@@ -219,6 +219,34 @@ internal sealed class WebViewHost : IDisposable
     }
 
     /// <summary>
+    /// 把焦点交给 WebView 内容。**必须等窗口可见、并且已经是前台窗口之后再调**。
+    ///
+    /// 为什么单列一个方法：窗口隐藏时 <c>MoveFocus</c> 是空操作 —— 2026-11-29 实测，
+    /// 探针在「窗口已显示」时调它，页面立刻拿到焦点（后续失去焦点会正常发 blur）；
+    /// 不调的话页面加载完是无焦点状态，用户第一次点中窗口时 Chromium 走的是异常路径：
+    /// 同一毫秒发两次 focus、一次 blur 都没有。
+    ///
+    /// 后果不在页面，在 ctfmon：那条路径每走一次，ctfmon 私有堆多出约 2.6 MB
+    /// （模块表无变化，是它自己分配的，不是加载 DLL）。攒到阈值就 fail-fast。
+    ///
+    /// Panz 原来只在 <see cref="InitializeAsync"/> 末尾调过一次，那时窗口还没 Show，
+    /// 等于没调 —— 这也解释了「把那句删掉，复现数据一分不变」。
+    /// </summary>
+    public void FocusContent()
+    {
+        if (_controller is null) return;
+        try
+        {
+            _controller.MoveFocus(
+                COREWEBVIEW2_MOVE_FOCUS_REASON.COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+        }
+        catch (Exception ex)
+        {
+            Core.Diagnostics.ErrorLog.Report("webview-focus", ex);
+        }
+    }
+
+    /// <summary>
     /// 四边统一给父窗口留出的缩放边框宽度（像素）。
     ///
     /// 曾经右侧单独收窄成 3px（<c>ClientBorderRight</c>），为的是让页面主滚动条尽量贴窗口右缘。

@@ -20,6 +20,7 @@ internal static class Win32Native
     public const int IDC_ARROW = 32512;
     public const uint WM_DESTROY = 0x0002;
     public const uint WM_SIZE = 0x0005;
+    public const uint WM_ACTIVATE = 0x0006;
     public const uint WM_CLOSE = 0x0010;
     public const uint WM_SYSCOMMAND = 0x0112;
     public const int SC_MAXIMIZE = 0xF030;

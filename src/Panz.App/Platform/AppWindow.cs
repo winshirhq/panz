@@ -569,6 +569,22 @@ internal sealed unsafe class AppWindow : IDisposable
     /// <summary>WebView 承载窗口已盖住客户区：之后只擦四周那几根窄边。</summary>
     public static void MarkWebViewCovered() => _webViewCovers = true;
 
+    /// <summary>窗口第一次真正被激活时的回调。只执行一次。</summary>
+    private static Action? _onFirstActivated;
+    private static bool _firstActivated;
+
+    /// <summary>
+    /// 注册「窗口第一次被真正激活」的回调。
+    ///
+    /// 有些动作只能在窗口已经是前台窗口之后做，最典型的就是把输入焦点交给 WebView 内容：
+    /// 窗口还隐藏、或者不是前台窗口时，<c>ICoreWebView2Controller::MoveFocus</c> 是空操作
+    /// —— 2026-11-29 实测，探针里「窗口已显示」时调它，页面立刻拿到焦点；
+    /// 而 Panz 原来在 <c>Show()</c> 之前调，那句等于没写（所以把它删掉，复现数据一分不变）。
+    ///
+    /// WM_ACTIVATE 用 WA_ACTIVE(1) / WA_CLICKACTIVE(2)；wParam 为 0 是失活，不触发。
+    /// </summary>
+    public static void OnFirstActivated(Action callback) => _onFirstActivated = callback;
+
     // 临时诊断：每次 WM_ERASEBKGND 的耗时与间隔（排查 erase 风暴用，定位完删掉）
     private static long _eraseCostUs;
     private static long _eraseGapSum;
@@ -989,6 +1005,18 @@ internal sealed unsafe class AppWindow : IDisposable
             // 最小尺寸。客户区等于整个窗口（自绘标题栏）之后，系统只保证「标题栏那么宽」
             // —— 大约 136×39，能拖成一条缝。这里按 CSS 像素给下限，再按 DPI 折物理像素：
             // 换 150% 缩放还要能拖到同样多的内容，不能拿物理像素当常量。
+            case Win32Native.WM_ACTIVATE:
+                // 第一次真正被激活（用户点进来，或被 SetForegroundWindow 拉到前台）。
+                // 到这一刻窗口才算前台窗口，MoveFocus 才会被 Chromium 认。
+                if (wParam != IntPtr.Zero && !_firstActivated)
+                {
+                    _firstActivated = true;
+                    // 不在这条消息里同步调 WebView2：激活流程正在中间态，重入 COM 不安全。
+                    // 投递回消息循环，等这次激活走完再要焦点。
+                    _current?.Context.Post(_ => _onFirstActivated?.Invoke(), null);
+                }
+                break;
+
             case Win32Native.WM_GETMINMAXINFO:
             {
                 var mmi = (Win32Native.MINMAXINFO*)lParam;
