@@ -70,21 +70,21 @@ function Reset-Ctfmon {
 }
 
 # ---------------------------------------------------------------- 被测配置
-# base     : 裸 API 挂 Panel，和控件结构最接近，但没有任何多余调用
-# all      : 加上控件做的那四件事（ZoomFactor / 背景色 / 三个事件订阅 / 默认 UDF）
-# events   : 只加事件订阅
-# udf      : 只用默认 UDF（不用临时目录）
-# control  : WinForms 控件本体，已知 0 涨，作参照
+# control      : WinForms 控件本体，已知 +0.3~0.5，作参照
+# base         : 裸 API 挂 Panel，和控件结构最接近，但没有任何多余调用（+2.8）
+# transparent  : 只给 host 窗口加 WS_EX_TRANSPARENT —— 控件 CreateParams 里就是这么干的，
+#                也是两者窗口样式的唯一差异（控件 ex=0x20，Panel ex=0x10000）
+# transparent+f: 再加上建完 controller 就 MoveFocus（控件 OnGotFocus 里做的事）
+#
+# 已经排除过的（各跑 3 轮，全是 2.8）：ZoomFactor / DefaultBackgroundColor /
+# AllowExternalDrop / 三个事件订阅 / 默认 UDF / movefocus / focusnav。
 
 $page = (Resolve-Path -LiteralPath $Page).Path
 $outFile = "$env:TEMP\panz-mimic-probe.txt"
 
 $configs = @(
-    @{ Name = 'control';     Args = @($page, $outFile) }
-    @{ Name = 'base';        Args = @('--rawchild', $page, $outFile) }
-    @{ Name = 'movefocus';   Args = @('--rawchild', '--mimic=movefocus', $page, $outFile) }
-    @{ Name = 'focusnav';    Args = @('--rawchild', '--mimic=focusnav', $page, $outFile) }
-    @{ Name = 'transparent'; Args = @('--rawchild', '--mimic=transparent', $page, $outFile) }
+    @{ Name = 'base';           Args = @('--rawchild', $page, $outFile) }
+    @{ Name = 'transparent+f';  Args = @('--rawchild', '--mimic=transparent,movefocus', $page, $outFile) }
 )
 
 Log "=== 控件 vs 裸 API 二分（每轮归零） ==="

@@ -67,6 +67,20 @@ internal static class Program
     private static bool _minimal;
     private static bool _scale;
 
+    /// <summary>
+    /// --transparent-host：controller 不挂在主窗口上，改为挂在一个 WS_EX_TRANSPARENT 的子窗口上，
+    /// 并且在建完 controller 之后立刻 MoveFocus。
+    ///
+    /// 依据（2026-11-29 官方 SDK 对照，每轮 kill ctfmon 归零）：WinForms 控件那条路
+    /// 6/6 轮零增量，裸 API 同期 5/6 轮 +5.3。两者唯一的窗口样式差异就是控件的
+    /// CreateParams 里 `ExStyle |= 32`（WS_EX_TRANSPARENT）。单独加透明不够，
+    /// 单独 MoveFocus 也不够，两条同时上才 9/9 零增量。
+    /// </summary>
+    private static bool _transparentHost;
+
+    /// <summary>controller 实际挂靠的窗口。默认是主窗口，--transparent-host 时是那个透明子窗口。</summary>
+    private static IntPtr _controllerHost;
+
     private static readonly List<string> Report = new();
 
     [STAThread]
@@ -85,6 +99,7 @@ internal static class Program
                 case "--rounds": int.TryParse(args[i + 1], out _rounds); break;
                 case "--minimal": _minimal = true; break;
                 case "--scale": _scale = true; break;
+                case "--transparent-host": _transparentHost = true; break;
             }
         }
 
@@ -175,6 +190,28 @@ internal static class Program
         var ctx = new UiSynchronizationContext(hwnd);
         SynchronizationContext.SetSynchronizationContext(ctx);
 
+        // controller 挂哪个窗口。默认主窗口；--transparent-host 时换成一个透明子窗口，
+        // 这是 WinForms 控件那条零增量路径的结构（控件自己带 WS_EX_TRANSPARENT）。
+        _controllerHost = hwnd;
+        if (_transparentHost)
+        {
+            Native.GetClientRect(hwnd, out var crc);
+            // 用系统 STATIC 类当纯宿主：它不绘图，消息全走 DefWindowProc。
+            // 自己注册窗口类会和主窗口的 WndProc 抢 WM_DESTROY。
+            _controllerHost = Native.CreateWindowExW(
+                Native.WS_EX_TRANSPARENT, "STATIC", "",
+                Native.WS_CHILD | Native.WS_VISIBLE,
+                0, 0, crc.right, crc.bottom,
+                hwnd, IntPtr.Zero, hInst, IntPtr.Zero);
+            if (_controllerHost == IntPtr.Zero)
+            {
+                _error = $"透明子窗口创建失败, err={Marshal.GetLastWin32Error()}";
+                Done.Set();
+                return;
+            }
+            Console.WriteLine($"transparent host = 0x{_controllerHost:X} size={crc.right}x{crc.bottom}");
+        }
+
         // 窗口不在这里显示。Panz 是「controller 就绪、页面加载完才 Show」，
         // 早显示出来的是空白客户区，TSF 那一下就错过了激活时机。
         // 这里跟着走同一顺序：每轮 OneRoundAsync 导航完再 Show。
@@ -262,10 +299,10 @@ internal static class Program
     private static async Task<(bool BlurOk, bool FocusOk, long PanzWs)> OneRoundAsync(
         IComObject<ICoreWebView2Environment> env, IntPtr hwnd, string html)
     {
-        using var controller = await env.CreateCoreWebView2ControllerAsync(hwnd)
+        using var controller = await env.CreateCoreWebView2ControllerAsync(_controllerHost)
             ?? throw new InvalidOperationException("CreateController returned null");
 
-        Native.GetClientRect(hwnd, out var rc);
+        Native.GetClientRect(_controllerHost, out var rc);
         // 和 Panz 一样铺满：客户区覆盖整窗（WM_NCCALCSIZE 返回 0），WebView 从 (0,0) 起。
         // 留 ClientBorder 的那版是标准窗口形态 —— 而标准窗口根本不触发这条路径。
         controller.Bounds = new RECT(0, 0, rc.right, rc.bottom);
@@ -273,6 +310,14 @@ internal static class Program
         // 作者的示例和官方 WinForms 控件都不做这个切换（controller 建出来就可见）。
         // --minimal 时跟着不做，把这一步也变成对照变量。
         if (!_minimal) controller.IsVisible = false;
+
+        // --transparent-host 的另一半：controller 建好就立刻要焦点。
+        // 官方 WinForms 控件在 OnGotFocus 里做的就是这句。单独透明不够（3.7）、
+        // 单独 MoveFocus 也不够（2.8），两条一起才 9/9 零增量。
+        if (_transparentHost)
+        {
+            controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON.COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+        }
 
         // ★ 关键差异点：官方 SDK 的 CoreWebView2Controller 会自动按窗口 DPI 维护
         // RasterizationScale（ShouldDetectMonitorScaleChanges 默认 true）。裸接口包装没有这层，
@@ -474,6 +519,10 @@ internal static class Native
 {
     public const int WS_OVERLAPPEDWINDOW = 0x00CF0000;
     public const int WS_CLIPCHILDREN = 0x02000000;
+    public const int WS_CHILD = 0x40000000;
+    public const int WS_VISIBLE = 0x10000000;
+    /// <summary>WS_EX_TRANSPARENT。WinForms 控件的 CreateParams 里就是 ExStyle |= 32。</summary>
+    public const int WS_EX_TRANSPARENT = 0x00000020;
     public const int SW_SHOW = 5;
     public const int SW_RESTORE = 9;
     public const int SW_HIDE = 0;
