@@ -76,6 +76,7 @@ public static class PanzNav
     [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
 
     public static void Dpi() { try { SetProcessDPIAware(); } catch { } }
     public static IntPtr FindPanz() { return FindWindowW("PanzMainWindow", null); }
@@ -94,6 +95,9 @@ public static class PanzNav
         if (desk == IntPtr.Zero) return false;
         return SetForegroundWindow(desk);
     }
+
+    // 点歪了点到任务按钮会把窗口最小化 —— 下一轮点击前得先恢复，否则点击全落在别处。
+    public static void Restore(IntPtr h) { ShowWindow(h, 9); }
 
     public static int ForePid()
     {
@@ -144,30 +148,44 @@ public static class PanzNav
         return x + "," + y;
     }
 
-    // 任务栏空白：横向任务栏，从右往左扫（跳过最右 380px 的托盘/时钟），
-    // 第一个落在 Shell_TrayWnd 上、且不是任务按钮/托盘区域的像素点就是空白。
-    // 托盘区（TrayNotifyWnd）必须排除 —— 那里看着是空的，实际点下去可能碰到隐藏图标。
-    // 本机实测布局：图标区 MSTaskSwWClass 在 x<1380，1380–1980 是纯空白，1980 往右是托盘。
+    // 任务栏空白：横向任务栏，从右往左扫（跳过最右 380px 的托盘/时钟）。
+    //
+    // 两遍扫描：第一遍只认外壳自己（类名正好是 Shell_TrayWnd），那是任务栏上真正的空档；
+    // 第二遍才退到 MSTaskSwWClass（任务按钮容器）的空白处。
+    // 不能图省事只看「不含 TaskList」—— 容器里就是按钮，Panz 自己开着一个窗口时，
+    // 那块空白会被它的任务按钮占掉，点下去等于点了最小化（2026-11-29 踩过）。
+    //
+    // 托盘区必须按类名精确排除：TrayNotifyWnd。**别用 "Tray" 做包含匹配** ——
+    // "Shell_TrayWnd" 里也有 Tray，一包含就把整个任务栏都跳过了。
+    //
+    // skip 用于「点完没失焦，换下一个点重试」。
     // 返回 "x,y,类名"，找不到返回空串。
-    public static string ClickTaskbarBlank()
+    public static string ClickTaskbarBlank(int skip)
     {
         IntPtr tb = FindWindowW("Shell_TrayWnd", null);
         if (tb == IntPtr.Zero) return "";
         RC r;
         if (!GetWindowRect(tb, out r)) return "";
         int y = r.T + (r.B - r.T) / 2;
-        for (int x = r.R - 380; x > r.L + 160; x -= 6)
+        int seen = 0;
+
+        for (int pass = 0; pass < 2; pass++)
         {
-            PT pt; pt.X = x; pt.Y = y;
-            IntPtr w = WindowFromPoint(pt);
-            if (w == IntPtr.Zero) continue;
-            if (GetAncestor(w, 2) != tb) continue;
-            string c = ClassOf(w);
-            if (c.IndexOf("MSTaskList", StringComparison.OrdinalIgnoreCase) >= 0) continue;
-            if (c.IndexOf("Button", StringComparison.OrdinalIgnoreCase) >= 0) continue;
-            if (c.IndexOf("Tray", StringComparison.OrdinalIgnoreCase) >= 0) continue;
-            ClickXY(x, y);
-            return x + "," + y + "," + c;
+            for (int x = r.R - 380; x > r.L + 160; x -= 6)
+            {
+                PT pt; pt.X = x; pt.Y = y;
+                IntPtr w = WindowFromPoint(pt);
+                if (w == IntPtr.Zero) continue;
+                if (GetAncestor(w, 2) != tb) continue;
+                string c = ClassOf(w);
+                if (c.Equals("TrayNotifyWnd", StringComparison.OrdinalIgnoreCase)) continue;
+                if (c.IndexOf("MSTaskList", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                if (c.IndexOf("Button", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                if (pass == 0 && !c.Equals("Shell_TrayWnd", StringComparison.OrdinalIgnoreCase)) continue;
+                if (seen++ < skip) continue;
+                ClickXY(x, y);
+                return x + "," + y + "," + c;
+            }
         }
         return "";
     }
@@ -345,17 +363,32 @@ for ($i = 1; $i -le $Rounds; $i++) {
     # 2) 点任务栏空白 → 失焦
     [void][PanzNav]::Fore($hwnd)
     Start-Sleep -Milliseconds 400
-    $tbHit = [PanzNav]::ClickTaskbarBlank()
+    $tbHit = ''
+    $blurred = $false
+    # 点到任务按钮会切走/最小化，所以每个候选点都验一次「Panz 是否真的失焦」，
+    # 没失焦就恢复窗口、换下一个点。最多 4 个点。
+    for ($try = 0; $try -lt 4 -and -not $blurred; $try++) {
+        $tbHit = [PanzNav]::ClickTaskbarBlank($try)
+        if ($tbHit -eq '') { break }
+        Start-Sleep -Milliseconds 700
+        $blurred = [int][PanzNav]::ForePid() -ne $proc.Id
+        if (-not $blurred) {
+            Write-Line "  点 $tbHit 没让窗口失焦，换下一个点" 'DarkGray'
+            [PanzNav]::Restore($hwnd)
+            [void][PanzNav]::Fore($hwnd)
+            Start-Sleep -Milliseconds 400
+        }
+    }
     if ($tbHit -eq '') {
         Write-Line "  任务栏空白点没找到 —— 降级成「把桌面推到前台」让窗口失焦（结论仍有效，只是路不一样）" 'Yellow'
         [void][PanzNav]::BlurToDesktop()
+        Start-Sleep -Milliseconds 700
+        $blurred = [int][PanzNav]::ForePid() -ne $proc.Id
     }
     else {
         Write-Line "  点任务栏空白：$tbHit" 'DarkGray'
     }
-    Start-Sleep -Milliseconds 700
     $foreground = [int][PanzNav]::ForePid()
-    $blurred = $foreground -ne $proc.Id
     if (-not $blurred) {
         Write-Line "  [!] 点完任务栏后 Panz 仍是前台窗口（前台 pid=$foreground）" 'Yellow'
     }
