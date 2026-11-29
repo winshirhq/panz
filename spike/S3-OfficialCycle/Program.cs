@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 
 namespace Panz.S3;
@@ -41,6 +42,13 @@ internal static class Program
     private static bool _transparent;
     private static bool _visibleFirst;
     private static bool _standardFrame;
+    private static bool _wfTop;
+    private static bool _wfChild;
+    private static bool _wfLoop;
+    private static string _sett = "settle";
+    private static bool _focusOnSetFocus;
+    private static int _setFocusCount;
+    private static CoreWebView2Controller? _controller;
     private static IntPtr _controllerHost;
 
     [STAThread]
@@ -61,6 +69,16 @@ internal static class Program
                 case "--host": host = args[i + 1]; break;
                 case "--visible-first": _visibleFirst = true; break;
                 case "--frame": _standardFrame = args[i + 1].Equals("standard", StringComparison.OrdinalIgnoreCase); break;
+                case "--mimic":
+                    foreach (var part in args[i + 1].Split(','))
+                    {
+                        if (part.Trim().Equals("top", StringComparison.OrdinalIgnoreCase)) _wfTop = true;
+                        if (part.Trim().Equals("child", StringComparison.OrdinalIgnoreCase)) _wfChild = true;
+                    }
+                    break;
+                case "--wf-loop": _wfLoop = true; break;
+                case "--sett": _sett = args[i + 1]; break;
+                case "--focus-setfocus": _focusOnSetFocus = true; break;
             }
         }
 
@@ -81,6 +99,10 @@ internal static class Program
         Console.WriteLine($"page     = {_pagePath} ({new FileInfo(_pagePath).Length} B)");
         Console.WriteLine($"host     = {host}");
         Console.WriteLine($"frame    = {(_standardFrame ? "standard (系统标题栏+边框, 客户区 < 窗口)" : "custom (WM_NCCALCSIZE 返回 0, 客户区 = 整窗)")}");
+        if (_wfTop || _wfChild)
+            Console.WriteLine($"mimic    = top={_wfTop} child={_wfChild}  (WinForms 的 CS_DBLCLKS / WS_EX_CONTROLPARENT / WS_TABSTOP)");
+        if (_wfLoop) Console.WriteLine("loop     = Application.Run (WinForms ThreadContext.RunMessageLoop)");
+        Console.WriteLine($"settings = {_sett}");
         Console.WriteLine($"userdata = {_userData}");
         Console.WriteLine($"ctfmon before: {Ctfmon()}");
 
@@ -119,6 +141,8 @@ internal static class Program
         var wc = new Native.WNDCLASSEXW
         {
             cbSize = (uint)Marshal.SizeOf<Native.WNDCLASSEXW>(),
+            // WinForms 注册的窗口类带 CS_DBLCLKS（探针实测 0x00000008），裸窗口默认 0。
+            style = _wfTop ? Native.CS_DBLCLKS : 0,
             lpfnWndProc = Marshal.GetFunctionPointerForDelegate(WndProcRef),
             hInstance = hInst,
             hCursor = Native.LoadCursorW(IntPtr.Zero, (IntPtr)Native.IDC_ARROW),
@@ -134,7 +158,9 @@ internal static class Program
         }
 
         var hwnd = Native.CreateWindowExW(
-            0, WndClass, "panz S3 official",
+            // WinForms Form 的扩展样式是 WS_EX_WINDOWEDGE | WS_EX_CONTROLPARENT | WS_EX_APPWINDOW。
+            // 后者对无 owner 的顶层窗口无实际作用，只补 CONTROLPARENT。
+            _wfTop ? Native.WS_EX_CONTROLPARENT : 0, WndClass, "panz S3 official",
             Native.WS_OVERLAPPEDWINDOW | Native.WS_CLIPCHILDREN,
             120, 120, 1100, 760,
             IntPtr.Zero, IntPtr.Zero, hInst, IntPtr.Zero);
@@ -154,9 +180,16 @@ internal static class Program
         {
             Native.GetClientRect(hwnd, out var crc);
             // 系统 STATIC 类当纯宿主：不绘图，消息全走 DefWindowProc。
+            // --mimic child 时补上 WinForms 控件窗口的三个样式位：
+            // style 实测 0x56010000 = WS_CHILD|WS_VISIBLE|WS_CLIPSIBLINGS|WS_CLIPCHILDREN|WS_TABSTOP。
+            var childStyle = Native.WS_CHILD | Native.WS_VISIBLE;
+            if (_wfChild) childStyle |= Native.WS_TABSTOP | Native.WS_CLIPSIBLINGS | Native.WS_CLIPCHILDREN;
+            // --focus-setfocus 要用能拦 WM_SETFOCUS 的窗口过程，STATIC 类的系统过程拦不到，
+            // 所以换成自己的窗口类 —— 这正是 WinForms 的 NativeWindow.Callback 在做的事。
+            var childClass = _focusOnSetFocus ? WndClass : "STATIC";
             _controllerHost = Native.CreateWindowExW(
-                Native.WS_EX_TRANSPARENT, "STATIC", "",
-                Native.WS_CHILD | Native.WS_VISIBLE,
+                Native.WS_EX_TRANSPARENT, childClass, "",
+                childStyle,
                 0, 0, crc.right, crc.bottom,
                 hwnd, IntPtr.Zero, hInst, IntPtr.Zero);
             if (_controllerHost == IntPtr.Zero)
@@ -179,6 +212,14 @@ internal static class Program
         }
 
         _ = RunAsync(hwnd);
+
+        // WinForms 的消息循环（ThreadContext.RunMessageLoop）会对每条消息做预翻译，
+        // 手写循环不会。窗口、样式、绑定全不变，只换泵 —— 唯一还没建模的结构差异。
+        if (_wfLoop)
+        {
+            Application.Run(new ApplicationContext());
+            return;
+        }
 
         while (true)
         {
@@ -224,6 +265,7 @@ internal static class Program
         var before = CtfmonStat();
 
         var controller = await env.CreateCoreWebView2ControllerAsync(_controllerHost);
+        _controller = controller;
         Native.GetClientRect(_controllerHost, out var rc);
         controller.Bounds = new Rectangle(0, 0, rc.right, rc.bottom);
         if (!_visibleFirst) controller.IsVisible = false;
@@ -235,9 +277,16 @@ internal static class Program
 
         var webView = controller.CoreWebView2;
 
-        webView.Settings.IsNonClientRegionSupportEnabled = true;
-        webView.Settings.AreDefaultContextMenusEnabled = false;
-        webView.Settings.AreBrowserAcceleratorKeysEnabled = false;
+        // WinForms 控件不设任何 Settings —— S3 一直设着这三条，从没在 S3 上单独验过。
+        // --sett none     全不设（和 WinForms 控件一致）
+        // --sett no-nc    只关 IsNonClientRegionSupportEnabled
+        // 默认 settle        保持三条全设（和之前的数据可比）
+        if (_sett != "none")
+        {
+            if (_sett != "no-nc") webView.Settings.IsNonClientRegionSupportEnabled = true;
+            webView.Settings.AreDefaultContextMenusEnabled = false;
+            webView.Settings.AreBrowserAcceleratorKeysEnabled = false;
+        }
 
         var navDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         webView.NavigationCompleted += (_, e) => navDone.TrySetResult(e.IsSuccess);
@@ -285,11 +334,16 @@ internal static class Program
         var crashed = before.Key != after.Key;
 
         controller.Close();
+        _controller = null;
         Native.ShowWindow(hwnd, Native.SW_HIDE);
 
         var tag = (_standardFrame ? "std" : "custom") + "/" + (_visibleFirst ? "visible-first" : "hidden-first");
+        if (_wfTop || _wfChild) tag += "/mimic=" + (_wfTop ? "top" : "") + (_wfChild ? (_wfTop ? "+child" : "child") : "");
+        if (_wfLoop) tag += "/wf-loop";
+        if (_sett != "settle") tag += "/sett=" + _sett;
+        if (_focusOnSetFocus) tag += "/focus-on-setfocus";
         return $"[{tag}] round {round}: blur={(blurOk ? "ok" : "FAIL")} focus={(focusOk ? "ok" : "FAIL")} " +
-               $"nav={navOk} dom={dom}  " +
+               $"nav={navOk} dom={dom}  setfocus={_setFocusCount}  " +
                $"ws {before.Ws:N1}->{after.Ws:N1}  priv {before.Priv:N1}->{after.Priv:N1}" +
                (crashed ? "  <== ctfmon CRASHED" : "");
     }
@@ -338,6 +392,17 @@ internal static class Program
             case UiSynchronizationContext.WM_RUN_CALLBACK:
                 UiSynchronizationContext.Current?.Drain();
                 return IntPtr.Zero;
+            // WinForms 的 WebView2 控件在 OnGotFocus 里调 MoveFocus(_lastMoveFocusReason)，
+            // 而 OnGotFocus 是 Control.WndProc 收到 WM_SETFOCUS 才触发的。
+            // 之前复刻的「建完 controller 立刻 MoveFocus」是抢着调，时机不一样。
+            case Native.WM_SETFOCUS:
+                if (_focusOnSetFocus)
+                {
+                    _setFocusCount++;
+                    try { _controller?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic); }
+                    catch (Exception ex) { Console.WriteLine("MoveFocus on WM_SETFOCUS threw: " + ex.Message); }
+                }
+                break;
             case Native.WM_DESTROY:
                 Native.PostQuitMessage(0);
                 return IntPtr.Zero;
@@ -389,13 +454,18 @@ internal static class Native
 {
     public const int WS_OVERLAPPEDWINDOW = 0x00CF0000;
     public const int WS_CLIPCHILDREN = 0x02000000;
+    public const int WS_CLIPSIBLINGS = 0x04000000;
     public const int WS_CHILD = 0x40000000;
     public const int WS_VISIBLE = 0x10000000;
+    public const int WS_TABSTOP = 0x00010000;
     public const int WS_EX_TRANSPARENT = 0x00000020;
+    public const int WS_EX_CONTROLPARENT = 0x00010000;
+    public const uint CS_DBLCLKS = 0x0008;
     public const int SW_SHOW = 5;
     public const int SW_RESTORE = 9;
     public const int SW_HIDE = 0;
     public const uint WM_DESTROY = 0x0002;
+    public const uint WM_SETFOCUS = 0x0007;
     public const uint WM_NCCALCSIZE = 0x0083;
     public const int COLOR_WINDOW = 5;
     public const int IDC_ARROW = 32512;

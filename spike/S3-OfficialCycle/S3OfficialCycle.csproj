@@ -20,6 +20,9 @@
     <Nullable>enable</Nullable>
     <PlatformTarget>x64</PlatformTarget>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- 只为 wf-loop 模式：用 Application.Run 的 ThreadContext.RunMessageLoop 泵消息，
+         和手写 GetMessage 循环对照。项目本身不用 Form，窗口仍然是裸 Win32。 -->
+    <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>PanzS3Official</AssemblyName>
     <RootNamespace>Panz.S3</RootNamespace>
     <!-- 三样都要显式关掉：Directory.Build.props 在仓库根上开着 AOT + 单文件。 -->
