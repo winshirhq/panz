@@ -40,6 +40,7 @@ internal static class Program
     private static int _myPid;
     private static bool _transparent;
     private static bool _visibleFirst;
+    private static bool _standardFrame;
     private static IntPtr _controllerHost;
 
     [STAThread]
@@ -59,6 +60,7 @@ internal static class Program
                 case "--rounds": int.TryParse(args[i + 1], out _rounds); break;
                 case "--host": host = args[i + 1]; break;
                 case "--visible-first": _visibleFirst = true; break;
+                case "--frame": _standardFrame = args[i + 1].Equals("standard", StringComparison.OrdinalIgnoreCase); break;
             }
         }
 
@@ -78,6 +80,7 @@ internal static class Program
         Console.WriteLine("== S3: official SDK, raw Win32 host, no AOT ==");
         Console.WriteLine($"page     = {_pagePath} ({new FileInfo(_pagePath).Length} B)");
         Console.WriteLine($"host     = {host}");
+        Console.WriteLine($"frame    = {(_standardFrame ? "standard (系统标题栏+边框, 客户区 < 窗口)" : "custom (WM_NCCALCSIZE 返回 0, 客户区 = 整窗)")}");
         Console.WriteLine($"userdata = {_userData}");
         Console.WriteLine($"ctfmon before: {Ctfmon()}");
 
@@ -284,7 +287,7 @@ internal static class Program
         controller.Close();
         Native.ShowWindow(hwnd, Native.SW_HIDE);
 
-        var tag = _visibleFirst ? "visible-first" : "hidden-first";
+        var tag = (_standardFrame ? "std" : "custom") + "/" + (_visibleFirst ? "visible-first" : "hidden-first");
         return $"[{tag}] round {round}: blur={(blurOk ? "ok" : "FAIL")} focus={(focusOk ? "ok" : "FAIL")} " +
                $"nav={navOk} dom={dom}  " +
                $"ws {before.Ws:N1}->{after.Ws:N1}  priv {before.Priv:N1}->{after.Priv:N1}" +
@@ -326,9 +329,10 @@ internal static class Program
     {
         switch (msg)
         {
-            // 客户区 = 整窗，非客户区为零 —— Panz 的形态，也是触发 ctfmon 那条路径的前提。
+            // 客户区 = 整窗，非客户区为零 —— Panz 的形态。
+            // --frame standard 时整段跳过，退回系统默认（有标题栏 + 边框的客户区）。
             case Native.WM_NCCALCSIZE:
-                if (wParam != IntPtr.Zero) return IntPtr.Zero;
+                if (!_standardFrame && wParam != IntPtr.Zero) return IntPtr.Zero;
                 break;
 
             case UiSynchronizationContext.WM_RUN_CALLBACK:
