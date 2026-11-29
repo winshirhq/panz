@@ -62,20 +62,34 @@ default / transparent-host / minimal / minimal+transparent 四种形态全是 +7
   `MoveFocus`、`IsVisible` / `Bounds`）。
 - `src/Panz.App/Panz.App.csproj` —— 换包引用。
 - `Directory.Build.props` —— 去掉 `PublishAot`（三个 exe 共用）。
-- 另加一个新东西：一个带 `WS_EX_TRANSPARENT` 的子窗口当 controller 宿主，以及
-  controller 建完的那次 `MoveFocus`。这两条才是零增量配置的本体，跟换不换绑定无关
-  —— 但**必须在官方绑定下才生效**。
 
-## 还没验证的
+## 验证结果：换绑定**不解决问题**（2026-11-29，`spike/S3-OfficialCycle`）
 
-**零增量只在官方 SDK 对照程序上验过**（controller 挂在 WinForms 的 Panel 上，
-顶层是 WinForms Form）。Panz 的顶层是自绘窗口（`WM_NCCALCSIZE` 返回 0），中间加一层
-透明子窗口后是不是同样零增量，没验过。真要动手，第一步应该是这个，而不是直接换架构。
+零增量原来只在「官方 SDK + WinForms 顶层窗口」上验出来过。为判断那到底是绑定层还是
+WinForms 给的，写了个 S3 探针：官方 `Microsoft.Web.WebView2`、裸 Win32 自绘窗口
+（`WM_NCCALCSIZE` 返回 0，Panz 的形态）、不 AOT。四组各 4 轮，每轮 kill ctfmon 归零：
+
+| 形态 | ctfmon 工作集增量 |
+| --- | --- |
+| `plain`（controller 直接挂顶层窗口） | +5.4 / +5.2 / +5.3 / +5.2 |
+| `transparent`（挂 `WS_EX_TRANSPARENT` 子窗口 + MoveFocus） | +5.3 / +5.2 / +5.3 / +5.3 |
+| `visible-first`（窗口先显示并置前台，再建 controller） | +5.3 / +5.3 / +5.2 / +5.3 |
+| `visible-first + transparent` | +5.3 ×4 |
+
+**全是 +5.3，零增量一个都没复现。** 三条假设一起被证伪：
+
+1. 零增量不是「官方绑定」给的 —— 换官方 SDK 照样涨；
+2. 不是「建 controller 时窗口已可见 / 已在前台」给的；
+3. 不是 `WS_EX_TRANSPARENT` 给的。
+
+那个 9/9 零增量只存在于「官方 SDK + WinForms 顶层窗口」这一种组合里。Panz 是裸 Win32
+自绘窗口，复刻不了。
 
 ## 结论
 
-- 换绑定的**代码代价很小**（一个文件 + 三个配置）。
-- 代价全在**分发形态**：要么 181 MB（×8.3），要么要求用户装运行时。
-- 启动只慢 68 ms，不是决策因素。
-- 所以问题不是「改不改得起」，是「为了修一个上游进程的泄漏，值不值得让安装包涨 8 倍」。
-  在没验证 Panz 本体也能零增量之前，这个价钱不该先付。
+**换回官方 SDK 不修 ctfmon 的问题，不要付这个代价。** 安装包从 21.75 MB 涨到 181 MB
+（×8.3）换不来任何泄漏改善，剩余的唯一"收益"是启动慢 68 ms 和一个关不掉的架构变更。
+
+这份文档保留，是因为它同时记录了两件事的价值判断：换 SDK 在**体积**上要付什么
+（上方表格，仍然有效），以及**为什么最后没换**（上面这一节）。下次有人提「要不换回
+官方 SDK」时，先看这一节。
