@@ -1830,6 +1830,17 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .rl-btn.primary:disabled{background:var(--accent); filter:none}
   .rl-btn:disabled:hover{background:var(--btn-soft); border-color:var(--border)}
   .rl-btn.primary:disabled:hover{background:var(--accent); border-color:transparent}
+  /* 生成中（2026-11-30）：按钮自己转圈，不能再按 —— 但它不是「不可用」，
+     别跟着 :disabled 压暗 45%，那样看着像被禁用了。圆环画法跟树的 .p-load 同一套。 */
+  .rl-btn.is-busy:disabled{opacity:1; cursor:progress}
+  .btn-spin{
+    display:inline-block; width:11px; height:11px; margin-right:7px; vertical-align:-1px;
+    border-radius:50%; border:1.5px solid currentColor; border-top-color:transparent;
+    animation:dspin .7s linear infinite;
+  }
+  @media (prefers-reduced-motion:reduce){
+    .btn-spin{animation:none; border-top-color:currentColor; opacity:.5}
+  }
 
   .rl-tabs{display:flex; gap:4px; margin:10px 0 8px; border-bottom:0.5px solid var(--border)}
   .rl-tab{
@@ -9038,7 +9049,7 @@ function __dwMain(bootSnap) {
       '<div class="snap-wrap">' +
         '<div class="snap-bar">' +
           '<button type="button" class="snap-btn" id="snapBtn" aria-expanded="false" aria-controls="snapMenu">' +
-            '<span class="s-lab">当前快照</span>' +
+            '<span class="s-lab">快照</span>' +
             '<span class="s-txt" id="snapTxt"></span>' +
             '<span class="s-car" aria-hidden="true">&#9662;</span>' +
           '</button>' +
@@ -9923,7 +9934,6 @@ function __dwMain(bootSnap) {
     if (S.busy) { return }
     var snapId = S.snapId;
     var cmpId = S.cmp || 0;
-    var stamp = S.stamp;
     var vol = S.vol;
     if (!snapId || !vol) { return }
     if (!window.__dwModelReady) {
@@ -9931,15 +9941,12 @@ function __dwMain(bootSnap) {
       window.__dwToast('还没配模型：设置 → 模型配置，填接口地址 / 模型 / API Key', 'err');
       return;
     }
-    if (typeof window.__dwOpenAiDialog !== 'function') { return }
 
+    /* 不再弹那个流式窗口（2026-11-30 用户要求）：按钮原地变成「生成中」+ 转圈。
+       模型吐的增量还在往 __dwAiStream 送，但那边见弹窗藏着就直接丢，不会闪。
+       结果照样走 __dwSummary，成功时整块重画、按钮随之消失；失败见 __dwAiStream 的 error。 */
     S.busy = true;
-    /* 快照时间跟基线同一套写法（`2026-11-26 15:20`）：stamp 原样是
-       `yyyy-MM-dd_HHmm`，和后面的「基线 2026-11-26 15:20」并排就是两种格式。 */
-    var snapTime = stampTime(stamp) || ((diff && diff.toT) ? fmtTime(diff.toT) : '');
-    window.__dwOpenAiDialog('快照 ' + (snapTime || ('#' + snapId)) +
-      (cmpId > 0 && diff && diff.fromT ? ' 基线 ' + fmtTime(diff.fromT) : '') +
-      ' · 材料只含数字和路径', '生成快照概述');
+    paintSumBusy(true);
     post({ action: 'summary', op: 'generate', id: snapId, cmp: cmpId, volume: vol });
   }
 
@@ -9947,8 +9954,7 @@ function __dwMain(bootSnap) {
   // 绑定走 __dwBindOnce：__dwMain 每次进都跑这段，不守卫就会在同一个 #sumBox 上叠监听，
   // 一次点击发 N 条生成（2026-11-02 就是这么把同一份概述写了三次）。
   // 转发而不是直接调：generateSummary 是本次 __dwMain 的局部函数，里面还读着
-  // diff（每次 boot 都换）。绑一次就永远停在第一次那个闭包 —— 请求参数靠 sumState
-  // 单例还能对上，但对话框副标题里的基线时间会是旧卷的。
+  // diff（每次 boot 都换）。绑一次就永远停在第一次那个闭包。
   __dwApi.generateSummary = generateSummary;
   __dwBindOnce(document.getElementById('sumBox'), 'sumGen', 'click', function (e) {
     var btn = e.target.closest ? e.target.closest('#sumGen') : null;
@@ -9959,9 +9965,42 @@ function __dwMain(bootSnap) {
     return '<div class="sum-empty">这份快照还没有概述。' +
       '<div class="sum-hint">可以现在让模型写一份：材料是本快照与「对比快照」的差异数字，' +
       '不读文件内容，写完存本地。换一个对比基线就是另一份概述，互不覆盖。</div>' +
-      '<div class="sum-act"><button type="button" class="rl-btn primary" id="sumGen">用 AI 生成概述</button></div>' +
+      '<div class="sum-act">' + sumGenBtnHtml('用 AI 生成概述', true) + '</div>' +
       '</div>';
   }
+
+  /* 生成按钮（2026-11-30）：两个出口共用一份 HTML，因为「正在生成」这件事得写进
+     渲染本身 —— 生成途中切一次卷 / 换一份快照，整个 sumBox 会被 innerHTML 重画，
+     按钮跟着回到普通态，而请求还在跑（S.busy 仍为 true，点了没反应）。
+     把 busy 拼进 HTML，重画后照样是「生成中」。
+     primary 用来区分两颗按钮：空态是蓝色主按钮，已有概述那颗是次要按钮。 */
+  function sumGenBtnHtml(label, primary) {
+    var busy = sumState().busy;
+    return '<button type="button" class="rl-btn' + (primary ? ' primary' : '') +
+      (busy ? ' is-busy' : '') + '" id="sumGen"' + (busy ? ' disabled' : '') + '>' +
+      (busy ? '<i class="btn-spin" aria-hidden="true"></i>生成中' : label) + '</button>';
+  }
+
+  /* 正在生成时，按钮原地换成「生成中」+ 转圈，不再弹那个流式窗口（2026-11-30 用户要求）。
+     成与不成都要能变回来：成功走 __dwSummary（整块重画，按钮消失），
+     失败走 __dwAiStream 的 error（见那边的 sumRelease）。 */
+  function paintSumBusy(on) {
+    var b = document.getElementById('sumGen');
+    if (!b) { return }
+    if (on) {
+      if (b.classList.contains('is-busy')) { return }
+      b.classList.add('is-busy');
+      b.disabled = true;
+      b.innerHTML = '<i class="btn-spin" aria-hidden="true"></i>生成中';
+      return;
+    }
+    b.classList.remove('is-busy');
+    b.disabled = false;
+    // 文案按样式还原：主按钮 = 还没有概述，次要按钮 = 已经有、这是「重新生成」
+    b.textContent = b.classList.contains('primary') ? '用 AI 生成概述' : '重新生成';
+  }
+  // 收尾那两条消息在另一个 script 块里（__dwAiStream / sumRelease），跨不过作用域 —— 开个口子
+  window.__dwSumBusyPaint = paintSumBusy;
 
   function paintSummary(payload) {
     var box = document.getElementById('sumBox');
@@ -9993,7 +10032,7 @@ function __dwMain(bootSnap) {
       '结论仅供参考。</div>';
 
     // 有概述时也给一个重生成入口：基线对不上、或者材料变了，否则那条提示没有处置手段。
-    var again = '<div class="sum-act"><button type="button" class="rl-btn" id="sumGen">重新生成</button></div>';
+    var again = '<div class="sum-act">' + sumGenBtnHtml('重新生成', false) + '</div>';
 
     box.innerHTML = warn +
       '<div class="sum-body">' + mdToHtml(payload.md) + '</div>' +
@@ -12503,9 +12542,9 @@ function __dwMain(bootSnap) {
     if (aiAtBottom) { aiLog.scrollTop = aiLog.scrollHeight }
   }
 
-  /* 两个调用方：AI 取证（subtitle=待判路径）、生成概述（subtitle=快照时间，已从
-     `yyyy-MM-dd_HHmm` 的 stamp 转成 `yyyy-MM-dd HH:MM`）。
-     title 默认「AI 取证」，概述那边传「生成快照概述」。 */
+  /* 现在只有一个调用方：AI 取证（subtitle=待判路径）。生成概述从 2026-11-30 起
+     不再开这个窗口 —— 改成按钮自己转圈，见 __dwMain 里的 paintSumBusy。
+     title 默认「AI 取证」。 */
   function openAiDialog(subtitle, title) {
     if (!aiMask) { return }
     var titleBox = document.getElementById('aiTitle');
@@ -12523,7 +12562,8 @@ function __dwMain(bootSnap) {
   function closeAiDialog() {
     if (aiMask) { aiMask.hidden = true }
     aiTail = null;
-    sumRelease();   // 中途关掉也别让概述按钮卡在「生成中」
+    // 不在这里放概述的 busy：这个窗口现在只服务 AI 取证，两者各跑各的，
+    // 关掉取证窗口不该把正在转圈的「生成中」按钮解开（2026-11-30）。
   }
 
   if (aiLog) {
@@ -12540,17 +12580,29 @@ function __dwMain(bootSnap) {
     });
   }
 
-  /* 快照概述借这个弹窗走流。done / error 到时必须把它的 busy 放掉 ——
-     生成失败时宿主只推 error、不回 __dwSummary，不放的话按钮会永远点不动。 */
+  /* 快照概述借 AI 那条流（__dwAiStream）报进度，但**不再弹那个窗口**：
+     它现在只在 AI 取证时出现，概述这边靠按钮自己的「生成中」。
+     done / error 到时必须把 busy 放掉 —— 生成失败时宿主只推 error、不回 __dwSummary，
+     不放的话按钮会永远点不动。 */
   function sumRelease() {
     if (window.__dwSumState) { window.__dwSumState.busy = false }
+    // 这颗按钮的绘制在 __dwMain 那个作用域里（跨脚本块看不见），走全局口子。
+    if (window.__dwSumBusyPaint) { window.__dwSumBusyPaint(false) }
   }
 
   window.__dwAiStream = function (e) {
-    if (!e || !aiMask || aiMask.hidden) { return }
+    if (!e) { return }
 
     var k = String(e.k || '');
     var t = String(e.t || '');
+
+    /* 收尾的这两条要放在「弹窗藏着就返回」**之前**：生成概述不再开弹窗（2026-11-30），
+       弹窗一藏下面那句 return 就把收尾吞了，按钮会一直转下去。
+       只在概述确实在跑时才放 —— AI 取证也走这条流，别替它把按钮解开。 */
+    if ((k === 'done' || k === 'error') &&
+        window.__dwSumState && window.__dwSumState.busy) { sumRelease() }
+
+    if (!aiMask || aiMask.hidden) { return }
 
     if (k === 'round') {
       aiTail = null;
