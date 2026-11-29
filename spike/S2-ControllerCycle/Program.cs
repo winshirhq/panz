@@ -311,7 +311,7 @@ internal static class Program
             await Task.Delay(400);
         }
 
-        Native.ClickOwnTitleBar(hwnd);
+        Native.ClickBody(hwnd);
         await Task.Delay(700);
         var focusOk = Native.ForegroundPid() == _myPid;
 
@@ -542,6 +542,14 @@ internal static class Native
     {
         if (!GetWindowRect(hwnd, out var r)) return false;
         ClickAt((r.left + r.right) / 2, r.top + 18);
+        return true;
+    }
+
+    /// <summary>点窗口正中间 —— 这一下必定落在 WebView 子窗口里，是触发 ctfmon 增量的那个动作。</summary>
+    public static bool ClickBody(IntPtr hwnd)
+    {
+        if (!GetWindowRect(hwnd, out var r)) return false;
+        ClickAt((r.left + r.right) / 2, (r.top + r.bottom) / 2);
         return true;
     }
 
