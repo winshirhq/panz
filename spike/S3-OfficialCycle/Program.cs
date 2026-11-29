@@ -9,20 +9,22 @@ using Microsoft.Web.WebView2.Core;
 namespace Panz.S3;
 
 /// <summary>
-/// S3 探针：官方 WebView2 SDK + 裸 Win32 自绘宿主，**不 AOT**。
+/// S3 探针：官方 WebView2 SDK + 裸 Win32 宿主，**不 AOT**。
 ///
-/// 它要回答的问题是 2026-11-29 最后一轮二分留下的那个：
+/// 起点是 2026-11-29 的一个异常：官方 SDK 套在 WinForms 的 Form/控件上是每轮 +0.3~0.4
+/// （14 轮复核，私有堆只 +0.1），而一切裸 Win32 宿主都是 +5 MB 私有堆。这个探针就是
+/// 把「裸 Win32 宿主」这一侧的所有可变项逐个复刻上去，看哪一个能把增量压回零。
 ///
-///   S2（WebView2Aot）上，「透明子窗口 + MoveFocus」四种形态全是 +7.8，
-///   而同一套配置在官方 WinForms 控件上是 9/9 零增量。
-///   如果差别真在绑定层，那换官方 SDK 就该能拿到零增量 —— 但代价是放弃 NativeAOT。
+/// 已经跑过并**全部 +5.3** 的形态（每轮 kill ctfmon 归零）：
+///   --frame custom|standard     客户区=整窗 / 系统标题栏+边框
+///   --host plain|transparent    controller 挂顶层窗口 / 挂透明子窗口
+///   --mimic top,child           复刻 WinForms 的 CS_DBLCLKS / WS_EX_CONTROLPARENT / WS_TABSTOP
+///   --wf-loop                   Application.Run 的消息循环
+///   --sett none|no-nc           CoreWebView2Settings 一条不设 / 只关 NC region
+///   --focus-setfocus            WM_SETFOCUS 时调 MoveFocus（setfocus=4，确实触发）
 ///
-/// 在付那个代价之前，先验一件事：**自绘顶层窗口**（WM_NCCALCSIZE 返回 0，Panz 的形态）
-/// 上面挂一层 WS_EX_TRANSPARENT 子窗口，官方 SDK 是不是同样零增量。
-/// 上一轮零增量只在 WinForms 顶层上验过，Panz 不是 WinForms。
-///
-///   --host plain        controller 直接挂顶层窗口
-///   --host transparent  挂 STATIC 透明子窗口 + 建完 controller 立刻 MoveFocus
+/// 所以零增量不在窗口形态、样式位、消息循环、Settings、焦点时机里，而在 WinForms 的
+/// WebView2 控件对象内部 —— 那一层没有公开 API 可以复刻。
 ///
 /// 判据和之前一致：每轮由外部脚本 kill ctfmon 归零，只看工作集和私有内存的增量。
 /// </summary>

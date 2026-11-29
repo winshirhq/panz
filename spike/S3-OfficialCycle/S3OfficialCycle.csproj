@@ -2,16 +2,15 @@
 
   <!-- S3：官方 WebView2 SDK + 裸 Win32 宿主（不是 WinForms），**不 AOT**。
 
-       回答一个还没验的问题：零增量配置（host 带 WS_EX_TRANSPARENT + 建完 controller
-       立刻 MoveFocus）只在「官方 SDK + WinForms 顶层窗口」上证过。Panz 的顶层是自绘窗口
-       （WM_NCCALCSIZE 返回 0），中间加一层透明子窗口之后是不是同样零增量 —— 这个探针
-       就是那个形态：自绘顶层 + STATIC 透明子窗口 + 官方 SDK 的裸 controller。
+       原本要验「换官方 SDK 能不能拿到 WinForms 那个零增量」。结论是**不能**：自绘、
+       标准窗口、透明子窗口宿主、建 controller 的前后顺序、消息循环、CoreWebView2Settings、
+       WM_SETFOCUS 时机，全部每轮 +5.3（私有堆 +5.0）。同批次复核 WinForms 的 WebView2
+       控件仍是 +0.4，所以那个零增量是真的，只是搬不过来。
 
-       host=plain       controller 直接挂顶层窗口（负参照，应该涨）
-       host=transparent 挂透明子窗口 + 建完 MoveFocus（候选配置）
+       因此换官方 SDK 的价钱（21.75 → 181 MB）不用付，见
+       docs/impl/official-sdk-migration-cost.md。这个探针留着当反面对照。
 
-       不 AOT 是刻意的：官方 SDK 在 NativeAOT 下起不来。这个探针跑通，只说明「换官方
-       SDK 后零增量成立」，不说明 Panz 能继续用 AOT。 -->
+       不 AOT 是刻意的：官方 SDK 在 NativeAOT 下起不来。 -->
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
