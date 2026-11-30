@@ -52,6 +52,11 @@ internal static class Program
     // 0 关；1 WM_ACTIVATE 时 SetFocus(宿主)，随后宿主的 WM_SETFOCUS 里再 MoveFocus（WinForms 控件的真实时序）；
     // 2 WM_ACTIVATE 时 SetFocus(宿主) 并 Post 一个 MoveFocus；3 只 Post MoveFocus（不 SetFocus）
     private static int _focusCatch;
+    // 0 plain Close; 1 JS blur activeElement + body.focus before Close; 2 NavigateToString(about:blank) before Close;
+    // 3 blur the window (SetForegroundWindow(taskbar)) before Close; 4 IsVisible=false before Close;
+    // 5 MoveFocus away is impossible, so: Post WM_NULL then Close after 2s idle
+    private static int _closeVar;
+    private static int _cycles = 1;
     private static int _activateCount;
     private static int _hostSetFocusCount;
     private static int _setFocusCount;
@@ -89,6 +94,8 @@ internal static class Program
                 case "--focus-catch": _focusCatch = 1; break;
                 case "--focus-catchpost": _focusCatch = 2; break;
                 case "--focus-mv": _focusCatch = 3; break;
+                case "--close-var": int.TryParse(args[i + 1], out _closeVar); break;
+                case "--cycles": int.TryParse(args[i + 1], out _cycles); break;
             }
         }
 
@@ -321,31 +328,56 @@ internal static class Program
         }
         catch (Exception ex) { dom = "<" + ex.GetType().Name + ">"; }
 
-        // 失焦 → 聚焦，全走真实鼠标。这两下就是触发 ctfmon 增量的动作。
+        // 失焦 → 聚焦，重复 _cycles 次。第 2 次起才是 Panz 真实用户的路径（点过页面再切回）。
         Native.SetForegroundWindow(hwnd);
         await Task.Delay(400);
-        Native.ClickTaskbarBlank(0);
-        await Task.Delay(700);
-        var blurOk = Native.ForegroundPid() != _myPid;
-
-        if (!blurOk)
+        var focusOk = true; var blurOk = true;
+        for (var cy = 0; cy < _cycles; cy++)
         {
-            Native.ShowWindow(hwnd, Native.SW_RESTORE);
-            Native.SetForegroundWindow(hwnd);
-            await Task.Delay(400);
+            Native.ClickTaskbarBlank(0);
+            await Task.Delay(700);
+            blurOk = Native.ForegroundPid() != _myPid;
+            Native.ClickBody(hwnd);
+            await Task.Delay(700);
+            focusOk = Native.ForegroundPid() == _myPid;
+            await Task.Delay(1200);
         }
-
-        Native.ClickBody(hwnd);
-        await Task.Delay(700);
-        var focusOk = Native.ForegroundPid() == _myPid;
-        await Task.Delay(1200);
 
         var after = CtfmonStat();
         var crashed = before.Key != after.Key;
 
+        // 关闭变体：context 已经建好之后，看哪种收尾能让 ctfmon 把它放掉。
+        var cv = "plain";
+        try
+        {
+            switch (_closeVar)
+            {
+                case 1:
+                    await webView.ExecuteScriptAsync("(function(){var a=document.activeElement;if(a&&a.blur)a.blur();document.body.focus();return 'ok'})()");
+                    cv = "jsblur"; break;
+                case 2:
+                    webView.NavigateToString("<html><body></body></html>");
+                    await Task.Delay(1500);
+                    cv = "blank"; break;
+                case 3:
+                    Native.ClickTaskbarBlank(0);
+                    cv = "blurwin"; break;
+                case 4:
+                    controller.IsVisible = false;
+                    cv = "invisible"; break;
+                case 5:
+                    await Task.Delay(2000);
+                    cv = "idle2s"; break;
+            }
+        }
+        catch (Exception ex) { cv = "<" + ex.GetType().Name + ">"; }
+        await Task.Delay(800);
+
         controller.Close();
         _controller = null;
         Native.ShowWindow(hwnd, Native.SW_HIDE);
+        await Task.Delay(1500);
+        var afterClose = CtfmonStat();
 
         var tag = (_standardFrame ? "std" : "custom") + "/" + (_visibleFirst ? "visible-first" : "hidden-first");
         if (_wfTop || _wfChild) tag += "/mimic=" + (_wfTop ? "top" : "") + (_wfChild ? (_wfTop ? "+child" : "child") : "");
@@ -353,9 +385,11 @@ internal static class Program
         if (_sett != "settle") tag += "/sett=" + _sett;
         if (_focusOnSetFocus) tag += "/focus-on-setfocus";
         if (_focusCatch != 0) tag += _focusCatch switch { 1 => "/catch+setfocus", 2 => "/catch+post", _ => "/post-mv" };
+        if (_cycles != 1) tag += "/cycles=" + _cycles;
+        tag += "/close=" + cv;
         return $"[{tag}] round {round}: blur={(blurOk ? "ok" : "FAIL")} focus={(focusOk ? "ok" : "FAIL")} " +
                $"nav={navOk} dom={dom}  setfocus={_setFocusCount} activate={_activateCount}  " +
-               $"ws {before.Ws:N1}->{after.Ws:N1}  priv {before.Priv:N1}->{after.Priv:N1}" +
+               $"ws {before.Ws:N1}->{after.Ws:N1}  priv {before.Priv:N1}->{after.Priv:N1}  afterClose={afterClose.Priv:N1}" +
                (crashed ? "  <== ctfmon CRASHED" : "");
     }
 

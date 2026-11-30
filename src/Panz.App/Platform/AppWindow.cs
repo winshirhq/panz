@@ -582,10 +582,16 @@ internal sealed unsafe class AppWindow : IDisposable
     ///
     /// 为什么每次都要做、而且必须 Post 而不是同步调（2026-11-30 实测，裸 Win32 宿主 + 官方 SDK）：
     /// 用户从别的窗口切回来时，系统把 Win32 焦点直接交给 Chromium 的子窗口，Chromium 走
-    /// WM_SETFOCUS 那条路注册输入上下文 —— ctfmon 就在这里记一笔、不释放（每次 +4~5 MB）。
+    /// WM_SETFOCUS 那条路注册输入上下文 —— ctfmon 就在这里记一笔、不释放（约 +4 MB）。
     /// 若在 WM_ACTIVATE 里**同步**调 MoveFocus，激活流程还在中间态，Chromium 不认，无效；
     /// 投递到消息循环、等激活走完再调，Chromium 拿到的是文档焦点而不是 WM_SETFOCUS，
-    /// ctfmon 不记账：同一宿主 base +5.0 / 同步 +5.0 / Post +0.1。也不需要 SetFocus。
+    /// 这一下不记账：同一宿主 base +5.0 / 同步 +5.0 / Post +0.1。
+    ///
+    /// **但它不是根治，只是推迟。** 同一下午复现用户路径发现：Chromium 为每个 WebView 建一次
+    /// TSF document context 的成本是固定的，条件是「页面被真实鼠标点击过 + 之后一次失焦→恢复」，
+    /// 每会话恰好一次。这个 MoveFocus 把它从「启动后第一次激活」推到「点过页面后的第一次切回」，
+    /// 用户只要点过页面再切回，每会话照样 +4。点一次就关、或全程不点页面的会话才是 0。
+    /// 细节与已排除的路见 .workbuddy/memory/MEMORY-ctfmon.md §10。
     ///
     /// WM_ACTIVATE 用 WA_ACTIVE(1) / WA_CLICKACTIVE(2)；wParam 为 0 是失活，不触发。
     /// </summary>
@@ -1021,6 +1027,10 @@ internal sealed unsafe class AppWindow : IDisposable
                 // 不能拿整个 wParam 判非零：失活 + 最小化时高位为 1，会被当成激活。
                 if (((long)wParam & 0xFFFF) != 0)
                 {
+                    // 先同步把 Win32 焦点接回主窗口，再 Post MoveFocus（WinForms 控件在 WM_ACTIVATE
+                    // 里的做法一样：SetActiveControl → SetFocus）。保证 Chromium 的 WM_SETFOCUS 一定
+                    // 发生在 MoveFocus 之后，而不是系统先把它上次的焦点还给它。
+                    Win32Native.SetFocus(hwnd);
                     _current?.Context.Post(_ => _onActivated?.Invoke(), null);
                 }
                 break;
@@ -1225,8 +1235,8 @@ internal sealed unsafe class AppWindow : IDisposable
                 // WebView2 131），官方 TrySuspendAsync 压不下去（142.2 → 148.0 MB），而
                 // 「只留宿主进程、不保留状态」等于每次重建会话、照样涨。恢复「关了就走」。
                 //
-                // ctfmon 累积的根因 2026-11-30 已定、已修：不在会话数，在「Chromium 的窗口自己
-                // 收到 WM_SETFOCUS」。见 OnActivated 的注释。关了就走不再有 ctfmon 代价。
+                // ctfmon 累积 2026-11-30 查清：是 Chromium 建 TSF context 的固定成本，每会话一次，
+                // 点过页面再切回就触发。OnActivated 的 MoveFocus 能把它推迟，不能消除。关了就走。
                 Win32Native.ShowWindow(hwnd, Win32Native.SW_HIDE);
                 Core.Diagnostics.ErrorLog.Note("lifecycle", "close: window hidden, quitting");
 
@@ -1493,8 +1503,8 @@ internal sealed unsafe class AppWindow : IDisposable
         // DestroyWindow」（见 WM_CLOSE 分支），仍然经过这一步。
         //
         // **注意：这不是 ctfmon 崩溃的根因。** 2026-11-24 起先后把根因判成「没调 MoveFocus」
-        // 和「Dispose 顺序」，两次都被后续数据推翻；2026-11-30 定案：根因是 Chromium 的窗口
-        // 自己收到 WM_SETFOCUS，修法是每次 WM_ACTIVATE 后 Post 一次 MoveFocus（见 OnActivated）。
+        // 和「Dispose 顺序」，两次都被后续数据推翻；2026-11-30 查清：是 Chromium 建 TSF context
+        // 的固定成本每会话一次（点过页面再切回触发），OnActivated 的 MoveFocus 只能推迟它。
         // 这一段仍然值得保留 —— 干净退出是应该的。
         //
         // 顺序上必须在这里做、不能放 WM_CLOSE：using 是逆序释放，host 先 Dispose

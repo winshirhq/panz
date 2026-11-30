@@ -279,8 +279,8 @@ internal static class Program
         }
 
         // 启动时重置 ctfmon（Platform/CtfmonReset.cs）2026-11-30 暂时撤下。
-        // 同日根因已定并修掉（每次 WM_ACTIVATE 后 Post MoveFocus，见 AppWindow.OnActivated），
-        // 这个类已经没有要恢复的场景，留着只是存档。
+        // 根因与边界 2026-11-30 已查清（见 AppWindow.OnActivated 注释、MEMORY-ctfmon.md §10）：
+        // 点过页面再切回的会话仍有一次固定成本，但「只杀 ctfmon」不是答案，这个类留作存档。
         //
         // 撤下的原因：那个做法是每次正常启动都 TerminateProcess 一次，没有任何门控。
         // 冷启动时 ctfmon 本来就在基线（私有堆 ~5 MB），根本没东西可归零；
@@ -457,8 +457,8 @@ internal static class Program
             // 发生在 Show 之前 —— 窗口隐藏时 Chromium 不建立文档焦点，等于空操作
             // （2026-11-29 实测：删掉那句，复现数据一分不变，就是因为它本来就没生效）。
             // 在 Show 之后立刻补一次也不行：那一刻激活还没发生，同样无效。
-            // 挂到 WM_ACTIVATE 上、Post 出去、而且每次激活都做，才是对的。见 WebViewHost.FocusContent
-            // 与 AppWindow.OnActivated。
+            // 挂到 WM_ACTIVATE 上、Post 出去、而且每次激活都做，才能压掉切回那一下。
+            // 它只压掉「切回」本身，压不掉 Chromium 建 TSF context 的固定成本。见 WebViewHost.FocusContent。
             AppWindow.OnActivated(host.FocusContent);
 
             window.Show();
@@ -554,7 +554,10 @@ internal static class Program
             if (evalScript is not null)
             {
                 await Task.Delay(1600);
-                Console.WriteLine($"[eval] {await host.ExecuteScriptAsync(evalScript)}");
+                var evalResult = await host.ExecuteScriptAsync(evalScript);
+                Console.WriteLine($"[eval] {evalResult}");
+                // 同时落日志：WinExe 没控制台时 stdout 是丢的，外部脚本拿不到。
+                Core.Diagnostics.ErrorLog.Note("eval", evalResult);
                 // 同时给了 --exit-after 就不自己退：让脚本里排的那些点击跑完，
                 // 诊断信息（diag / stall）全进日志，靠 --exit-after 收窗。
                 if (!_holdAfterEval)

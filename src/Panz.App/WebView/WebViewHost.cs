@@ -188,8 +188,8 @@ internal sealed class WebViewHost : IDisposable
         // 的对照不是「它没用」，而是「它从来没执行过」。
         //
         // 焦点改由 AppWindow.OnActivated 在**每次** WM_ACTIVATE 之后 Post 调 FocusContent。
-        // 2026-11-30 定案：这一步既修「页面加载完没有文档焦点」，也是 ctfmon 不再累积的
-        // 全部原因 —— 机制写在 FocusContent 的注释里。
+        // 2026-11-30：这一步修「页面加载完没有文档焦点」，并把 ctfmon 那笔记账从启动后
+        // 第一次激活推迟到点过页面后的第一次切回 —— 是缓解不是根治，机制写在 FocusContent。
 
         // 承载窗口从这里开始盖住整个客户区（IsVisible 上面已置 true），宿主不必再在
         // WM_ERASEBKGND 里铺整窗底色 —— 那一块 320 万像素，而交互中每秒会被擦 100+ 次。
@@ -205,16 +205,18 @@ internal sealed class WebViewHost : IDisposable
     /// 页面立刻拿到焦点（后续失去焦点会正常发 blur）。所以它挂在 WM_ACTIVATE 上、并 Post 到
     /// 消息循环等激活流程走完再调（同步调 Chromium 不认）。
     ///
-    /// 为什么每次都要调 —— 这是 ctfmon 不再累积的原因（2026-11-30 定案，数据见
-    /// .workbuddy/memory/MEMORY-ctfmon.md §10）：
+    /// 为什么每次都要调（2026-11-30 定案，数据见 .workbuddy/memory/MEMORY-ctfmon.md §10）：
     /// 用户从别的窗口切回来时，系统把 Win32 焦点直接交给 Chromium 的子窗口，Chromium 走
-    /// WM_SETFOCUS 那条路注册输入上下文，ctfmon 就在那里记一笔约 4 MB、不释放。攒十来次就
-    /// fail-fast。若在激活后把文档焦点经 MoveFocus 转交过去，Chromium 不再走 WM_SETFOCUS，
-    /// ctfmon 不记账。裸 Win32 宿主上同一套点击：不调 +5.0 / 同步调 +5.0 / Post 调 +0.1。
-    /// Panz 本体实测：单次 +0.1（3/3），连续 12 轮不归零 4.0 → 4.0。
+    /// WM_SETFOCUS 那条路注册输入上下文，ctfmon 在那里记一笔约 4 MB、不释放。若在激活后把
+    /// 文档焦点经 MoveFocus 转交过去，Chromium 不走 WM_SETFOCUS，这一下不记账。
+    /// 裸 Win32 宿主上同一套点击：不调 +5.0 / 同步调 +5.0 / Post 调 +0.1。
     ///
-    /// 「页面加载完没焦点 → 首次点击走双 focus 的异常路径」这个现象是真的，但它**不是**
-    /// ctfmon 记账的原因（那条路径单独走一遍实测 0 增量）。别再把两件事绑一起。
+    /// **不是根治，是推迟。** Chromium 建 TSF document context 的成本每会话恰好一次，条件是
+    /// 「页面被真实鼠标点击过 + 之后一次失焦→恢复」。这个调用把它从启动后第一次激活推到点过
+    /// 页面后的第一次切回；点过页面再切回的会话照样 +4（用户复现：每会话切回两次，3 会话崩）。
+    ///
+    /// 「页面加载完没焦点 → 首次点击走双 focus 的异常路径」这个现象是真的，但它和 ctfmon
+    /// 记账无关（那条路径单独走一遍实测 0 增量）。别再把两件事绑一起。
     /// </summary>
     public void FocusContent()
     {
@@ -436,7 +438,8 @@ internal sealed class WebViewHost : IDisposable
         // 而 WER 对重复崩溃节流（每 3 次记 1 条）——不可信。11-29 用 ctfmon 的 PID
         // 做判据重测，确认**跟本段无关**，但当时把它归成「代价按 controller 计费」——
         // 这一条 11-30 被推翻：真正计费的是 Chromium 窗口自己收到 WM_SETFOCUS 那一下，
-        // 宿主在每次 WM_ACTIVATE 后 Post 一次 MoveFocus 就能绕开（见 FocusContent）。
+        // 宿主在每次 WM_ACTIVATE 后 Post 一次 MoveFocus 能把这一下压掉（见 FocusContent），
+        // 但 Chromium 建 TSF context 的固定成本每会话仍有一次，只是换了触发时机。
         // 本段（Dispose 顺序）确实无关，这个结论不变。
         // 这一段仍然别加等待或者调顺序 —— 下面这些都试过，统计上都无效（每组 12 轮、基线 3/12）：
         //   延迟激活 600ms / 页面关闭按钮延迟 200ms / 关闭宽限期 400ms /

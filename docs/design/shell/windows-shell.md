@@ -41,18 +41,23 @@
     新建 controller，25 → 30 → 40 MB 后崩（`spike/S2-ControllerCycle`）。现在知道那是因为每轮都
     重新激活窗口、Chromium 每轮都收到 `WM_SETFOCUS`，不是 controller 数量本身的问题。
     要省只能连 controller 和页面一起留着，也就是上面那条 143 MB。所以 2026-11-29 恢复「关了就走」。
-  - ctfmon 累积（2026-11-30 **已修**）：根因是用户从别的窗口切回来时，系统把 Win32 焦点直接交给
-    Chromium 的子窗口，Chromium 走 `WM_SETFOCUS` 注册输入上下文，ctfmon 在那里记一笔约 4 MB、
-    不释放。修法：`AppWindow.OnActivated` 在**每次** `WM_ACTIVATE`（非失活）后 Post 一次
-    `WebViewHost.FocusContent`（`MoveFocus`），Chromium 拿到的是文档焦点而不是 `WM_SETFOCUS`，
-    ctfmon 不记账。必须 Post、不能同步调（激活流程中间态 Chromium 不认），也不需要 `SetFocus`。
-    实测（私有提交，每轮归零）：裸 Win32 宿主不调 +5.0 / 同步调 +5.0 / Post +0.1；Panz 本体
-    单次 +0.1（6/6），连续 12 轮不归零 4.0 → 4.0，PID 不变。之前「按 controller 计费、宿主侧
-    无解」的归因是错的——WinForms 控件零增量就是因为它的 `OnGotFocus` 做了同一件事。
+  - ctfmon 累积（2026-11-30 **部分缓解，未根治**）：用户从别的窗口切回来时，系统把 Win32 焦点直接
+    交给 Chromium 的子窗口，Chromium 走 `WM_SETFOCUS` 注册输入上下文，ctfmon 在那里记一笔约 4 MB、
+    不释放。`AppWindow.OnActivated` 在**每次** `WM_ACTIVATE`（非失活）后同步 `SetFocus(主窗口)` 再
+    Post 一次 `WebViewHost.FocusContent`（`MoveFocus`），Chromium 拿到的是文档焦点而不是
+    `WM_SETFOCUS`，这一下不记账。必须 Post、不能同步调（激活流程中间态 Chromium 不认）。
+    裸 Win32 宿主：不调 +5.0 / 同步调 +5.0 / Post +0.1。
+    **但它只是推迟。** Chromium 为每个 WebView 建一次 TSF document context 的成本是固定的，条件是
+    「页面被真实鼠标点击过 + 之后一次失焦→恢复」，每会话恰好一次。MoveFocus 把它从「启动后第一次
+    激活」推到「点过页面后的第一次切回」：点一次就关、或全程不点页面的会话是 0；点过页面再切回
+    的会话照样 +4，三四个会话就崩。已排除：6 种关闭序列都不能让 ctfmon 释放；页面侧 blur /
+    阻止 mousedown 焦点转移都挡不住；browser 进程保活更糟（同进程第 2 个 controller +5、第 3 个
+    +9.7）。剩下唯一没试的路是 CompositionController（visual hosting，WebView 无 HWND）。
+    之前「按 controller 计费」的归因不准；WinForms 控件零增量只是因为探针每会话只切回一次。
   - 中间试过一版「启动重置」——每次正常启动在创建 controller 之前结束同会话 ctfmon。当天撤下：
     它无条件执行，冷启动时 ctfmon 本来就在基线、没有累积可归零；连续开关时只有第一次有收益，
     其余全是白杀。代价（那一瞬输入法状态重置、正在组词的字断掉）却是确定的。实现留在
-    `src/Panz.App/Platform/CtfmonReset.cs` 作存档，没有要恢复的场景。
+    `src/Panz.App/Platform/CtfmonReset.cs` 作存档。
   - 排查边界（2026-11-29 收口，别再重复）：**不是窗口形态的问题**。自绘窗口（客户区=整窗）、
     标准窗口（系统标题栏+边框）、`WM_NCCALCSIZE` 两种写法、`WS_EX_TRANSPARENT` 透明子窗口宿主、
     建 controller 前后窗口是否可见——全部实测同样的每轮 +5 MB。也不是绑定层的问题：换成官方
