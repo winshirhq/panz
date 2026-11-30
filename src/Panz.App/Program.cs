@@ -279,6 +279,8 @@ internal static class Program
         }
 
         // 启动时重置 ctfmon（Platform/CtfmonReset.cs）2026-11-30 暂时撤下。
+        // 同日根因已定并修掉（每次 WM_ACTIVATE 后 Post MoveFocus，见 AppWindow.OnActivated），
+        // 这个类已经没有要恢复的场景，留着只是存档。
         //
         // 撤下的原因：那个做法是每次正常启动都 TerminateProcess 一次，没有任何门控。
         // 冷启动时 ctfmon 本来就在基线（私有堆 ~5 MB），根本没东西可归零；
@@ -449,14 +451,15 @@ internal static class Program
             // 最大化时就是整屏白 —— 晚出现比闪一下好。
             //
             // 2026-11-23 试过 ShowNoActivate + 延迟 600ms 抢前台（想错开 ctfmon 建输入上下文的
-            // 瞬间），实测照样崩，已回滚。与启动时序无关 —— 真正的修法是 controller 就绪后把
-            // 焦点交给 WebView（MoveFocus），见 WebViewHost.InitializeAsync。
+            // 瞬间），实测照样崩，已回滚。与启动时序无关 —— 当时就猜到「焦点交给 WebView」是关键，
+            // 但位置错了两次（InitializeAsync 末尾、Show 之后立刻），2026-11-30 才对：
             // 焦点要在窗口**真正被激活之后**再要。InitializeAsync 末尾那次 MoveFocus
             // 发生在 Show 之前 —— 窗口隐藏时 Chromium 不建立文档焦点，等于空操作
             // （2026-11-29 实测：删掉那句，复现数据一分不变，就是因为它本来就没生效）。
             // 在 Show 之后立刻补一次也不行：那一刻激活还没发生，同样无效。
-            // 挂到 WM_ACTIVATE 上才是对的位置。见 WebViewHost.FocusContent。
-            AppWindow.OnFirstActivated(host.FocusContent);
+            // 挂到 WM_ACTIVATE 上、Post 出去、而且每次激活都做，才是对的。见 WebViewHost.FocusContent
+            // 与 AppWindow.OnActivated。
+            AppWindow.OnActivated(host.FocusContent);
 
             window.Show();
             T("窗口已显示（WebView 已就绪，客户区不会空白）");

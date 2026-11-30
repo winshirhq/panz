@@ -183,18 +183,13 @@ internal sealed class WebViewHost : IDisposable
         _msgHandler = (_, e) => OnWebMessageReceived(e);
         _events.WebMessageReceived += _msgHandler;
 
-        // 这里原本直接调一次 MoveFocus，注释写着「这是 ctfmon 崩溃的修法，不要删」。
+        // 这里不调 MoveFocus。InitializeAsync 跑在 AppWindow.Show() 之前，窗口还隐藏着，
+        // MoveFocus 是空操作（2026-11-29 实测）——11-24 那批「删掉这句、复现数据一分不变」
+        // 的对照不是「它没用」，而是「它从来没执行过」。
         //
-        // **2026-11-29 证伪了。** 位置就是错的：InitializeAsync 跑在 AppWindow.Show() 之前，
-        // 窗口还隐藏着，MoveFocus 是空操作 —— 所以 11-24 那批「删掉这句、复现数据一分不变」
-        // 的对照不是「它没用」，而是「它从来没执行过」。11-24 的崩溃次数还是拿 Application
-        // 事件日志判的，而 WER 对重复崩溃节流（每 3 次记 1 条），那份数据本身也不可信。
-        //
-        // 现在改成窗口真正被激活之后再要焦点，见下面的 FocusContent（由 AppWindow 的
-        // 首次 WM_ACTIVATE 触发）。这一步修的是「页面加载完没有文档焦点」这个真问题：
-        // 不修的话用户第一次点窗口，Chromium 走的是异常聚焦路径（同一毫秒两次 focus、
-        // 一次 blur 都没有）。但它**不修 ctfmon** —— ctfmon 的增量按 controller 计费，
-        // 和焦点无关（同进程换新 controller 实测 25 → 30 → 40 → 崩，见 MEMORY.md）。
+        // 焦点改由 AppWindow.OnActivated 在**每次** WM_ACTIVATE 之后 Post 调 FocusContent。
+        // 2026-11-30 定案：这一步既修「页面加载完没有文档焦点」，也是 ctfmon 不再累积的
+        // 全部原因 —— 机制写在 FocusContent 的注释里。
 
         // 承载窗口从这里开始盖住整个客户区（IsVisible 上面已置 true），宿主不必再在
         // WM_ERASEBKGND 里铺整窗底色 —— 那一块 320 万像素，而交互中每秒会被擦 100+ 次。
@@ -203,18 +198,23 @@ internal sealed class WebViewHost : IDisposable
     }
 
     /// <summary>
-    /// 把焦点交给 WebView 内容。**必须等窗口可见、并且已经是前台窗口之后再调**。
+    /// 把文档焦点交给 WebView 内容。**必须等窗口可见、并且已经是前台窗口之后再调**，
+    /// 而且**每次窗口被激活都要调**，不是只调第一次。
     ///
-    /// 为什么单列一个方法：窗口隐藏时 <c>MoveFocus</c> 是空操作 —— 2026-11-29 实测，
-    /// 探针在「窗口已显示」时调它，页面立刻拿到焦点（后续失去焦点会正常发 blur）；
-    /// 不调的话页面加载完是无焦点状态，用户第一次点中窗口时 Chromium 走的是异常路径：
-    /// 同一毫秒发两次 focus、一次 blur 都没有。
+    /// 窗口隐藏时 <c>MoveFocus</c> 是空操作 —— 2026-11-29 实测，探针在「窗口已显示」时调它，
+    /// 页面立刻拿到焦点（后续失去焦点会正常发 blur）。所以它挂在 WM_ACTIVATE 上、并 Post 到
+    /// 消息循环等激活流程走完再调（同步调 Chromium 不认）。
     ///
-    /// 后果不在页面，在 ctfmon：那条路径每走一次，ctfmon 私有堆多出约 2.6 MB
-    /// （模块表无变化，是它自己分配的，不是加载 DLL）。攒到阈值就 fail-fast。
+    /// 为什么每次都要调 —— 这是 ctfmon 不再累积的原因（2026-11-30 定案，数据见
+    /// .workbuddy/memory/MEMORY-ctfmon.md §10）：
+    /// 用户从别的窗口切回来时，系统把 Win32 焦点直接交给 Chromium 的子窗口，Chromium 走
+    /// WM_SETFOCUS 那条路注册输入上下文，ctfmon 就在那里记一笔约 4 MB、不释放。攒十来次就
+    /// fail-fast。若在激活后把文档焦点经 MoveFocus 转交过去，Chromium 不再走 WM_SETFOCUS，
+    /// ctfmon 不记账。裸 Win32 宿主上同一套点击：不调 +5.0 / 同步调 +5.0 / Post 调 +0.1。
+    /// Panz 本体实测：单次 +0.1（3/3），连续 12 轮不归零 4.0 → 4.0。
     ///
-    /// Panz 原来只在 <see cref="InitializeAsync"/> 末尾调过一次，那时窗口还没 Show，
-    /// 等于没调 —— 这也解释了「把那句删掉，复现数据一分不变」。
+    /// 「页面加载完没焦点 → 首次点击走双 focus 的异常路径」这个现象是真的，但它**不是**
+    /// ctfmon 记账的原因（那条路径单独走一遍实测 0 增量）。别再把两件事绑一起。
     /// </summary>
     public void FocusContent()
     {
@@ -425,7 +425,8 @@ internal sealed class WebViewHost : IDisposable
 
         // 顺序不能换：先关 controller，再放 webView，最后放 environment
         //
-        // 【2026-11-23 起排查；11-24 判成「加 MoveFocus 就修好了」，11-29 证伪】
+        // 【2026-11-23 起排查；11-24 判成「加 MoveFocus 就修好了」；11-29 证伪后又判成
+        //  「按 controller 计费、宿主侧无解」；11-30 定案】
         // 关闭时 ctfmon.exe 会偶发 fail-fast（CoreUIComponents.dll / c0000602），
         // 崩掉的几秒里整个桌面收不到输入。12 轮一组的 A/B 确认过表面特征：
         //   无点击   + 关闭   12 轮崩 0 次
@@ -433,9 +434,10 @@ internal sealed class WebViewHost : IDisposable
         //   点正文   + 关闭   12 轮崩 3 次
         // 11-24 把它判成「没调 MoveFocus」，那批数据是拿 Application 事件日志判的，
         // 而 WER 对重复崩溃节流（每 3 次记 1 条）——不可信。11-29 用 ctfmon 的 PID
-        // 做判据重测：**跟本段无关，跟 MoveFocus 也无关**，只跟「这个 WebView2 会话被
-        // 鼠标激活过」有关，代价按 controller 计费（见 MEMORY.md）。
-        //
+        // 做判据重测，确认**跟本段无关**，但当时把它归成「代价按 controller 计费」——
+        // 这一条 11-30 被推翻：真正计费的是 Chromium 窗口自己收到 WM_SETFOCUS 那一下，
+        // 宿主在每次 WM_ACTIVATE 后 Post 一次 MoveFocus 就能绕开（见 FocusContent）。
+        // 本段（Dispose 顺序）确实无关，这个结论不变。
         // 这一段仍然别加等待或者调顺序 —— 下面这些都试过，统计上都无效（每组 12 轮、基线 3/12）：
         //   延迟激活 600ms / 页面关闭按钮延迟 200ms / 关闭宽限期 400ms /
         //   整段拆解跳过（让进程退出兜底）/ 补 DestroyWindow /

@@ -569,21 +569,27 @@ internal sealed unsafe class AppWindow : IDisposable
     /// <summary>WebView 承载窗口已盖住客户区：之后只擦四周那几根窄边。</summary>
     public static void MarkWebViewCovered() => _webViewCovers = true;
 
-    /// <summary>窗口第一次真正被激活时的回调。只执行一次。</summary>
-    private static Action? _onFirstActivated;
-    private static bool _firstActivated;
+    /// <summary>窗口每次被激活（WM_ACTIVATE 且非失活）后、激活流程走完时执行的回调。</summary>
+    private static Action? _onActivated;
 
     /// <summary>
-    /// 注册「窗口第一次被真正激活」的回调。
+    /// 注册「窗口被激活」的回调。**每次激活都执行**，不是只做第一次。
     ///
-    /// 有些动作只能在窗口已经是前台窗口之后做，最典型的就是把输入焦点交给 WebView 内容：
-    /// 窗口还隐藏、或者不是前台窗口时，<c>ICoreWebView2Controller::MoveFocus</c> 是空操作
+    /// 典型用途是把输入焦点交给 WebView 内容。这一步必须等窗口已经是前台窗口、并且激活流程
+    /// 已经走完：窗口还隐藏、或不是前台窗口时，<c>ICoreWebView2Controller::MoveFocus</c> 是空操作
     /// —— 2026-11-29 实测，探针里「窗口已显示」时调它，页面立刻拿到焦点；
     /// 而 Panz 原来在 <c>Show()</c> 之前调，那句等于没写（所以把它删掉，复现数据一分不变）。
     ///
+    /// 为什么每次都要做、而且必须 Post 而不是同步调（2026-11-30 实测，裸 Win32 宿主 + 官方 SDK）：
+    /// 用户从别的窗口切回来时，系统把 Win32 焦点直接交给 Chromium 的子窗口，Chromium 走
+    /// WM_SETFOCUS 那条路注册输入上下文 —— ctfmon 就在这里记一笔、不释放（每次 +4~5 MB）。
+    /// 若在 WM_ACTIVATE 里**同步**调 MoveFocus，激活流程还在中间态，Chromium 不认，无效；
+    /// 投递到消息循环、等激活走完再调，Chromium 拿到的是文档焦点而不是 WM_SETFOCUS，
+    /// ctfmon 不记账：同一宿主 base +5.0 / 同步 +5.0 / Post +0.1。也不需要 SetFocus。
+    ///
     /// WM_ACTIVATE 用 WA_ACTIVE(1) / WA_CLICKACTIVE(2)；wParam 为 0 是失活，不触发。
     /// </summary>
-    public static void OnFirstActivated(Action callback) => _onFirstActivated = callback;
+    public static void OnActivated(Action callback) => _onActivated = callback;
 
     // 临时诊断：每次 WM_ERASEBKGND 的耗时与间隔（排查 erase 风暴用，定位完删掉）
     private static long _eraseCostUs;
@@ -1006,14 +1012,16 @@ internal sealed unsafe class AppWindow : IDisposable
             // —— 大约 136×39，能拖成一条缝。这里按 CSS 像素给下限，再按 DPI 折物理像素：
             // 换 150% 缩放还要能拖到同样多的内容，不能拿物理像素当常量。
             case Win32Native.WM_ACTIVATE:
-                // 第一次真正被激活（用户点进来，或被 SetForegroundWindow 拉到前台）。
-                // 到这一刻窗口才算前台窗口，MoveFocus 才会被 Chromium 认。
-                if (wParam != IntPtr.Zero && !_firstActivated)
+                // 每次被激活（用户点进来，或被 SetForegroundWindow 拉到前台）都把文档焦点
+                // 重新交给 WebView。到这一刻窗口才算前台窗口，MoveFocus 才会被 Chromium 认。
+                // 不在这条消息里同步调 WebView2：激活流程正在中间态，重入 COM 不安全，
+                // 而且 Chromium 不认 —— 必须投递回消息循环，等这次激活走完再要焦点。
+                // 每次激活都做而不是只做第一次：见 OnActivated 的注释（ctfmon 记账那条路）。
+                // wParam 低位是 WA_ACTIVE / WA_CLICKACTIVE（0 = 失活），高位是「是否最小化」。
+                // 不能拿整个 wParam 判非零：失活 + 最小化时高位为 1，会被当成激活。
+                if (((long)wParam & 0xFFFF) != 0)
                 {
-                    _firstActivated = true;
-                    // 不在这条消息里同步调 WebView2：激活流程正在中间态，重入 COM 不安全。
-                    // 投递回消息循环，等这次激活走完再要焦点。
-                    _current?.Context.Post(_ => _onFirstActivated?.Invoke(), null);
+                    _current?.Context.Post(_ => _onActivated?.Invoke(), null);
                 }
                 break;
 
@@ -1212,15 +1220,13 @@ internal sealed unsafe class AppWindow : IDisposable
 
                 // 关窗口就是退出进程。
                 //
-                // 2026-11-29 短暂改成过「只隐藏、5 分钟后才退」：ctfmon.exe 每回收一次 WebView2
-                // 会话就在自己进程里留一份页面的 TSF 文本快照不释放（每会话约 4.3 MB，与页面
-                // 文本量近线性），累积到 36–42 MB 时 fail-fast（c0000602 / CoreUIComponents.dll
-                // +0xb04b5），那几秒整个桌面收不到输入。驻留能减少会话数，但实测代价对不上：
-                // 隐藏态占 143 MB 专用工作集（宿主 11 + WebView2 131），官方 TrySuspendAsync
-                // 压不下去（142.2 → 148.0 MB），而「只留宿主进程、不保留状态」等于每次重建
-                // 会话、泄漏照旧。两条路都不成立，恢复「关了就走」。
+                // 2026-11-29 短暂改成过「只隐藏、5 分钟后才退」，想靠减少 WebView2 会话数来
+                // 压 ctfmon 的累积。实测代价对不上：隐藏态占 143 MB 专用工作集（宿主 11 +
+                // WebView2 131），官方 TrySuspendAsync 压不下去（142.2 → 148.0 MB），而
+                // 「只留宿主进程、不保留状态」等于每次重建会话、照样涨。恢复「关了就走」。
                 //
-                // 代价：反复开关仍然会让 ctfmon 涨，十次以内到崩溃线。见 MEMORY.md 那段。
+                // ctfmon 累积的根因 2026-11-30 已定、已修：不在会话数，在「Chromium 的窗口自己
+                // 收到 WM_SETFOCUS」。见 OnActivated 的注释。关了就走不再有 ctfmon 代价。
                 Win32Native.ShowWindow(hwnd, Win32Native.SW_HIDE);
                 Core.Diagnostics.ErrorLog.Note("lifecycle", "close: window hidden, quitting");
 
@@ -1487,9 +1493,9 @@ internal sealed unsafe class AppWindow : IDisposable
         // DestroyWindow」（见 WM_CLOSE 分支），仍然经过这一步。
         //
         // **注意：这不是 ctfmon 崩溃的根因。** 2026-11-24 起先后把根因判成「没调 MoveFocus」
-        // 和「Dispose 顺序」，两次都被后续数据推翻；2026-11-29 用 ctfmon 的 PID 做判据才量准：
-        // 真正的机制是「每回收一次 WebView2 会话，ctfmon 留 4.3 MB 不释放」，宿主侧清理
-        // 一概无效，只能减少会话数。这一段仍然值得保留 —— 干净退出是应该的。
+        // 和「Dispose 顺序」，两次都被后续数据推翻；2026-11-30 定案：根因是 Chromium 的窗口
+        // 自己收到 WM_SETFOCUS，修法是每次 WM_ACTIVATE 后 Post 一次 MoveFocus（见 OnActivated）。
+        // 这一段仍然值得保留 —— 干净退出是应该的。
         //
         // 顺序上必须在这里做、不能放 WM_CLOSE：using 是逆序释放，host 先 Dispose
         // （WebView2 的 controller / 子窗口先拆掉），再到窗口。反过来会先销毁 WebView 的

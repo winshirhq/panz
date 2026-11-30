@@ -49,6 +49,11 @@ internal static class Program
     private static bool _wfLoop;
     private static string _sett = "settle";
     private static bool _focusOnSetFocus;
+    // 0 关；1 WM_ACTIVATE 时 SetFocus(宿主)，随后宿主的 WM_SETFOCUS 里再 MoveFocus（WinForms 控件的真实时序）；
+    // 2 WM_ACTIVATE 时 SetFocus(宿主) 并 Post 一个 MoveFocus；3 只 Post MoveFocus（不 SetFocus）
+    private static int _focusCatch;
+    private static int _activateCount;
+    private static int _hostSetFocusCount;
     private static int _setFocusCount;
     private static CoreWebView2Controller? _controller;
     private static IntPtr _controllerHost;
@@ -81,6 +86,9 @@ internal static class Program
                 case "--wf-loop": _wfLoop = true; break;
                 case "--sett": _sett = args[i + 1]; break;
                 case "--focus-setfocus": _focusOnSetFocus = true; break;
+                case "--focus-catch": _focusCatch = 1; break;
+                case "--focus-catchpost": _focusCatch = 2; break;
+                case "--focus-mv": _focusCatch = 3; break;
             }
         }
 
@@ -344,8 +352,9 @@ internal static class Program
         if (_wfLoop) tag += "/wf-loop";
         if (_sett != "settle") tag += "/sett=" + _sett;
         if (_focusOnSetFocus) tag += "/focus-on-setfocus";
+        if (_focusCatch != 0) tag += _focusCatch switch { 1 => "/catch+setfocus", 2 => "/catch+post", _ => "/post-mv" };
         return $"[{tag}] round {round}: blur={(blurOk ? "ok" : "FAIL")} focus={(focusOk ? "ok" : "FAIL")} " +
-               $"nav={navOk} dom={dom}  setfocus={_setFocusCount}  " +
+               $"nav={navOk} dom={dom}  setfocus={_setFocusCount} activate={_activateCount}  " +
                $"ws {before.Ws:N1}->{after.Ws:N1}  priv {before.Priv:N1}->{after.Priv:N1}" +
                (crashed ? "  <== ctfmon CRASHED" : "");
     }
@@ -398,11 +407,38 @@ internal static class Program
             // 而 OnGotFocus 是 Control.WndProc 收到 WM_SETFOCUS 才触发的。
             // 之前复刻的「建完 controller 立刻 MoveFocus」是抢着调，时机不一样。
             case Native.WM_SETFOCUS:
-                if (_focusOnSetFocus)
+                if (_focusOnSetFocus || _focusCatch == 1)
                 {
                     _setFocusCount++;
                     try { _controller?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic); }
                     catch (Exception ex) { Console.WriteLine("MoveFocus on WM_SETFOCUS threw: " + ex.Message); }
+                }
+                break;
+            // 顶层被激活（含从任务栏点回来）。WinForms 控件实测零增量的那条路：
+            // 在系统把焦点交给被点的 Chromium 子窗口之前，先由宿主接住 Win32 焦点，
+            // 再用 MoveFocus 把文档焦点转交过去 —— Chromium 就不走 WM_SETFOCUS 那条路。
+            case Native.WM_ACTIVATE:
+                if (_focusCatch != 0 && wParam != IntPtr.Zero)
+                {
+                    _activateCount++;
+                    try
+                    {
+                        if (_focusCatch == 1 || _focusCatch == 2)
+                        {
+                            var prev = Native.GetFocus();
+                            var now = Native.SetFocus(hwnd);
+                            Console.WriteLine($"focus-catch: WM_ACTIVATE SetFocus(top) prev=0x{prev:X} now=0x{now:X}");
+                        }
+                        if (_focusCatch == 2 || _focusCatch == 3)
+                        {
+                            SynchronizationContext.Current?.Post(_ =>
+                            {
+                                try { _controller?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic); }
+                                catch (Exception ex) { Console.WriteLine("MoveFocus posted threw: " + ex.Message); }
+                            }, null);
+                        }
+                    }
+                    catch (Exception ex) { Console.WriteLine("focus-catch threw: " + ex.Message); }
                 }
                 break;
             case Native.WM_DESTROY:
@@ -468,6 +504,7 @@ internal static class Native
     public const int SW_HIDE = 0;
     public const uint WM_DESTROY = 0x0002;
     public const uint WM_SETFOCUS = 0x0007;
+    public const uint WM_ACTIVATE = 0x0006;
     public const uint WM_NCCALCSIZE = 0x0083;
     public const int COLOR_WINDOW = 5;
     public const int IDC_ARROW = 32512;
@@ -526,6 +563,8 @@ internal static class Native
     [DllImport("user32.dll")] public static extern bool UpdateWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern IntPtr SetFocus(IntPtr h);
+    [DllImport("user32.dll")] public static extern IntPtr GetFocus();
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECTI r);
     [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hwnd, out RECTI r);
