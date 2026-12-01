@@ -87,15 +87,14 @@
   - **父窗口位置要主动通报**：`NotifyParentWindowPositionChanged()`。窗口型下子窗口跟着父窗口走，
     从来不需要它；visual hosting 下它是 IME 候选框、页面内下拉、上下文菜单落点的唯一依据
     （WebView2Feedback #5398 就是漏了这条）。`Show` 之后一次、`WM_MOVE` / `WM_SIZE` 各一次。
-  - **候选框还是错的，靠页面侧重锚兜住**（`WebViewHost.InstallImeAnchorGuard`）。上面两条都补上
-    之后仍然错位。判据：候选框**跟着窗口走**、落在客户区 (15,13) 附近 —— 说明窗口偏移是对的，
-    错的是光标本身，Chromium 报给 TSF 的矩形就是原点。根因是 visual hosting 下 TSF 文本存储
-    在窗口移动/改尺寸后失锚（`#5675`，Edge 不复现），`MoveFocus` 和上面那条通报都治不了。
-    唯一验证有效的绕法是**对可编辑元素做一次真实焦点转移**：`blur()` → 60ms → `focus()` 并还原
-    选区；同步 blur+focus、只 focus、只挪选区都无效，两次状态变化之间必须有间隔。
-    触发面收窄到「窗口动过之后」：`WM_MOVE`/`WM_SIZE`/`WM_DPICHANGED`/`WM_EXITSIZEMOVE`/启动
-    各 arm 一次（150ms 节流，松手强制），页面侧有可编辑焦点就 150ms 后重锚，否则挂标志
-    等下一次 `focusin`。**代价**：窗口动过后的第一次点进输入框焦点环会闪，且 120ms 内敲的键被吞。
+  - **候选框仍然错，这个绕法不成立（已回滚，别再试）**。判据先定根因：候选框**跟着窗口走**、
+    落在客户区 (15,13) 附近 —— 窗口偏移是对的，错的是光标本身，Chromium 报给 TSF 的矩形就是原点。
+    属 visual hosting 下 TSF 文本存储失锚（`#5675`，Edge 不复现），`MoveFocus` 和
+    `NotifyParentWindowPositionChanged` 都治不了。
+    试过社区那个绕法（对可编辑元素 `blur()` → 60ms → `focus()` 还原选区，只在窗口动过后触发），
+    **四种场景全部无效**：正常窗口 / 拖动后 / 最大化 / 隐藏再显示，候选框一直在客户区左上角。
+    副作用是真的 —— 拖动时输入框会闪。改动已 revert（`3d20341`）。
+    结论：**这个失锚不是「缓存没更新」，是从来没建立过**，重锚救不回来；宿主侧这条路走到头了。
   - 鼠标移出窗口要补 `TrackMouseEvent(TME_LEAVE)` + `WM_MOUSELEAVE` → `SendMouseInput(LEAVE)`，
     否则页面收不到 `mouseleave`，hover 状态粘着不放。**每次进入客户区都要重挂**（只生效一次）。
   - 中间试过一版「启动重置」——每次正常启动在创建 controller 之前结束同会话 ctfmon。当天撤下：
