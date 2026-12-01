@@ -2853,14 +2853,14 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
           <span class="rb-dot" aria-hidden="true"></span>
           <span class="rb-text">
             <span class="rb-name">只重建最新一份 <span class="rb-rec">推荐</span></span>
-            <span class="rb-desc" id="rbLatestDesc">只重算当前卷最新那份，约 0.3 秒。更早的历史保持原样。</span>
+            <span class="rb-desc" id="rbLatestDesc">只重算当前卷最新那份。更早的历史保持原样。</span>
           </span>
         </div>
         <div class="rb-opt" data-rb="all" role="radio" aria-checked="false">
           <span class="rb-dot" aria-hidden="true"></span>
           <span class="rb-text">
             <span class="rb-name" id="rbAllName">重建全部历史</span>
-            <span class="rb-desc" id="rbAllDesc">把这份规则应用到每一份历史快照，几秒钟。</span>
+            <span class="rb-desc" id="rbAllDesc">把这份规则应用到每一份历史快照。</span>
           </span>
         </div>
         <div class="rb-opt rb-save-only" data-rb="none" role="radio" aria-checked="false">
@@ -2902,23 +2902,22 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     </div>
     <div class="modal-body">
       <p class="rb-lead">用哪种权限扫？</p>
-      <p class="rb-sub">两种权限扫出来的数不能直接比：普通权限看不到的目录会被算进「隐藏」，
-        变化量也各自只跟同权限的上一份比。</p>
+      <p class="rb-sub">两种权限扫出来的快照不能直接对比。</p>
       <div class="rb-opts" id="scOpts" role="radiogroup" aria-label="扫描权限">
         <div class="rb-opt is-on" data-sc="elevated" role="radio" aria-checked="true">
           <span class="rb-dot" aria-hidden="true"></span>
           <span class="rb-text">
             <span class="rb-name">管理员权限 <span class="rb-rec">推荐</span></span>
-            <span class="rb-desc" id="scElevDesc">读得到的目录明显更多，但不是全部 ——
-              个别系统保护目录管理员也进不去。会弹一次 UAC，需要你点「是」。</span>
+            <span class="rb-desc">能扫描到的目录比普通权限多，但不是全部，
+              会弹一次 UAC，需要你点「是」。</span>
           </span>
         </div>
         <div class="rb-opt" data-sc="normal" role="radio" aria-checked="false">
           <span class="rb-dot" aria-hidden="true"></span>
           <span class="rb-text">
             <span class="rb-name">普通权限</span>
-            <span class="rb-desc" id="scNormDesc">不弹 UAC，直接开扫。读不到的目录会落进「隐藏」，
-              跟管理员的快照不能直接比较。</span>
+            <span class="rb-desc">不弹 UAC，直接开扫，很多系统级目录无法扫描到，
+              这些会算进「隐藏的目录 / 大小」。</span>
           </span>
         </div>
       </div>
@@ -11189,29 +11188,6 @@ function __dwMain(bootSnap) {
   var scanChoice = 'elevated';
   var scanTarget = 'C';
 
-  /* 两档权限各自最多看到过多少目录、其中有多少读不到。
-     取各组最大值而不是最新一份 —— 早期扫得少的那几份会把差距算小。
-
-     **管理员也会读不到东西**（实测 deniedCount：elevated 45 / normal 194），
-     所以这里两个数都要，文案不许写「全部目录可见」。 */
-  function modeStats() {
-    var dirs = { elevated: 0, normal: 0 };
-    var denied = { elevated: 0, normal: 0 };
-    var list = (window.DASH_DATA && window.DASH_DATA.snaps) || [];
-    for (var i = 0; i < list.length; i++) {
-      var key = (list[i].m === 'elevated') ? 'elevated' : 'normal';
-      var d = list[i].d || 0;
-      var n = list[i].dn || 0;
-      if (d > dirs[key]) { dirs[key] = d; }
-      if (n > denied[key]) { denied[key] = n; }
-    }
-    return {
-      dirs: dirs,
-      denied: denied,
-      gap: dirs.elevated > dirs.normal ? dirs.elevated - dirs.normal : 0,
-    };
-  }
-
   function setScanChoice(which) {
     scanChoice = which;
     var opts = document.querySelectorAll('#scOpts .rb-opt');
@@ -11230,22 +11206,6 @@ function __dwMain(bootSnap) {
       || 'C:').replace(':', '').toUpperCase();
 
     document.getElementById('scTitle').textContent = '扫描 ' + scanTarget + ' 盘';
-
-    var st = modeStats();
-
-    // 管理员也不是全都能读 —— 把实测的无权限数写出来，别让人以为「提权就万事大吉」
-    document.getElementById('scElevDesc').innerHTML =
-      '读得到的目录明显更多，但<b>不是全部</b> —— '
-      + (st.denied.elevated > 0
-          ? '上次扫描还有 ' + st.denied.elevated.toLocaleString() + ' 个系统保护目录进不去。'
-          : '个别系统保护目录管理员也进不去。')
-      + '会弹一次 UAC，需要你点「是」。';
-
-    document.getElementById('scNormDesc').textContent = st.gap > 0
-      ? '不弹 UAC，直接开扫。比管理员权限少看到约 ' + st.gap.toLocaleString() + ' 个目录'
-        + (st.denied.normal > 0 ? '、另有 ' + st.denied.normal.toLocaleString() + ' 个读不到' : '')
-        + '，这些会落进「隐藏」，跟管理员的快照不能直接比较。'
-      : '不弹 UAC，直接开扫。系统保护目录读不到，会落进「隐藏」，跟管理员的快照不能直接比较。';
 
     setScanChoice('elevated');
     scanMask.hidden = false;
@@ -13726,10 +13686,10 @@ function __dwMain(bootSnap) {
     $('rbSub').textContent = '规则会立即写库，但已经扫过的快照里「哪个目录归哪个主体」还是旧结果。选一种重建方式：';
     $('rbOk').textContent = '保存';
 
-    $('rbLatestDesc').textContent = '只重算当前卷最新一份，约 0.3 秒。更早的历史保持原样。';
+    $('rbLatestDesc').textContent = '只重算当前卷最新一份。更早的历史保持原样。';
     $('rbAllName').textContent = n ? '重建全部历史（' + n + ' 份快照）' : '重建全部历史';
     $('rbAllDesc').textContent = n
-      ? '这 ' + n + ' 份全部重算，几秒钟。之后对比历史会按新归属算。'
+      ? '这 ' + n + ' 份全部重算。之后对比历史会按新归属算。'
       : '这个卷还没有历史快照，选了也没有可重算的。';
 
     setRb('latest');
@@ -13765,10 +13725,10 @@ function __dwMain(bootSnap) {
       + '不重扫、不新增快照。';
     $('rbOk').textContent = '重建';
 
-    $('rbLatestDesc').textContent = '只重算当前卷最新一份，约 0.3 秒。更早的历史保持原样。';
+    $('rbLatestDesc').textContent = '只重算当前卷最新一份。更早的历史保持原样。';
     $('rbAllName').textContent = n ? '重建全部历史（' + n + ' 份快照）' : '重建全部历史';
     $('rbAllDesc').textContent = n
-      ? '这 ' + n + ' 份全部重算，几秒钟。之后对比历史会按新归属算。'
+      ? '这 ' + n + ' 份全部重算。之后对比历史会按新归属算。'
       : '这个卷还没有历史快照，选了也没有可重算的。';
 
     setRb('latest');
