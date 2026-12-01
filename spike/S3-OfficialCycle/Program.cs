@@ -49,6 +49,7 @@ internal static class Program
     private static bool _wfLoop;
     private static string _sett = "settle";
     private static bool _focusOnSetFocus;
+    private static bool _testInput;
     // 0 关；1 WM_ACTIVATE 时 SetFocus(宿主)，随后宿主的 WM_SETFOCUS 里再 MoveFocus（WinForms 控件的真实时序）；
     // 2 WM_ACTIVATE 时 SetFocus(宿主) 并 Post 一个 MoveFocus；3 只 Post MoveFocus（不 SetFocus）
     private static int _focusCatch;
@@ -96,6 +97,7 @@ internal static class Program
                 case "--focus-mv": _focusCatch = 3; break;
                 case "--close-var": int.TryParse(args[i + 1], out _closeVar); break;
                 case "--cycles": int.TryParse(args[i + 1], out _cycles); break;
+                case "--test-input": _testInput = true; break;
             }
         }
 
@@ -294,6 +296,10 @@ internal static class Program
 
         var webView = controller.CoreWebView2;
 
+        // 采样点①：controller 建好、还没加载页面。
+        var afterCreate = CtfmonStat();
+        Console.WriteLine($"  sample: afterCreate priv={afterCreate.Priv:N1}");
+
         // WinForms 控件不设任何 Settings —— S3 一直设着这三条，从没在 S3 上单独验过。
         // --sett none     全不设（和 WinForms 控件一致）
         // --sett no-nc    只关 IsNonClientRegionSupportEnabled
@@ -328,6 +334,10 @@ internal static class Program
         }
         catch (Exception ex) { dom = "<" + ex.GetType().Name + ">"; }
 
+        // 采样点②：页面加载完、窗口在前台，用户还没点过。
+        var afterLoad = CtfmonStat();
+        Console.WriteLine($"  sample: afterLoad priv={afterLoad.Priv:N1}");
+
         // 失焦 → 聚焦，重复 _cycles 次。第 2 次起才是 Panz 真实用户的路径（点过页面再切回）。
         Native.SetForegroundWindow(hwnd);
         await Task.Delay(400);
@@ -341,6 +351,13 @@ internal static class Program
             await Task.Delay(700);
             focusOk = Native.ForegroundPid() == _myPid;
             await Task.Delay(1200);
+        }
+
+        // 输入对照：窗口型模式下同样的按键/IME 诊断，和 S4 composition 逐项比。
+        if (_testInput)
+        {
+            var probe = await InputProbeAsync(webView);
+            Console.WriteLine(probe);
         }
 
         var after = CtfmonStat();
@@ -389,12 +406,66 @@ internal static class Program
         tag += "/close=" + cv;
         return $"[{tag}] round {round}: blur={(blurOk ? "ok" : "FAIL")} focus={(focusOk ? "ok" : "FAIL")} " +
                $"nav={navOk} dom={dom}  setfocus={_setFocusCount} activate={_activateCount}  " +
+               $"[create {afterCreate.Priv:N1} load {afterLoad.Priv:N1}]  " +
                $"ws {before.Ws:N1}->{after.Ws:N1}  priv {before.Priv:N1}->{after.Priv:N1}  afterClose={afterClose.Priv:N1}" +
                (crashed ? "  <== ctfmon CRASHED" : "");
     }
 
-    // ---- ctfmon 采样（判据只认 PID）------------------------------
+    /// <summary>键盘与 IME 诊断，代码与 S4 的 InputProbeAsync 逐行对应，只换宿主形态。</summary>
+    private static async Task<string> InputProbeAsync(CoreWebView2 webView)
+    {
+        var sb = new StringBuilder();
+        try
+        {
+            await webView.ExecuteScriptAsync(
+                "(function(){var e=document.getElementById('inp');if(!e)return 'no-input';e.focus();e.value='';return 'focused';})()");
+            await Task.Delay(600);
 
+            var f = Native.GetFocus();
+            var cls = new StringBuilder(256);
+            if (f != IntPtr.Zero) Native.GetClassNameW(f, cls, cls.Capacity);
+            Native.GetWindowRect(f, out var fr);
+            Native.GetWindowThreadProcessId(f, out var fpid);
+            sb.Append($"   input: focus=0x{f.ToInt64():X} cls={cls} " +
+                      $"rect={fr.left},{fr.top},{fr.right - fr.left}x{fr.bottom - fr.top} pid={fpid}");
+
+            // 只打双拼「你好」= nihc。不掺英文：混着打分不清哪一段进了 IME。
+            var cleared = await webView.ExecuteScriptAsync(
+                "(function(){var e=document.getElementById('inp');e.value='';e.focus();return e.value;})()");
+            await Task.Delay(600);
+            sb.Append($"\n   input: cleared={cleared}");
+            sb.Append($"\n   ime: {ImeState(f)}");
+            Native.TypeAscii("nihc");
+            await Task.Delay(1200);
+            var v2 = await webView.ExecuteScriptAsync("document.getElementById('inp').value");
+            sb.Append($"\n   input: typed \"nihc\" -> value={v2}");
+            sb.Append($"\n   ime: {ImeState(f)}");
+
+            Native.KeyPress(0x20);
+            await Task.Delay(1000);
+            var v3 = await webView.ExecuteScriptAsync("document.getElementById('inp').value");
+            sb.Append($"\n   input: after space -> value={v3}");
+            sb.Append($"\n   ime: {ImeState(f)}");
+        }
+        catch (Exception ex) { sb.Append("\n   input probe threw: " + ex.Message); }
+        return sb.ToString();
+    }
+
+    private static string ImeState(IntPtr hwnd)
+    {
+        var himc = Native.ImmGetContext(hwnd);
+        if (himc == IntPtr.Zero) return "no ime context";
+        try
+        {
+            var open = Native.ImmGetOpenStatus(himc);
+            var buf = new StringBuilder(256);
+            var n = Native.ImmGetCompositionStringW(himc, 0x0008, buf, 512);
+            return $"himc ok open={open} comp=\"{(n > 0 ? buf.ToString() : "")}\" (len={n})";
+        }
+        finally { Native.ImmReleaseContext(hwnd, himc); }
+    }
+
+    // ---- ctfmon 采样（判据只认 PID）------------------------------
     private static (string Key, double Ws, double Priv) CtfmonStat()
     {
         Process[] ps;
@@ -605,6 +676,36 @@ internal static class Native
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern void mouse_event(uint flag, int dx, int dy, uint data, IntPtr extra);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+
+    [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, IntPtr extra);
+    [DllImport("user32.dll")] public static extern uint MapVirtualKeyW(uint code, uint mapType);
+    [DllImport("imm32.dll")] public static extern IntPtr ImmGetContext(IntPtr hwnd);
+    [DllImport("imm32.dll")] public static extern bool ImmReleaseContext(IntPtr hwnd, IntPtr himc);
+    [DllImport("imm32.dll")] public static extern bool ImmGetOpenStatus(IntPtr himc);
+    [DllImport("imm32.dll", CharSet = CharSet.Unicode)]
+    public static extern int ImmGetCompositionStringW(IntPtr himc, int index, StringBuilder buf, int len);
+
+    /// <summary>发真实按键（走系统输入队列，和用户按键同一条路）。只支持 ASCII 小写。</summary>
+    public static void TypeAscii(string s)
+    {
+        foreach (var ch in s)
+        {
+            var vk = (byte)char.ToUpperInvariant(ch);
+            var scan = (byte)MapVirtualKeyW(vk, 0);
+            keybd_event(vk, scan, 0, IntPtr.Zero);
+            Thread.Sleep(40);
+            keybd_event(vk, scan, 2, IntPtr.Zero);
+            Thread.Sleep(80);
+        }
+    }
+
+    public static void KeyPress(byte vk)
+    {
+        var scan = (byte)MapVirtualKeyW(vk, 0);
+        keybd_event(vk, scan, 0, IntPtr.Zero);
+        Thread.Sleep(40);
+        keybd_event(vk, scan, 2, IntPtr.Zero);
+    }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern IntPtr DefWindowProcW(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);

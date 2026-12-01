@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- S4：CompositionController（visual hosting）最小验证，**不 AOT**。
+
+       要回答的问题只有一个：WebView 不占自己的 HWND 之后，ctfmon 还会不会每会话 +4 MB。
+
+       背景（2026-11-30 定案）：窗口型 controller 下，每会话恰好一次 +4 MB，条件 =
+       「页面被真实鼠标点击过」+「之后一次失焦→恢复」。判定为 Chromium 为这个 WebView
+       建 TSF document context 的固定成本，ctfmon 建了不放手。
+
+       若 composition 模式下这条成本消失，说明 WM_SETFOCUS / 子窗口那条路是必要条件，
+       值得往 WebView2Aot 补 ABI；若照样 +4，说明跟 HWND 无关，这条路彻底封死。
+
+       和 S3 同一套判据：每轮外部脚本 kill ctfmon 归零，只看私有提交增量，
+       每会话做 N 次失焦→聚焦，逐次采样。 -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PlatformTarget>x64</PlatformTarget>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>PanzS4Composition</AssemblyName>
+    <RootNamespace>Panz.S4</RootNamespace>
+    <!-- Directory.Build.props 在仓库根上开着 AOT + 自包含，三样都要显式关掉。 -->
+    <PublishAot>false</PublishAot>
+    <PublishSingleFile>false</PublishSingleFile>
+    <SelfContained>false</SelfContained>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
+  </ItemGroup>
+
+</Project>
