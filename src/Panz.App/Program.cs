@@ -72,6 +72,7 @@ internal static class Program
 
     private static int _exitCode;
     private static string? _selfTestReport;
+    private static bool _hitScan;
 
     /// <summary>
     /// 首帧是否已经画过（一次导航只有一次）。
@@ -250,6 +251,7 @@ internal static class Program
         ErrorLog.Prune();
 
         var selfTest = args.Contains("--self-test", StringComparer.OrdinalIgnoreCase);
+        _hitScan = args.Contains("--hit-scan", StringComparer.OrdinalIgnoreCase);
         var dbPath = OptionValue(args, "--db");
         var smokeDir = smokeArg;
         var evalScript = OptionValue(args, "--eval");
@@ -458,8 +460,12 @@ internal static class Program
             // （2026-11-29 实测：删掉那句，复现数据一分不变，就是因为它本来就没生效）。
             // 在 Show 之后立刻补一次也不行：那一刻激活还没发生，同样无效。
             // 挂到 WM_ACTIVATE 上、Post 出去、而且每次激活都做，才能压掉切回那一下。
-            // 它只压掉「切回」本身，压不掉 Chromium 建 TSF context 的固定成本。见 WebViewHost.FocusContent。
+            // （2026-12-01 换 composition 之后 ctfmon 已不涨，这一条现在只负责「页面拿到文档焦点」。）
             AppWindow.OnActivated(host.FocusContent);
+
+            // composition（visual hosting）之后鼠标、光标、非客户区命中测试全归宿主，
+            // 由 WebViewHost 接（2026-12-01，MEMORY-ctfmon.md §12）。
+            AppWindow.SetInputTarget(host);
 
             window.Show();
             T("窗口已显示（WebView 已就绪，客户区不会空白）");
@@ -572,6 +578,28 @@ internal static class Program
             if (smokeDir is not null)
             {
                 await RunSmokeAsync(host, dbPath, smokeDir, scanRoot);
+                return;
+            }
+
+            // 命中扫描（--hit-scan）：在客户区顶部逐点问 Chromium「这块算不算标题栏」，
+            // 把返回 CAPTION 的点打出来。比从外面模拟鼠标可靠得多 —— 外部脚本的坐标
+            // 要经过 DPI 虚拟化，错一点就落在内容区，看起来像「app-region 没生效」。
+            if (_hitScan)
+            {
+                var (cw, chh) = AppWindow.CurrentClientSize();
+                var hits = new List<string>();
+                for (var sy = 0; sy < Math.Min(80, chh); sy += 4)
+                {
+                    for (var sx = 0; sx < cw; sx += 16)
+                    {
+                        if (host.NonClientRegion(sx, sy) == 2)
+                            hits.Add($"{sx},{sy}");
+                    }
+                }
+                Console.WriteLine($"[hit-scan] client={cw}x{chh} caption points = {hits.Count}");
+                Console.WriteLine("[hit-scan] " + string.Join(" ", hits.Take(40)));
+                _exitCode = hits.Count > 0 ? 0 : 1;
+                window.PostQuit();
                 return;
             }
 

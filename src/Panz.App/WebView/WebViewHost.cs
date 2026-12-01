@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.InteropServices;
 using DirectN;
 using WebView2;
 using WebView2.Utilities;
@@ -19,12 +20,18 @@ namespace Panz.App.WebView;
 /// 在别的线程调会抛 <c>COMException 0x802A000C</c>（STA 亲和），所以调用方要么在 UI 线程，
 /// 要么 await 回来 —— 前提是装了 <see cref="Platform.UiSynchronizationContext"/>。
 /// </summary>
-internal sealed class WebViewHost : IDisposable
+internal sealed class WebViewHost : IDisposable, Platform.IHostInput
 {
     private IComObject<ICoreWebView2Environment>? _env;
     private IComObject<ICoreWebView2Controller>? _controller;
+    private IComObject<ICoreWebView2CompositionController>? _composition;
     private IComObject<ICoreWebView2>? _webView;
     private CoreWebView2Events? _events;
+
+    // composition 的渲染载体。visual 交给 controller 当 RootVisualTarget，
+    // 页面就画在这上面 —— WebView 自己没有子窗口，这是 ctfmon 不再累积的原因。
+    private Platform.DirectComposition? _dcomp;
+    private IntPtr _rootVisual;
 
     // 订阅句柄要留着，Dispose 时才能精确退订（WebView2Aot 的委托签名带 EventArgs）
     private EventHandler<ICoreWebView2NavigationCompletedEventArgs>? _navHandler;
@@ -102,9 +109,23 @@ internal sealed class WebViewHost : IDisposable
         _env = _prewarm is null ? await CreateEnvironmentAsync() : await _prewarm;
         _prewarm = null;
 
-        _controller = await _env.CreateCoreWebView2ControllerAsync(parentWindow)
-            ?? throw new InvalidOperationException("CreateCoreWebView2ControllerAsync returned null");
+        // ---- composition（visual hosting）----
+        //
+        // 2026-12-01 换的：窗口型 controller 下，Chromium 那个真实尺寸的子窗口每会话被激活时
+        // 让 ctfmon 私有堆多 4~7 MB 且不释放，三四个会话就 fail-fast；换成 composition 之后
+        // 只剩一个 0x0 的输入窗口，连续 8 轮零累积。数据见 MEMORY-ctfmon.md §12，
+        // AOT 可行性见 spike/S5-AotComposition。
+        //
+        // 代价都已补偿：鼠标要自己转发（HostMouse）、光标要自己设（CurrentCursor）、
+        // 页面里的 app-region:drag 不再由 Chromium 命中测试（改由 NonClientRegion 问它）。
+        _dcomp = Platform.DirectComposition.Create(parentWindow);
+        _rootVisual = _dcomp.CreateRootVisual();
 
+        _composition = await _env.CreateCoreWebView2CompositionControllerAsync(new HWND(parentWindow))
+            ?? throw new InvalidOperationException("CreateCoreWebView2CompositionControllerAsync returned null");
+
+        _controller = _composition.As<ICoreWebView2Controller>()
+            ?? throw new InvalidOperationException("composition controller 不是 ICoreWebView2Controller");
         // 创建出来默认就是可见的（WebView2 这个属性默认 true），而它这一刻还是白底。
         // 先关掉，等 Bounds 和背景色都设好了再打开 —— 否则窗口已经显示时，白的那一帧就出去了。
         // 关到打开之间是同步代码，没有消息泵，中间不会有别的帧插进来。
@@ -117,6 +138,12 @@ internal sealed class WebViewHost : IDisposable
             ClientBorder, ClientBorder,
             Math.Max(ClientBorder, width - ClientBorder),
             Math.Max(ClientBorder, height - ClientBorder));
+
+        // 把 visual 交给 WebView。少了这一步 controller 起来但什么都不画。
+        // 从原始指针包一层 DirectN 的 IUnknown —— AOT 下不能用 Marshal.GetObjectForIUnknown。
+        _composition.Object.RootVisualTarget =
+            DirectN.Extensions.Com.ComObject.FromPointer<IUnknown>(_rootVisual).Object;
+        _dcomp.Commit();
 
         // WebView2 的默认背景是**纯白**。
         //
@@ -175,6 +202,10 @@ internal sealed class WebViewHost : IDisposable
             // 2026-11-29 用 ctfmon 的 PID 判据复测，确认这条不是触发条件：
             // 关掉之后照样每轮 +6 MB、照样崩。真正相关的是「点击落在 WebView 上」。
             settings.IsNonClientRegionSupportEnabled = true;
+            // 读回一次，只在失败时记：这个属性退化成空操作的话，页面 app-region 会被静默
+            // 忽略，表现就是「标题栏拖不动」，从别处一点线索都看不出来。
+            if (!settings.IsNonClientRegionSupportEnabled)
+                Core.Diagnostics.ErrorLog.Note("webview", "IsNonClientRegionSupportEnabled 设置无效，标题栏将无法拖动");
         }
 
         _events = new CoreWebView2Events(_webView);
@@ -188,8 +219,8 @@ internal sealed class WebViewHost : IDisposable
         // 的对照不是「它没用」，而是「它从来没执行过」。
         //
         // 焦点改由 AppWindow.OnActivated 在**每次** WM_ACTIVATE 之后 Post 调 FocusContent。
-        // 2026-11-30：这一步修「页面加载完没有文档焦点」，并把 ctfmon 那笔记账从启动后
-        // 第一次激活推迟到点过页面后的第一次切回 —— 是缓解不是根治，机制写在 FocusContent。
+        // 2026-11-30 曾把这一步当成 ctfmon 的修法，后来证明只是把记账推迟；
+        // 2026-12-01 换 composition 之后那笔账整个消失，现在它只负责「页面拿到文档焦点」。
 
         // 承载窗口从这里开始盖住整个客户区（IsVisible 上面已置 true），宿主不必再在
         // WM_ERASEBKGND 里铺整窗底色 —— 那一块 320 万像素，而交互中每秒会被擦 100+ 次。
@@ -205,18 +236,14 @@ internal sealed class WebViewHost : IDisposable
     /// 页面立刻拿到焦点（后续失去焦点会正常发 blur）。所以它挂在 WM_ACTIVATE 上、并 Post 到
     /// 消息循环等激活流程走完再调（同步调 Chromium 不认）。
     ///
-    /// 为什么每次都要调（2026-11-30 定案，数据见 .workbuddy/memory/MEMORY-ctfmon.md §10）：
-    /// 用户从别的窗口切回来时，系统把 Win32 焦点直接交给 Chromium 的子窗口，Chromium 走
-    /// WM_SETFOCUS 那条路注册输入上下文，ctfmon 在那里记一笔约 4 MB、不释放。若在激活后把
-    /// 文档焦点经 MoveFocus 转交过去，Chromium 不走 WM_SETFOCUS，这一下不记账。
-    /// 裸 Win32 宿主上同一套点击：不调 +5.0 / 同步调 +5.0 / Post 调 +0.1。
+    /// 它解决的是「页面加载完没有文档焦点」：不调的话用户第一次点窗口，Chromium 走的是异常
+    /// 聚焦路径（同一毫秒两次 focus、一次 blur 都没有）。
     ///
-    /// **不是根治，是推迟。** Chromium 建 TSF document context 的成本每会话恰好一次，条件是
-    /// 「页面被真实鼠标点击过 + 之后一次失焦→恢复」。这个调用把它从启动后第一次激活推到点过
-    /// 页面后的第一次切回；点过页面再切回的会话照样 +4（用户复现：每会话切回两次，3 会话崩）。
-    ///
-    /// 「页面加载完没焦点 → 首次点击走双 focus 的异常路径」这个现象是真的，但它和 ctfmon
-    /// 记账无关（那条路径单独走一遍实测 0 增量）。别再把两件事绑一起。
+    /// **ctfmon 那条账已经不用它管了。** 2026-11-30 曾把「每次激活都 MoveFocus」当成 ctfmon 的
+    /// 修法，后来证明只是把记账推迟到「点过页面后的第一次切回」（每会话仍 +4）。
+    /// 2026-12-01 换成 composition（visual hosting）之后 Chromium 不再有可见子窗口，
+    /// 那笔账整个消失（4 轮点击+失焦聚焦实测 5.08 → 5.11，连续开关不累积）。
+    /// 详见 .workbuddy/memory/MEMORY-ctfmon.md §12–§13。
     /// </summary>
     public void FocusContent()
     {
@@ -229,6 +256,107 @@ internal sealed class WebViewHost : IDisposable
         catch (Exception ex)
         {
             Core.Diagnostics.ErrorLog.Report("webview-focus", ex);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // composition 的三件事：鼠标转发、光标、非客户区命中测试。
+    // 窗口型 controller 下这三样都是 Chromium 的子窗口自己干的，换成 visual hosting 后
+    // 落到宿主身上（2026-12-01，MEMORY-ctfmon.md §12）。
+    // ------------------------------------------------------------------
+
+    /// <summary>
+    /// 把宿主收到的鼠标事件转给 WebView。**不转发就一个点击都收不到。**
+    /// 坐标按客户区物理像素给（和 <c>Bounds</c> 同一坐标系）。
+    /// </summary>
+    public void HostMouse(Platform.HostMouseKind kind, int x, int y, int wheelDelta)
+    {
+        var cc = _composition;
+        if (cc is null || _disposed) return;
+
+        var (evt, vk) = kind switch
+        {
+            Platform.HostMouseKind.Move => (
+                COREWEBVIEW2_MOUSE_EVENT_KIND.COREWEBVIEW2_MOUSE_EVENT_KIND_MOVE,
+                COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS.COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_NONE),
+            Platform.HostMouseKind.LeftDown => (
+                COREWEBVIEW2_MOUSE_EVENT_KIND.COREWEBVIEW2_MOUSE_EVENT_KIND_LEFT_BUTTON_DOWN,
+                COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS.COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_LEFT_BUTTON),
+            Platform.HostMouseKind.LeftUp => (
+                COREWEBVIEW2_MOUSE_EVENT_KIND.COREWEBVIEW2_MOUSE_EVENT_KIND_LEFT_BUTTON_UP,
+                COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS.COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_NONE),
+            Platform.HostMouseKind.RightDown => (
+                COREWEBVIEW2_MOUSE_EVENT_KIND.COREWEBVIEW2_MOUSE_EVENT_KIND_RIGHT_BUTTON_DOWN,
+                COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS.COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_RIGHT_BUTTON),
+            Platform.HostMouseKind.RightUp => (
+                COREWEBVIEW2_MOUSE_EVENT_KIND.COREWEBVIEW2_MOUSE_EVENT_KIND_RIGHT_BUTTON_UP,
+                COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS.COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_NONE),
+            Platform.HostMouseKind.Wheel => (
+                COREWEBVIEW2_MOUSE_EVENT_KIND.COREWEBVIEW2_MOUSE_EVENT_KIND_WHEEL,
+                COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS.COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_NONE),
+            _ => (
+                COREWEBVIEW2_MOUSE_EVENT_KIND.COREWEBVIEW2_MOUSE_EVENT_KIND_LEAVE,
+                COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS.COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_NONE),
+        };
+
+        try
+        {
+            cc.Object.SendMouseInput(evt, vk, unchecked((uint)wheelDelta), new POINT(x, y));
+        }
+        catch (Exception ex)
+        {
+            // 高频路径，别每次报 —— 只记第一次，避免日志被冲爆。
+            if (Interlocked.Exchange(ref _mouseErrorLogged, 1) == 0)
+                Core.Diagnostics.ErrorLog.Report("webview-mouse", ex);
+        }
+    }
+
+    private int _mouseErrorLogged;
+
+    /// <summary>
+    /// 页面当前要的光标。用 <c>SystemCursorId</c> 而不是 <c>Cursor</c>：
+    /// 前者是个整数 ID（和 <c>LoadCursorW(nullptr, IDC_*)</c> 对得上），后者是 HCURSOR，
+    /// 跨进程拿到的句柄在宿主里不能直接用。
+    /// </summary>
+    public IntPtr CurrentCursor()
+    {
+        var cc = _composition;
+        if (cc is null || _disposed) return IntPtr.Zero;
+        try
+        {
+            var id = cc.Object.SystemCursorId;
+            return id == 0 ? IntPtr.Zero : Platform.Win32Native.LoadCursorW(IntPtr.Zero, (IntPtr)id);
+        }
+        catch
+        {
+            return IntPtr.Zero;
+        }
+    }
+
+    /// <summary>
+    /// 该点属于 WebView 的哪个非客户区（0 = 都不算，1 = 客户区，2 = 标题栏）。
+    /// 页面里 <c>app-region:drag</c> 标出来的区域由它回答 ——
+    /// 窗口型模式下这是 Chromium 子窗口替宿主做的命中测试，visual hosting 下得宿主自己问。
+    ///
+    /// <paramref name="x"/>/<paramref name="y"/> 是**相对 WebView 内容原点**的物理像素，
+    /// 调用方要先把屏幕坐标转成客户区坐标、再减 <see cref="ClientBorder"/>。
+    /// 猜错坐标系的表现和「app-region 没生效」一模一样：恒返回客户区，标题栏拖不动。
+    /// </summary>
+    public int NonClientRegion(int x, int y)
+    {
+        var cc = _composition;
+        if (cc is null || _disposed) return -1;
+        try
+        {
+            var cc4 = cc.As<ICoreWebView2CompositionController4>();
+            if (cc4 is null) return -1;
+            var region = COREWEBVIEW2_NON_CLIENT_REGION_KIND.COREWEBVIEW2_NON_CLIENT_REGION_KIND_NOWHERE;
+            var hr = cc4.Object.GetNonClientRegionAtPoint(new POINT(x, y), ref region);
+            return hr < 0 ? -1 : (int)region;
+        }
+        catch
+        {
+            return -1;
         }
     }
 
@@ -428,7 +556,7 @@ internal sealed class WebViewHost : IDisposable
         // 顺序不能换：先关 controller，再放 webView，最后放 environment
         //
         // 【2026-11-23 起排查；11-24 判成「加 MoveFocus 就修好了」；11-29 证伪后又判成
-        //  「按 controller 计费、宿主侧无解」；11-30 定案】
+        //  「按 controller 计费、宿主侧无解」；11-30 定案；12-01 随 composition 消失】
         // 关闭时 ctfmon.exe 会偶发 fail-fast（CoreUIComponents.dll / c0000602），
         // 崩掉的几秒里整个桌面收不到输入。12 轮一组的 A/B 确认过表面特征：
         //   无点击   + 关闭   12 轮崩 0 次
@@ -436,11 +564,9 @@ internal sealed class WebViewHost : IDisposable
         //   点正文   + 关闭   12 轮崩 3 次
         // 11-24 把它判成「没调 MoveFocus」，那批数据是拿 Application 事件日志判的，
         // 而 WER 对重复崩溃节流（每 3 次记 1 条）——不可信。11-29 用 ctfmon 的 PID
-        // 做判据重测，确认**跟本段无关**，但当时把它归成「代价按 controller 计费」——
-        // 这一条 11-30 被推翻：真正计费的是 Chromium 窗口自己收到 WM_SETFOCUS 那一下，
-        // 宿主在每次 WM_ACTIVATE 后 Post 一次 MoveFocus 能把这一下压掉（见 FocusContent），
-        // 但 Chromium 建 TSF context 的固定成本每会话仍有一次，只是换了触发时机。
-        // 本段（Dispose 顺序）确实无关，这个结论不变。
+        // 做判据重测，确认**跟本段无关**。11-30 的「每次激活 MoveFocus」只是把记账推迟，
+        // 12-01 换 composition（visual hosting）之后 Chromium 不再有可见子窗口，这笔账消失。
+        // 本段（Dispose 顺序）从来无关，这个结论不变。
         // 这一段仍然别加等待或者调顺序 —— 下面这些都试过，统计上都无效（每组 12 轮、基线 3/12）：
         //   延迟激活 600ms / 页面关闭按钮延迟 200ms / 关闭宽限期 400ms /
         //   整段拆解跳过（让进程退出兜底）/ 补 DestroyWindow /
@@ -480,6 +606,17 @@ internal sealed class WebViewHost : IDisposable
 
         try
         {
+            // 先断开 visual 再关 controller：controller 关掉之后这个属性就设不了了，
+            // 而留着它会让 WebView 的渲染树挂在一个即将释放的 visual 上。
+            _composition?.Object.RootVisualTarget = null;
+        }
+        catch (Exception ex)
+        {
+            Core.Diagnostics.ErrorLog.Report("webview-unroot", ex);
+        }
+
+        try
+        {
             _controller?.Object.Close();
             closeMs = Ms(tClose0);
         }
@@ -493,7 +630,19 @@ internal sealed class WebViewHost : IDisposable
         _webView = null;
         _controller?.Dispose();
         _controller = null;
+        _composition?.Dispose();
+        _composition = null;
         viewMs = Ms(tView0);
+
+        // composition 的 device 和 visual 最后放。visual 在 Close 之后才安全释放；
+        // device 一放，target 也跟着失效。
+        if (_rootVisual != IntPtr.Zero)
+        {
+            Marshal.Release(_rootVisual);
+            _rootVisual = IntPtr.Zero;
+        }
+        _dcomp?.Dispose();
+        _dcomp = null;
 
         var tEnv0 = System.Diagnostics.Stopwatch.GetTimestamp();
         _env?.Dispose();

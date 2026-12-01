@@ -569,6 +569,26 @@ internal sealed unsafe class AppWindow : IDisposable
     /// <summary>WebView 承载窗口已盖住客户区：之后只擦四周那几根窄边。</summary>
     public static void MarkWebViewCovered() => _webViewCovers = true;
 
+    /// <summary>
+    /// 鼠标 / 光标 / 非客户区命中测试的接收方。由 <c>Program</c> 在 WebView 初始化后注册。
+    ///
+    /// 为什么是回调而不是构造参数：<see cref="AppWindow"/> 是静态类、先于 WebView 存在，
+    /// 而且窗口过程里需要的这三样全都得等 controller 起来才有 —— 只能在窗口建好之后挂上去。
+    /// </summary>
+    private static IHostInput? _input;
+
+    public static void SetInputTarget(IHostInput? input) => _input = input;
+
+    private static void ForwardMouse(HostMouseKind kind, IntPtr lParam, int wheelDelta)
+    {
+        var input = _input;
+        if (input is null) return;
+
+        var x = (short)(lParam.ToInt64() & 0xFFFF);
+        var y = (short)((lParam.ToInt64() >> 16) & 0xFFFF);
+        input.HostMouse(kind, x, y, wheelDelta);
+    }
+
     /// <summary>窗口每次被激活（WM_ACTIVATE 且非失活）后、激活流程走完时执行的回调。</summary>
     private static Action? _onActivated;
 
@@ -581,17 +601,15 @@ internal sealed unsafe class AppWindow : IDisposable
     /// 而 Panz 原来在 <c>Show()</c> 之前调，那句等于没写（所以把它删掉，复现数据一分不变）。
     ///
     /// 为什么每次都要做、而且必须 Post 而不是同步调（2026-11-30 实测，裸 Win32 宿主 + 官方 SDK）：
-    /// 用户从别的窗口切回来时，系统把 Win32 焦点直接交给 Chromium 的子窗口，Chromium 走
-    /// WM_SETFOCUS 那条路注册输入上下文 —— ctfmon 就在这里记一笔、不释放（约 +4 MB）。
     /// 若在 WM_ACTIVATE 里**同步**调 MoveFocus，激活流程还在中间态，Chromium 不认，无效；
-    /// 投递到消息循环、等激活走完再调，Chromium 拿到的是文档焦点而不是 WM_SETFOCUS，
-    /// 这一下不记账：同一宿主 base +5.0 / 同步 +5.0 / Post +0.1。
+    /// 投递到消息循环、等激活走完再调，页面才拿到文档焦点（同一宿主 同步 +5.0 / Post +0.1）。
     ///
-    /// **但它不是根治，只是推迟。** 同一下午复现用户路径发现：Chromium 为每个 WebView 建一次
-    /// TSF document context 的成本是固定的，条件是「页面被真实鼠标点击过 + 之后一次失焦→恢复」，
-    /// 每会话恰好一次。这个 MoveFocus 把它从「启动后第一次激活」推到「点过页面后的第一次切回」，
-    /// 用户只要点过页面再切回，每会话照样 +4。点一次就关、或全程不点页面的会话才是 0。
-    /// 细节与已排除的路见 .workbuddy/memory/MEMORY-ctfmon.md §10。
+    /// 2026-11-30 曾把这一条当成 ctfmon 的修法：切回时系统把 Win32 焦点直接交给 Chromium 的
+    /// 子窗口，Chromium 走 WM_SETFOCUS 注册输入上下文，ctfmon 在那里记一笔不释放。后来证明
+    /// 它只是把记账推迟到「点过页面后的第一次切回」，每会话仍 +4。
+    /// **2026-12-01 换成 composition（visual hosting）之后 Chromium 不再有可见子窗口，这笔账
+    /// 整个消失**（4 轮点击+失焦聚焦 5.08 → 5.11，连续开关不累积）。现在这一条只负责
+    /// 「页面拿到文档焦点」，和 ctfmon 无关。细节见 .workbuddy/memory/MEMORY-ctfmon.md §12–§13。
     ///
     /// WM_ACTIVATE 用 WA_ACTIVE(1) / WA_CLICKACTIVE(2)；wParam 为 0 是失活，不触发。
     /// </summary>
@@ -996,6 +1014,62 @@ internal sealed unsafe class AppWindow : IDisposable
                 _current?.Context.Drain();
                 return IntPtr.Zero;
 
+            // ---- 鼠标：composition 之后全落在宿主窗口上，转发给 WebView ----
+            //
+            // 换成 visual hosting 后 WebView 不再有自己的子窗口（2026-12-01，为了根治
+            // ctfmon 累积 —— MEMORY-ctfmon.md §12），原来由 Chromium 子窗口直接收的
+            // 鼠标消息现在到不了页面，不转发就一个点击都没有。
+            // lParam 是客户区坐标，正好是 SendMouseInput 要的坐标系，不用换算。
+            case Win32Native.WM_MOUSEMOVE:
+                ForwardMouse(HostMouseKind.Move, lParam, 0);
+                break;
+
+            case Win32Native.WM_LBUTTONDOWN:
+                // 点击先把焦点收回宿主：否则焦点可能还停在别处，页面拿不到键盘。
+                Win32Native.SetFocus(hwnd);
+                ForwardMouse(HostMouseKind.LeftDown, lParam, 0);
+                break;
+
+            case Win32Native.WM_LBUTTONUP:
+                ForwardMouse(HostMouseKind.LeftUp, lParam, 0);
+                break;
+
+            case Win32Native.WM_RBUTTONDOWN:
+                ForwardMouse(HostMouseKind.RightDown, lParam, 0);
+                break;
+
+            case Win32Native.WM_RBUTTONUP:
+                ForwardMouse(HostMouseKind.RightUp, lParam, 0);
+                break;
+
+            case Win32Native.WM_MOUSEWHEEL:
+            {
+                // 滚轮的 lParam 是**屏幕坐标**，其余鼠标消息是客户区坐标 —— 这里必须换算。
+                var pt = new Win32Native.Point
+                {
+                    x = (short)(lParam.ToInt64() & 0xFFFF),
+                    y = (short)((lParam.ToInt64() >> 16) & 0xFFFF),
+                };
+                Win32Native.ScreenToClient(hwnd, ref pt);
+                var delta = (short)((long)wParam >> 16);
+                _input?.HostMouse(HostMouseKind.Wheel, pt.x, pt.y, delta);
+                break;
+            }
+
+            // 光标由页面决定。窗口型模式下 Chromium 的子窗口在 WM_SETCURSOR 里自己设，
+            // visual hosting 下没人设了，鼠标停在链接上也不会变成手型。
+            case Win32Native.WM_SETCURSOR:
+                if (((long)lParam & 0xFFFF) == Win32Native.HTCLIENT && _input is { } input)
+                {
+                    var cursor = input.CurrentCursor();
+                    if (cursor != IntPtr.Zero)
+                    {
+                        Win32Native.SetCursor(cursor);
+                        return (IntPtr)1;   // 已处理，别再让系统设成箭头
+                    }
+                }
+                break;
+
             // UI 线程心跳：100 ms 一次。主线程被堵住时这个回调会迟到，
             // 迟到多少就是被堵多久 —— 用它能一句话判定「卡在宿主还是卡在页面」。
             case Win32Native.WM_TIMER:
@@ -1118,9 +1192,34 @@ internal sealed unsafe class AppWindow : IDisposable
                     if (bottom) return (IntPtr)Win32Native.HTBOTTOM;
                 }
 
-                // 标题栏那块**不在这里处理**：鼠标落在 WebView 上时命中测试走的是子窗口，
-                // 本函数根本不会被调用。拖动/双击/右键由 app-region:drag 交给 WebView2，
-                // 见 WebViewHost 里的 IsNonClientRegionSupportEnabled。
+                // 标题栏那块交给 WebView 自己回答：页面里标了 app-region:drag 的元素
+                // 会被 Chromium 报成 Caption，这里据此返回 HTCAPTION，拖动、双击最大化、
+                // 右键系统菜单就都是系统原生行为。
+                //
+                // 窗口型 controller 时代这一条不用写 —— 鼠标落在 Chromium 子窗口上时
+                // 父窗口根本收不到 NCHITTEST，是子窗口自己回答的。换成 composition
+                // （visual hosting，2026-12-01）之后 HitTest 全归宿主，得主动问。
+                if (_input is { } hitInput && pt.x >= 0 && pt.y >= 0 && pt.x < cw && pt.y < ch)
+                {
+                    // 坐标要减掉 ClientBorder：WebView 的内容原点在 (6,6)，不是客户区原点。
+                    // 不减的话整条标题栏会往左上错 6px —— 按钮边缘刚好落进 drag 区，
+                    // 表现是「标题栏上的按钮点不动」，很难往坐标系上想。
+                    //
+                    // 必须用 pt（ScreenToClient 之后），不是 x/y —— lParam 给的是**屏幕坐标**。
+                    // 2026-12-01 接入 composition 时这里写成 x/y，于是每次都拿屏幕坐标去问
+                    // Chromium，永远落在内容区，标题栏拖不动、双击不最大化，而边框缩放是正常的
+                    // （那几行用的是 pt），看起来像「app-region 没生效」，查了很久。
+                    var region = hitInput.NonClientRegion(
+                        pt.x - WebViewHost.ClientBorder, pt.y - WebViewHost.ClientBorder);
+                    // 拖动区判不出来时的唯一线索：默认关，鼠标每动一次都会问一遍。
+                    // PANZ_HIT_TRACE=1 打开，看 client 是不是客户区坐标、region 是不是全 1。
+                    if (Environment.GetEnvironmentVariable("PANZ_HIT_TRACE") == "1")
+                        Core.Diagnostics.ErrorLog.Note("hit",
+                            $"client=({pt.x},{pt.y}) -> region={region}");
+                    if (region == 2 /*COREWEBVIEW2_NON_CLIENT_REGION_KIND_CAPTION*/)
+                        return (IntPtr)Win32Native.HTCAPTION;
+                }
+
                 break;
             }
 
@@ -1236,7 +1335,8 @@ internal sealed unsafe class AppWindow : IDisposable
                 // 「只留宿主进程、不保留状态」等于每次重建会话、照样涨。恢复「关了就走」。
                 //
                 // ctfmon 累积 2026-11-30 查清：是 Chromium 建 TSF context 的固定成本，每会话一次，
-                // 点过页面再切回就触发。OnActivated 的 MoveFocus 能把它推迟，不能消除。关了就走。
+                // 点过页面再切回就触发。**2026-12-01 换 composition 之后已经消失**，这条不再成立；
+                // 「关了就走」保持原样（隐藏驻留那笔账本来就是因为想压它）。
                 Win32Native.ShowWindow(hwnd, Win32Native.SW_HIDE);
                 Core.Diagnostics.ErrorLog.Note("lifecycle", "close: window hidden, quitting");
 

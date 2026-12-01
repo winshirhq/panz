@@ -50,6 +50,16 @@ internal static class Win32Native
     public const uint WM_NCLBUTTONDOWN = 0x00A1;
     public const uint WM_NCRBUTTONUP = 0x00A5;
 
+    // 鼠标：composition（visual hosting）之后 WebView 没有自己的子窗口，
+    // 这些消息全落在宿主窗口上，必须由宿主转发给 WebView（见 WebViewHost.HostMouse）。
+    public const uint WM_MOUSEMOVE = 0x0200;
+    public const uint WM_LBUTTONDOWN = 0x0201;
+    public const uint WM_LBUTTONUP = 0x0202;
+    public const uint WM_RBUTTONDOWN = 0x0204;
+    public const uint WM_RBUTTONUP = 0x0205;
+    public const uint WM_MOUSEWHEEL = 0x020A;
+    public const uint WM_SETCURSOR = 0x0020;
+
     // WM_NCHITTEST 的返回值。只有窗口边缘需要（客户区无边框后要自己声明缩放区）。
     public const int HTCLIENT = 1;
     public const int HTCAPTION = 2;
@@ -342,6 +352,9 @@ internal static class Win32Native
 
     [DllImport("user32.dll")]
     public static extern bool SetCursorPos(int x, int y);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr SetCursor(IntPtr cursor);
 
     [DllImport("user32.dll")]
     public static extern void mouse_event(uint flags, int dx, int dy, uint data, IntPtr extra);
