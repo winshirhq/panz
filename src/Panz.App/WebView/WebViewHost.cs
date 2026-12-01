@@ -443,6 +443,90 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
     public void DpiChanged(IntPtr parentWindow) => SetRasterizationScale(parentWindow);
 
     /// <summary>
+    /// 装 IME 重锚护栏。**必须在导航完成之后调** —— 它往页面里塞一段脚本，
+    /// 页面还没起来时执行会落到空文档上。
+    ///
+    /// 背景：visual hosting 下 Chromium 的 TSF 文本存储在「窗口被移动/改尺寸」之后会失锚 ——
+    /// 光标矩形停在原点，候选框就贴在客户区左上角（WebView2Feedback #5675，Edge 不复现，
+    /// 只在 WebView2；`MoveFocus`、`NotifyParentWindowPositionChanged` 都治不了）。
+    /// 宿主侧唯一验证有效的绕法是**对可编辑元素做一次真实的焦点转移**：
+    /// `blur()` → 60ms → `focus()` 并还原选区。关键是两次状态变化之间要有间隔，
+    /// 同步 blur+focus、只 focus、只挪选区都无效。
+    ///
+    /// 触发面刻意收窄：只在「窗口动过之后」置一次标志，由下一次 focusin 消费 ——
+    /// 正常打字不重锚（重锚会闪一下焦点环，还可能吞掉 60ms 内敲的键）。
+    /// </summary>
+    public void InstallImeAnchorGuard()
+    {
+        var view = _webView;
+        if (view is null || _disposed) return;
+        _ = view.ExecuteScriptAsync(ImeAnchorScript);
+    }
+
+    /// <summary>
+    /// 告诉页面「窗口刚动过」。页面拿到之后：当前已有可编辑焦点就立刻重锚，
+    /// 否则挂起标志等下一次 focusin。
+    ///
+    /// <paramref name="force"/> 为 false 时做 150ms 节流 —— 拖动窗口时 WM_MOVE 是每帧一条，
+    /// 每条都往页面里跑一次 `ExecuteScriptAsync` 会把拖动拖卡。松手（WM_EXITSIZEMOVE）
+    /// 那一下传 true，保证最后一次一定发出去。
+    /// </summary>
+    public void ImeArm(bool force)
+    {
+        var view = _webView;
+        if (view is null || _disposed) return;
+
+        var now = Environment.TickCount64;
+        if (!force && now - _lastArmTick < 150) return;
+        _lastArmTick = now;
+
+        _ = view.ExecuteScriptAsync("window.__panzImeArm&&window.__panzImeArm()");
+    }
+
+    private long _lastArmTick;
+
+    /// <summary>
+    /// 页面侧的护栏脚本。**不要把 <c>__panzImeArmed</c> 的初始值写成 <c>undefined</c> 判断之外的东西** ——
+    /// 注脚本要幂等（页面里可能被执行两次），重复定义会让 focusin 挂两个监听、重锚两次。
+    /// </summary>
+    private const string ImeAnchorScript = """
+        (function () {
+          if (window.__panzImeArm) return;
+          window.__panzImeArmed = false;
+          function editable(el) {
+            if (!el || !el.tagName) return false;
+            var t = el.tagName;
+            return t === 'INPUT' || t === 'TEXTAREA' || el.isContentEditable === true;
+          }
+          function reanchor(el) {
+            if (!editable(el) || el !== document.activeElement) return;
+            var s = null, e = null;
+            try { s = el.selectionStart; e = el.selectionEnd; } catch (_) {}
+            el.blur();
+            setTimeout(function () {
+              if (el === document.activeElement) return;
+              try { el.focus(); } catch (_) { return; }
+              try { if (s !== null) el.setSelectionRange(s, e); } catch (_) {}
+            }, 60);
+          }
+          window.__panzImeArm = function () {
+            if (editable(document.activeElement)) {
+              var el = document.activeElement;
+              setTimeout(function () { reanchor(el); }, 150);
+            } else {
+              window.__panzImeArmed = true;
+            }
+          };
+          document.addEventListener('focusin', function (ev) {
+            if (!window.__panzImeArmed) return;
+            window.__panzImeArmed = false;
+            var el = ev.target;
+            setTimeout(function () { reanchor(el); }, 120);
+          }, true);
+        })();
+        """;
+
+    /// <summary>
     /// WebView 内容相对客户区四边留出的宽度。**现在是 0：页面铺满整个客户区。**
     ///
     /// 曾经是 6，让宿主在四周画一圈跟页面渐变衔接的窄边。换成 composition（visual hosting，
