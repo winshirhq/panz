@@ -434,6 +434,80 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
     private int _parentMovedErr;
     private long _lastBoundsTick;
 
+    /// <summary>宿主窗口的直接子窗口里，按类名找那个输入窗口。找不到返回 <see cref="IntPtr.Zero"/>。</summary>
+    private static IntPtr FindInputWindow(IntPtr parentWindow)
+    {
+        if (parentWindow == IntPtr.Zero) return IntPtr.Zero;
+
+        var found = IntPtr.Zero;
+        Platform.Win32Native.EnumChildWindows(parentWindow, (child, _) =>
+        {
+            var sb = new System.Text.StringBuilder(64);
+            Platform.Win32Native.GetClassNameW(child, sb, 64);
+            if (sb.ToString() != InputWindowClass) return true;
+            found = child;
+            return false;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    /// <summary>
+    /// 启动后延迟自检：Chromium 的输入窗口有没有被接管成功。
+    ///
+    /// <para><b>为什么需要它。</b>候选框贴左上角那个修法，承重的是 Chromium 的一个内部窗口
+    /// （类名 <c>Chrome_WidgetWin_0</c>）—— 不是公开 API。用户机器上的 WebView2 Runtime 是
+    /// Evergreen 的、随 Edge 自动更新，**同一个 exe 在不同机器上跑的是不同的 Chromium 版本**。
+    /// 一旦哪天它改了类名或窗口结构，<see cref="FindInputWindow"/> 就找不到，子类化和撑大
+    /// 全部静默跳过，表现只剩「中文候选框贴在客户区左上角」，没有任何报错 ——
+    /// 从用户那句「候选框又在左上角」根本分不出是这次改坏了还是 runtime 变了。</para>
+    ///
+    /// <para>所以这里把判据写进日志：找不到时连 runtime 版本和**实际枚举到的子窗口**一起打出来，
+    /// 拿到一份日志就能判断是该改类名、还是该怀疑别的环节。</para>
+    /// </summary>
+    public static async Task VerifyInputWindowAsync(IntPtr parentWindow, string? runtimeVersion)
+    {
+        // 4 秒：那个窗口要等导航完成才稳定，查太早会因为「还没建出来」误报。
+        await Task.Delay(4000).ConfigureAwait(false);
+
+        try
+        {
+            if (_inputWindow != IntPtr.Zero && Platform.Win32Native.IsWindow(_inputWindow))
+            {
+                Platform.Win32Native.GetWindowRect(_inputWindow, out var rc);
+                Core.Diagnostics.ErrorLog.Note("webview",
+                    $"input window ok hwnd=0x{_inputWindow.ToInt64():X} " +
+                    $"size={rc.right - rc.left}x{rc.bottom - rc.top} runtime={runtimeVersion}");
+                return;
+            }
+
+            // 找不到：把当时的样子全记下来。这份日志是唯一的线索。
+            var kids = new System.Text.StringBuilder();
+            if (parentWindow != IntPtr.Zero)
+            {
+                Platform.Win32Native.EnumChildWindows(parentWindow, (child, _) =>
+                {
+                    var cls = new System.Text.StringBuilder(64);
+                    Platform.Win32Native.GetClassNameW(child, cls, 64);
+                    Platform.Win32Native.GetWindowRect(child, out var r);
+                    if (kids.Length > 0) kids.Append(' ');
+                    kids.Append(cls).Append('(').Append(r.right - r.left)
+                        .Append('x').Append(r.bottom - r.top).Append(')');
+                    return true;
+                }, IntPtr.Zero);
+            }
+
+            Core.Diagnostics.ErrorLog.Note("webview",
+                "WARN 没找到 Chromium 输入窗口，中文候选框会贴在客户区左上角" +
+                "（文字仍能输入，只是看不到候选框在哪）。" +
+                $"runtime={runtimeVersion} 期望类名={InputWindowClass} " +
+                $"实际子窗口=[{(kids.Length == 0 ? "无" : kids.ToString())}]");
+        }
+        catch (Exception ex)
+        {
+            Core.Diagnostics.ErrorLog.Report("webview-verify", ex);
+        }
+    }
+
     /// <summary>按当前 Bounds 再对齐一次 Chromium 的输入窗口（内部读回真实尺寸比较，幂等）。</summary>
     private void ReapplyInputBounds(bool force)
     {
@@ -513,19 +587,14 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
         return Platform.Win32Native.CallWindowProcW(_inputOldProc, hwnd, msg, wParam, lParam);
     }
 
+    /// <summary>Chromium 在 visual hosting 下的输入窗口类名。**内部结构，不是公开契约。**</summary>
+    private const string InputWindowClass = "Chrome_WidgetWin_0";
+
     private void AttachInputWindow(IntPtr parentWindow, int width, int height)
     {
         if (_inputWindow == IntPtr.Zero)
         {
-            IntPtr found = IntPtr.Zero;
-            Platform.Win32Native.EnumChildWindows(parentWindow, (child, _) =>
-            {
-                var sb = new System.Text.StringBuilder(64);
-                Platform.Win32Native.GetClassNameW(child, sb, 64);
-                if (sb.ToString() != "Chrome_WidgetWin_0") return true;
-                found = child;
-                return false;
-            }, IntPtr.Zero);
+            var found = FindInputWindow(parentWindow);
 
             if (found == IntPtr.Zero)
             {

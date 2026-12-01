@@ -475,6 +475,11 @@ internal static class Program
             // Show 可能触发一次位置/尺寸变化，而那时 WM_MOVE 早于 SetInputTarget 就发出去了。
             host.ParentMoved(true);
 
+            // 延迟自检：Chromium 那个输入窗口有没有被接管。承重的是它的窗口类名，
+            // 而用户机器上的 WebView2 Runtime 是 Evergreen 的（版本因机器而异），
+            // 所以这条判据必须落进日志，不能只靠「用户说候选框又错了」来发现。
+            _ = WebViewHost.VerifyInputWindowAsync(window.Handle, WebViewHost.GetRuntimeVersion());
+
             if (selfTest)
             {
                 // 居中这条得能验证，不能只看代码。四边留白应该两两相等（±1 像素取整误差）。

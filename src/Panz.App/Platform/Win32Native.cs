@@ -368,6 +368,10 @@ internal static class Win32Native
     [DllImport("user32.dll")]
     public static extern bool EnumChildWindows(IntPtr parent, EnumChildProc callback, IntPtr lParam);
 
+    /// <summary>句柄是否仍指向一个存在的窗口。窗口可能在我们拿到句柄之后被销毁。</summary>
+    [DllImport("user32.dll")]
+    public static extern bool IsWindow(IntPtr hwnd);
+
     [DllImport("user32.dll")]
     public static extern IntPtr WindowFromPoint(Point point);
 
