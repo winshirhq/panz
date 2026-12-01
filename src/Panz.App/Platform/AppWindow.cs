@@ -475,6 +475,10 @@ internal sealed unsafe class AppWindow : IDisposable
     private static int _lastMouseX;
     private static int _lastMouseY;
 
+    /// <summary><c>PANZ_MOUSE_TRACE=1</c> 时记录每次「离开」的来源（查 hover 残留用）。</summary>
+    private static readonly bool MouseTrace =
+        Environment.GetEnvironmentVariable("PANZ_MOUSE_TRACE") == "1";
+
     /// <summary>
     /// 光标是否落在客户区矩形内。只比矩形，不问上面盖的是谁 —— 被别的窗口盖住时系统自己会发
     /// WM_MOUSELEAVE，这里只兜底「系统把 TME_LEAVE 追踪悄悄取消」那一种（见 WM_TIMER）。
@@ -736,6 +740,7 @@ internal sealed unsafe class AppWindow : IDisposable
 
             case Win32Native.WM_MOUSELEAVE:
                 _cursorInside = false;
+                if (MouseTrace) Core.Diagnostics.ErrorLog.Note("mouse", "leave via WM_MOUSELEAVE");
                 // 这条消息的 lParam 无效，用最后一次已知坐标。
                 _input?.HostMouse(HostMouseKind.Leave, _lastMouseX, _lastMouseY, 0);
                 break;
@@ -808,7 +813,11 @@ internal sealed unsafe class AppWindow : IDisposable
                     {
                         _cursorInside = inside;
                         if (!inside)
+                        {
+                            if (MouseTrace)
+                                Core.Diagnostics.ErrorLog.Note("mouse", "leave via heartbeat");
                             _input?.HostMouse(HostMouseKind.Leave, _lastMouseX, _lastMouseY, 0);
+                        }
                     }
                     return IntPtr.Zero;
                 }

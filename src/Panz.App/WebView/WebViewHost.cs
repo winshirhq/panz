@@ -389,6 +389,12 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
         var cc = _composition;
         if (cc is null || _disposed) return;
 
+        if (kind == Platform.HostMouseKind.Leave)
+        {
+            LeaveWebView(cc);
+            return;
+        }
+
         var (evt, vk) = kind switch
         {
             Platform.HostMouseKind.Move => (
@@ -427,6 +433,60 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
     }
 
     private int _mouseErrorLogged;
+
+    /// <summary><c>PANZ_MOUSE_TRACE=1</c> 时把每次「离开」写进运行日志（查 hover 残留用）。</summary>
+    private static readonly bool MouseTrace =
+        Environment.GetEnvironmentVariable("PANZ_MOUSE_TRACE") == "1";
+
+    /// <summary>
+    /// 告诉 WebView 鼠标已经离开。
+    ///
+    /// **只发一个 LEAVE 事件不够**（2026-12-01 实测：宿主确实转发了，hover 和 tooltip 照样粘着）。
+    /// visual hosting 下 Chromium 看不见真实光标，一个协议层 LEAVE 不会让它重算命中测试，
+    /// 它内部的 hover 还停在最后一次 MOVE 的坐标上。所以先把指针挪到视口外发一次 MOVE
+    /// —— 视口外的坐标一定会被它算成 mouseleave —— 再补一次 LEAVE 当兜底。
+    /// </summary>
+    private void LeaveWebView(IComObject<ICoreWebView2CompositionController> cc)
+    {
+        var w = 0;
+        var h = 0;
+        try
+        {
+            var bounds = _controller?.Bounds;
+            if (bounds is not null)
+            {
+                w = bounds.Value.right;
+                h = bounds.Value.bottom;
+            }
+        }
+        catch (Exception ex)
+        {
+            Core.Diagnostics.ErrorLog.Report("webview-mouse", ex);
+        }
+
+        // 视口右下角再往外一点。负坐标大概也行，但右下更保险：Chromium 对「超出 content size」
+        // 的坐标照样算离开，不用去猜它怎么处理负数。
+        var outside = new POINT(w + 8, h + 8);
+        try
+        {
+            cc.Object.SendMouseInput(
+                COREWEBVIEW2_MOUSE_EVENT_KIND.COREWEBVIEW2_MOUSE_EVENT_KIND_MOVE,
+                COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS.COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_NONE,
+                0, outside);
+            cc.Object.SendMouseInput(
+                COREWEBVIEW2_MOUSE_EVENT_KIND.COREWEBVIEW2_MOUSE_EVENT_KIND_LEAVE,
+                COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS.COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_NONE,
+                0, outside);
+
+            if (MouseTrace)
+                Core.Diagnostics.ErrorLog.Note("mouse", $"leave out={outside.x},{outside.y}");
+        }
+        catch (Exception ex)
+        {
+            if (Interlocked.Exchange(ref _mouseErrorLogged, 1) == 0)
+                Core.Diagnostics.ErrorLog.Report("webview-mouse", ex);
+        }
+    }
 
     /// <summary>
     /// 页面当前要的光标。用 <c>SystemCursorId</c> 而不是 <c>Cursor</c>：
