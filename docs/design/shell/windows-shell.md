@@ -109,6 +109,17 @@
     隐藏再显示四种场景全败，还导致拖动时输入框闪烁）、`MoveFocus`、
     `NotifyParentWindowPositionChanged`。`RasterizationScale` 是另一个独立的真 bug
     （composition 下停在 1.0），但不修候选框。
+  - **root visual 的引用不归宿主释放**（`b2eff6b`）。`DirectComposition.CreateRootVisual` 返回的
+    指针交给 `put_RootVisualTarget` 之后，所有权就转给 WebView 了，由它在 controller 销毁时释放。
+    宿主这边**放早放晚都会炸**，两条都实测过：
+    ① 拖到 controller 关闭之后再 `Marshal.Release` → 访问违例（NativeAOT 报成
+    `NullReferenceException`，栈顶在 `WebViewHost.Dispose`）—— 那时对象已销毁，指针是野的；
+    ② 改成 `SetRoot` 之后立刻 Release（标准「谁 Create 谁 Release」）→ **页面整片空白**，
+    窗口在、内容全无，启动报 `ComWrappers.DetermineIdentityAndInner` → `ComObject.FromPointer`。
+    结论：这条链上 DComp 的 `SetRoot` 和 WebView2 的 `put_RootVisualTarget` 没有按
+    「每个持有者各 AddRef 一次」走，干脆不放。进程退出时未结算的 COM 引用由系统回收。
+    `Dispose` 里留了 step1..step9 分段日志 —— 定位这条崩溃时 AOT 栈只有 IL 偏移没有行号，
+    只能靠分段夹逼，下次再出问题不用重来。
   - 鼠标移出窗口要补 `TrackMouseEvent(TME_LEAVE)` + `WM_MOUSELEAVE` → `SendMouseInput(LEAVE)`，
     否则页面收不到 `mouseleave`，hover 状态粘着不放。**每次进入客户区都要重挂**（只生效一次）。
   - 中间试过一版「启动重置」——每次正常启动在创建 controller 之前结束同会话 ctfmon。当天撤下：
