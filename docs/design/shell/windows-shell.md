@@ -115,6 +115,18 @@
     隐藏再显示四种场景全败，还导致拖动时输入框闪烁）、`MoveFocus`、
     `NotifyParentWindowPositionChanged`。`RasterizationScale` 是另一个独立的真 bug
     （composition 下停在 1.0），但不修候选框。
+  - **最低 Runtime 123.0.2420.47**（`97f560e`）。Runtime 是 Evergreen 的、随 Edge 更新，用户机器上
+    的版本分布很杂。低于门槛时 `ICoreWebView2CompositionController4.GetNonClientRegionAtPoint`
+    拿不到，表现是**标题栏拖不动窗口**（`-webkit-app-region: drag` 的命中测试靠它），而且会一路
+    走到建 controller 才炸，日志里看不出是版本问题。
+    门槛来源（查官方 release notes 定的）：该接口引入于 SDK 1.0.2420.47，原文
+    「requires WebView2 Runtime version 123.0.2420.47 or higher」。
+    编号映射：SDK `1.0.<build>.<patch>` ↔ Runtime `<Edge大版本>.0.<build>.<patch>`
+    （另两例印证：1.0.3800.47 ↔ 145.0.3800.47、1.0.3967.48 ↔ 148）。
+    其余接口门槛更低：CompositionController / Controller2 / Controller3 全是 SDK 1.0.774.44。
+    启动时三态判定：`Supported` 继续 / `TooOld` 记日志 + 弹框 + 退出码 2 /
+    `Unparsed` **放行但留痕** —— 解析不了可能是实际版本格式变了，也可能是门槛常量自己写坏；
+    挡住一个其实能用的用户等于「完全打不开」，放过去最坏是拖不动窗口，两边不对称，宁放不拦。
   - **root visual 的引用不归宿主释放**（`b2eff6b`）。`DirectComposition.CreateRootVisual` 返回的
     指针交给 `put_RootVisualTarget` 之后，所有权就转给 WebView 了，由它在 controller 销毁时释放。
     宿主这边**放早放晚都会炸**，两条都实测过：
