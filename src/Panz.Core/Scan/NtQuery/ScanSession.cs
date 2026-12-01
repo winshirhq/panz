@@ -593,6 +593,14 @@ internal sealed class ScanSession : IDisposable
             return alloc;
         }
 
+        // CS8500（取托管类型 FileJob 的地址）是明知故犯，不是漏看：
+        //   · 安全：fixed 钉住的是 jobs 的整个底层数组，GC 不动这块内存；数组里元素
+        //     持有的 `Path` 引用照常由 GC 维护（钉住数组 ≠ 钉住它引用的对象），
+        //     所以 `p[i] = job` 把整结构拷回去也不会把引用写坏 —— 这一句只为带上 Alloc。
+        //   · 为什么要指针：Parallel.For 的 lambda 捕获不了 Span<FileJob>（ref struct），
+        //     只能退化成「钉住 + 裸指针 + 下标」。改成 jobs[i] 索引器当然也能跑，
+        //     但那是扫描最热的一段（每文件一次句柄调用），没测过之前不动它。
+#pragma warning disable CS8500
         unsafe
         {
             fixed (FileJob* head = span)
@@ -618,6 +626,7 @@ internal sealed class ScanSession : IDisposable
                 });
             }
         }
+#pragma warning restore CS8500
 
         return alloc;
     }

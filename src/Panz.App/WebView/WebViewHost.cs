@@ -231,8 +231,12 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
 
         // 把 visual 交给 WebView。少了这一步 controller 起来但什么都不画。
         // 从原始指针包一层 DirectN 的 IUnknown —— AOT 下不能用 Marshal.GetObjectForIUnknown。
-        _composition.Object.RootVisualTarget =
-            DirectN.Extensions.Com.ComObject.FromPointer<IUnknown>(_rootVisual).Object;
+        // FromPointer 的返回标了可空（它接受 0 指针）。_rootVisual 由 CreateRootVisual 产出、
+        // 失败会抛，正常情况下不会是 0；真拿到 null 就在这里报清楚，别让它变成一个 NRE。
+        var rootVisual = DirectN.Extensions.Com.ComObject.FromPointer<IUnknown>(_rootVisual);
+        if (rootVisual is null)
+            throw new InvalidOperationException($"根 visual 指针为空（0x{_rootVisual:X}）");
+        _composition.Object.RootVisualTarget = rootVisual.Object;
         _dcomp.Commit();
 
         // WebView2 的默认背景是**纯白**。

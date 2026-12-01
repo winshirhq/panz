@@ -592,7 +592,9 @@ internal static class Program
             if (evalScript is not null)
             {
                 await Task.Delay(1600);
-                var evalResult = await host.ExecuteScriptAsync(evalScript);
+                // ExecuteScriptAsync 的返回标了可空（脚本可以返回 null）。这里统一成空串：
+                // 控制台和日志两处都用它，空串比 "null" 更接近「什么都没返回」的事实。
+                var evalResult = await host.ExecuteScriptAsync(evalScript) ?? "";
                 Console.WriteLine($"[eval] {evalResult}");
                 // 同时落日志：WinExe 没控制台时 stdout 是丢的，外部脚本拿不到。
                 Core.Diagnostics.ErrorLog.Note("eval", evalResult);

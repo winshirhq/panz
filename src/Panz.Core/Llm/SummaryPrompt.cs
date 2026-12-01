@@ -18,8 +18,12 @@ public static class SummaryPrompt
     /// <summary>
     /// 有没有可内置的模板。<c>prompt dump summary</c> 据此决定写不写文件 ——
     /// 内置为空时写出去的只会是 <see cref="Builtin"/> 那段说明，那不是能用的提示词。
+    ///
+    /// **刻意不是 <c>const</c>**：常量的另一条分支会在编译期被判成不可达（CS0162），
+    /// 而这个开关每个版本都要能翻回 true —— 一条编译警告挂在「将来要用的分支」上，
+    /// 只会逼人加 <c>#pragma</c> 把它关掉。
     /// </summary>
-    public const bool HasBuiltin = false;
+    public static readonly bool HasBuiltin = false;
 
     /// <summary>
     /// 返回本地那份；没有（或读失败、或文件是空的）返回空串。
