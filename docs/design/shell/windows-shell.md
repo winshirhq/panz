@@ -59,9 +59,19 @@
     右键系统菜单仍是系统原生行为）。键盘不用转发 —— 焦点落在 Chromium 那个 0×0 的
     `Chrome_WidgetWin_0` 上，真实按键直接进 Chromium，中文双拼（`nihc` → 「你好」）与窗口型一致。
   - 踩过的坑：`WM_NCHITTEST` 的 `lParam` 是**屏幕坐标**，传给 `GetNonClientRegionAtPoint` 前必须
-    先 `ScreenToClient` 再减 `ClientBorder`。写成屏幕坐标的表现是「标题栏拖不动、双击不最大化，
-    但边框缩放正常」，和「`app-region` 没生效」一模一样。
+    先 `ScreenToClient`。写成屏幕坐标的表现是「标题栏拖不动、双击不最大化，但边框缩放正常」，
+    和「`app-region` 没生效」一模一样。
     排查用 `--hit-scan`（在客户区顶部逐点问 Chromium，打印所有 CAPTION 点）或 `PANZ_HIT_TRACE=1`。
+  - **页面铺满客户区（`ClientBorder = 0`）**：composition 下 WebView2 摆 visual 的方式和 `Bounds`
+    的字面语义对不上，留 6px 边框时实际会多留出一圈 —— 那圈既没被页面画、也没被宿主画到，
+    就是「右侧和底部各一条黑缝」。四边缩放用的是独立的 `ResizeBorder`(6)，和 `ClientBorder`
+    已经解耦，归 0 之后照样能拖边框、双击最大化。
+  - **IME 候选框锚点**：`WM_ACTIVATE` / `WM_LBUTTONDOWN` 里**不能**同步 `SetFocus(hwnd)`。
+    在激活流程中间把 Win32 焦点从 Chromium 抢回宿主、再由 Post 的 `MoveFocus` 还回去，
+    这个一抢一还会把 Chromium 的 TSF 输入状态搞坏，中文候选框失去锚点、跑到窗口左上角
+    （wry #1924 / WebView2Feedback #5799 同款，根因在 WebView2 侧，宿主侧只能绕）。
+  - 鼠标移出窗口要补 `TrackMouseEvent(TME_LEAVE)` + `WM_MOUSELEAVE` → `SendMouseInput(LEAVE)`，
+    否则页面收不到 `mouseleave`，hover 状态粘着不放。**每次进入客户区都要重挂**（只生效一次）。
   - 中间试过一版「启动重置」——每次正常启动在创建 controller 之前结束同会话 ctfmon。当天撤下：
     它无条件执行，冷启动时 ctfmon 本来就在基线、没有累积可归零；连续开关时只有第一次有收益，
     其余全是白杀。代价（那一瞬输入法状态重置、正在组词的字断掉）却是确定的。实现留在
