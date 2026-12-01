@@ -473,7 +473,7 @@ internal static class Program
             // 窗口显示之后补一次「父窗口位置」通报。上面 InitializeAsync 建 controller 时
             // 窗口还在原位、还没 Show，visual hosting 拿到的位置是那一刻的；
             // Show 可能触发一次位置/尺寸变化，而那时 WM_MOVE 早于 SetInputTarget 就发出去了。
-            host.ParentMoved();
+            host.ParentMoved(true);
 
             if (selfTest)
             {

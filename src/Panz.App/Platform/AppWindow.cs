@@ -1332,7 +1332,8 @@ internal sealed unsafe class AppWindow : IDisposable
 
                 // visual hosting 下 WebView 没有可跟随的子窗口，位置/尺寸变化必须由宿主通报，
                 // 否则它按旧坐标系摆 IME 候选框和页面内弹出的东西。
-                _input?.ParentMoved();
+                // force：客户区尺寸真的变了，别等节流。
+                _input?.ParentMoved(true);
 
                 // 最大化 / 还原会改变「该记住哪块矩形」，得记一次。拖动缩放过程中的
                 // WM_SIZE 不动它 —— 那一段由 WM_EXITSIZEMOVE 统一收尾。
@@ -1348,13 +1349,17 @@ internal sealed unsafe class AppWindow : IDisposable
             // 拖动 / 缩放结束。窗口位置只在松手那一刻存一次，过程中不碰盘。
             case Win32Native.WM_EXITSIZEMOVE:
                 CapturePlacement(hwnd);
+                // 松手强制补一次：拖动期间那些 WM_MOVE 会被节流掉，而窗口停稳之后的
+                // 那一次对齐才是用户输入时生效的。
+                _input?.ParentMoved(true);
                 break;
 
             // 窗口被移动。visual hosting 下没有子窗口跟过来，WebView 的坐标系要宿主通报 ——
             // 不通报的后果是 IME 候选框和页面内弹层按旧位置摆放（候选框跑到窗口左上角
-            // 那类现象）。WM_MOVE 拖动期间每帧一条，开销是一次属性写入，不用节流。
+            // 那类现象）。**移动也会把 Chromium 的输入窗口缩回 0×0**，所以这里不只是
+            // 「通报位置」，还得重新对齐它的尺寸（WebViewHost.ParentMoved 里做，80ms 节流）。
             case Win32Native.WM_MOVE:
-                _input?.ParentMoved();
+                _input?.ParentMoved(false);
                 break;
 
             // 换显示器，DPI 变了。visual hosting 下 WebView 自己检测不到，缩放比要重设 ——

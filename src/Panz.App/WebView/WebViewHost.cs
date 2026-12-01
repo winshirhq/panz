@@ -410,7 +410,7 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
     /// 每个 WM_MOVE / WM_SIZE 都调，代价是一次属性写入。**不要只在初始化时调一次**：
     /// 拖动窗口后不通报，候选框会跟着旧位置走。
     /// </summary>
-    public void ParentMoved()
+    public void ParentMoved(bool force)
     {
         if (_disposed) return;
         var c2 = _controller?.As<ICoreWebView2Controller2>();
@@ -424,9 +424,28 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
             if (Interlocked.Exchange(ref _parentMovedErr, 1) == 0)
                 Core.Diagnostics.ErrorLog.Report("webview-move", ex);
         }
+
+        // 移动窗口同样会把输入窗口缩回 0×0（2026-12-01 实测：只改位置不改尺寸，
+        // 一连三条 SetWindowPos 之后读回就是 0×0，候选框随即贴回左上角）。
+        // 拖动时 WM_MOVE 每帧一条，所以节流；松手那一下传 force。
+        ReapplyInputBounds(force);
     }
 
     private int _parentMovedErr;
+    private long _lastBoundsTick;
+
+    /// <summary>按当前 Bounds 再对齐一次 Chromium 的输入窗口（内部读回真实尺寸比较，幂等）。</summary>
+    private void ReapplyInputBounds(bool force)
+    {
+        var bounds = _controller?.Bounds;
+        if (bounds is null) return;
+
+        var now = Environment.TickCount64;
+        if (!force && now - _lastBoundsTick < 80) return;
+        _lastBoundsTick = now;
+
+        AttachInputWindow(_parentWindow, bounds.Value.right, bounds.Value.bottom);
+    }
 
     /// <summary>
     /// 按窗口当前 DPI 设 Chromium 的缩放比。**composition 下不设就是 1.0**，

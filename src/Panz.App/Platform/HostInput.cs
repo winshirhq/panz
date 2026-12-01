@@ -41,8 +41,11 @@ internal interface IHostInput
     /// 父窗口的位置或尺寸变了。窗口型 controller 下 WebView 有自己的子窗口、跟着父窗口走，
     /// 宿主不用管；visual hosting 下它没有可跟随的窗口，**必须由宿主通报**，
     /// 否则它内部的坐标缓存（IME 候选框、页面内下拉、上下文菜单的落点）会停在旧值上。
+    ///
+    /// <paramref name="force"/> 为 false 时做 80ms 节流 —— 拖动窗口时 WM_MOVE 每帧一条。
+    /// 松手（WM_EXITSIZEMOVE）那一下传 true。
     /// </summary>
-    void ParentMoved();
+    void ParentMoved(bool force);
 
     /// <summary>
     /// 窗口换到另一块显示器，DPI 变了。visual hosting 下 WebView 检测不到这个变化，
