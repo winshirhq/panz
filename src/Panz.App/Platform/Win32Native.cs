@@ -362,6 +362,13 @@ internal static class Win32Native
     [DllImport("user32.dll")]
     public static extern bool ScreenToClient(IntPtr hwnd, ref Point point);
 
+    /// <summary>
+    /// 光标位置（屏幕物理像素）。心跳兜底用它判断鼠标是不是已经离开客户区 ——
+    /// TME_LEAVE 的追踪会被系统悄悄取消，不能只信 WM_MOUSELEAVE。
+    /// </summary>
+    [DllImport("user32.dll")]
+    public static extern bool GetCursorPos(out Point point);
+
     [DllImport("user32.dll")]
     public static extern bool ClientToScreen(IntPtr hwnd, ref Point point);
 

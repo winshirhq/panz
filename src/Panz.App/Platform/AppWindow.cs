@@ -465,12 +465,52 @@ internal sealed unsafe class AppWindow : IDisposable
 
     public static void SetInputTarget(IHostInput? input) => _input = input;
 
-    /// <summary>WM_MOUSELEAVE 是否已挂上（TrackMouseEvent 只生效一次，离开后要重挂）。</summary>
-    private static bool _mouseTracking;
+    /// <summary>
+    /// 宿主认为自己「鼠标在客户区里」。只用于心跳兜底判断状态翻转，
+    /// 不参与转发决策（真移动由 WM_MOUSEMOVE 带来）。
+    /// </summary>
+    private static bool _cursorInside;
 
     /// <summary>最后一次鼠标位置。WM_MOUSELEAVE 的 lParam 无效，转发 LEAVE 时要用它。</summary>
     private static int _lastMouseX;
     private static int _lastMouseY;
+
+    /// <summary>
+    /// 光标是否落在客户区矩形内。只比矩形，不问上面盖的是谁 —— 被别的窗口盖住时系统自己会发
+    /// WM_MOUSELEAVE，这里只兜底「系统把 TME_LEAVE 追踪悄悄取消」那一种（见 WM_TIMER）。
+    /// </summary>
+    private static bool CursorInClient(IntPtr hwnd)
+    {
+        if (Win32Native.IsIconic(hwnd)) return false;
+        if (!Win32Native.GetCursorPos(out var pt)) return false;
+        if (!Win32Native.GetClientRect(hwnd, out var rc)) return false;
+        if (!Win32Native.ScreenToClient(hwnd, ref pt)) return false;
+        return pt.x >= 0 && pt.y >= 0 && pt.x < rc.right && pt.y < rc.bottom;
+    }
+
+    /// <summary>
+    /// 让系统在鼠标离开客户区时补一条 WM_MOUSELEAVE，并转发给 WebView 清 hover。
+    ///
+    /// **每次 WM_MOUSEMOVE 都要重挂，不能用「挂过没有」的布尔标志短路。** TME_LEAVE 是单次的，
+    /// 而且失效的场合不止「收到 LEAVE」：拖动窗口、拖缩放边框（系统内部 SetCapture）、
+    /// 弹出模态框之后，系统会把追踪悄悄取消，自带标志却还是 true —— 之后鼠标移出窗口
+    /// 再也收不到 WM_MOUSELEAVE，页面的 hover 和 tooltip 就永久粘着（2026-12-01 报的
+    /// 「鼠标快速移出后 hover 残留」）。重复挂是幂等的，一次 user32 调用，比维护一份会和
+    /// 系统不一致的状态便宜。
+    /// </summary>
+    private static void ArmLeaveTracking(IntPtr hwnd)
+    {
+        var tme = new Win32Native.TrackMouseEventData
+        {
+            // 固定 24，不用 Marshal.SizeOf：结构是 cbSize(4) + dwFlags(4) +
+            // hwndTrack(8) + dwHoverTime(4)，x64 下对齐到 24。Panz 只发 win-x64。
+            // NativeAOT 下 SizeOf<T> 要运行时类型信息，这里不值得为它引入依赖。
+            cbSize = 24,
+            dwFlags = Win32Native.TME_LEAVE,
+            hwndTrack = hwnd,
+        };
+        Win32Native.TrackMouseEvent(ref tme);
+    }
 
     private static void ForwardMouse(HostMouseKind kind, IntPtr lParam, int wheelDelta)
     {
@@ -687,29 +727,15 @@ internal sealed unsafe class AppWindow : IDisposable
             // 鼠标消息现在到不了页面，不转发就一个点击都没有。
             // lParam 是客户区坐标，正好是 SendMouseInput 要的坐标系，不用换算。
             case Win32Native.WM_MOUSEMOVE:
-                // 每次进入客户区都要重挂一次：TrackMouseEvent 只生效一次，收到 LEAVE 后自动失效。
-                // 不挂的话鼠标移出窗口页面收不到 mouseleave，hover 状态会一直粘着
-                // （趋势图那条指示线最明显）。
-                if (!_mouseTracking)
-                {
-                    var tme = new Win32Native.TrackMouseEventData
-                    {
-                        // 固定 24，不用 Marshal.SizeOf：结构是 cbSize(4) + dwFlags(4) +
-                        // hwndTrack(8) + dwHoverTime(4)，x64 下对齐到 24。Panz 只发 win-x64。
-                        // NativeAOT 下 SizeOf<T> 要运行时类型信息，这里不值得为它引入依赖。
-                        cbSize = 24,
-                        dwFlags = Win32Native.TME_LEAVE,
-                        hwndTrack = hwnd,
-                    };
-                    _mouseTracking = Win32Native.TrackMouseEvent(ref tme);
-                }
+                ArmLeaveTracking(hwnd);
+                _cursorInside = true;
                 _lastMouseX = (short)(lParam.ToInt64() & 0xFFFF);
                 _lastMouseY = (short)((lParam.ToInt64() >> 16) & 0xFFFF);
                 ForwardMouse(HostMouseKind.Move, lParam, 0);
                 break;
 
             case Win32Native.WM_MOUSELEAVE:
-                _mouseTracking = false;
+                _cursorInside = false;
                 // 这条消息的 lParam 无效，用最后一次已知坐标。
                 _input?.HostMouse(HostMouseKind.Leave, _lastMouseX, _lastMouseY, 0);
                 break;
@@ -771,6 +797,18 @@ internal sealed unsafe class AppWindow : IDisposable
                         var text = $"[stall] host-ui {gap} ms";
                         Core.Diagnostics.ErrorLog.Note("stall", $"host-ui {gap} ms");
                         Console.WriteLine(text);
+                    }
+
+                    // hover 兜底。系统取消 TME_LEAVE 追踪时（拖窗口、拖缩放边框、弹模态框）
+                    // WM_MOUSELEAVE 永远不会来，页面就停在最后那个 hover 上（按钮高亮 +
+                    // 关闭按钮的 tooltip 一起粘着）。这里按光标位置补一刀：认为在客户区里、
+                    // 光标却已经在矩形外，就补发 LEAVE。100 ms 的延迟对视觉无感。
+                    var inside = CursorInClient(hwnd);
+                    if (inside != _cursorInside)
+                    {
+                        _cursorInside = inside;
+                        if (!inside)
+                            _input?.HostMouse(HostMouseKind.Leave, _lastMouseX, _lastMouseY, 0);
                     }
                     return IntPtr.Zero;
                 }

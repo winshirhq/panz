@@ -141,7 +141,13 @@
     `Dispose` 里留了 step1..step9 分段日志 —— 定位这条崩溃时 AOT 栈只有 IL 偏移没有行号，
     只能靠分段夹逼，下次再出问题不用重来。
   - 鼠标移出窗口要补 `TrackMouseEvent(TME_LEAVE)` + `WM_MOUSELEAVE` → `SendMouseInput(LEAVE)`，
-    否则页面收不到 `mouseleave`，hover 状态粘着不放。**每次进入客户区都要重挂**（只生效一次）。
+    否则页面收不到 `mouseleave`，hover 状态（和 `title` 弹的原生 tooltip）粘着不放。
+    **两条路都要，缺一条就会复发**：
+    ① `WM_MOUSEMOVE` 里**无条件重挂**，不做「挂过没有」的布尔短路 —— TME_LEAVE 不只在收到
+    LEAVE 时失效，拖窗口 / 拖缩放边框（系统内部 SetCapture）、弹模态框之后系统会把追踪悄悄
+    取消，自带标志却还是 true，之后永远收不到 `WM_MOUSELEAVE`；
+    ② 100 ms 心跳里按 `GetCursorPos` + 客户区矩形兜底，光标已在外面、宿主还认为在里面就补发
+    LEAVE。100 ms 延迟对视觉无感，但能盖住所有「追踪被系统拿走」的场合。
   - 中间试过一版「启动重置」——每次正常启动在创建 controller 之前结束同会话 ctfmon。当天撤下：
     它无条件执行，冷启动时 ctfmon 本来就在基线、没有累积可归零；连续开关时只有第一次有收益，
     其余全是白杀。代价（那一瞬输入法状态重置、正在组词的字断掉）却是确定的。实现留在
