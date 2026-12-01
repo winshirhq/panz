@@ -36,4 +36,17 @@ internal interface IHostInput
     /// 拿不到时返回 -1。宿主据此回答 WM_NCHITTEST（2 = Caption，用来拖动窗口）。
     /// </summary>
     int NonClientRegion(int x, int y);
+
+    /// <summary>
+    /// 父窗口的位置或尺寸变了。窗口型 controller 下 WebView 有自己的子窗口、跟着父窗口走，
+    /// 宿主不用管；visual hosting 下它没有可跟随的窗口，**必须由宿主通报**，
+    /// 否则它内部的坐标缓存（IME 候选框、页面内下拉、上下文菜单的落点）会停在旧值上。
+    /// </summary>
+    void ParentMoved();
+
+    /// <summary>
+    /// 窗口换到另一块显示器，DPI 变了。visual hosting 下 WebView 检测不到这个变化，
+    /// 缩放比会停在旧值（表现和启动时没设过一样：整页按 1.0 排版）。
+    /// </summary>
+    void DpiChanged(IntPtr parentWindow);
 }

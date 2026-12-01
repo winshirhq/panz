@@ -1330,6 +1330,10 @@ internal sealed unsafe class AppWindow : IDisposable
                     window.MaximizedChanged?.Invoke(Win32Native.IsZoomed(hwnd));
                 }
 
+                // visual hosting 下 WebView 没有可跟随的子窗口，位置/尺寸变化必须由宿主通报，
+                // 否则它按旧坐标系摆 IME 候选框和页面内弹出的东西。
+                _input?.ParentMoved();
+
                 // 最大化 / 还原会改变「该记住哪块矩形」，得记一次。拖动缩放过程中的
                 // WM_SIZE 不动它 —— 那一段由 WM_EXITSIZEMOVE 统一收尾。
                 var zoomed = Win32Native.IsZoomed(hwnd);
@@ -1344,6 +1348,20 @@ internal sealed unsafe class AppWindow : IDisposable
             // 拖动 / 缩放结束。窗口位置只在松手那一刻存一次，过程中不碰盘。
             case Win32Native.WM_EXITSIZEMOVE:
                 CapturePlacement(hwnd);
+                break;
+
+            // 窗口被移动。visual hosting 下没有子窗口跟过来，WebView 的坐标系要宿主通报 ——
+            // 不通报的后果是 IME 候选框和页面内弹层按旧位置摆放（候选框跑到窗口左上角
+            // 那类现象）。WM_MOVE 拖动期间每帧一条，开销是一次属性写入，不用节流。
+            case Win32Native.WM_MOVE:
+                _input?.ParentMoved();
+                break;
+
+            // 换显示器，DPI 变了。visual hosting 下 WebView 自己检测不到，缩放比要重设 ——
+            // 不设就当 1.0 排版（2026-12-01 实测 composition 启动后读回的就是 1.000，
+            // 而窗口是 120 DPI）。
+            case Win32Native.WM_DPICHANGED:
+                _input?.DpiChanged(hwnd);
                 break;
 
             case Win32Native.WM_CLOSE:

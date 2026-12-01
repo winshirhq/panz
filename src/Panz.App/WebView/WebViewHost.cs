@@ -131,6 +131,21 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
         // 关到打开之间是同步代码，没有消息泵，中间不会有别的帧插进来。
         _controller.IsVisible = false;
 
+        // ★ composition 下 WebView2 不会自己跟上窗口 DPI。
+        //
+        // 官方控件（WinForms / WPF 那层）会在窗口 DPI 变化时维护 RasterizationScale，
+        // 裸接 ICoreWebView2Controller 没有这层。窗口型 controller 时 Chromium 有真实子窗口，
+        // 系统按 DPI 把它摆好，缩放比跟着对；换成 visual hosting 之后它只剩一个 0x0 的输入窗口，
+        // 检测不到 DPI，**RasterizationScale 停在 1.0**。
+        //
+        // 2026-12-01 实测读回值：rasterScale=1.000 dpi=120 —— 也就是说 Chromium 按 1 CSS px
+        // = 1 物理 px 去排版和算坐标，而实际是 1.25。页面视口、文本度量、**光标插入点坐标**
+        // 全部按错的比例算 —— IME 候选框锚点错位就是这条链上的一个表现。
+        //
+        // 必须在设 Bounds 之前定下来：Bounds 给的是物理像素，Chromium 拿它除以
+        // rasterScale 才是 CSS 视口。顺序反了会先按错误比例布局一次再重排。
+        SetRasterizationScale(parentWindow);
+
         // 见 Resize 里那段注释：right/bottom 传客户区尺寸。
         _controller.Bounds = new RECT(ClientBorder, ClientBorder, width, height);
 
@@ -221,6 +236,22 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
         // WM_ERASEBKGND 里铺整窗底色 —— 那一块 320 万像素，而交互中每秒会被擦 100+ 次。
         // 见 AppWindow.FrameStrips 的注释。
         Platform.AppWindow.MarkWebViewCovered();
+
+        // 三个只在这条路上才会问的值，一次打全：visual hosting 下 WebView 没有子窗口，
+        // 它的坐标系、缩放比全靠这几个属性，IME 候选框落点也依赖它们。
+        // 真出「候选框跑到左上角」时先看这行 —— rasterScale 不等于窗口 DPI 就是它。
+        try
+        {
+            var raster = _controller.As<ICoreWebView2Controller3>()?.Object.RasterizationScale;
+            var bounds = _controller.Bounds;
+            Core.Diagnostics.ErrorLog.Note("webview",
+                $"composition ready bounds={bounds.left},{bounds.top},{bounds.right},{bounds.bottom} "
+                + $"rasterScale={raster?.ToString("F3") ?? "n/a"} dpi={Platform.Win32Native.GetDpiForWindow(parentWindow)}");
+        }
+        catch (Exception ex)
+        {
+            Core.Diagnostics.ErrorLog.Report("webview-diag", ex);
+        }
     }
 
     /// <summary>
@@ -354,6 +385,62 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
             return -1;
         }
     }
+
+    /// <summary>
+    /// 告诉 WebView「父窗口挪了 / 变了尺寸」。
+    ///
+    /// visual hosting 下它的坐标缓存只能靠这条消息更新 —— 窗口型 controller 有真实子窗口，
+    /// 系统会跟着父窗口摆它，所以以前从来不需要这一句。换成 composition 之后它就是
+    /// IME 候选框、页面内下拉、上下文菜单落点的唯一依据（WebView2Feedback #5398 的
+    /// 现象就是漏了这条：popup 全按旧坐标系摆）。
+    ///
+    /// 每个 WM_MOVE / WM_SIZE 都调，代价是一次属性写入。**不要只在初始化时调一次**：
+    /// 拖动窗口后不通报，候选框会跟着旧位置走。
+    /// </summary>
+    public void ParentMoved()
+    {
+        if (_disposed) return;
+        var c2 = _controller?.As<ICoreWebView2Controller2>();
+        if (c2 is null) return;
+        try
+        {
+            c2.Object.NotifyParentWindowPositionChanged();
+        }
+        catch (Exception ex)
+        {
+            if (Interlocked.Exchange(ref _parentMovedErr, 1) == 0)
+                Core.Diagnostics.ErrorLog.Report("webview-move", ex);
+        }
+    }
+
+    private int _parentMovedErr;
+
+    /// <summary>
+    /// 按窗口当前 DPI 设 Chromium 的缩放比。**composition 下不设就是 1.0**，
+    /// 而 1.0 只在 96 DPI 上碰巧是对的。
+    ///
+    /// <c>ShouldDetectMonitorScaleChanges</c> 一起打开：visual hosting 下它自己检测不到，
+    /// 但窗口换显示器（WM_DPICHANGED）之后由宿主再调一次本方法，两条路都不指望它自动生效。
+    /// </summary>
+    private void SetRasterizationScale(IntPtr parentWindow)
+    {
+        var c3 = _controller?.As<ICoreWebView2Controller3>();
+        if (c3 is null) return;
+        try
+        {
+            var dpi = (uint)Platform.Win32Native.GetDpiForWindow(parentWindow);
+            if (dpi == 0) dpi = 96;
+            c3.Object.ShouldDetectMonitorScaleChanges = true;
+            c3.Object.RasterizationScale = dpi / 96.0;
+        }
+        catch (Exception ex)
+        {
+            Core.Diagnostics.ErrorLog.Report("webview-dpi", ex);
+        }
+    }
+
+    /// <summary>窗口换了显示器（DPI 变了）。宿主在 WM_DPICHANGED 里调。</summary>
+    public void DpiChanged(IntPtr parentWindow) => SetRasterizationScale(parentWindow);
 
     /// <summary>
     /// WebView 内容相对客户区四边留出的宽度。**现在是 0：页面铺满整个客户区。**

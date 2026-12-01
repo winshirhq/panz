@@ -21,6 +21,10 @@ internal static class Win32Native
     public const uint WM_DESTROY = 0x0002;
     public const uint WM_SIZE = 0x0005;
     public const uint WM_ACTIVATE = 0x0006;
+    /// <summary>窗口被移动（lParam 是新的左上角屏幕坐标）。visual hosting 下要转发给 WebView。</summary>
+    public const uint WM_MOVE = 0x0003;
+    /// <summary>窗口换到另一块显示器、DPI 变了。WebView 的缩放比要跟着重设。</summary>
+    public const uint WM_DPICHANGED = 0x02E0;
     public const uint WM_CLOSE = 0x0010;
     public const uint WM_SYSCOMMAND = 0x0112;
     public const int SC_MAXIMIZE = 0xF030;
