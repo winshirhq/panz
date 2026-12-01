@@ -61,6 +61,82 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
         => WebView2Utilities.GetAvailableCoreWebView2BrowserVersionString();
 
     /// <summary>
+    /// 本程序要求的最低 WebView2 Runtime 版本。
+    ///
+    /// <para><b>怎么来的（2026-12-01 查官方 release notes 定的，不是估的）：</b>
+    /// 最紧的一条依赖是 <c>ICoreWebView2CompositionController4.GetNonClientRegionAtPoint</c> ——
+    /// 标题栏 <c>-webkit-app-region: drag</c> 的命中测试靠它，缺了窗口就拖不动。
+    /// 该接口引入于 SDK 1.0.2420.47，对应 release notes 原文：
+    /// 「Release SDK 1.0.2420.47, for Runtime 123 …… requires WebView2 Runtime version
+    /// 123.0.2420.47 or higher」。</para>
+    ///
+    /// <para>编号映射：SDK 是 <c>1.0.&lt;build&gt;.&lt;patch&gt;</c>，Runtime 是
+    /// <c>&lt;Edge大版本&gt;.0.&lt;build&gt;.&lt;patch&gt;</c>，后两段相同（另两例印证：
+    /// 1.0.3800.47 ↔ Runtime 145.0.3800.47、1.0.3967.48 ↔ Runtime 148）。
+    /// 所以比的是 Edge 大版本 + build + patch，中间那个 0 不参与。</para>
+    ///
+    /// <para>其余接口门槛都低于它：<c>ICoreWebView2CompositionController</c>、
+    /// <c>ICoreWebView2Controller2</c>、<c>ICoreWebView2Controller3</c> 全是 SDK 1.0.774.44
+    /// （Runtime 92 那一代）。</para>
+    /// </summary>
+    public const string MinimumRuntime = "123.0.2420.47";
+
+    /// <summary>Runtime 版本校验的结果。</summary>
+    public enum RuntimeCheck
+    {
+        /// <summary>版本够用。</summary>
+        Supported,
+
+        /// <summary>版本低于 <see cref="MinimumRuntime"/>，拒绝启动。</summary>
+        TooOld,
+
+        /// <summary>
+        /// 版本号解析不了（要么实际版本格式变了，要么门槛字符串自己写坏了）。
+        /// **按通过处理**，但调用方要留一条日志 —— 拦住一个其实能用的用户，
+        /// 代价是「完全打不开」；放过去最坏是拖不动窗口。两边不对称，宁放不拦。
+        /// </summary>
+        Unparsed,
+    }
+
+    /// <summary>
+    /// 读到的 Runtime 版本够不够用。判据见 <see cref="MinimumRuntime"/>。
+    /// </summary>
+    public static RuntimeCheck CheckRuntime(string? version)
+    {
+        if (!TryParseRuntime(version, out var actual))
+            return RuntimeCheck.Unparsed;
+
+        // 门槛本身写坏了也走 Unparsed：不能因为常量打错字就把所有用户挡在门外，
+        // 但也必须留痕，否则「门槛失效」这件事永远不会被发现。
+        if (!TryParseRuntime(MinimumRuntime, out var minimum))
+            return RuntimeCheck.Unparsed;
+
+        if (actual.Major != minimum.Major) return actual.Major > minimum.Major ? RuntimeCheck.Supported : RuntimeCheck.TooOld;
+        if (actual.Build != minimum.Build) return actual.Build > minimum.Build ? RuntimeCheck.Supported : RuntimeCheck.TooOld;
+        return actual.Patch >= minimum.Patch ? RuntimeCheck.Supported : RuntimeCheck.TooOld;
+    }
+
+    /// <summary>
+    /// 拆 Runtime 版本号。<c>158.0.4370.45</c> → (158, 4370, 45)：第二段恒为 0，
+    /// 真正的 build 在第三段。少于 4 段或任何一段不是数字 → 解析失败。
+    /// </summary>
+    private static bool TryParseRuntime(string? version, out (int Major, int Build, int Patch) result)
+    {
+        result = default;
+        if (string.IsNullOrWhiteSpace(version)) return false;
+
+        var parts = version.Split('.');
+        if (parts.Length < 4) return false;
+        if (!int.TryParse(parts[0], out var major)) return false;
+        if (!int.TryParse(parts[2], out var build)) return false;
+        if (!int.TryParse(parts[3], out var patch)) return false;
+
+        result = (major, build, patch);
+        return true;
+    }
+
+
+    /// <summary>
     /// 预热 WebView2 环境。**这一步不需要窗口句柄**（真正要句柄的是后面的
     /// <c>CreateControllerAsync</c>），所以可以先发出去，让它跟建窗口、Show 并行跑。
     /// 实测环境创建占整个启动的 45%–50%，重叠掉那段能省 30–40 ms。

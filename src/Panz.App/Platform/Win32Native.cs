@@ -472,6 +472,8 @@ internal static class Win32Native
     public const int SW_SHOWNORMAL = 1;
     public const uint MB_YESNO = 0x00000004;
     public const uint MB_ICONERROR = 0x00000010;
+    /// <summary>黄色三角感叹号。给「能跑但缺功能」这类提示用，比如 Runtime 版本偏低。</summary>
+    public const uint MB_ICONWARNING = 0x00000030;
     public const uint MB_SETFOREGROUND = 0x00010000;
     public const int IDYES = 6;
 

@@ -340,6 +340,28 @@ internal static class Program
             Console.WriteLine($"webview2 runtime = {runtime}");
             T("WebView2 Runtime 探测完成");
 
+            // 版本够不够。Runtime 是 Evergreen 的、随 Edge 更新，所以用户机器上的版本
+            // 分布很杂；低于门槛时 composition controller 那几个扩展接口拿不到，
+            // 表现是标题栏拖不动窗口（而且会一路走到建 controller 才炸）。
+            // 门槛的依据写在 WebViewHost.MinimumRuntime 上。
+            switch (WebViewHost.CheckRuntime(runtime))
+            {
+                case WebViewHost.RuntimeCheck.Unparsed:
+                    // 解析不了就放行。拦住一个其实能用的用户，代价是「完全打不开」；
+                    // 放过去最坏是拖不动窗口。两边不对称，宁放不拦 —— 但必须留痕。
+                    ErrorLog.Note("startup",
+                        $"WebView2 Runtime 版本号无法解析（实际 {runtime} / 门槛 {WebViewHost.MinimumRuntime}），按通过处理");
+                    break;
+
+                case WebViewHost.RuntimeCheck.TooOld:
+                    WriteSelfTest(selfTest, "FAIL: WebView2 Runtime too old");
+                    ErrorLog.Note("startup",
+                        $"WebView2 Runtime 版本过低（{runtime}，要求 {WebViewHost.MinimumRuntime} 或更高），退出");
+                    if (!selfTest && evalScript is null && smokeDir is null)
+                        PromptWebView2TooOld(runtime);
+                    return 2;
+            }
+
             // 环境创建不需要窗口句柄，先发出去，跟建窗口/Show 并行跑
             WebViewHost.Prewarm();
 
@@ -5636,6 +5658,29 @@ internal static class Program
             + "点「否」退出。",
             "Panz 缺少 WebView2 Runtime",
             Win32Native.MB_YESNO | Win32Native.MB_ICONERROR | Win32Native.MB_SETFOREGROUND);
+
+        if (answer == Win32Native.IDYES)
+            Win32Native.ShellExecuteW(IntPtr.Zero, "open", url, null, null, Win32Native.SW_SHOWNORMAL);
+    }
+
+    /// <summary>
+    /// Runtime 版本太旧。和「没装」不同：装了就能跑大部分界面，但 composition 的
+    /// 非客户区命中测试（标题栏拖动）拿不到，窗口会拖不动 —— 与其让用户以为是 bug，
+    /// 不如在这里说清楚要升级。
+    /// </summary>
+    private static void PromptWebView2TooOld(string actual)
+    {
+        const string url = "https://developer.microsoft.com/microsoft-edge/webview2/";
+
+        var answer = Win32Native.MessageBoxW(
+            IntPtr.Zero,
+            "Panz 需要较新版本的 WebView2 Runtime，这台机器上的是 " + actual + "，"
+            + "至少要 " + WebViewHost.MinimumRuntime + "。\r\n\r\n"
+            + "它随 Edge 自动更新，通常保持联网几天就会升上去；也可以点「是」打开下载页，"
+            + "选 Evergreen Standalone Installer（x64）手动装一次。\r\n\r\n"
+            + "点「否」退出。",
+            "Panz 需要更新 WebView2 Runtime",
+            Win32Native.MB_YESNO | Win32Native.MB_ICONWARNING | Win32Native.MB_SETFOREGROUND);
 
         if (answer == Win32Native.IDYES)
             Win32Native.ShellExecuteW(IntPtr.Zero, "open", url, null, null, Win32Native.SW_SHOWNORMAL);
