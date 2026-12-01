@@ -105,6 +105,12 @@
     所以 `ParentMoved(force:false)` 里 80ms 节流，松手（`WM_EXITSIZEMOVE`）和尺寸真变时传 true。
     **这条尺寸不是稳态**，是每次抢回来一次：Chromium 有意维持 0×0，而宿主这边要它有尺寸。
     自测读回值：启动 1440×886 / 最小化中 0×0 / 还原 1440×886 / 最大化 2048×1232 / 再还原 1440×886。
+    **承重的是 Chromium 的内部窗口类名，不是公开契约**（`69787a3`）。用户机器上的 WebView2
+    Runtime 是 Evergreen 的、随 Edge 自动更新，同一个 exe 在不同机器上跑的是不同 Chromium 版本 ——
+    改名或改结构的那天，子类化和撑大会静默跳过，表现只剩「候选框在左上角」，和「代码写坏了」
+    分不出来。所以启动 4 秒后有自检（`VerifyInputWindowAsync`）：找不到就打 WARN，
+    连同 runtime 版本、期望类名、**实际枚举到的子窗口及尺寸**一起记下来。
+    看到 `input window ok` 说明这条路是好的；看到 `WARN 没找到` 就去比对日志里的实际类名。
     试过**无效**的（别再走）：对可编辑元素 `blur()`→60ms→`focus()` 重锚（正常/拖动/最大化/
     隐藏再显示四种场景全败，还导致拖动时输入框闪烁）、`MoveFocus`、
     `NotifyParentWindowPositionChanged`。`RasterizationScale` 是另一个独立的真 bug
