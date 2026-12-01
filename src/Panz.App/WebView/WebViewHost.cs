@@ -131,13 +131,8 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
         // 关到打开之间是同步代码，没有消息泵，中间不会有别的帧插进来。
         _controller.IsVisible = false;
 
-        // 四边各留 ClientBorder 给父窗口：鼠标落在这一圈时的命中测试由宿主回答，
-        // 那四个方向才拖得动。四边等宽 —— 曾经为了主滚动条贴边把右侧收窄到 3px，
-        // 现在滚动条都挪进内容容器里了，没有贴边的需求，边框必须对称。
-        _controller.Bounds = new RECT(
-            ClientBorder, ClientBorder,
-            Math.Max(ClientBorder, width - ClientBorder),
-            Math.Max(ClientBorder, height - ClientBorder));
+        // 见 Resize 里那段注释：right/bottom 传客户区尺寸。
+        _controller.Bounds = new RECT(ClientBorder, ClientBorder, width, height);
 
         // 把 visual 交给 WebView。少了这一步 controller 起来但什么都不画。
         // 从原始指针包一层 DirectN 的 IUnknown —— AOT 下不能用 Marshal.GetObjectForIUnknown。
@@ -361,13 +356,18 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
     }
 
     /// <summary>
-    /// 四边统一给父窗口留出的缩放边框宽度（像素）。
+    /// WebView 内容相对客户区四边留出的宽度。**现在是 0：页面铺满整个客户区。**
     ///
-    /// 曾经右侧单独收窄成 3px（<c>ClientBorderRight</c>），为的是让页面主滚动条尽量贴窗口右缘。
-    /// 2026-10-31 把滚动收进了内容容器（<c>.view-shell</c>），滚动条不再碰窗口边缘，
-    /// 这个不对称的副作用就成了纯负担 —— 右边那圈只有 3px，肉眼能看出跟其余三边不一样。已并回 6。
+    /// 曾经是 6，让宿主在四周画一圈跟页面渐变衔接的窄边。换成 composition（visual hosting，
+    /// 2026-12-01 为根治 ctfmon）之后这 6px 画不干净：WebView2 摆 visual 的方式和
+    /// <c>Bounds</c> 的字面语义对不上，实际会比预期多留出一圈，那圈既没被页面画、也没被宿主
+    /// 画到，就是用户看到的「右侧和底部一条黑缝」。查了一轮才定位到是这里，索性不要了 ——
+    /// 页面本来就自带内边距（卡片从 20px 起），铺满之后看不出差别。
+    ///
+    /// **这个值和四边缩放无关**：命中测试用的是 <see cref="Win32Native.ResizeBorder"/>（6px），
+    /// 两者已经解耦，所以 ClientBorder = 0 之后四边照样能拖。
     /// </summary>
-    public const int ClientBorder = 6;
+    public const int ClientBorder = 0;
 
     // 上次设过的 WebView 尺寸。尺寸没变就别再设一遍：
     // 每次都设 Bounds 会让 WebView 重排并重绘整页，切主题这类高频操作里能直接把 UI 线程压死。
@@ -400,6 +400,9 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
 
         _lastW = w;
         _lastH = h;
+        // right/bottom 传窗口客户区尺寸（不是 w - ClientBorder）。2026-12-01 把两处改成
+        // w - ClientBorder，结果右侧/底部的空隙宽了一倍 —— WebView2 在这里不是按
+        // (left, top, right, bottom) 的字面语义摆 visual 的，只能按实测值来。
         _controller.Bounds = new RECT(ClientBorder, ClientBorder, w, h);
     }
 

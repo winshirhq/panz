@@ -58,7 +58,11 @@ internal static class Win32Native
     public const uint WM_RBUTTONDOWN = 0x0204;
     public const uint WM_RBUTTONUP = 0x0205;
     public const uint WM_MOUSEWHEEL = 0x020A;
+    public const uint WM_MOUSELEAVE = 0x02A3;
     public const uint WM_SETCURSOR = 0x0020;
+
+    /// <summary>TrackMouseEvent 的 dwFlags：离开窗口时发 WM_MOUSELEAVE。</summary>
+    public const uint TME_LEAVE = 0x00000002;
 
     // WM_NCHITTEST 的返回值。只有窗口边缘需要（客户区无边框后要自己声明缩放区）。
     public const int HTCLIENT = 1;
@@ -93,11 +97,15 @@ internal static class Win32Native
     // 1909+ 用 20，两个都写一次最省事）；35 / 36 是 Win11 才有的自定义标题栏底色与文字色。
     public const int DWMWA_USE_IMMERSIVE_DARK_MODE_OLD = 19;
     public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
-    /// <summary>Win11：窗口那一圈 1px 边框的颜色。标题栏自绘之后，这是唯一还会露出来的系统装饰。</summary>
     /// <summary>Win11：窗口圆角偏好（DWMWCP_ROUND = 2）。客户区撑满后仍要圆角，靠它。</summary>
     public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
     public const int DWMWCP_ROUND = 2;
+
+    /// <summary>Win11：窗口边框颜色。设成 <see cref="DWMWA_COLOR_NONE"/> 就去掉 DWM 画的那圈边。</summary>
     public const int DWMWA_BORDER_COLOR = 34;
+
+    /// <summary>DWMWA_COLOR_NONE —— 告诉 DWM 别画这个部件。</summary>
+    public const int DWMWA_COLOR_NONE = unchecked((int)0xFFFFFFFE);
 
     public const int DWMWA_CAPTION_COLOR = 35;
     public const int DWMWA_TEXT_COLOR = 36;
@@ -355,6 +363,19 @@ internal static class Win32Native
 
     [DllImport("user32.dll")]
     public static extern IntPtr SetCursor(IntPtr cursor);
+
+    /// <summary>让系统在鼠标离开窗口时补一条 WM_MOUSELEAVE。**每次进入都要重挂**（只生效一次）。</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TrackMouseEventData
+    {
+        public uint cbSize;
+        public uint dwFlags;
+        public IntPtr hwndTrack;
+        public uint dwHoverTime;
+    }
+
+    [DllImport("user32.dll")]
+    public static extern bool TrackMouseEvent(ref TrackMouseEventData data);
 
     [DllImport("user32.dll")]
     public static extern void mouse_event(uint flags, int dx, int dy, uint data, IntPtr extra);

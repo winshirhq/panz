@@ -579,6 +579,13 @@ internal sealed unsafe class AppWindow : IDisposable
 
     public static void SetInputTarget(IHostInput? input) => _input = input;
 
+    /// <summary>WM_MOUSELEAVE 是否已挂上（TrackMouseEvent 只生效一次，离开后要重挂）。</summary>
+    private static bool _mouseTracking;
+
+    /// <summary>最后一次鼠标位置。WM_MOUSELEAVE 的 lParam 无效，转发 LEAVE 时要用它。</summary>
+    private static int _lastMouseX;
+    private static int _lastMouseY;
+
     private static void ForwardMouse(HostMouseKind kind, IntPtr lParam, int wheelDelta)
     {
         var input = _input;
@@ -791,6 +798,11 @@ internal sealed unsafe class AppWindow : IDisposable
     /// <summary>
     /// 窗口四周那圈边框，拆成不会盖住 WebView 的窄条。
     /// 顶部那条高度用标题栏的实际像素高度（CSS 值 × DPI），否则 150% 缩放下会矮一截。
+    ///
+    /// **2026-12-01 起 <see cref="WebViewHost.ClientBorder"/> 是 0，四边条带的宽度全为 0，
+    /// 这里实际只产出「整窗底色」那一条。** 代码和色表保留着 —— 边缘渐变是原本的设计，
+    /// 换个把握得住的方式可能还会回来；而在 <c>Bounds</c> 语义没搞清之前硬留那 6px，
+    /// 换来的是右侧和底部一条擦不干净的黑缝。
     /// </summary>
     private static IEnumerable<(Win32Native.Rect Rect, IntPtr Brush)> FrameStrips(
         IntPtr hwnd, Win32Native.Rect rc)
@@ -1021,12 +1033,34 @@ internal sealed unsafe class AppWindow : IDisposable
             // 鼠标消息现在到不了页面，不转发就一个点击都没有。
             // lParam 是客户区坐标，正好是 SendMouseInput 要的坐标系，不用换算。
             case Win32Native.WM_MOUSEMOVE:
+                // 每次进入客户区都要重挂一次：TrackMouseEvent 只生效一次，收到 LEAVE 后自动失效。
+                // 不挂的话鼠标移出窗口页面收不到 mouseleave，hover 状态会一直粘着
+                // （趋势图那条指示线最明显）。
+                if (!_mouseTracking)
+                {
+                    var tme = new Win32Native.TrackMouseEventData
+                    {
+                        // 固定 24，不用 Marshal.SizeOf：结构是 cbSize(4) + dwFlags(4) +
+                        // hwndTrack(8) + dwHoverTime(4)，x64 下对齐到 24。Panz 只发 win-x64。
+                        // NativeAOT 下 SizeOf<T> 要运行时类型信息，这里不值得为它引入依赖。
+                        cbSize = 24,
+                        dwFlags = Win32Native.TME_LEAVE,
+                        hwndTrack = hwnd,
+                    };
+                    _mouseTracking = Win32Native.TrackMouseEvent(ref tme);
+                }
+                _lastMouseX = (short)(lParam.ToInt64() & 0xFFFF);
+                _lastMouseY = (short)((lParam.ToInt64() >> 16) & 0xFFFF);
                 ForwardMouse(HostMouseKind.Move, lParam, 0);
                 break;
 
+            case Win32Native.WM_MOUSELEAVE:
+                _mouseTracking = false;
+                // 这条消息的 lParam 无效，用最后一次已知坐标。
+                _input?.HostMouse(HostMouseKind.Leave, _lastMouseX, _lastMouseY, 0);
+                break;
+
             case Win32Native.WM_LBUTTONDOWN:
-                // 点击先把焦点收回宿主：否则焦点可能还停在别处，页面拿不到键盘。
-                Win32Native.SetFocus(hwnd);
                 ForwardMouse(HostMouseKind.LeftDown, lParam, 0);
                 break;
 
@@ -1101,10 +1135,12 @@ internal sealed unsafe class AppWindow : IDisposable
                 // 不能拿整个 wParam 判非零：失活 + 最小化时高位为 1，会被当成激活。
                 if (((long)wParam & 0xFFFF) != 0)
                 {
-                    // 先同步把 Win32 焦点接回主窗口，再 Post MoveFocus（WinForms 控件在 WM_ACTIVATE
-                    // 里的做法一样：SetActiveControl → SetFocus）。保证 Chromium 的 WM_SETFOCUS 一定
-                    // 发生在 MoveFocus 之后，而不是系统先把它上次的焦点还给它。
-                    Win32Native.SetFocus(hwnd);
+                    // **不在这里同步 SetFocus(hwnd)。** 2026-12-01 实测：激活流程中间同步把
+                    // Win32 焦点抢回宿主，再 Post MoveFocus 还回去，这一抢一还正是把
+                    // Chromium 的 TSF 输入状态搞坏的组合 —— 表现是中文候选框跑到窗口左上角
+                    // （wry #1924 同款症状，根因在 WebView2 侧，宿主侧只能绕）。
+                    // 现在只 Post：等激活走完再 MoveFocus，激活过程中系统本来就会把焦点
+                    // 交给 Chromium 的输入窗口。
                     _current?.Context.Post(_ => _onActivated?.Invoke(), null);
                 }
                 break;
