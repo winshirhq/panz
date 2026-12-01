@@ -87,14 +87,24 @@
   - **父窗口位置要主动通报**：`NotifyParentWindowPositionChanged()`。窗口型下子窗口跟着父窗口走，
     从来不需要它；visual hosting 下它是 IME 候选框、页面内下拉、上下文菜单落点的唯一依据
     （WebView2Feedback #5398 就是漏了这条）。`Show` 之后一次、`WM_MOVE` / `WM_SIZE` 各一次。
-  - **候选框仍然错，这个绕法不成立（已回滚，别再试）**。判据先定根因：候选框**跟着窗口走**、
-    落在客户区 (15,13) 附近 —— 窗口偏移是对的，错的是光标本身，Chromium 报给 TSF 的矩形就是原点。
-    属 visual hosting 下 TSF 文本存储失锚（`#5675`，Edge 不复现），`MoveFocus` 和
-    `NotifyParentWindowPositionChanged` 都治不了。
-    试过社区那个绕法（对可编辑元素 `blur()` → 60ms → `focus()` 还原选区，只在窗口动过后触发），
-    **四种场景全部无效**：正常窗口 / 拖动后 / 最大化 / 隐藏再显示，候选框一直在客户区左上角。
-    副作用是真的 —— 拖动时输入框会闪。改动已 revert（`3d20341`）。
-    结论：**这个失锚不是「缓存没更新」，是从来没建立过**，重锚救不回来；宿主侧这条路走到头了。
+  - **候选框贴左上角 —— 已修**（`f8765c4` + `88f9748`），别再往「TSF 失锚」上想。
+    判据：候选框**跟着窗口走**、落在客户区 (15,13) 附近 —— 窗口偏移是对的，错的是光标本身，
+    Chromium 报给 TSF 的矩形就是原点。
+    真因：Chromium 在宿主进程里的输入窗口 `Chrome_WidgetWin_0` 在 visual hosting 下是 **0×0**。
+    报给 TSF 的 caret 矩形要经过一层「渲染坐标 → 根窗口坐标」的变换，根窗口就是它，
+    0×0 把结果裁成空。
+    修法：撑到客户区大小 + **子类化让 `WM_NCHITTEST` 返回 `HTTRANSPARENT`** ——
+    它一有尺寸就盖住整个客户区，不透明的话鼠标全被它吃掉、宿主收不到
+    `WM_MOUSEMOVE`/`LBUTTONDOWN`，页面直接不能交互（这两步必须一起做）。
+    两个坑：① **设 `Bounds` 会把它重置回 0×0**，调用必须排在设 `Bounds` 之后；
+    ② **不能用「上次设过多少」做短路** —— 最小化还原时客户区尺寸一样、缓存看着对，
+    窗口其实已经是 0×0，短路正好挡掉唯一一次修复机会。只能 `GetWindowRect` 读回真实尺寸。
+    三个时机：初始化末尾、每次 `Resize`、导航完成。
+    自测读回值：启动 1440×886 / 最小化中 0×0 / 还原 1440×886 / 最大化 2048×1232 / 再还原 1440×886。
+    试过**无效**的（别再走）：对可编辑元素 `blur()`→60ms→`focus()` 重锚（正常/拖动/最大化/
+    隐藏再显示四种场景全败，还导致拖动时输入框闪烁）、`MoveFocus`、
+    `NotifyParentWindowPositionChanged`。`RasterizationScale` 是另一个独立的真 bug
+    （composition 下停在 1.0），但不修候选框。
   - 鼠标移出窗口要补 `TrackMouseEvent(TME_LEAVE)` + `WM_MOUSELEAVE` → `SendMouseInput(LEAVE)`，
     否则页面收不到 `mouseleave`，hover 状态粘着不放。**每次进入客户区都要重挂**（只生效一次）。
   - 中间试过一版「启动重置」——每次正常启动在创建 controller 之前结束同会话 ctfmon。当天撤下：
