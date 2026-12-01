@@ -34,26 +34,34 @@
 - **右键** = 系统菜单：`打开 Panz` / `扫描 C 盘` / `扫描 D 盘`（卷列表来自数据）/ `上次结果` / `退出`。
 - 关闭按钮（标题栏关闭按钮）= **直接退出进程**。
   - 曾经改成过「只隐藏窗口、5 分钟后才退出」，想靠减少 WebView2 会话数来压 ctfmon 累积
-    （当时归因成「每回收一次会话泄漏 4.3 MB」，这个归因 2026-11-30 被推翻，见下面「已修」那段）。
+    （当时归因成「每回收一次会话泄漏 4.3 MB」，这个归因 2026-11-30 被推翻，见下面「已根治」那段）。
     但隐藏驻留实测要占 143 MB 专用工作集（宿主 11 + WebView2 131），官方 `TrySuspendAsync`
     压不下去（142.2 → 148.0 MB）。2026-11-29 撤回。
-  - 「只留宿主进程、每次重建 controller」实测也会让 ctfmon 涨：同一进程、同一环境、每轮换一个
-    新建 controller，25 → 30 → 40 MB 后崩（`spike/S2-ControllerCycle`）。现在知道那是因为每轮都
-    重新激活窗口、Chromium 每轮都收到 `WM_SETFOCUS`，不是 controller 数量本身的问题。
-    要省只能连 controller 和页面一起留着，也就是上面那条 143 MB。所以 2026-11-29 恢复「关了就走」。
-  - ctfmon 累积（2026-11-30 **部分缓解，未根治**）：用户从别的窗口切回来时，系统把 Win32 焦点直接
-    交给 Chromium 的子窗口，Chromium 走 `WM_SETFOCUS` 注册输入上下文，ctfmon 在那里记一笔约 4 MB、
-    不释放。`AppWindow.OnActivated` 在**每次** `WM_ACTIVATE`（非失活）后同步 `SetFocus(主窗口)` 再
-    Post 一次 `WebViewHost.FocusContent`（`MoveFocus`），Chromium 拿到的是文档焦点而不是
-    `WM_SETFOCUS`，这一下不记账。必须 Post、不能同步调（激活流程中间态 Chromium 不认）。
-    裸 Win32 宿主：不调 +5.0 / 同步调 +5.0 / Post +0.1。
-    **但它只是推迟。** Chromium 为每个 WebView 建一次 TSF document context 的成本是固定的，条件是
-    「页面被真实鼠标点击过 + 之后一次失焦→恢复」，每会话恰好一次。MoveFocus 把它从「启动后第一次
-    激活」推到「点过页面后的第一次切回」：点一次就关、或全程不点页面的会话是 0；点过页面再切回
-    的会话照样 +4，三四个会话就崩。已排除：6 种关闭序列都不能让 ctfmon 释放；页面侧 blur /
-    阻止 mousedown 焦点转移都挡不住；browser 进程保活更糟（同进程第 2 个 controller +5、第 3 个
-    +9.7）。剩下唯一没试的路是 CompositionController（visual hosting，WebView 无 HWND）。
-    之前「按 controller 计费」的归因不准；WinForms 控件零增量只是因为探针每会话只切回一次。
+  - 「只留宿主进程、每次重建 controller」实测也会让 ctfmon 涨（同一进程、每轮一个新 controller，
+    25 → 30 → 40 MB 后崩，`spike/S2-ControllerCycle`）。现在知道那是每轮重新激活窗口、
+    Chromium 每轮收 `WM_SETFOCUS` 导致的，不是 controller 数量本身。换 composition 之后这条也
+    不成立了（同进程连续开关零累积），但「关了就走」保持不变 —— 隐藏驻留那 143 MB 本来就不划算。
+  - ctfmon 累积（2026-12-01 **已根治**）：Chromium 为每个 WebView 建一次 TSF document context
+    （约 4 MB、ctfmon 不释放），条件是「页面被真实鼠标点击过 + 之后一次失焦→恢复」，每会话恰好一次。
+    窗口型 controller 下 Chromium 有一个真实尺寸的子窗口，它被激活收 `WM_SETFOCUS` 时触发这笔账；
+    换成 **`ICoreWebView2CompositionController`（visual hosting）** 之后 WebView 不再有子窗口，
+    页面画在 DirectComposition 的 visual 上，那笔账整个消失。
+    实测（每轮外部归零、判据私有提交 + PID）：窗口型 S3 同页面同动作 +7.4/+7.4/+5.0；
+    composition S4 +0.0/+0.1/+0.0；Panz 本体 4 轮点击+失焦聚焦 5.08 → 5.11，PID 不变；
+    连续 8 轮不归零 5.2 → 5.1。
+    11-30 的「每次 `WM_ACTIVATE` 后 Post `MoveFocus`」只是把记账推迟到「点过页面后的第一次切回」，
+    不是根治；那条代码现在只负责「页面加载完拿到文档焦点」。
+    11-30 及之前「按 controller 计费 / 宿主侧无解」的归因都不准，作废。
+  - composition 之后原本由 Chromium 子窗口干的三件事落到宿主（`WebViewHost`）：
+    **鼠标** `WM_MOUSEMOVE/LBUTTON*/RBUTTON*/WHEEL` → `SendMouseInput`（客户区物理像素）；
+    **光标** `CursorChanged` → `SetCursor`；**非客户区命中测试** `WM_NCHITTEST` 先判四边缩放区、
+    再问 `GetNonClientRegionAtPoint`，返回 `CAPTION` 就回 `HTCAPTION`（拖动、双击最大化、
+    右键系统菜单仍是系统原生行为）。键盘不用转发 —— 焦点落在 Chromium 那个 0×0 的
+    `Chrome_WidgetWin_0` 上，真实按键直接进 Chromium，中文双拼（`nihc` → 「你好」）与窗口型一致。
+  - 踩过的坑：`WM_NCHITTEST` 的 `lParam` 是**屏幕坐标**，传给 `GetNonClientRegionAtPoint` 前必须
+    先 `ScreenToClient` 再减 `ClientBorder`。写成屏幕坐标的表现是「标题栏拖不动、双击不最大化，
+    但边框缩放正常」，和「`app-region` 没生效」一模一样。
+    排查用 `--hit-scan`（在客户区顶部逐点问 Chromium，打印所有 CAPTION 点）或 `PANZ_HIT_TRACE=1`。
   - 中间试过一版「启动重置」——每次正常启动在创建 controller 之前结束同会话 ctfmon。当天撤下：
     它无条件执行，冷启动时 ctfmon 本来就在基线、没有累积可归零；连续开关时只有第一次有收益，
     其余全是白杀。代价（那一瞬输入法状态重置、正在组词的字断掉）却是确定的。实现留在
@@ -67,8 +75,10 @@
     ctfmon 归零）：复刻 WinForms 的 `CS_DBLCLKS` / `WS_EX_CONTROLPARENT` / `WS_TABSTOP` /
     `WS_CLIPSIBLINGS` / `WS_CLIPCHILDREN`、改用 `Application.Run` 的消息循环、不设任何
     `CoreWebView2Settings`、在 `WM_SETFOCUS` 时才调 `MoveFocus`——全是 +5.3，私有堆 +5.0。
-  - 唯一零增量的组合是官方 SDK 套在 **WinForms 的 Form/控件**上（4 轮复核 +0.4/+0.4/+0.4/+0.3，
-    私有堆只 +0.1）。裸 Win32 宿主复刻不到，差异在控件对象内部，没有公开 API 可搬。
+  - 早期唯一零增量的组合是官方 SDK 套在 **WinForms 的 Form/控件**上（4 轮复核 +0.4/+0.4/+0.4/+0.3，
+    私有堆只 +0.1）。当时判成「差异在控件对象内部、没有公开 API 可搬」，这条 2026-12-01 被推翻：
+    差异其实只在「控件在 `OnGotFocus` 里把文档焦点经 `MoveFocus` 转交」，而真正的根治是
+    不用窗口型 controller（见上面 composition 那段）。
   - **托盘图标尚未实现**：下面这节的托盘菜单是目标形态，当前版本还没有托盘交互。
 - 通知（仅两类，避免骚扰）：
   1. **扫描完成**：`C 盘扫描完成 · 占用 612.4 GB · 较 7 天前 +18.4 GB`（点击 → 打开首屏）。
