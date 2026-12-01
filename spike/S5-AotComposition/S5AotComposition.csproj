@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- S5：验证 NativeAOT 能不能跑 CompositionController。
+
+       S4 已经证明 composition 下 ctfmon 零增长（见 MEMORY-ctfmon.md §12），但 S4 是 JIT，
+       DirectComposition 用的是 ComImport + Marshal.GetObjectForIUnknown —— 这两样在 AOT 下都不能用。
+       Panz 是 AOT 单文件，所以这条是整条路唯一的硬风险，先花一小时验它。
+
+       要验的三件事：
+       1. WebView2Aot 1.7.0 + AOT 能不能创建 composition controller（官方 SDK 在 AOT 下起不来）；
+       2. [GeneratedComInterface] 描述 DirectComposition 那三个接口，AOT 下能不能建出 visual；
+       3. visual 交给 RootVisualTarget 后页面能不能真的画出来（截图为证）。
+
+       不验鼠标/键盘/IME —— S4 已经验过，和 AOT 无关。 -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PlatformTarget>x64</PlatformTarget>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>PanzS5AotComp</AssemblyName>
+    <RootNamespace>Panz.S5</RootNamespace>
+    <!-- 这一行就是本探针的全部意义：AOT 打开。目录根的 Directory.Build.props 也开着，
+         这里写出来是为了让后来改的人一眼看到它是刻意开着的。 -->
+    <PublishAot>true</PublishAot>
+    <PublishSingleFile>false</PublishSingleFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WebView2Aot" Version="1.7.0" />
+    <!-- 只要 loader：WebView2Aot 只带 C# 绑定。和 Panz.App.csproj 同一套取法。 -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35"
+                      ExcludeAssets="all" GeneratePathProperty="true" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="$(PkgMicrosoft_Web_WebView2)\runtimes\win-x64\native\WebView2Loader.dll"
+          CopyToOutputDirectory="PreserveNewest" Link="WebView2Loader.dll" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="DirectN" />
+    <Using Include="DirectN.Extensions.Com" />
+  </ItemGroup>
+
+</Project>
