@@ -482,8 +482,6 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
     private static IntPtr _inputWindow;
     private static IntPtr _inputOldProc;
     private static Platform.Win32Native.WndProcDelegate? _inputWndProcRef;
-    private static int _inputW = -1;
-    private static int _inputH = -1;
 
     /// <summary>子类化之后的窗口过程：只改命中测试，其余原样转回 Chromium。</summary>
     private static IntPtr InputWindowProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
@@ -522,9 +520,11 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
                 $"input window subclassed hwnd=0x{found.ToInt64():X} oldproc=0x{_inputOldProc.ToInt64():X}");
         }
 
-        if (width == _inputW && height == _inputH) return;
-        _inputW = width;
-        _inputH = height;
+        // 读回真实尺寸再决定要不要设。**不能用「上次设过多少」做短路** —— Chromium 会在
+        // 导航、最小化/还原之后把它缩回 0×0，缓存值看着一样、窗口其实已经废了，
+        // 短路就把唯一一次修复机会挡掉了（2026-12-01 用户实测：最小化还原后候选框又跑回左上角）。
+        Platform.Win32Native.GetWindowRect(_inputWindow, out var rc);
+        if (rc.right - rc.left == width && rc.bottom - rc.top == height) return;
         Platform.Win32Native.SetWindowPos(_inputWindow, IntPtr.Zero, 0, 0, width, height,
             Platform.Win32Native.SWP_NOMOVE | Platform.Win32Native.SWP_NOZORDER
             | Platform.Win32Native.SWP_NOACTIVATE);
@@ -570,16 +570,23 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
 
         var w = Math.Max(ClientBorder, width - ClientBorder);
         var h = Math.Max(ClientBorder, height - ClientBorder);
-        if (w == _lastW && h == _lastH)
-            return;
 
-        _lastW = w;
-        _lastH = h;
-        // right/bottom 传窗口客户区尺寸（不是 w - ClientBorder）。2026-12-01 把两处改成
-        // w - ClientBorder，结果右侧/底部的空隙宽了一倍 —— WebView2 在这里不是按
-        // (left, top, right, bottom) 的字面语义摆 visual 的，只能按实测值来。
-        _controller.Bounds = new RECT(ClientBorder, ClientBorder, w, h);
+        if (w != _lastW || h != _lastH)
+        {
+            _lastW = w;
+            _lastH = h;
+            // right/bottom 传窗口客户区尺寸（不是 w - ClientBorder）。2026-12-01 把两处改成
+            // w - ClientBorder，结果右侧/底部的空隙宽了一倍 —— WebView2 在这里不是按
+            // (left, top, right, bottom) 的字面语义摆 visual 的，只能按实测值来。
+            _controller.Bounds = new RECT(ClientBorder, ClientBorder, w, h);
+        }
 
+        // **必须排在设 Bounds 之后。** 设 Bounds 的过程会把 Chromium 的输入窗口重新缩回 0×0，
+        // 排在它前面那次等于白设。2026-12-01 自测三种路径：
+        //   最小化→还原   w 没变、不走 Bounds → 撑大成功（读回 1440×886）
+        //   最大化        w 变了、走 Bounds    → 撑大被覆盖（读回 0×0）
+        // 而这一条正是用户报的「最小化还原后候选框又跑回左上角」的反面 —— 两个方向都得管，
+        // 所以调用放在 Bounds 之后、且不受尺寸短路管辖（每次都读回真实尺寸比较）。
         AttachInputWindow(_parentWindow, w, h);
     }
 
@@ -679,7 +686,18 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
             stream);
     }
 
-    private void OnNavigationCompleted(bool success) => NavigationCompleted?.Invoke(this, success);
+    private void OnNavigationCompleted(bool success)
+    {
+        // 导航会把输入窗口缩回 0×0（InitializeAsync 末尾撑大那一次被它盖掉）。这里补一次，
+        // 让启动后的状态和「最小化还原 / 最大化」那几条路径一致 —— 不然就得指望
+        // 「初始化时曾经撑大过」留下的副作用，那是隐式的，换台机器不一定成立。
+        // AttachInputWindow 内部读回真实尺寸比较，尺寸对就不动手，重复调用没有代价。
+        var bounds = _controller?.Bounds;
+        if (bounds is not null)
+            AttachInputWindow(_parentWindow, bounds.Value.right, bounds.Value.bottom);
+
+        NavigationCompleted?.Invoke(this, success);
+    }
 
     private void OnWebMessageReceived(ICoreWebView2WebMessageReceivedEventArgs e)
     {
@@ -792,8 +810,6 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
                 _inputWindow, Platform.Win32Native.GWLP_WNDPROC, _inputOldProc);
             _inputWindow = IntPtr.Zero;
             _inputOldProc = IntPtr.Zero;
-            _inputW = -1;
-            _inputH = -1;
         }
 
         try
