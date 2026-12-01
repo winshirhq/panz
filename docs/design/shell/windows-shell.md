@@ -140,20 +140,19 @@
     「每个持有者各 AddRef 一次」走，干脆不放。进程退出时未结算的 COM 引用由系统回收。
     `Dispose` 里留了 step1..step9 分段日志 —— 定位这条崩溃时 AOT 栈只有 IL 偏移没有行号，
     只能靠分段夹逼，下次再出问题不用重来。
-  - 鼠标移出窗口要补 `TrackMouseEvent(TME_LEAVE)` + `WM_MOUSELEAVE` → `SendMouseInput(LEAVE)`，
+  - 鼠标移出窗口要补 `TrackMouseEvent(TME_LEAVE)` + `WM_MOUSELEAVE` → LEAVE 给 WebView，
     否则页面收不到 `mouseleave`，hover 状态（和 `title` 弹的原生 tooltip）粘着不放。
-    **两条路都要，缺一条就会复发**：
+    **这三条都要，前两条单独做不生效**（2026-12-01 实测，`5819e21` 只做前两条现象不变）：
     ① `WM_MOUSEMOVE` 里**无条件重挂**，不做「挂过没有」的布尔短路 —— TME_LEAVE 不只在收到
     LEAVE 时失效，拖窗口 / 拖缩放边框（系统内部 SetCapture）、弹模态框之后系统会把追踪悄悄
     取消，自带标志却还是 true，之后永远收不到 `WM_MOUSELEAVE`；
     ② 100 ms 心跳里按 `GetCursorPos` + 客户区矩形兜底，光标已在外面、宿主还认为在里面就补发
-    LEAVE。100 ms 延迟对视觉无感，但能盖住所有「追踪被系统拿走」的场合。
-  - **送到 `HostMouse` 还不够，最后一步要先把指针挪出视口**（`7227a87`）。visual hosting 下
+    LEAVE。100 ms 延迟对视觉无感，但能盖住所有「追踪被系统拿走」的场合；
+    ③ **真正让 hover 消失的是这条**（`7227a87`）：`LeaveWebView` 先按 `_controller.Bounds`
+    发一次坐标在视口外（`w+8, h+8`）的 MOVE，再补一次 LEAVE 兜底。visual hosting 下
     Chromium 看不见真实光标，一个协议层 `MOUSE_EVENT_KIND_LEAVE` 不会让它重算命中测试 ——
-    实测宿主确实转发了，hover 和 tooltip 照样粘着。所以 `LeaveWebView` 先按
-    `_controller.Bounds` 发一次坐标在视口外（`w+8, h+8`）的 MOVE，再补一次 LEAVE 兜底。
-    排查开关：`PANZ_MOUSE_TRACE=1` 会在日志里记下每次离开的来源（`WM_MOUSELEAVE` / `heartbeat`）
-    和发出去的坐标。
+    它内部的 hover 还停在最后一次 MOVE 的坐标上。排查开关：`PANZ_MOUSE_TRACE=1` 会在日志里
+    记下每次离开的来源（`WM_MOUSELEAVE` / `heartbeat`）和发出去的坐标。
   - 中间试过一版「启动重置」——每次正常启动在创建 controller 之前结束同会话 ctfmon。当天撤下：
     它无条件执行，冷启动时 ctfmon 本来就在基线、没有累积可归零；连续开关时只有第一次有收益，
     其余全是白杀。代价（那一瞬输入法状态重置、正在组词的字断掉）却是确定的。实现留在
