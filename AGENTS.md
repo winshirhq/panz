@@ -106,6 +106,7 @@ dist\Panz-<版本>-x64-setup.exe    ← dist/ 已 gitignore
 
 - 一个任务一个提交，别把「修 bug + 加功能 + 改文案」混成一条
 - **提交前先编译**：`dotnet build src\Panz.App\Panz.App.csproj -c Release`；环境变量残缺的 shell 里改成 `cmd //c "tools\envfix.bat" build src\Panz.App\Panz.App.csproj -c Release`。不提交编译不过的版本
+- **要消 CA1416 警告，别动 TFM**：四个程序集各自在 `Properties\PlatformSupport.cs` 里用 `[assembly: SupportedOSPlatform("windows10.0.17763.0")]` 声明平台（理由是 TFM 保持 `net10.0`，见 ADR-001「版本锚定」）。把 TFM 改成 `net10.0-windows` 会把 WinRT 投影拉进来；`NoWarn` 则连真信号一起关掉
 - 标题写做了什么，正文写为什么，分点，一条一句
 - 不改已提交的历史（`--amend` / `rebase`）。公开仓库改写历史会让别人的 fork 对不上
 - 只提交源码和文档

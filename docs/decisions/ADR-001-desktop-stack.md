@@ -196,6 +196,7 @@ P0-1（双口径 + 硬链接归集）的 RICE 16.0 是**在「它是核心差异
 - .NET SDK **10.0.403**（LTS，支持至 2028-11-10；.NET 8/9 支持至 2026-11-10，已不可选）。`global.json` 已钉死，`rollForward: latestFeature`
 - **`WebView2Aot` 1.7.0**（MIT）+ **`DirectNAot` 1.7.1** + **`DirectNAot.Extensions` 1.7.1**。TFM 必须是 **`net10.0`**，不是 `net10.0-windows`（后者会拉 WinRT 投影，不必要）
   - ~~`Microsoft.Web.WebView2` 1.0.4314.35 首选~~ —— **S1 实测 AOT 下不可用，已排除**，见上文「S1 / S3 实测结论」
+  - **保持 `net10.0` 的代价与补法（2026-12-02 补记）**：TFM 不带 `-windows`，SDK 就不会生成程序集级 `SupportedOSPlatform`，CA1416 于是给每一处 Windows-only 调用报「可在所有平台上访问此调用站点」——发布时 147 条警告全是这类，真信号（某个 API 在 1809 上不存在）被淹没。补法是四个项目各一份 `Properties/PlatformSupport.cs`，内容一行 `[assembly: SupportedOSPlatform("windows10.0.17763.0")]`。**版本号写死的用处**：17763 = 产品最低支持的 Win10 1809，要求更高版本的 API 仍会被报出来；改成不带版本号的 `"windows"` 就丢掉这层检查。实测全仓 CA1416 由 404 条归零，`net10.0` 与 `net10.0-windows` 的取舍不变。
 - **`Microsoft.Data.Sqlite` 10.0.14** + **`SQLitePCLRaw.bundle_e_sqlite3` 3.0.5**（S3 实测锁定；sqlite 3.53.4）
   - AOT 下必须显式 `SQLitePCL.Batteries_V2.Init()`。**实测不需要 `TrimmerRootAssembly`** —— provider 未被裁剪，原来的担心不成立
 - 目标 RID：`win-x64`（后续加 `win-arm64`）
