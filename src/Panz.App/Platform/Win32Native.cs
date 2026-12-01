@@ -123,6 +123,18 @@ internal static class Win32Native
 
     public delegate IntPtr WndProcDelegate(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
 
+    /// <summary>子类化别人的窗口时把消息转回原窗口过程。**不能直接调 DefWindowProc**，会丢掉原行为。</summary>
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr CallWindowProcW(IntPtr prevWndProc, IntPtr hwnd, uint msg,
+        IntPtr wParam, IntPtr lParam);
+
+    /// <summary><c>GWL_WNDPROC</c> 的 x64 等价物 —— 别用 <c>GWL_WNDPROC</c>(-4) 配 GetWindowLongW，句柄会被截断。</summary>
+    public const int GWLP_WNDPROC = -4;
+    public const int GWL_EXSTYLE = -20;
+
+    /// <summary>「这个点不归我」。命中测试返回它，消息继续往上给父窗口。</summary>
+    public const int HTTRANSPARENT = -1;
+
     public delegate bool EnumChildProc(IntPtr hwnd, IntPtr lParam);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

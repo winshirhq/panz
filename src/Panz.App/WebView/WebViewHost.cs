@@ -33,6 +33,9 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
     private Platform.DirectComposition? _dcomp;
     private IntPtr _rootVisual;
 
+    /// <summary>宿主窗口。截子窗口、报父窗口位置都要它，InitializeAsync 里存一次。</summary>
+    private IntPtr _parentWindow;
+
     // 订阅句柄要留着，Dispose 时才能精确退订（WebView2Aot 的委托签名带 EventArgs）
     private EventHandler<ICoreWebView2NavigationCompletedEventArgs>? _navHandler;
     private EventHandler<ICoreWebView2WebMessageReceivedEventArgs>? _msgHandler;
@@ -105,6 +108,7 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
     public async Task InitializeAsync(IntPtr parentWindow, int width, int height, uint background)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        _parentWindow = parentWindow;
 
         _env = _prewarm is null ? await CreateEnvironmentAsync() : await _prewarm;
         _prewarm = null;
@@ -252,6 +256,15 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
         {
             Core.Diagnostics.ErrorLog.Report("webview-diag", ex);
         }
+
+        // 撑大 Chromium 的输入窗口（见 AttachInputWindow 上面那段）。**必须放在最后** ——
+        // 排在设 Bounds 之后调，那一次会被后续的 IsVisible / CoreWebView2 / Settings 盖掉，
+        // 起不到作用。
+        //
+        // 只需要这一次。之后 URL 导航会把窗口重新缩回 0×0（实测），但**候选框不再错位** ——
+        // 起作用的是「初始化时它曾经有过真实尺寸」，Chromium 据此把根窗口的坐标空间算对，
+        // 后面缩回去不影响已经建立的状态。所以别在导航回调里补，那是纯冗余。
+        AttachInputWindow(parentWindow, width, height);
     }
 
     /// <summary>
@@ -442,6 +455,81 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
     /// <summary>窗口换了显示器（DPI 变了）。宿主在 WM_DPICHANGED 里调。</summary>
     public void DpiChanged(IntPtr parentWindow) => SetRasterizationScale(parentWindow);
 
+    // ------------------------------------------------------------------
+    // Chromium 在宿主进程里的输入窗口（Chrome_WidgetWin_0）是 0×0。
+    //
+    // visual hosting 下它不画东西、也不该有尺寸，实测就是 0×0、位于客户区原点。
+    // 但 Chromium 给 TSF 报光标矩形时要经过一层「渲染坐标 → 根窗口坐标」的变换，
+    // 根窗口就是它 —— 0×0 的根窗口会把任何矩形裁成空，于是候选框永远贴在客户区
+    // 左上角（判据：候选框跟着窗口走、落在客户区十几像素处，说明窗口偏移是对的，
+    // 错的是光标本身）。
+    //
+    // 为什么不能只改尺寸、不管命中测试：它一旦有了尺寸就会盖住整个客户区。
+    //
+    // 为什么只设一次就够：2026-12-01 实测，导航之后它会被 Chromium 重新缩回 0×0，
+    // 但候选框仍然正常 —— 起作用的是「初始化时它曾经有过真实尺寸」，Chromium 据此
+    // 把根窗口的坐标空间算对，之后缩回去不影响已经建立的状态。别在导航回调里补。
+    //
+    // 做法是撑大到客户区大小 + 子类化后让 WM_NCHITTEST 直接返回 HTTRANSPARENT：
+    // 不让它「透明」的话鼠标全被它吃掉，宿主收不到 WM_MOUSEMOVE/LBUTTONDOWN，
+    // 页面就彻底不能交互了。
+    //
+    // 这几个字段是 static 的：WebView 单实例，而且窗口过程必须是 static（AOT 下
+    // 实例方法委托转函数指针要多一层 thunk）。Dispose 里会把原窗口过程还回去 ——
+    // 晚于那一步就会调到已经清空的字段上。
+    // ------------------------------------------------------------------
+
+    private static IntPtr _inputWindow;
+    private static IntPtr _inputOldProc;
+    private static Platform.Win32Native.WndProcDelegate? _inputWndProcRef;
+    private static int _inputW = -1;
+    private static int _inputH = -1;
+
+    /// <summary>子类化之后的窗口过程：只改命中测试，其余原样转回 Chromium。</summary>
+    private static IntPtr InputWindowProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
+    {
+        if (msg == Platform.Win32Native.WM_NCHITTEST)
+            return (IntPtr)Platform.Win32Native.HTTRANSPARENT;
+        return Platform.Win32Native.CallWindowProcW(_inputOldProc, hwnd, msg, wParam, lParam);
+    }
+
+    private void AttachInputWindow(IntPtr parentWindow, int width, int height)
+    {
+        if (_inputWindow == IntPtr.Zero)
+        {
+            IntPtr found = IntPtr.Zero;
+            Platform.Win32Native.EnumChildWindows(parentWindow, (child, _) =>
+            {
+                var sb = new System.Text.StringBuilder(64);
+                Platform.Win32Native.GetClassNameW(child, sb, 64);
+                if (sb.ToString() != "Chrome_WidgetWin_0") return true;
+                found = child;
+                return false;
+            }, IntPtr.Zero);
+
+            if (found == IntPtr.Zero)
+            {
+                // 还没建出来。Resize 会再进来，不必报错。
+                return;
+            }
+
+            _inputWndProcRef = InputWindowProc;
+            _inputOldProc = Platform.Win32Native.SetWindowLongPtrW(
+                found, Platform.Win32Native.GWLP_WNDPROC,
+                Marshal.GetFunctionPointerForDelegate(_inputWndProcRef));
+            _inputWindow = found;
+            Core.Diagnostics.ErrorLog.Note("webview",
+                $"input window subclassed hwnd=0x{found.ToInt64():X} oldproc=0x{_inputOldProc.ToInt64():X}");
+        }
+
+        if (width == _inputW && height == _inputH) return;
+        _inputW = width;
+        _inputH = height;
+        Platform.Win32Native.SetWindowPos(_inputWindow, IntPtr.Zero, 0, 0, width, height,
+            Platform.Win32Native.SWP_NOMOVE | Platform.Win32Native.SWP_NOZORDER
+            | Platform.Win32Native.SWP_NOACTIVATE);
+    }
+
     /// <summary>
     /// WebView 内容相对客户区四边留出的宽度。**现在是 0：页面铺满整个客户区。**
     ///
@@ -491,6 +579,8 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
         // w - ClientBorder，结果右侧/底部的空隙宽了一倍 —— WebView2 在这里不是按
         // (left, top, right, bottom) 的字面语义摆 visual 的，只能按实测值来。
         _controller.Bounds = new RECT(ClientBorder, ClientBorder, w, h);
+
+        AttachInputWindow(_parentWindow, w, h);
     }
 
     /// <summary>直接塞 HTML 字符串。离线可用的关键 —— 不依赖任何外部资源。</summary>
@@ -693,6 +783,18 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
             Core.Diagnostics.ErrorLog.Report("webview-unload", ex);
         }
         PumpMessages(200);
+
+        // 把输入窗口的窗口过程还回去。窗口随 controller 一起销毁，晚于这一步就会调到
+        // 我们已经置空的静态字段上（CallWindowProcW(0) 直接崩）。
+        if (_inputWindow != IntPtr.Zero && _inputOldProc != IntPtr.Zero)
+        {
+            Platform.Win32Native.SetWindowLongPtrW(
+                _inputWindow, Platform.Win32Native.GWLP_WNDPROC, _inputOldProc);
+            _inputWindow = IntPtr.Zero;
+            _inputOldProc = IntPtr.Zero;
+            _inputW = -1;
+            _inputH = -1;
+        }
 
         try
         {
