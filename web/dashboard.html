@@ -2320,6 +2320,16 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     padding:1px 5px; font-size:12px; color:var(--fg-2); white-space:nowrap;
   }
 
+  /* ---------- AI 首次使用声明 ----------
+     正文沿用 .help-body 的排版（列表 / 粗体 / code 都现成），宽度按口径说明的 520 走 ——
+     它是一份声明，不是文档，一行太长反而没人读完。 */
+  #privacyMask .modal{width:min(520px, calc(100vw - 48px))}
+  /* 按钮行固定在正文下面，不跟着滚：同意/取消是这份声明的出口，必须一直在视野里 */
+  .privacy-act{
+    flex:0 0 auto; margin:0; padding:0 18px 16px;
+    display:flex; justify-content:flex-end; gap:8px;
+  }
+
   /* ---------- 帮助 ----------
      内容是给新用户的一篇教程，比口径说明长得多，宽度给到 760 —— 一行放得下二十来个
      字，六节读完不用滚太久。正文沿用 .help-body 的排版，只补分节标题。 */
@@ -3170,6 +3180,28 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
       <div class="help-foot">
         还有不明白的，看四张卡右上角的「?」—— 那里的口径比这里细。版本和更新在标题栏「关于」里。
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- AI 功能的首次使用隐私声明。两个功能共用这一个弹窗，标题和正文由 PRIVACY 表填。
+     「同意」= 记进 settings.json 的 hintsSeen（复用引导那条跨导航持久化的通道），
+     「取消」= 只关窗，不调用、不记录，下次还会弹。 -->
+<div class="modal-mask" id="privacyMask" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="privacyTitle">
+    <div class="modal-head">
+      <h2 id="privacyTitle">隐私说明</h2>
+      <button type="button" class="modal-x" id="privacyClose" title="关闭" aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" aria-hidden="true">
+          <path d="M6 6l12 12M18 6L6 18"/>
+        </svg>
+      </button>
+    </div>
+    <div class="modal-body help-body" id="privacyBody"></div>
+    <div class="rl-actions privacy-act">
+      <button type="button" class="rl-btn" id="privacyCancel">取消</button>
+      <button type="button" class="rl-btn primary" id="privacyOk">同意并继续</button>
     </div>
   </div>
 </div>
@@ -9999,6 +10031,119 @@ function __dwMain(bootSnap) {
     else { box.innerHTML = missingSummary(S.stamp || ('#' + snapId)) }
   };
 
+  /* ---------- AI 功能的首次使用声明 ----------
+     两个功能各自弹一次，同意后把 id 写进 settings.json 的 hintsSeen —— 复用引导那条
+     持久化通道。页面是 NavigateToString 加载的，除了宿主没有任何地方能跨导航存状态
+     （localStorage 不跨导航，见文件头那段）。
+
+     **文案必须和代码实际发的东西对得上**，宁细勿粗：
+       概述 → SummaryDigest 那份 JSON（汇总数字 + 变化最大的 15 条路径 + 主体排行）
+       取证 → ReviewRunner.UserPrompt（路径 / 占用 / 文件数）+ 七个只读取证工具的返回，
+             其中 binary_grep 会读 exe / dll / sys 里的字符串片段并外发命中片段。
+     改这两个功能发什么的时候，回来同步这里，别让声明变成假的。 */
+  var PRIVACY = {
+    'ai-summary': {
+      title: '隐私说明 · AI 生成概述',
+      html:
+        '<p>这个功能会把下面这些内容发给你自己配置的模型接口。</p>' +
+        '<p><b>会发</b></p>' +
+        '<ul>' +
+        '<li>这块盘的汇总数字：总容量、已用、可用、预留存储、隐藏占用</li>' +
+        '<li>变化最大的目录<b>路径</b>和增减量（最多 15 条）</li>' +
+        '<li>各主体、各分类的占用排行（最多 12 条）</li>' +
+        '<li>文件数、目录数、上次扫描用了多久</li>' +
+        '</ul>' +
+        '<p><b>不会发</b></p>' +
+        '<ul>' +
+        '<li><b>你的文件内容 —— 一个字节都不读。</b>这个功能只读快照里已经算好的数字，' +
+        '不打开任何文件</li>' +
+        '<li>除了你自己的模型接口，不发往任何别的地方</li>' +
+        '</ul>' +
+        '<p>有一点要说明：目录路径里带着你的用户名（<code>C:\\Users\\你的名字\\…</code>），' +
+        '它会跟着变化最大的目录一起发出去。</p>'
+    },
+    'ai-review': {
+      title: '隐私说明 · AI 取证',
+      html:
+        '<p>这个功能让模型自己找证据，再给这条目录下结论。找什么、发什么，下面写清楚。</p>' +
+        '<p><b>会发</b></p>' +
+        '<ul>' +
+        '<li>待判目录的完整路径、占用、文件数、为什么会进待复核</li>' +
+        '<li>模型要求取证时，它可能读到：目录下的<b>文件名</b>、exe 的版本信息' +
+        '（公司名 / 产品名）、已采集的卸载项和快捷方式名</li>' +
+        '<li>必要时读程序文件（exe / dll / sys 等）里的<b>字符串片段</b>，用来判断这是' +
+        '哪个软件 —— 只发命中的那几段，不发整个文件</li>' +
+        '</ul>' +
+        '<p><b>不会做</b></p>' +
+        '<ul>' +
+        '<li><b>不读你的文档、照片、视频、聊天记录、数据库。</b>取证工具是白名单，只能碰' +
+        '上面列的那几类，读取范围只在待判目录里</li>' +
+        '<li>不修改、不删除任何文件，全部只读</li>' +
+        '<li>取证次数有上限，用完就停，不会无限翻你的盘</li>' +
+        '</ul>' +
+        '<p>结论只是草稿：写进待复核那一行，你点「保存」才进规则库。不同意也可以手动定归属。</p>'
+    }
+  };
+
+  var privacyMask = document.getElementById('privacyMask');
+  var privacyBodyEl = document.getElementById('privacyBody');
+  var privacyTitleEl = document.getElementById('privacyTitle');
+  var privacyCur = null;    // 当前弹的是哪个功能
+  var privacyNext = null;   // 同意之后接着做什么
+
+  function privacySeen(id) {
+    var seen = Array.isArray(window.__dwHintsSeen) ? window.__dwHintsSeen : [];
+    return seen.indexOf(id) >= 0;
+  }
+
+  /* 每次都覆盖这两个全局函数，按钮绑的转发器调的是 window 上最新那份 ——
+     直接 addEventListener 会把 privacyCur / privacyNext 锁死在第一次 __dwMain
+     的闭包里，之后点同意什么也不会发生（铁律 3 那条，踩过七次）。 */
+  window.__dwAskPrivacy = function (id, onOk) {
+    if (privacySeen(id)) { onOk(); return }
+    var spec = PRIVACY[id];
+    if (!spec || !privacyMask) { onOk(); return }
+    privacyCur = id;
+    privacyNext = onOk;
+    privacyTitleEl.textContent = spec.title;
+    privacyBodyEl.innerHTML = spec.html;
+    privacyMask.hidden = false;
+    var ok = document.getElementById('privacyOk');
+    if (ok) { ok.focus() }
+  };
+
+  window.__dwPrivacyClose = function (ok) {
+    if (!privacyMask || privacyMask.hidden) { return }
+    privacyMask.hidden = true;
+    var id = privacyCur;
+    var next = privacyNext;
+    privacyCur = null;
+    privacyNext = null;
+    // 取消：不调用、不记录。下次点还是弹 —— 没同意过就是没同意过。
+    if (!ok) { return }
+
+    if (id) {
+      var seen = (Array.isArray(window.__dwHintsSeen) ? window.__dwHintsSeen : []).slice();
+      if (seen.indexOf(id) < 0) { seen.push(id) }
+      window.__dwHintsSeen = seen;            // 这次会话内不再弹
+      post({ action: 'hint', id: id });       // 落 settings.json，下次启动也不再弹
+    }
+    if (next) { next() }
+  };
+
+  __dwBindOnce(document.getElementById('privacyOk'), 'privacy-ok', 'click',
+    function () { window.__dwPrivacyClose(true) });
+  __dwBindOnce(document.getElementById('privacyCancel'), 'privacy-cancel', 'click',
+    function () { window.__dwPrivacyClose(false) });
+  __dwBindOnce(document.getElementById('privacyClose'), 'privacy-x', 'click',
+    function () { window.__dwPrivacyClose(false) });
+  __dwBindOnce(privacyMask, 'privacy-mask', 'mousedown', function (e) {
+    if (e.target === privacyMask) { window.__dwPrivacyClose(false) }
+  });
+  __dwBindOnce(document, 'privacy-esc', 'keydown', function (e) {
+    if (e.key === 'Escape') { window.__dwPrivacyClose(false) }
+  });
+
   /* 用 AI 现场写一份。材料只含数字和路径（不读文件内容），写出来的东西
      进的是概述文件，不影响归属规则。 */
   function generateSummary() {
@@ -10015,6 +10160,14 @@ function __dwMain(bootSnap) {
       window.__dwToast('还没配模型：设置 → 模型配置，填接口地址 / 模型 / API Key', 'err');
       return;
     }
+
+    // 首次用这个功能先过一遍隐私说明：同意才继续，取消就什么都不发生（下次还弹）。
+    window.__dwAskPrivacy('ai-summary', function () { runSummary(snapId, cmpId, vol) });
+  }
+
+  function runSummary(snapId, cmpId, vol) {
+    var S = sumState();
+    if (S.busy) { return }   // 看声明这段时间里可能又被点了一次
 
     /* 不再弹那个流式窗口（2026-11-30 用户要求）：按钮原地变成「生成中」+ 转圈。
        模型吐的增量还在往 __dwAiStream 送，但那边见弹窗藏着就直接丢，不会闪。
@@ -12712,6 +12865,13 @@ function __dwMain(bootSnap) {
       toast('还没配模型：设置 → 模型配置，填接口地址 / 模型 / API Key', 'err');
       return;
     }
+    // 首次用这个功能先过一遍隐私说明。取证会读文件名、exe 版本资源、甚至二进制里的
+    // 字符串片段 —— 这一条必须让用户先看到，不能塞在文档里。
+    window.__dwAskPrivacy('ai-review', function () { doAiReview(p) });
+  }
+
+  function doAiReview(p) {
+    if (p.aiBusy) { return }
 
     p.aiBusy = true;
     aiTarget = p;
