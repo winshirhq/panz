@@ -4886,7 +4886,7 @@ function __dwMain(bootSnap) {
         var treePct = top.total ? (treeUniq / top.total * 100) : 0;
         var gapPct = (top.total && gapUsed > 0) ? (gapUsed / top.total * 100) : 0;
         cards.push(cardOf('目录树合计', fmt(treeUniq),
-          '已去重 · 按路径 ' + fmt(treeUniq + treeLink) + '，其中硬链接 ' + fmt(treeLink),
+          '含硬链接 ' + fmt(treeUniq + treeLink) + '（本地实际 ' + fmt(treeUniq) + '）',
           {
             bar: 'bg-violet', pct: treePct.toFixed(1),
             bar2: gapPct > 0 ? 'bg-warn' : '', pct2: gapPct.toFixed(1),
@@ -4926,8 +4926,8 @@ function __dwMain(bootSnap) {
         '<p><b>为什么比「已使用」小</b>：已使用 = 目录树合计 + 预留存储 + 隐藏的目录 / 大小。' +
         '后两块不对应任何目录，扫不到。下面进度条紫的是目录树，黄的是后两块。</p>' +
         '<p><b>硬链接只算一次</b>：同一份数据挂在多个位置（如 <code>WinSxS</code> 和 ' +
-        '<code>System32</code>）只计一次。卡片底部「按路径」那个数是每条路径各算一遍，' +
-        '多出来的部分就是它标出的硬链接量。</p>' +
+        '<code>System32</code>）只计一次。卡片底部「含硬链接」那个数是每条路径各算一遍，' +
+        '括号里的「本地实际」才是去重后的真实占用。</p>' +
         '<p>云端 / 手机占位不计入 —— 本地不占盘。</p>'
     },
     reserved: {
