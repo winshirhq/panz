@@ -49,10 +49,4 @@ internal interface IHostInput
     /// 缩放比会停在旧值（表现和启动时没设过一样：整页按 1.0 排版）。
     /// </summary>
     void DpiChanged(IntPtr parentWindow);
-
-    /// <summary>
-    /// 「窗口刚动过」。visual hosting 下 Chromium 的 TSF 文本存储会因此失锚（候选框贴到
-    /// 客户区左上角），需要页面侧对当前可编辑元素做一次重锚才能恢复。宿主只管通报时机。
-    /// </summary>
-    void ImeArm(bool force);
 }

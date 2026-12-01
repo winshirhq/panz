@@ -537,13 +537,6 @@ internal static class Program
             }
             T("导航完成（HTML 已进去，JS 可执行）");
 
-            // IME 重锚护栏（visual hosting 专用，见 WebViewHost.InstallImeAnchorGuard）。
-            // 必须排在导航之后：脚本要落在真实文档上。装完立刻 arm 一次 ——
-            // 启动这一路窗口建过、Show 过、可能还最大化过，Chromium 的 TSF 文本存储
-            // 早就失锚了，用户点进搜索框那一下如果不重锚，候选框就贴在客户区左上角。
-            host.InstallImeAnchorGuard();
-            host.ImeArm(true);
-
             // 首屏是静态总览，这里**不注入数据** —— 数据等页面发 action:'boot' 再来。
             if (!selfTest)
             {

@@ -1333,7 +1333,6 @@ internal sealed unsafe class AppWindow : IDisposable
                 // visual hosting 下 WebView 没有可跟随的子窗口，位置/尺寸变化必须由宿主通报，
                 // 否则它按旧坐标系摆 IME 候选框和页面内弹出的东西。
                 _input?.ParentMoved();
-                _input?.ImeArm(false);
 
                 // 最大化 / 还原会改变「该记住哪块矩形」，得记一次。拖动缩放过程中的
                 // WM_SIZE 不动它 —— 那一段由 WM_EXITSIZEMOVE 统一收尾。
@@ -1349,9 +1348,6 @@ internal sealed unsafe class AppWindow : IDisposable
             // 拖动 / 缩放结束。窗口位置只在松手那一刻存一次，过程中不碰盘。
             case Win32Native.WM_EXITSIZEMOVE:
                 CapturePlacement(hwnd);
-                // 松手之后再 arm 一次（强制发出去，不等节流）：拖动过程中那几条会被节流掉，
-                // 而页面侧的重锚必须落在窗口已经停稳之后才有意义。
-                _input?.ImeArm(true);
                 break;
 
             // 窗口被移动。visual hosting 下没有子窗口跟过来，WebView 的坐标系要宿主通报 ——
@@ -1359,9 +1355,6 @@ internal sealed unsafe class AppWindow : IDisposable
             // 那类现象）。WM_MOVE 拖动期间每帧一条，开销是一次属性写入，不用节流。
             case Win32Native.WM_MOVE:
                 _input?.ParentMoved();
-                // 移动之后 Chromium 的 TSF 文本存储会失锚，候选框贴到客户区左上角
-                // （WebView2Feedback #5675）。宿主侧治不了，只能让页面重锚一次。
-                _input?.ImeArm(false);
                 break;
 
             // 换显示器，DPI 变了。visual hosting 下 WebView 自己检测不到，缩放比要重设 ——
@@ -1369,7 +1362,6 @@ internal sealed unsafe class AppWindow : IDisposable
             // 而窗口是 120 DPI）。
             case Win32Native.WM_DPICHANGED:
                 _input?.DpiChanged(hwnd);
-                _input?.ImeArm(true);
                 break;
 
             case Win32Native.WM_CLOSE:
