@@ -148,6 +148,12 @@
     取消，自带标志却还是 true，之后永远收不到 `WM_MOUSELEAVE`；
     ② 100 ms 心跳里按 `GetCursorPos` + 客户区矩形兜底，光标已在外面、宿主还认为在里面就补发
     LEAVE。100 ms 延迟对视觉无感，但能盖住所有「追踪被系统拿走」的场合。
+  - **送到 `HostMouse` 还不够，最后一步要先把指针挪出视口**（`7227a87`）。visual hosting 下
+    Chromium 看不见真实光标，一个协议层 `MOUSE_EVENT_KIND_LEAVE` 不会让它重算命中测试 ——
+    实测宿主确实转发了，hover 和 tooltip 照样粘着。所以 `LeaveWebView` 先按
+    `_controller.Bounds` 发一次坐标在视口外（`w+8, h+8`）的 MOVE，再补一次 LEAVE 兜底。
+    排查开关：`PANZ_MOUSE_TRACE=1` 会在日志里记下每次离开的来源（`WM_MOUSELEAVE` / `heartbeat`）
+    和发出去的坐标。
   - 中间试过一版「启动重置」——每次正常启动在创建 controller 之前结束同会话 ctfmon。当天撤下：
     它无条件执行，冷启动时 ctfmon 本来就在基线、没有累积可归零；连续开关时只有第一次有收益，
     其余全是白杀。代价（那一瞬输入法状态重置、正在组词的字断掉）却是确定的。实现留在
