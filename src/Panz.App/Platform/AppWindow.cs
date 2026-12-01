@@ -1367,6 +1367,11 @@ internal sealed unsafe class AppWindow : IDisposable
             // 而窗口是 120 DPI）。
             case Win32Native.WM_DPICHANGED:
                 _input?.DpiChanged(hwnd);
+                // 换显示器同样要重对齐输入窗口：缩放比一变，Chromium 内部会按新 DPI 重建
+                // 一批东西，那个 0×0 的根窗口也在其中。紧跟其后的 WM_SIZE / WM_MOVE 通常
+                // 会补上，但不指望 —— 这两条系统不保证一定发（同 DPI 换屏就不发 WM_DPICHANGED，
+                // 发了也不一定带尺寸变化）。重复调用内部会读回真实尺寸跳过，没有代价。
+                _input?.ParentMoved(true);
                 break;
 
             case Win32Native.WM_CLOSE:

@@ -485,9 +485,12 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
     //
     // 为什么不能只改尺寸、不管命中测试：它一旦有了尺寸就会盖住整个客户区。
     //
-    // 为什么只设一次就够：2026-12-01 实测，导航之后它会被 Chromium 重新缩回 0×0，
-    // 但候选框仍然正常 —— 起作用的是「初始化时它曾经有过真实尺寸」，Chromium 据此
-    // 把根窗口的坐标空间算对，之后缩回去不影响已经建立的状态。别在导航回调里补。
+    // 这个尺寸**不是一劳永逸的** —— Chromium 会主动把它缩回 0×0，凡是让它缩回去的
+    // 路径都得补一次，否则候选框立刻贴回左上角。2026-12-01 逐条实测出来的五个时机：
+    //   初始化末尾、每次 Resize（排在设 Bounds 之后）、导航完成、
+    //   WM_MOVE（只改位置不改尺寸也会缩回）、WM_DPICHANGED
+    // 所以 AttachInputWindow 每次都要 GetWindowRect 读回真实尺寸再来比，
+    // 不能拿「上次设过多少」做短路（最小化还原时客户区尺寸不变，短路会挡掉唯一一次修复）。
     //
     // 做法是撑大到客户区大小 + 子类化后让 WM_NCHITTEST 直接返回 HTTRANSPARENT：
     // 不让它「透明」的话鼠标全被它吃掉，宿主收不到 WM_MOUSEMOVE/LBUTTONDOWN，
