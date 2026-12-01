@@ -87,7 +87,20 @@ internal sealed class DirectComposition : IDisposable
     /// <summary>
     /// 建一个 visual 并设为 root，返回它的原始指针 —— 要交给
     /// <c>ICoreWebView2CompositionController::put_RootVisualTarget</c>。
-    /// 调用方负责在 controller 关闭后 <c>Marshal.Release</c>。
+    ///
+    /// <para><b>调用方不得 <c>Marshal.Release</c> 这个指针。</b>所有权在
+    /// <c>put_RootVisualTarget</c> 那一刻交给了 WebView，由它在 controller 销毁时释放。
+    /// 实测依据（2026-12-01，两次都验过）：</para>
+    /// <list type="bullet">
+    /// <item>在 <c>SetRoot</c> 之后立刻 Release → 页面**整片空白**（窗口在、内容全无），
+    /// 启动日志报 <c>ComWrappers.DetermineIdentityAndInner</c> → <c>ComObject.FromPointer</c>
+    /// 空引用。说明这一 Release 直接把对象放死了，WebView 手里那份跟着失效。</item>
+    /// <item>拖到 controller 关闭之后再 Release → 退出时访问违例
+    /// （NativeAOT 报成 <c>NullReferenceException</c>，栈顶在 <c>WebViewHost.Dispose</c>）。</item>
+    /// </list>
+    /// <para>两次都说明**这个指针不是宿主拥有的引用**。DComp 的 <c>SetRoot</c> 与
+    /// WebView2 的 <c>put_RootVisualTarget</c> 在这条链上没有按「每个持有者各 AddRef 一次」
+    /// 的常规语义走，所以宿主这边既不能提前放、也不能延后放 —— 干脆不放。</para>
     /// </summary>
     public IntPtr CreateRootVisual()
     {

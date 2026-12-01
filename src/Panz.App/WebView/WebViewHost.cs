@@ -824,6 +824,11 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
         }
         PumpMessages(200);
 
+        // 分段日志：这条路径上曾经有过一条未处理的 NullReferenceException（栈顶就是本方法），
+        // 定位花了三轮 —— 因为 AOT 的栈只有 IL 偏移、没有行号，只能靠分段夹逼。
+        // 留着它，下次这条路径再出问题就不用重来一遍。
+        Core.Diagnostics.ErrorLog.Note("dispose", "step1 unload done");
+
         // 把输入窗口的窗口过程还回去。窗口随 controller 一起销毁，晚于这一步就会调到
         // 我们已经置空的静态字段上（CallWindowProcW(0) 直接崩）。
         if (_inputWindow != IntPtr.Zero && _inputOldProc != IntPtr.Zero)
@@ -833,6 +838,7 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
             _inputWindow = IntPtr.Zero;
             _inputOldProc = IntPtr.Zero;
         }
+        Core.Diagnostics.ErrorLog.Note("dispose", "step2 input window restored");
 
         try
         {
@@ -844,6 +850,7 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
         {
             Core.Diagnostics.ErrorLog.Report("webview-unroot", ex);
         }
+        Core.Diagnostics.ErrorLog.Note("dispose", "step3 visual unrooted");
 
         try
         {
@@ -854,30 +861,38 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
         {
             Core.Diagnostics.ErrorLog.Report("webview-close", ex);
         }
+        Core.Diagnostics.ErrorLog.Note("dispose", "step4 controller closed");
 
         var tView0 = System.Diagnostics.Stopwatch.GetTimestamp();
         _webView?.Dispose();
         _webView = null;
+        Core.Diagnostics.ErrorLog.Note("dispose", "step5 webview released");
         _controller?.Dispose();
         _controller = null;
         _composition?.Dispose();
         _composition = null;
         viewMs = Ms(tView0);
+        Core.Diagnostics.ErrorLog.Note("dispose", "step6 controller/composition released");
 
         // composition 的 device 和 visual 最后放。visual 在 Close 之后才安全释放；
         // device 一放，target 也跟着失效。
-        if (_rootVisual != IntPtr.Zero)
-        {
-            Marshal.Release(_rootVisual);
-            _rootVisual = IntPtr.Zero;
-        }
+        //
+        // **这里不 Release `_rootVisual`。** 它只是给 WebView 用的指针，所有权在
+        // put_RootVisualTarget 那一刻已经转移，由 WebView 在 controller 销毁时释放。
+        // 宿主再 Release 一次就是野指针 —— 实测访问违例，NativeAOT 报成
+        // NullReferenceException、栈顶正是本方法。反过来「提前 Release」会直接让页面
+        // 空白（详细数据见 DirectComposition.CreateRootVisual 的注释）。
+        _rootVisual = IntPtr.Zero;
+        Core.Diagnostics.ErrorLog.Note("dispose", "step7 visual released");
         _dcomp?.Dispose();
         _dcomp = null;
+        Core.Diagnostics.ErrorLog.Note("dispose", "step8 dcomp released");
 
         var tEnv0 = System.Diagnostics.Stopwatch.GetTimestamp();
         _env?.Dispose();
         _env = null;
         envMs = Ms(tEnv0);
+        Core.Diagnostics.ErrorLog.Note("dispose", "step9 env released");
 
         Core.Diagnostics.ErrorLog.Note("webview-close",
             $"controller.Close={closeMs}ms view={viewMs}ms env={envMs}ms");
