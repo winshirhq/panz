@@ -2319,6 +2319,25 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     background:var(--btn-soft); border:1px solid var(--border); border-radius:4px;
     padding:1px 5px; font-size:12px; color:var(--fg-2); white-space:nowrap;
   }
+
+  /* ---------- 帮助 ----------
+     内容是给新用户的一篇教程，比口径说明长得多，宽度给到 760 —— 一行放得下二十来个
+     字，七节读完不用滚太久。正文沿用 .help-body 的排版，只补分节标题。 */
+  #helpMask .modal{width:min(760px, calc(100vw - 64px))}
+  .help-doc h3{
+    margin:20px 0 6px; font-size:13px; font-weight:700; color:var(--fg);
+    /* 节标题前面那条小竖线：七节连在一起，光靠字重和间距分不清层级 */
+    padding-left:9px; border-left:2px solid var(--accent);
+    line-height:1.4;
+  }
+  .help-doc h3:first-child{margin-top:8px}
+  /* 教程里的次级要点：短、带缩进、不换行成一段话 */
+  .help-doc ul{margin:8px 0 0 18px}
+  .help-doc li{margin-top:6px}
+  .help-foot{
+    margin-top:22px; padding-top:12px; border-top:0.5px solid var(--border);
+    font-size:12px; color:var(--muted);
+  }
   .about-brand{display:flex; align-items:center; gap:12px; padding:2px 0 14px}
   .about-logo{width:34px; height:34px; flex:0 0 auto; color:var(--accent)}
   .about-name{font-size:16px; font-weight:700; color:var(--fg); line-height:1.25}
@@ -2413,7 +2432,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 <body>
 
 <!-- 自绘标题栏。窗口没有系统标题栏，这一条就是它：
-     左起品牌 → 菜单（规则 / 设置 / 关于）→ 可拖空白 → 最小化/最大化/关闭。
+     左起品牌 → 菜单（规则 / 设置 / 帮助 / 关于）→ 可拖空白 → 最小化/最大化/关闭。
      按钮全部 postMessage 到宿主，拖拽也走消息（见页面底部脚本）。 -->
 <div class="titlebar" id="titlebar">
   <div class="tb-brand" title="Panz">
@@ -2427,6 +2446,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     <button type="button" class="tb-item" id="menuRules" role="menuitem">规则<span
               class="tb-badge" id="tbPending" hidden></span></button>
     <button type="button" class="tb-item" id="menuSettings" role="menuitem">设置</button>
+    <button type="button" class="tb-item" id="menuHelp" role="menuitem">帮助</button>
     <button type="button" class="tb-item" id="menuAbout" role="menuitem">关于</button>
   </nav>
   <div class="tb-drag" id="tbDrag" aria-hidden="true"></div>
@@ -3083,6 +3103,77 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 
 <!-- 关于。版本号由宿主在导航前替换 "__DW_APP_VERSION__" 下发（见 WithUiState）——
      页面自己拿不到程序集版本，写死一份在 HTML 里必然和 exe 对不上。 -->
+<!-- 帮助：给新用户的一篇教程。内容跟数据无关，写死在 HTML 里。
+     入口在标题栏「关于」左边 —— 用户卡住的时候先找「帮助」，找不到才去翻「关于」。 -->
+<div class="modal-mask" id="helpMask" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+    <div class="modal-head">
+      <h2 id="helpTitle">帮助</h2>
+      <button type="button" class="modal-x" id="helpClose" title="关闭" aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" aria-hidden="true">
+          <path d="M6 6l12 12M18 6L6 18"/>
+        </svg>
+      </button>
+    </div>
+    <div class="modal-body help-body help-doc">
+      <h3>一、先扫一次</h3>
+      <p>点右上角的「扫描」按钮（按钮上写着当前盘符）。第一次会问用哪种权限，选完再点「开始扫描」。</p>
+      <ul>
+        <li><b>管理员权限</b>：能读到系统目录，会弹一次 UAC，需要你点「是」。推荐这个。</li>
+        <li><b>普通权限</b>：不弹窗，直接开扫，但很多系统级目录读不到，那部分会算进
+          「隐藏的目录 / 大小」。</li>
+      </ul>
+      <p>两种权限扫出来的快照不能直接对比，所以尽量固定用一种。</p>
+
+      <h3>二、看懂那四张卡</h3>
+      <p>扫描完，每块盘上方有四张卡，回答的是同一个问题：这块盘的空间都去哪了。</p>
+      <ul>
+        <li><b>目录树合计</b>：扫到的目录实际占了多少盘。</li>
+        <li><b>预留存储</b>：系统提前划走的一块，扫描看不到，但算进「已用」。</li>
+        <li><b>隐藏的目录 / 大小</b>：已用里扫描没算到的部分 —— 读不到的目录，加上文件系统的
+          索引和日志。</li>
+        <li><b>云端 / 手机占位</b>：内容在云端，本地一个簇都不占，只计入大小。</li>
+      </ul>
+      <p>前三张加起来正好是「已使用」。每张卡右上角有个「?」，点开是这一格的口径，
+      算不清的时候看那里。</p>
+
+      <h3>三、看目录树</h3>
+      <p>点卷卡片进到这个盘的详情。目录按路径一层层展开，一行的数字是这个目录连同子目录的合计。</p>
+      <ul>
+        <li><b>红色</b>：这个目录自己读不到，数字是残缺的。</li>
+        <li><b>琥珀色</b>：它自己能读，但里面有些子目录读不到。</li>
+        <li><b>灰色删除线</b>：上次扫描还在，这次没了，后面跟的是释放出来的量。</li>
+      </ul>
+      <p>「目录树合计」那张卡下面的进度条：紫色是扫到的部分，黄色是「预留存储 + 隐藏的目录 / 大小」。
+      黄色那截不对应任何目录，所以永远扫不出来。</p>
+
+      <h3>四、让目录归到「主体」</h3>
+      <p>扫描只知道每个目录占多少，不知道它属于哪个软件。这一步靠规则，在标题栏「规则」里做。</p>
+      <p>「待复核」列出扫描时认不出的目录。逐条定下形态 / 主体 / 分类，攒成一批点「保存」写库。</p>
+      <p>已经扫过的快照里存的还是旧归属。保存之后要让它生效，得选一种重建：「只重算最新一份」
+      快，或者「全部历史」把以前的快照也按新规则重算一遍。</p>
+      <p>占用小于 1 MB 的目录不会进待复核 —— 数量太多，会淹掉真正要看的东西。想管它们，
+      去「规则」栏手动加。</p>
+
+      <h3>五、看变化</h3>
+      <p>每次扫描存一份快照，只追加、不覆盖。所以随时能回头看：半个月前这块盘是什么样。</p>
+      <p>在卷详情上方打开「对比」，选一份基线，就能看到两个时间点之间哪些目录变大、哪些变小。</p>
+      <p>对比只在同一口径之间才有意义：同样权限、同样采集门槛。跨口径相减出来的是假数。</p>
+
+      <h3>六、数据在哪</h3>
+      <p>扫描数据只存在本机，不上传。程序只在两件事上联网：你点的「检查更新」，和你在设置里
+      自己配的模型接口。</p>
+      <p>数据目录在 <code>%LOCALAPPDATA%\Winshir\Panz</code>。删掉它等于清空全部历史；
+      备份就是关掉程序，拷这一个目录。</p>
+
+      <div class="help-foot">
+        还有不明白的，看四张卡右上角的「?」—— 那里的口径比这里细。版本和更新在标题栏「关于」里。
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="modal-mask" id="aboutMask" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
     <div class="modal-head">
@@ -10660,6 +10751,29 @@ function __dwMain(bootSnap) {
     });
   }
 
+  /* ---------- 帮助 ----------
+     纯静态教程，打开只是显隐一块内容。关法和「关于」一样：右上角 ×、点遮罩、Esc。 */
+  var helpMask = document.getElementById('helpMask');
+  var helpClose = document.getElementById('helpClose');
+  var menuHelp = document.getElementById('menuHelp');
+
+  function openHelp(on) {
+    if (!helpMask) { return }
+    helpMask.hidden = !on;
+    if (on && helpClose) { helpClose.focus() }
+  }
+
+  if (menuHelp) { menuHelp.addEventListener('click', function () { openHelp(true) }) }
+  if (helpClose) { helpClose.addEventListener('click', function () { openHelp(false) }) }
+  if (helpMask) {
+    helpMask.addEventListener('mousedown', function (e) {
+      if (e.target === helpMask) { openHelp(false) }
+    });
+  }
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && helpMask && !helpMask.hidden) { openHelp(false) }
+  });
+
   if (aboutCheck) {
     aboutCheck.addEventListener('click', function () {
       // 已经查过且有新版：这个按钮的语义变成「去下载」
@@ -11781,7 +11895,6 @@ function __dwMain(bootSnap) {
       name: '待复核',
       desc: '扫描时认不出的目录列表。占用小于 1 MB 的目录不会出现在这里，'
         + '想给它们定归属需去「规则」栏手动添加。'
-        + '逐条定下形态 / 主体 / 分类，就攒成一条规则，点「保存」才写库。'
     },
     rules: {
       name: '规则',
