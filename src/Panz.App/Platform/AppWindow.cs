@@ -88,13 +88,12 @@ internal sealed unsafe class AppWindow : IDisposable
             // exe 自带图标（csproj ApplicationIcon）不影响窗口类，这两处是分开的。
             hIcon = LoadAppIcon(hInst, Win32Native.SM_CXICON),
             hIconSm = LoadAppIcon(hInst, Win32Native.SM_CXSMICON),
-            // WebView 四周留了 6px 边框（缩放用），这一圈由窗口自己擦。
-            // 默认的 COLOR_WINDOW 是白色，深色页面下会露一圈白边。
+            // 窗口类的兜底背景。默认的 COLOR_WINDOW 是白色，深色页面下万一漏到就是一圈白边。
             //
             // 这里只是**兜底**：真正上色的是 WM_ERASEBKGND → FrameStrips，而 _bgBrush
             // 在建窗口之后、Show 之前就按主题建好了，所以这条刷子正常永远用不到。
             // 值取深色基色 —— 取浅色的话，深色主题下万一漏到就是一圈白边，反过来只是暗一点。
-            hbrBackground = Win32Native.CreateSolidBrush(0x00211711),   // DarkBaseColor
+            hbrBackground = Win32Native.CreateSolidBrush(DarkBaseColor),
             lpszClassName = ClassName,
         };
 
@@ -413,143 +412,30 @@ internal sealed unsafe class AppWindow : IDisposable
         // 标题栏现在由页面画，DwmSetWindowAttribute 本身就会让系统边框重绘，不需要再来这一下。
     }
 
-    /// <summary>标题栏高度。和 dashboard.html 里 .titlebar 的 height 是同一个数，改要一起改。</summary>
-    private const int TitleBarHeight = 28;
-
     // 刷子要留着，换的时候删旧的，不然每切一次主题漏一批 GDI 对象
     private static IntPtr _bgBrush;
 
     /// <summary>
-    /// 整窗 2D 渐变在窗口四边的实际色值，**从本机渲染结果逐像素采出来的**。
-    ///
-    /// 为什么不按公式算：页面那块是四层 radial-gradient 叠出来的，颜色是 alpha 混合的结果，
-    /// 在 C# 里照着重算一遍既繁琐又必然对不齐（渐变引擎的插值细节不一样）。
-    /// 直接采屏幕上真实的像素，误差只来自窗口尺寸变化时百分比渐变的轻微变形。
-    ///
-    /// **四边全部按段采，没有单色条**（2026-11-22）：右侧和底部原来各自一个平均色，
-    /// 但页面右侧纵向从 #162231 一路走到 #111B27，跨度 15 个色阶 —— 单色填进去，
-    /// 上半段比页面暗、下半段比页面亮，一条 6px 的竖线就浮出来了（用户报的「右侧深色竖线」）。
-    ///
-    /// 采法：逻辑视口 1440×1085（DPI 144 下 2160×1628 的物理窗口）。顶部取 y=6 的 32 段、
-    /// 左 / 右取 x=6 / W-6 的 16 段、底部取 y=H-6 的 32 段，每点横跨 5px 取平均；
-    /// 顶部要避开标题栏里的 logo 和菜单文字，用「和左右邻居差都超过 15 就判为污染」剔过。
-    /// **段数必须和 FrameStrips 的分段一致**，否则整条色带会错位。
-    /// **改 dashboard.html 的 --bg-2d（颜色 / 半径 / 位置）或 --bg-veil，八个数都要重采。**
+    /// 启动瞬间（WebView 起来前约 400ms）露出来的整窗底色。
+    /// **是「渐变叠完那层膜」之后的基色，不是 CSS 里的 --bg-base**（那是叠膜之前的）：
+    /// 深色 = #18202E 叠 rgba(10,12,17,.40) → #121822，
+    /// 浅色 = #F0F7F6 叠 rgba(255,255,255,.22) → #F3F9F8。
+    /// 改 dashboard.html 的 --bg-base 或 --bg-veil，这两个数要跟着重算。
     /// </summary>
-    private static readonly uint[] DarkTopStops =
-    {
-        0x004F3A25u, 0x004E3924u, 0x004D3824u, 0x004B3723u,
-        0x00493522u, 0x00473421u, 0x00453220u, 0x00433020u,
-        0x00412F1Fu, 0x003F2D1Eu, 0x003D2C1Eu, 0x003B2B1Du,
-        0x0039291Du, 0x0037281Du, 0x0035271Du, 0x0033251Du,
-        0x0030241Du, 0x002E231Du, 0x002C221Du, 0x002A201Du,
-        0x00281F1Du, 0x00261E1Du, 0x00251D1Eu, 0x00241D1Fu,
-        0x00241D1Fu, 0x00241D20u, 0x00241E21u, 0x00241E22u,
-        0x00241E22u, 0x00241E23u, 0x00241F23u, 0x00241F24u,
-    };
-
-    /// <summary>
-    /// 左侧竖边的纵向 16 段。**第 0 段专管标题栏那一段（逻辑 4→32）**，1..15 段覆盖内容区 ——
-    /// 因为设置面板的遮罩是 <c>inset:28px</c>，从标题栏下沿才开始压暗，那一段不能被混进去。
-    /// </summary>
-    private static readonly uint[] DarkLeftStops =
-    {
-        0x00583D22u, 0x00523A23u, 0x004C3723u, 0x00473322u,
-        0x00433020u, 0x003F2E1Fu, 0x003A2B1Eu, 0x0036271Du,
-        0x0031241Du, 0x002D221Du, 0x002A201Eu, 0x00261E1Eu,
-        0x00241D1Fu, 0x00231D20u, 0x00231D21u, 0x00231D22u,
-    };
-
-    /// <summary>右侧竖边，分段同上。</summary>
-    private static readonly uint[] DarkRightStops =
-    {
-        0x00251F23u, 0x00251F23u, 0x00241E22u, 0x00241E21u,
-        0x00241D1Fu, 0x00241D1Eu, 0x00241D1Eu, 0x00241C1Du,
-        0x00241C1Du, 0x00251D1Du, 0x00251D1Eu, 0x00251E20u,
-        0x00251E21u, 0x00261F23u, 0x00251F24u, 0x00251F24u,
-    };
-
-    /// <summary>底部横边的横向 32 段：左端接左侧最后一段，右端接右侧最后一段。</summary>
-    private static readonly uint[] DarkBottomStops =
-    {
-        0x00231D22u, 0x00231D22u, 0x00241D22u, 0x00251E22u,
-        0x00261F23u, 0x00261F22u, 0x00261E21u, 0x00251E20u,
-        0x00251D1Fu, 0x00251D1Fu, 0x00251D1Eu, 0x00251D1Eu,
-        0x00251D1Du, 0x00251D1Du, 0x00251D1Du, 0x00251D1Du,
-        0x00251D1Du, 0x00251D1Du, 0x00261D1Eu, 0x00251D1Du,
-        0x00251D1Eu, 0x00251D1Eu, 0x00261E20u, 0x00261E21u,
-        0x00261F22u, 0x00272023u, 0x00272023u, 0x00272024u,
-        0x00251F23u, 0x00251F24u, 0x00251F24u, 0x00251F25u,
-    };
-
-    /// <summary>浅色主题的四边。形状和深色完全一样，只是从蓝紫渐变上采（左上蓝、右下紫）。</summary>
-    private static readonly uint[] LightTopStops =
-    {
-        0x00EFD9C2u, 0x00EFDBC6u, 0x00EEDDC9u, 0x00EEDECCu,
-        0x00EFDFCDu, 0x00EFE0CEu, 0x00EFE1D0u, 0x00F0E2D1u,
-        0x00F0E3D2u, 0x00F0E4D3u, 0x00F0E4D5u, 0x00F1E5D6u,
-        0x00F1E6D7u, 0x00F1E7D7u, 0x00F1E8D8u, 0x00F2E9D9u,
-        0x00F2E9DAu, 0x00F2EADAu, 0x00F2EBDBu, 0x00F2ECDCu,
-        0x00F2EDDCu, 0x00F2EEDDu, 0x00F2EEDDu, 0x00F2EFDEu,
-        0x00F2F0DEu, 0x00F2F1DEu, 0x00F1F1DEu, 0x00F1F2DFu,
-        0x00F1F3DFu, 0x00F1F3DFu, 0x00F1F4DFu, 0x00F1F4DFu,
-    };
-
-    private static readonly uint[] LightLeftStops =
-    {
-        0x00EEDECBu, 0x00EEDECBu, 0x00EFDFCDu, 0x00EFE1CFu,
-        0x00F0E3D2u, 0x00F0E5D5u, 0x00F1E7D7u, 0x00F1E8D8u,
-        0x00F1E9D9u, 0x00F1EBDAu, 0x00F1ECDBu, 0x00F0EDDBu,
-        0x00F0EFDBu, 0x00EFF0DBu, 0x00EFF2DBu, 0x00EFF2DBu,
-    };
-
-    private static readonly uint[] LightRightStops =
-    {
-        0x00F1F6E1u, 0x00F1F6E1u, 0x00F2F6E2u, 0x00F2F6E4u,
-        0x00F3F6E5u, 0x00F3F6E6u, 0x00F3F6E7u, 0x00F4F6E8u,
-        0x00F4F6E9u, 0x00F4F6E9u, 0x00F4F6E9u, 0x00F4F6E9u,
-        0x00F4F6E8u, 0x00F3F6E7u, 0x00F3F6E7u, 0x00F3F6E7u,
-    };
-
-    private static readonly uint[] LightBottomStops =
-    {
-        0x00EEF3DAu, 0x00EEF3DBu, 0x00EFF3DCu, 0x00EFF3DDu,
-        0x00F0F4DEu, 0x00F0F4DFu, 0x00F1F5E0u, 0x00F1F5E1u,
-        0x00F1F5E2u, 0x00F2F5E3u, 0x00F2F5E4u, 0x00F2F5E4u,
-        0x00F2F5E5u, 0x00F3F6E5u, 0x00F3F6E6u, 0x00F3F6E7u,
-        0x00F3F6E7u, 0x00F4F6E8u, 0x00F4F6E8u, 0x00F4F6E8u,
-        0x00F4F7E8u, 0x00F4F7E8u, 0x00F4F7E9u, 0x00F4F7E9u,
-        0x00F4F7E9u, 0x00F4F7E8u, 0x00F4F7E8u, 0x00F4F7E7u,
-        0x00F3F6E6u, 0x00F3F6E6u, 0x00F3F6E5u, 0x00F3F6E5u,
-    };
-
-    /// <summary>启动瞬间（WebView 起来前约 400ms）露出来的整窗底色。深色是叠膜后的基色，浅色就是 --bg-base。</summary>
     private const uint DarkBaseColor = 0x00221812u;
-    private const uint LightBaseColor = 0x00FAF3F4u;
+    private const uint LightBaseColor = 0x00F8F9F3u;
 
     /// <summary>
     /// 窗口底色的公开出口。WebView2 的首帧底色（<c>InitializeAsync</c> 的 background）
-    /// 也从这里取 —— 两处必须是同一个数，否则启动时会看到 WebView 那块和四周边框条差一道色。
+    /// 也从这里取 —— 两处必须是同一个数，否则页面首帧和它下面那层底会差一道色。
     /// </summary>
     public static uint BaseColorFor(bool dark) => dark ? DarkBaseColor : LightBaseColor;
 
-    /// <summary>
-    /// 当前生效的四边刷子。深浅两套都是分段数组（32 / 16 / 16 / 32），
-    /// 切主题时整批换掉，没有「单色兜底」那条路了 —— 浅色主题原来只填一条白标题栏，
-    /// 标题栏一改成透明，那圈白边就露出来了。
-    /// </summary>
-    private static IntPtr[] _edgeTop = Array.Empty<IntPtr>();
-    private static IntPtr[] _edgeLeft = Array.Empty<IntPtr>();
-    private static IntPtr[] _edgeRight = Array.Empty<IntPtr>();
-    private static IntPtr[] _edgeBottom = Array.Empty<IntPtr>();
-
-    // 设置面板开着时，四边和底色一起按遮罩压暗。
-    // 这里存的是**遮罩本色和 alpha**，不是混合后的结果 —— 四边是分段的，
-    // 每段都要各算一次，一个单色盖不住（那正是 2026-11-22 那圈黑边的来源）。
+    // 设置面板开着时，整窗底色按遮罩压暗。
+    // 这里存的是**遮罩本色和 alpha**，不是混合后的结果 —— 每次开关面板都要重算一遍底色。
     private static uint _scrimRgb;
     private static double _scrimAlpha;
     private static bool _darkTheme = true;
-    private static bool _loggedBand;
     private static int _eraseCount;
 
     /// <summary>
@@ -566,7 +452,7 @@ internal sealed unsafe class AppWindow : IDisposable
     private static int _filledW = -1;
     private static int _filledH = -1;
 
-    /// <summary>WebView 承载窗口已盖住客户区：之后只擦四周那几根窄边。</summary>
+    /// <summary>WebView 承载窗口已盖住客户区：之后不再铺底色，只等尺寸变化时补一次。</summary>
     public static void MarkWebViewCovered() => _webViewCovers = true;
 
     /// <summary>
@@ -642,10 +528,11 @@ internal sealed unsafe class AppWindow : IDisposable
     }
 
     /// <summary>
-    /// 按「当前主题 + 当前遮罩状态」重建整套边框刷子。切主题和开关设置面板都走这里。
+    /// 按「当前主题 + 当前遮罩状态」重建整窗底色刷子。切主题和开关设置面板都走这里。
     ///
-    /// 遮罩打开时不是换一块单色，而是把每段色值按 alpha 混向遮罩色 ——
-    /// 页面那边是「整窗渐变 + 一层遮罩」，四边必须跟着是「分段渐变 + 同一层遮罩」。
+    /// 2026-12-01 之后只剩这一把刷子：<see cref="WebViewHost.ClientBorder"/> 归 0，页面铺满
+    /// 客户区，宿主不再画四周那圈窄边 —— 原来那 32 / 16 / 16 / 32 段渐变色表连同上屏采样
+    /// 一起删掉了（见 git 里删掉的那段注释，采样口径留在那天的工作日志里）。
     /// </summary>
     private static void RebuildFrameBrushes()
     {
@@ -664,44 +551,11 @@ internal sealed unsafe class AppWindow : IDisposable
         if (pageBrush == IntPtr.Zero)
             return;
 
-        // 深浅两套形状一样，只是色表不同。浅色不再有「单色标题栏」那条特例。
-        //
-        // **顶部条和左右第 0 段不参与混合**：设置面板的遮罩是 inset:28px，从标题栏下沿
-        // 才开始压暗，那两条正好落在标题栏里。混进去就会在窗口上沿和左右上角各露一条暗边。
-        var top = MakeBrushes(dark ? DarkTopStops : LightTopStops);
-        var left = MakeBrushes(TintFrom(dark ? DarkLeftStops : LightLeftStops, a, 1));
-        var right = MakeBrushes(TintFrom(dark ? DarkRightStops : LightRightStops, a, 1));
-        var bottom = MakeBrushes(Tint(dark ? DarkBottomStops : LightBottomStops, a));
-
-        // 任何一批没建齐就整批回滚。留半套比干脆不画难看得多。
-        if (top is null || left is null || right is null || bottom is null)
-        {
-            if (top is not null) ReleaseBrushes(top);
-            if (left is not null) ReleaseBrushes(left);
-            if (right is not null) ReleaseBrushes(right);
-            if (bottom is not null) ReleaseBrushes(bottom);
-            Win32Native.DeleteObject(pageBrush);
-            return;
-        }
-
         // 先把新刷子记下来，再删旧的。反过来的话，删掉的可能是刚刚生效的那一个。
         var oldPage = _bgBrush;
-        var oldTop = _edgeTop;
-        var oldLeft = _edgeLeft;
-        var oldRight = _edgeRight;
-        var oldBottom = _edgeBottom;
         _bgBrush = pageBrush;
-        _edgeTop = top;
-        _edgeLeft = left;
-        _edgeRight = right;
-        _edgeBottom = bottom;
 
         if (oldPage != IntPtr.Zero) Win32Native.DeleteObject(oldPage);
-        ReleaseBrushes(oldTop);
-        ReleaseBrushes(oldLeft);
-        ReleaseBrushes(oldRight);
-        ReleaseBrushes(oldBottom);
-
 
         // GDI 句柄数只在异常增长时才记（正常稳定在 14/22 左右）
         {
@@ -743,241 +597,41 @@ internal sealed unsafe class AppWindow : IDisposable
         return (b << 16) | (g << 8) | r;
     }
 
-    private static uint[] Tint(uint[] colors, double a)
-    {
-        if (a <= 0)
-            return colors;
-
-        var result = new uint[colors.Length];
-        for (var i = 0; i < colors.Length; i++)
-            result[i] = Tint(colors[i], a);
-        return result;
-    }
-
     /// <summary>
-    /// 只混 <paramref name="from"/> 及之后的段。左右竖边用它：第 0 段是标题栏那一段，
-    /// 页面遮罩从标题栏下沿才开始，那一段不该被压暗。
-    /// </summary>
-    private static uint[] TintFrom(uint[] colors, double a, int from)
-    {
-        if (a <= 0)
-            return colors;
-
-        var result = (uint[])colors.Clone();
-        for (var i = from; i < result.Length; i++)
-            result[i] = Tint(result[i], a);
-        return result;
-    }
-
-    /// <summary>建一批单色刷子。任何一个失败就整批删掉并返回 null。</summary>
-    private static IntPtr[]? MakeBrushes(uint[] colors)
-    {
-        var result = new IntPtr[colors.Length];
-        for (var i = 0; i < colors.Length; i++)
-        {
-            result[i] = Win32Native.CreateSolidBrush(colors[i]);
-            if (result[i] == IntPtr.Zero)
-            {
-                ReleaseBrushes(result);
-                return null;
-            }
-        }
-        return result;
-    }
-
-    /// <summary>删掉一批刷子，空句柄跳过。传默认空数组时什么也不做。</summary>
-    private static void ReleaseBrushes(IntPtr[] brushes)
-    {
-        foreach (var h in brushes)
-        {
-            if (h != IntPtr.Zero)
-                Win32Native.DeleteObject(h);
-        }
-    }
-
-    /// <summary>
-    /// 窗口四周那圈边框，拆成不会盖住 WebView 的窄条。
-    /// 顶部那条高度用标题栏的实际像素高度（CSS 值 × DPI），否则 150% 缩放下会矮一截。
+    /// 铺整窗底色。只产出一条 —— 2026-12-01 起页面铺满客户区，宿主不再画四周的窄边。
     ///
-    /// **2026-12-01 起 <see cref="WebViewHost.ClientBorder"/> 是 0，四边条带的宽度全为 0，
-    /// 这里实际只产出「整窗底色」那一条。** 代码和色表保留着 —— 边缘渐变是原本的设计，
-    /// 换个把握得住的方式可能还会回来；而在 <c>Bounds</c> 语义没搞清之前硬留那 6px，
-    /// 换来的是右侧和底部一条擦不干净的黑缝。
+    /// 为什么还要铺：WebView 起来之前（启动后约 400 毫秒）客户区是「从未绘制」的，
+    /// DWM 给它的是白色，最大化启动时就是整屏白闪一下。铺一层基色，那 400 毫秒里
+    /// 看到的就是基色。
+    ///
+    /// **WebView 盖住客户区之后就不再铺了**（2026-11-23）：这一块是 2160×1503 ≈ 320 万像素，
+    /// 实测窗口在交互中每秒被擦 100+ 次（3840×2160 @165Hz 的机器上），每次都白填一遍 —— 宿主
+    /// UI 线程被吃到出现 500–1000 ms 的 stall，而画面一点变化都没有。
+    ///
+    /// 什么时候还看不见 WebView：建窗口 → controller 就绪之前。那一段由
+    /// <see cref="MarkWebViewCovered"/> 置位之后就不再需要了，WebViewHost 在 controller
+    /// 起来时调它。
+    ///
+    /// **尺寸变了要补一次**：最大化 / 还原 / 拖动缩放之后客户区变大，WebView 追上之前
+    /// 那一帧是新露出来的未绘制区域。判据是「跟上一次铺底的尺寸不同」，不是「每次都铺」——
+    /// 拖动缩放过程中尺寸一直在变，那就一直在铺，这是应该的。
     /// </summary>
     private static IEnumerable<(Win32Native.Rect Rect, IntPtr Brush)> FrameStrips(
         IntPtr hwnd, Win32Native.Rect rc)
     {
-        var b = WebViewHost.ClientBorder;
-        if (rc.right <= b * 2 || rc.bottom <= b * 2)
+        if (_bgBrush == IntPtr.Zero)
             yield break;
 
-        // 一副刷子都没有就别画了（正常情况下底色 + 四边都齐）
-        if (_bgBrush == IntPtr.Zero && _edgeTop.Length == 0)
+        if (_webViewCovers && rc.right == _filledW && rc.bottom == _filledH)
             yield break;
 
-        var dpi = Win32Native.GetDpiForWindow(hwnd);
-        var scale = dpi > 0 ? dpi / 96.0 : 1.0;
-        var bandBottom = b + (int)Math.Ceiling(TitleBarHeight * scale);
-
-        if (!_loggedBand)
+        yield return (new Win32Native.Rect
         {
-            _loggedBand = true;
-            ErrorLog.Note("frame",
-                $"dpi={dpi} scale={scale:F3} bandBottom={bandBottom} " +
-                $"(border {b} + {TitleBarHeight}px@{scale:F2} = {(int)Math.Ceiling(TitleBarHeight * scale)})");
-        }
+            left = 0, top = 0, right = rc.right, bottom = rc.bottom,
+        }, _bgBrush);
 
-        // 整窗先铺一遍底子。
-        //
-        // **不能只画四边那几根条**：中间那块平时被 WebView 盖着看不见，但 WebView 起来之前
-        // （启动后约 400 毫秒）那块是「从未绘制」的 —— DWM 给它的是白色。最大化启动时
-        // 就是整屏白闪一下。铺一层底色，那 400 毫秒里看到的就是基色。
-        //
-        // **WebView 盖住客户区之后就不再铺了**（2026-11-23）：这一块是 2160×1503 ≈ 320 万像素，
-        // 而一次 WM_ERASEBKGND 里它以外只有 64 条窄边（约 4.7 万像素）。实测窗口在交互中
-        // 每秒被擦 100+ 次（3840×2160 @165Hz 的机器上），每次都白填 98% 的面积 —— 宿主
-        // UI 线程被吃到出现 500–1000 ms 的 stall，而画面一点变化都没有。
-        //
-        // 什么时候还看不见 WebView 的中间那块：建窗口 → controller 就绪之前。那一段用
-        // AppWindow.MarkWebViewCovered() 之后就不需要了，由 WebViewHost 在 controller
-        // 起来时置位。
-        //
-        // **尺寸变了要补一次**：最大化 / 还原 / 拖动缩放之后客户区变大，WebView 子窗口跟上来
-        // 之前那一帧是新露出来的未绘制区域。判据是「跟上一次铺底的尺寸不同」，不是「每次都铺」——
-        // 拖动缩放过程中尺寸一直在变，那就一直在铺，这是应该的。
-        if (!_webViewCovers || rc.right != _filledW || rc.bottom != _filledH)
-        {
-            if (_bgBrush == IntPtr.Zero)
-                yield break;
-
-            yield return (new Win32Native.Rect
-            {
-                left = 0, top = 0, right = rc.right, bottom = rc.bottom,
-            }, _bgBrush);
-
-            _filledW = rc.right;
-            _filledH = rc.bottom;
-        }
-
-        // 四边各按整窗 2D 渐变的走势铺。页面从 (6,6) 开始，所以顶上那 6px 和左右各 6px
-        // 全归宿主 —— 对不齐就是一圈异色边。
-        //
-        // 四边都必须分段：右侧和底部原来各是一块单色，而页面右侧纵向跨 15 个色阶，
-        // 单色填进去就成了一条看得见的竖线。段数和色表里的数组长度一一对应。
-
-        // ① 顶部横条：横向 32 段
-        var tn = _edgeTop.Length;
-        for (var i = 0; i < tn; i++)
-        {
-            var x0 = (int)((long)rc.right * i / tn);
-            var x1 = (int)((long)rc.right * (i + 1) / tn);
-            if (x1 <= x0)
-                continue;
-
-            yield return (new Win32Native.Rect
-            {
-                left = x0, top = 0, right = x1, bottom = b,
-            }, _edgeTop[i]);
-        }
-
-        // ② / ③ 左右两条竖边：**第 0 段单独覆盖标题栏那一段**，1..15 段覆盖内容区。
-        // 分界放在 bandBottom 上不是随便挑的：设置面板的遮罩是 inset:28px，从标题栏下沿
-        // 才开始压暗，混过去的段会横跨明暗两边，左上/右上就各出一块 6px 宽的黑斑。
-        var ln = _edgeLeft.Length;
-        var rn = _edgeRight.Length;
-
-        if (ln > 0 && bandBottom > b && bandBottom < rc.bottom - b)
-        {
-            yield return (new Win32Native.Rect
-            {
-                left = 0, top = b, right = b, bottom = bandBottom,
-            }, _edgeLeft[0]);
-
-            if (rn > 0)
-            {
-                yield return (new Win32Native.Rect
-                {
-                    left = rc.right - b, top = b, right = rc.right, bottom = bandBottom,
-                }, _edgeRight[0]);
-            }
-
-            var contentTop = bandBottom;
-            var contentH = rc.bottom - b - contentTop;
-            var lRest = ln - 1;
-            var rRest = rn - 1;
-
-            for (var i = 0; i < lRest; i++)
-            {
-                var y0 = contentTop + (int)((long)contentH * i / lRest);
-                var y1 = contentTop + (int)((long)contentH * (i + 1) / lRest);
-                if (y1 <= y0)
-                    continue;
-
-                yield return (new Win32Native.Rect
-                {
-                    left = 0, top = y0, right = b, bottom = y1,
-                }, _edgeLeft[i + 1]);
-            }
-
-            for (var i = 0; i < rRest; i++)
-            {
-                var y0 = contentTop + (int)((long)contentH * i / rRest);
-                var y1 = contentTop + (int)((long)contentH * (i + 1) / rRest);
-                if (y1 <= y0)
-                    continue;
-
-                yield return (new Win32Native.Rect
-                {
-                    left = rc.right - b, top = y0, right = rc.right, bottom = y1,
-                }, _edgeRight[i + 1]);
-            }
-        }
-        else
-        {
-            // 窗口太矮、bandBottom 不成立：退化成整条均分，至少不会漏画。
-            var innerH = rc.bottom - b * 2;
-
-            for (var i = 0; i < ln; i++)
-            {
-                var y0 = b + (int)((long)innerH * i / ln);
-                var y1 = b + (int)((long)innerH * (i + 1) / ln);
-                if (y1 <= y0)
-                    continue;
-
-                yield return (new Win32Native.Rect
-                {
-                    left = 0, top = y0, right = b, bottom = y1,
-                }, _edgeLeft[i]);
-            }
-
-            for (var i = 0; i < rn; i++)
-            {
-                var y0 = b + (int)((long)innerH * i / rn);
-                var y1 = b + (int)((long)innerH * (i + 1) / rn);
-                if (y1 <= y0)
-                    continue;
-
-                yield return (new Win32Native.Rect
-                {
-                    left = rc.right - b, top = y0, right = rc.right, bottom = y1,
-                }, _edgeRight[i]);
-            }
-        }
-
-        // ④ 底部横条：横向 32 段
-        var bn = _edgeBottom.Length;
-        for (var i = 0; i < bn; i++)
-        {
-            var x0 = (int)((long)rc.right * i / bn);
-            var x1 = (int)((long)rc.right * (i + 1) / bn);
-            if (x1 <= x0)
-                continue;
-
-            yield return (new Win32Native.Rect
-            {
-                left = x0, top = rc.bottom - b, right = x1, bottom = rc.bottom,
-            }, _edgeBottom[i]);
-        }
+        _filledW = rc.right;
+        _filledH = rc.bottom;
     }
 
     /// <summary>
@@ -1237,9 +891,10 @@ internal sealed unsafe class AppWindow : IDisposable
                 // （visual hosting，2026-12-01）之后 HitTest 全归宿主，得主动问。
                 if (_input is { } hitInput && pt.x >= 0 && pt.y >= 0 && pt.x < cw && pt.y < ch)
                 {
-                    // 坐标要减掉 ClientBorder：WebView 的内容原点在 (6,6)，不是客户区原点。
-                    // 不减的话整条标题栏会往左上错 6px —— 按钮边缘刚好落进 drag 区，
-                    // 表现是「标题栏上的按钮点不动」，很难往坐标系上想。
+                    // 坐标要减掉 ClientBorder：WebView 的内容原点在 (ClientBorder, ClientBorder)，
+                    // 不是客户区原点。2026-12-01 起它是 0，所以这一步现在是空操作 ——
+                    // 留着是因为「页面铺满客户区」和「四周留边」只是那一个常量的差别，
+                    // 哪天真留边了，漏掉这里就是「标题栏上的按钮点不动」那种很难定位的错位。
                     //
                     // 必须用 pt（ScreenToClient 之后），不是 x/y —— lParam 给的是**屏幕坐标**。
                     // 2026-12-01 接入 composition 时这里写成 x/y，于是每次都拿屏幕坐标去问
@@ -1378,8 +1033,8 @@ internal sealed unsafe class AppWindow : IDisposable
             {
                 // 关窗口之前先把窗口藏掉。
                 //
-                // 不藏的话用户会看到两块黑矩形闪一下：宿主窗口本身从来不画客户区中间那块
-                // （WM_ERASEBKGND 只填四周那 6px 边框条，中间一直由 WebView 的子窗口盖着），
+                // 不藏的话用户会看到两块黑矩形闪一下：客户区平时由 WebView 盖着、宿主不铺底
+                // （不铺底是为了省掉每秒上百次白填 320 万像素，见 FrameStrips 的 _webViewCovers 分支），
                 // 收尾时 controller.Close() 把 WebView2 那两个子窗口（承载窗口 + 渲染窗口）
                 // 撤掉，露出来的就是从未绘制过的区域 —— 黑色。最大化时子窗口是整屏大小，
                 // 两块错开就很显眼；小窗口时同样存在，只是被界面其他内容糊过去了。
@@ -1481,10 +1136,11 @@ internal sealed unsafe class AppWindow : IDisposable
     /// 设置面板遮罩：<paramref name="hex"/> 是遮罩**本色**（<c>#rrggbb</c>，空 = 面板关了），
     /// <paramref name="alpha"/> 是它的不透明度。
     ///
-    /// 传本色 + alpha 而不是「混合好的单色」，是因为四边是分段的：每段底色不同，
-    /// 各混一次才是页面上的样子。早先传单色的版本有两个毛病 ——
+    /// 传本色 + alpha 而不是「混合好的单色」：页面那边是「整窗渐变 + 一层遮罩」，
+    /// 宿主这边只有一块基色，所以本色和 alpha 得分开传，Tint 里按
+    /// <c>底色 × (1 − a) + 遮罩色 × a</c> 现算。早先传单色的版本有两个毛病 ——
     /// 一来页面拿 body 的背景色去混，而 body 是透明的，算出来是近黑的 #060810；
-    /// 二来就算算对，一个色也盖不住 32 / 16 段的渐变。
+    /// 二来面板一开一关就回不去了（没有原色可还原）。
     /// </summary>
     public static void SetScrimColor(string? hex, double alpha)
     {

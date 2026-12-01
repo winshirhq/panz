@@ -70,6 +70,8 @@
     Chromium 的子窗口铺满客户区时，鼠标落在上面走子窗口的命中测试，父窗口根本收不到
     `WM_NCHITTEST`，边缘那圈必须留空给父窗口，否则拖不动也缩不了。换成 visual hosting 之后
     没有子窗口了，命中测试整个回到宿主，这圈空隙就再没有存在理由。
+    宿主那套为对齐 6px 边缘而做的分段色表（32 / 16 / 16 / 32 段，逐像素从渲染结果采）
+    也一并删了 —— 现在只剩整窗底色一个常量 `AppWindow.DarkBaseColor` / `LightBaseColor`。
   - **IME 候选框锚点**：`WM_ACTIVATE` / `WM_LBUTTONDOWN` 里**不能**同步 `SetFocus(hwnd)`。
     在激活流程中间把 Win32 焦点从 Chromium 抢回宿主、再由 Post 的 `MoveFocus` 还回去，
     这个一抢一还会把 Chromium 的 TSF 输入状态搞坏，中文候选框失去锚点、跑到窗口左上角

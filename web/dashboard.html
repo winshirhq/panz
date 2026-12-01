@@ -239,10 +239,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
        （这里原来写着「卡片 #1C1F26 在左上紫区比背景暗，会凹进去，是这套做法本身的取舍」，
        那是面板底没跟上的症状，2026-11-22 面板改半透明后已经消除。）
 
-       宿主 AppWindow 要按同一套公式填窗口边缘那 6px（页面盖不到的地方）：
-       **四边都按段填**，色值是在本机渲染后逐像素采出来的 —— 见 AppWindow.DarkTopStops /
-       DarkLeftStops / DarkRightStops / DarkBottomStops。右侧和底部早先是各自一块单色，
-       而页面右侧纵向跨了 15 个色阶，单色填进去就成了一条看得见的竖线（2026-11-22 改成按段）。 */
+       宿主 AppWindow 曾经按这套渐变填窗口边缘那 6px（页面盖不到的地方，32 / 16 / 16 / 32 段
+       逐像素采出来的色表）。2026-12-01 页面铺满客户区、ClientBorder 归 0 之后那段整体删了 ——
+       宿主要对的只剩「叠膜之后的基色」一个数：AppWindow.DarkBaseColor / LightBaseColor。 */
     --bg-2d:
       radial-gradient(ellipse 70% 70% at 0% 0%,    rgba(63,104,143,1) 0%, rgba(63,104,143,0) 100%),
       radial-gradient(ellipse 70% 70% at 100% 0%,  rgba(62,46,49,1) 0%, rgba(62,46,49,0) 100%),
@@ -384,8 +383,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
        （62% 白叠在淡蓝上出来就是白），只能全透明。纵向那层压暗是深色早期版本
        跟着 --bg-2d 一起写的，现在 --bg-2d 统一由渐变负责，标题栏自己不再画色。
 
-       **改 --bg-2d / --bg-veil 必须重采 C# 的四边色表**（AppWindow.DarkTopStops
-       等八个数）：宿主按采样的色值分段填窗口边缘那 6px。 */
+       2026-12-01 起页面铺满客户区，宿主不再画窗口边缘那圈色带，四边色表已删。
+       现在只剩一条 C# 常量要跟着走：--bg-base 或 --bg-veil 一改，
+       AppWindow.DarkBaseColor / LightBaseColor（叠膜之后的基色）要重算。 */
     background:var(--titlebar-fill,var(--input-bg));
     /* 不再画任何分界（2026-11-22 用户要求「通透」）。
        原来这里有一条 1px 亮线（inset 0 -1px 0 --titlebar-line），作用是把标题栏和
