@@ -66,10 +66,27 @@
     的字面语义对不上，留 6px 边框时实际会多留出一圈 —— 那圈既没被页面画、也没被宿主画到，
     就是「右侧和底部各一条黑缝」。四边缩放用的是独立的 `ResizeBorder`(6)，和 `ClientBorder`
     已经解耦，归 0 之后照样能拖边框、双击最大化。
+    顺带说明那 6px 当年是怎么来的：**不是视觉设计，是窗口型 controller 的技术限制** ——
+    Chromium 的子窗口铺满客户区时，鼠标落在上面走子窗口的命中测试，父窗口根本收不到
+    `WM_NCHITTEST`，边缘那圈必须留空给父窗口，否则拖不动也缩不了。换成 visual hosting 之后
+    没有子窗口了，命中测试整个回到宿主，这圈空隙就再没有存在理由。
   - **IME 候选框锚点**：`WM_ACTIVATE` / `WM_LBUTTONDOWN` 里**不能**同步 `SetFocus(hwnd)`。
     在激活流程中间把 Win32 焦点从 Chromium 抢回宿主、再由 Post 的 `MoveFocus` 还回去，
     这个一抢一还会把 Chromium 的 TSF 输入状态搞坏，中文候选框失去锚点、跑到窗口左上角
     （wry #1924 / WebView2Feedback #5799 同款，根因在 WebView2 侧，宿主侧只能绕）。
+    这两句已经删了，但候选框**仍然错位** —— 那不是（唯一的）原因，见下面两条。
+  - **`RasterizationScale` 必须自己设（composition 专属）**：官方控件会在 DPI 变化时维护它，
+    裸接 `ICoreWebView2Controller` 没有这层；窗口型下 Chromium 有真实子窗口、系统按 DPI 摆好，
+    所以以前不用管。visual hosting 只剩一个 0×0 的输入窗口，检测不到 DPI。
+    2026-12-01 读回实测：`rasterScale=1.000` 而窗口是 120 DPI。也就是说 Chromium 按
+    1 CSS px = 1 物理 px 排版和算坐标，页面视口、文本度量、**光标插入点坐标**全按错的比例来。
+    修法：建 controller 后 `ICoreWebView2Controller3.RasterizationScale = dpi/96`，
+    **要排在设 `Bounds` 之前**（`Bounds` 是物理像素，Chromium 除以 rasterScale 才是 CSS 视口），
+    `WM_DPICHANGED` 里重设。接上之后读回 1.250，界面按设计尺寸（1440 CSS）重排 ——
+    比之前一直偏小的那版大 25%。
+  - **父窗口位置要主动通报**：`NotifyParentWindowPositionChanged()`。窗口型下子窗口跟着父窗口走，
+    从来不需要它；visual hosting 下它是 IME 候选框、页面内下拉、上下文菜单落点的唯一依据
+    （WebView2Feedback #5398 就是漏了这条）。`Show` 之后一次、`WM_MOVE` / `WM_SIZE` 各一次。
   - 鼠标移出窗口要补 `TrackMouseEvent(TME_LEAVE)` + `WM_MOUSELEAVE` → `SendMouseInput(LEAVE)`，
     否则页面收不到 `mouseleave`，hover 状态粘着不放。**每次进入客户区都要重挂**（只生效一次）。
   - 中间试过一版「启动重置」——每次正常启动在创建 controller 之前结束同会话 ctfmon。当天撤下：
