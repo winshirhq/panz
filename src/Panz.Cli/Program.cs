@@ -1011,14 +1011,24 @@ internal static class Program
             // System() 在文件已存在时返回的就是用户自己那份，导回去等于自己抄自己。
             // TemplateForDump 是原文，%ROUND% / %TOTAL% 留着 —— ReviewPrompt.System()
             // 读覆盖文件时也会做同样的替换，所以文件里保留占位符是对的。
-            jobs.Add(("review", Panz.Core.Llm.ReviewPrompt.OverridePath,
-                Panz.Core.Llm.ReviewPrompt.TemplateForDump,
-                "下一次 AI 复核就读它（%ROUND% / %TOTAL% 运行时替换成当前额度，留着别删）"));
+            if (Panz.Core.Llm.ReviewPrompt.HasBuiltin)
+            {
+                jobs.Add(("review", Panz.Core.Llm.ReviewPrompt.OverridePath,
+                    Panz.Core.Llm.ReviewPrompt.TemplateForDump,
+                    "下一次 AI 复核就读它（%ROUND% / %TOTAL% 运行时替换成当前额度，留着别删）"));
+            }
+            else
+            {
+                // 资源没打进程序集才走这里。写出去的是一个空文件，读回来还得回落到内置，
+                // 等于把用户可能改过的那份白白顶掉 —— 所以不写，只报。
+                Console.Error.WriteLine("[review] 内置复核提示词没打进资源，没有可导出的模板。");
+                skipped = true;
+            }
         }
 
         if (jobs.Count == 0)
         {
-            // summary 在开发阶段没有内置模板（不算「不认识的名字」）：上面已经说了该改哪一份。
+            // 两份都没有可导出的模板（不算「不认识的名字」）：上面已经说了各自的情况。
             if (skipped) return 1;
 
             Console.Error.WriteLine($"不认识的提示词：{which}");
