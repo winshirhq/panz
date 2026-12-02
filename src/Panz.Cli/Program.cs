@@ -954,8 +954,8 @@ internal static class Program
     /// 提示词维护。<c>prompt dump [summary|review]</c> 把**内置**的那份落到数据目录，
     /// 方便在它基础上改；改完保存在同一位置，程序下次就整份读它。
     ///
-    /// summary 目前没有内置模板（开发阶段以本地那份为准，见 <c>SummaryPrompt.Builtin</c>）：
-    /// 指定 summary 只打印该改哪一份，不写文件。
+    /// summary 的内置模板是 <c>Prompts/summary_prompt.md</c>（编译进程序集），
+    /// 这条命令把它落到数据目录，之后程序优先读落下去的那份。
     /// </summary>
     private static int PromptCommand(string[] args)
     {
@@ -990,8 +990,8 @@ internal static class Program
 
         if (which is "all" or "summary")
         {
-            // summary 开发阶段不内置（为什么见 SummaryPrompt.Builtin 那段说明）。
-            // 没有模板就不写文件：写出去的只会是那段说明，而写进去等于把用户改过的那份顶掉。
+            // 没有内置模板就不写文件（HasBuiltin 现在是 true，这条分支只作为开关翻回来时的兜底）：
+            // 写出去的只会是一段说明，而写进去等于把用户改过的那份顶掉。
             if (Panz.Core.Llm.SummaryPrompt.HasBuiltin)
             {
                 jobs.Add(("summary", Panz.Core.Llm.SummaryPrompt.OverridePath,
@@ -999,7 +999,7 @@ internal static class Program
             }
             else
             {
-                Console.Error.WriteLine("[summary] 开发阶段不内置概述提示词，没有可导出的模板。");
+                Console.Error.WriteLine("[summary] 没有内置概述提示词，没有可导出的模板。");
                 Console.Error.WriteLine($"          直接编辑这一份：{Panz.Core.Llm.SummaryPrompt.OverridePath}");
                 skipped = true;
             }

@@ -23,6 +23,9 @@
     <!-- additive 迁移脚本：ADR-002 不变量 2，运行时不读安装目录 -->
     <EmbeddedResource Include="Store\schema.sql" LogicalName="store/schema.sql" />
     <EmbeddedResource Include="Store\migrations\**\*.sql" LogicalName="store/migrations/%(Filename)%(Extension)" />
+    <!-- 内置提示词。文案不写在 C# 里：改措辞只动 .md，重编即生效，不用在字符串字面量里
+         跟转义和缩进较劲。逻辑名固定成 prompts/<文件名>，SummaryPrompt 按它取。 -->
+    <EmbeddedResource Include="Llm\Prompts\*.md" LogicalName="prompts/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
