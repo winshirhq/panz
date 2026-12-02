@@ -2331,22 +2331,52 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   }
 
   /* ---------- 帮助 ----------
-     内容是给新用户的一篇教程，比口径说明长得多，宽度给到 760 —— 一行放得下二十来个
-     字，六节读完不用滚太久。正文沿用 .help-body 的排版，只补分节标题。 */
-  #helpMask .modal{width:min(760px, calc(100vw - 64px))}
-  .help-doc h3{
-    margin:20px 0 6px; font-size:13px; font-weight:700; color:var(--fg);
-    /* 节标题前面那条小竖线：六节连在一起，光靠字重和间距分不清层级 */
-    padding-left:9px; border-left:2px solid var(--accent);
-    line-height:1.4;
+     内容是给新用户的一篇教程，按文档的排法来，不是弹窗里塞满字：
+     宽 860、大留白、节与节之间一条细线分开、表格替掉长列表。
+     一眼扫过去是一篇可以读的文章，而不是一份要背的说明。 */
+  #helpMask .modal{width:min(860px, calc(100vw - 64px))}
+  /* 覆盖 .modal-body 默认那圈 18px 内边距：文档要更大的左右留白 */
+  #helpMask .modal-body{padding:0 34px 30px}
+  .help-doc{font-size:13.5px; line-height:1.9}
+  /* 导语：比正文大一档、颜色淡一点，先说清这页是干什么的 */
+  .help-doc .help-lead{
+    margin:14px 0 0; font-size:14.5px; line-height:1.8; color:var(--fg-2);
   }
-  .help-doc h3:first-child{margin-top:8px}
-  /* 教程里的次级要点：短、带缩进、不换行成一段话 */
-  .help-doc ul{margin:8px 0 0 18px}
-  .help-doc li{margin-top:6px}
+  .help-doc h3{
+    margin:0; padding:30px 0 0; border-top:0.5px solid var(--border);
+    font-size:17px; font-weight:700; color:var(--fg); line-height:1.5;
+    letter-spacing:.2px;
+  }
+  .help-doc .help-lead + h3{margin-top:18px; padding-top:24px}
+  .help-doc h3 + p{margin-top:12px}
+  .help-doc p + p{margin-top:10px}
+  .help-doc b{color:var(--fg); font-weight:600}
+  .help-doc code{
+    background:var(--btn-soft); border:1px solid var(--border); border-radius:4px;
+    padding:1px 5px; font-size:12.5px; color:var(--fg-2); white-space:nowrap;
+  }
+  /* 要点：缩进、每条之间留够，别挤成一段 */
+  .help-doc ul{margin:12px 0 0 20px}
+  .help-doc li{margin-top:9px}
+  /* 四张卡改成表格 —— 六行「卡名：一句话」的列表读起来是一串词，
+     两列的表格才看得出「谁对应谁」 */
+  .help-doc table{
+    width:100%; border-collapse:collapse; margin:14px 0 0; font-size:13px;
+  }
+  .help-doc th{
+    text-align:left; font-weight:600; color:var(--fg); padding:0 12px 9px 0;
+    border-bottom:0.5px solid var(--border); white-space:nowrap;
+  }
+  .help-doc th:first-child,.help-doc td:first-child{width:150px}
+  .help-doc td{
+    padding:11px 12px 11px 0; border-bottom:0.5px solid var(--border);
+    vertical-align:top; color:var(--fg-2);
+  }
+  .help-doc td:first-child{color:var(--fg); white-space:nowrap}
+  .help-doc tr:last-child td{border-bottom:0}
   .help-foot{
-    margin-top:22px; padding-top:12px; border-top:0.5px solid var(--border);
-    font-size:12px; color:var(--muted);
+    margin-top:34px; padding-top:14px; border-top:0.5px solid var(--border);
+    font-size:12.5px; line-height:1.8; color:var(--muted);
   }
   .about-brand{display:flex; align-items:center; gap:12px; padding:2px 0 14px}
   .about-logo{width:34px; height:34px; flex:0 0 auto; color:var(--accent)}
@@ -2736,8 +2766,6 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
           <button type="button" class="rl-btn" id="rlAddCat">添加</button>
         </div>
         <ul class="rl-cats" id="rlCats"></ul>
-        <p class="rl-tip">分类是跨卷共用的。删掉分类前得先把引用它的规则改到别的分类，
-          否则那批目录会在下次扫描时静默掉进「无主」。</p>
       </div>
 
       <div id="rlFpPane" hidden>
@@ -2799,7 +2827,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
             <div class="seg-item" data-form="nonapp" role="radio" aria-checked="false">杂项</div>
           </div>
         </div>
-        <p class="rl-hint" id="rfFormHint">主体：这棵目录合并成一行，全归一个名字。</p>
+        <p class="rl-hint" id="rfFormHint">主体：该目录有确定归属，整个挂在指定主体名下。</p>
       </div>
 
       <div class="rl-field" id="rfAppRow">
@@ -3126,7 +3154,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
         </svg>
       </button>
     </div>
-    <div class="modal-body help-body help-doc">
+    <div class="modal-body help-doc">
+      <p class="help-lead">Panz 只做一件事：把一块盘的空间按「谁占的」拆开给你看。
+        下面六节是按顺序写的，照着走一遍就都会了。</p>
+
       <h3>一、先扫一次</h3>
       <p>点右上角的「扫描」按钮（按钮上写着当前盘符）。第一次会问用哪种权限，选完再点「开始扫描」。</p>
       <ul>
@@ -3138,13 +3169,18 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 
       <h3>二、看懂那四张卡</h3>
       <p>扫描完，每块盘上方有四张卡，回答的是同一个问题：这块盘的空间都去哪了。</p>
-      <ul>
-        <li><b>目录树合计</b>：扫到的目录实际占了多少盘。</li>
-        <li><b>预留存储</b>：系统提前划走的一块，扫描看不到，但算进「已用」。</li>
-        <li><b>隐藏的目录 / 大小</b>：已用里扫描没算到的部分 —— 读不到的目录，加上文件系统的
-          索引和日志。</li>
-        <li><b>云端 / 手机占位</b>：内容在云端，本地一个簇都不占，只计入大小。</li>
-      </ul>
+      <table>
+        <thead>
+          <tr><th>卡片</th><th>说的是什么</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>目录树合计</td><td>扫到的目录实际占了多少盘。</td></tr>
+          <tr><td>预留存储</td><td>系统提前划走的一块，扫描看不到，但算进「已用」。</td></tr>
+          <tr><td>隐藏的目录 / 大小</td><td>已用里扫描没算到的部分 —— 读不到的目录，
+            加上文件系统的索引和日志。</td></tr>
+          <tr><td>云端 / 手机占位</td><td>内容在云端，本地一个簇都不占，只计入大小。</td></tr>
+        </tbody>
+      </table>
       <p>前三张加起来正好是「已使用」。每张卡右上角有个「?」，点开是这一格的口径，
       算不清的时候看那里。</p>
 
@@ -11566,9 +11602,10 @@ function __dwMain(bootSnap) {
   // 判据是「这棵子树有没有单一主人」，不是「它是不是软件」。
   var FORM_NAME = { app: '主体', wide: '容器', nonapp: '杂项' };
   var FORM_HINT = {
-    app: '主体：这棵目录合并成一行，全归一个名字 —— 应用、系统组件、驱动、回收站都算主体。',
-    wide: '容器：这里只是目录壳，子目录各自判断（比如 AppData、厂商目录）。',
-    nonapp: '杂项：不归任何主体，整棵归进「无主」，仍然统计占用。'
+    app: '主体：该目录有确定归属，整个挂在指定主体名下。给一个应用的安装目录、数据目录、'
+      + '缓存目录指定同一个主体，就能拼出它实际占了多少空间。',
+    wide: '容器：该目录只是一个壳，其下有多个独立的应用数据，需要为子目录各自定归属。',
+    nonapp: '杂项：确定不了归属，通常是多方共用的缓存、临时目录之类。'
   };
 
   function mkRow(r) {
@@ -12047,7 +12084,7 @@ function __dwMain(bootSnap) {
     pending: {
       name: '待复核',
       desc: '扫描时认不出的目录列表。占用小于 1 MB 的目录不会出现在这里，'
-        + '想给它们定归属需去「规则」栏手动添加。'
+        + '想给它们定归属得去「规则」栏手动添加。'
     },
     rules: {
       name: '规则',
