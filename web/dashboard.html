@@ -1404,15 +1404,6 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .tree-row.gone .tnm>.tnm-t{color:var(--fg-gone);text-decoration:line-through}  /* 已删除目录：浅灰 + 删除线 */
   .tree-row .tbar{display:block;height:4px;background:var(--border-soft);border-radius:3px;margin-top:3px;overflow:hidden}
   .tree-row .tbar i{display:block;height:100%;border-radius:3px}  /* 颜色由 JS 挂的 bg-accent / bg-warn / bg-chart-N 决定 */
-  /* 类别行的 6 族色相标识。设计口径：色相只上「图标位」，不做行底色、不做大色块
-     （DESIGN.md「The Icon Carries Category Rule」）。这里先用 8px 方块占住图标位，
-     以后换 Lucide 图标只改 .cat-dot 的形状，JS 那边的族映射不用动。 */
-  .tree-row .tnm>.cat-dot{
-    flex:0 0 auto;width:8px;height:8px;border-radius:2px;margin-right:7px;
-  }
-  .cat-sys{background:var(--cat-sys)}   .cat-dev{background:var(--cat-dev)}
-  .cat-media{background:var(--cat-media)} .cat-net{background:var(--cat-net)}
-  .cat-game{background:var(--cat-game)} .cat-other{background:var(--cat-other)}
   /* 树里的数字列（2026-11-22 跟着整体加大半档）：
      主列 13 没动，数字列 12 → 12.5、占用列 12.5 → 13。
      数字加 tabular-nums 等宽，列宽 84/82 装得下，不用同步加宽。 */
@@ -5775,19 +5766,6 @@ function __dwMain(bootSnap) {
 
   // 顺序 = 从聚合到明细：主体 → 类别 → 目录树。目录树排最后是有意的 ——
   // 它是最细的一层，前两个视图用来定位「谁占的」，树用来下钻到具体路径。
-  // 类别 → 6 族色相。**按名字判断，不按 cat:N 的数字** —— 那个 N 是快照里 cats
-  // 数组的下标（按占用降序排），同一类别在不同快照里会变，也不能拿去查 appmap_categories
-  // 的 id（两边根本没有对应关系，2026-11-16 踩过）。
-  // 设计口径：色相只上图标位，不做行底色、不做大色块（DESIGN.md「The Icon Carries Category Rule」）。
-  function catFamilyOf(name) {
-    var n = String(name || '');
-    if (/系统|回收站|驱动|安全/.test(n)) { return 'sys' }
-    if (/开发|虚拟化|AI/i.test(n)) { return 'dev' }
-    if (/浏览器|通讯|网络|云盘/.test(n)) { return 'net' }
-    if (/媒体|资讯/.test(n)) { return 'media' }
-    if (/游戏/.test(n)) { return 'game' }
-    return 'other';
-  }
 
   var MODES = [
     { key: 'apps', label: '按主体' },
@@ -7839,12 +7817,10 @@ function __dwMain(bootSnap) {
         ? (isVolRoot ? ' rule-ctl-wide' : (rowRuleSt ? ' rule-ctl-pen2' : ' rule-ctl-pen'))
         : '';
 
-      // 类别行（第一层）在名字前挂一个 6 族色块。目录树 / 按主体的行不挂 ——
-      // 那里的「类别」只是标签，不该抢名称的注意力。
-      var catDot = '';
-      if (currentMode === 'cats' && depth === 0) {
-        catDot = '<i class="cat-dot cat-' + catFamilyOf(displayName) + '"></i>';
-      }
+      /* 类别行原来在名字前挂一个 8px 的族色方块，2026-12-02 去掉 —— DESIGN.md 的口径是
+         「类别由图标形状承担主标识，色相只做二级分组」，一个纯色块既不表意，又跟
+         树里那些「颜色 = 状态」的标记抢语义。图标位空着，将来换 Lucide 图标时再加，
+         别再拿色块顶上。 */
 
       // 无权限标记分两档，别混：
       //   自身读不到（selfDenied）—— 深色，这个数字本身就是残缺数据算的
@@ -7887,7 +7863,7 @@ function __dwMain(bootSnap) {
             '<span class="tnm' + formCls + '"' +
               (nameTip ? ' title="' + esc(nameTip) + '"' : '') +
               (namePath ? ' data-tip-path="' + esc(namePath) + '"' : '') + '>' +
-              catDot + '<span class="tnm-t">' + esc(displayName) + '</span>' + badges +
+              '<span class="tnm-t">' + esc(displayName) + '</span>' + badges +
             '</span>' +
             '<span class="tbar"><i class="' + barCls + '" style="width:' + barWidth.toFixed(1) + '%"></i></span>' +
             tail +
