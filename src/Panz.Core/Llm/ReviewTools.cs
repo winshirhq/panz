@@ -880,7 +880,8 @@ public sealed class ReviewTools
     private (bool Ok, string Json, string Note) Decide(JsonElement args)
     {
         if (_decision is not null)
-            return Fail("本轮已经下过结论了。改判请重开一轮 —— 一次只允许一个结论，否则审计说不清哪条生效。");
+            return Fail("本轮已经下过结论了。一次复核只允许一个结论（否则审计说不清哪条生效）—— "
+                        + "落了 decide 这次复核就结束，没有下一轮。");
 
         var form = OptString(args, "form").Trim().ToLowerInvariant();
         var app = OptString(args, "app").Trim();
