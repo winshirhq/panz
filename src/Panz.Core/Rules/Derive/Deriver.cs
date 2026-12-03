@@ -442,7 +442,9 @@ public static class Deriver
     /// 排除之后它在待复核里等人判成容器，子目录才浮上来各自归位。
     ///
     /// ⚠️ 只放「这一层整体不该被猜」的路径，不要放单个产品目录 —— 那等于主动丢掉
-    /// 一个本来能判对的归属。
+    /// 一个本来能判对的归属。也**不要恢复名字级匹配**（曾经有过 `excludeLeafKeys`，
+    /// 2026-12-03 当天删）：`My Games` 这种名字在 `Program Files\<厂商>\`、`D:\Games\`
+    /// 下面都有，一次排除就是整棵丢归属。
     /// </summary>
     private static bool IsExcluded(string path)
     {
