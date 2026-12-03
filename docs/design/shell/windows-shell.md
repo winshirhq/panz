@@ -53,7 +53,13 @@
     不是根治；那条代码现在只负责「页面加载完拿到文档焦点」。
     11-30 及之前「按 controller 计费 / 宿主侧无解」的归因都不准，作废。
   - composition 之后原本由 Chromium 子窗口干的三件事落到宿主（`WebViewHost`）：
-    **鼠标** `WM_MOUSEMOVE/LBUTTON*/RBUTTON*/WHEEL` → `SendMouseInput`（客户区物理像素）；
+    **鼠标** `WM_MOUSEMOVE/LBUTTON*/RBUTTON*/MBUTTON*/WHEEL` → `SendMouseInput`（客户区物理像素）。
+    **三个容易漏的东西**（2026-12-03 补，缺任何一个拖动类交互就不工作）：
+    ① 键状态要如实传 `virtualKeys` —— 官方示例是 `GET_KEYSTATE_WPARAM(wParam)`，它和 Win32 的
+    `MK_*` **位值不同**，必须逐位映射；② 按下后 `SetCapture`、松开 `ReleaseCapture`，判据一律用
+    `GetCapture()`，别自己记标志；③ 少了这两样，滚轮 / 单击 / hover 都正常，只有「按住 + 移动」
+    （滚动条拇指、文本拖选、页面内拖拽）停在按下那一刻 —— 表现特别像「滚动条坏了」。
+    `WM_LBUTTONDBLCLK` 目前仍未转发，页面内 `dblclick` 没验过。
     **光标** `CursorChanged` → `SetCursor`；**非客户区命中测试** `WM_NCHITTEST` 先判四边缩放区、
     再问 `GetNonClientRegionAtPoint`，返回 `CAPTION` 就回 `HTCAPTION`（拖动、双击最大化、
     右键系统菜单仍是系统原生行为）。键盘不用转发 —— 焦点落在 Chromium 那个 0×0 的
