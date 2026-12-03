@@ -170,10 +170,10 @@ public static class Deriver
             // **必须排在 RuleDataDir 之后。** 那层认的是 `xwechat_files` / `Tencent Files`
             // 这类已知软件数据目录（名字 + 子树形态，零 IO）。反过来的话
             // `Downloads\xwechat_files` 会先被排除名单挡掉，微信几十 GB 变无主。
-            if (IsExcludedLeaf(path))
+            if (IsExcluded(path))
             {
                 skipped.Add(new DeriveSkip(
-                    path, "目录名在排除名单里（traits.excludeLeafKeys），不猜归属"));
+                    path, "路径/名字在排除名单里（traits.excludePaths / excludeLeafKeys），不猜归属，留待复核"));
                 continue;
             }
 
@@ -426,25 +426,43 @@ public static class Deriver
     }
 
     /// <summary>
-    /// 目录名命中排除名单（`fingerprints.json` 的 `traits.excludeLeafKeys`）。
+    /// 命中排除名单 —— 推导放弃判断，这个目录留在待复核里保持「未判」，等人自己定。
     ///
-    /// 名单按**名字**匹配，不看路径 —— 这类目录可以出现在任意盘任意父目录下
-    /// （`Documents\My Games`、`D:\Games\My Games` 是同一回事），路径规则覆盖不到。
-    /// 归一化走 <see cref="NameKey.Normalize"/>，和 `cacheLeafKeys` 同一个函数：
-    /// 带版本号、架构名、括号注释的变体才能一起命中。
+    /// 两段名单，两种粒度：
+    ///   · <c>traits.excludePaths</c> —— **路径级**，走 <see cref="PathCanon"/> 规范化后**精确相等**。
+    ///     管的是「这一层别动」：`users\&lt;user&gt;\documents` 只排除 Documents 本身，
+    ///     不碰 `Program Files\X\documents` 这种同名产品目录。
+    ///   · <c>traits.excludeLeafKeys</c> —— **名字级**，归一化后等于末级段名。
+    ///     管的是「这个名字在哪都别动」：`My Games` / `Saved Games` 可以出现在任意盘。
     ///
-    /// 语义是**放弃判断**，不是「判定为杂项」：命中的目录不产生任何候选，报表里落「未归类」。
-    /// 和 `nonapp` 的差别就在报表 —— nonapp 是「我确定这是杂七杂八」，进杂项桶；
-    /// 这里是「我不下判断」，留在未归类。
+    /// 语义是**放弃判断**，不是「判定为杂项」：不产生任何候选，报表里落「未归类」，
+    /// 目录本身仍进待复核（PendingScan 早就把它列进来了）。和 `nonapp` 的差别就在报表 ——
+    /// nonapp 是「我确定这是杂七杂八」进杂项桶，这里是「我不下判断」。
     ///
-    /// ⚠️ 加条目要克制：每加一个名字，**那个名字下所有目录**就再也不会有归属。
+    /// **为什么需要这条**：`Documents` 底下随便躺一个 exe（绿色小工具、游戏启动器），
+    /// exe 层就会把它当产品，把整个 Documents 判成那个东西 —— 连带微信几十 GB 一起归错。
+    /// 排除之后它在待复核里等人判成容器，子目录才浮上来各自归位。
+    ///
+    /// ⚠️ 名字段加条目要克制：每加一个名字，**那个名字下所有目录**就再也不会有归属。
     /// 只放「一层一个 XX、猜了必错」的容器型目录名，不要放发行商 / 产品名
     /// （排除 `Larian Studios`，博德之门 3 的存档也跟着没了）。
     /// </summary>
-    private static bool IsExcludedLeaf(string path)
+    private static bool IsExcluded(string path)
     {
-        var keys = Fingerprint.Fingerprints.SharedTraits.ExcludeLeafKeys;
-        if (keys.Count == 0)
+        var traits = Fingerprint.Fingerprints.SharedTraits;
+        if (traits.ExcludePaths.Count == 0 && traits.ExcludeLeafKeys.Count == 0)
+            return false;
+
+        if (traits.ExcludePaths.Count > 0)
+        {
+            var canon = Panz.Core.Rules.Fingerprint.PathCanon.For(path);
+            if (canon.Length > 0)
+                foreach (var candidate in traits.ExcludePaths)
+                    if (string.Equals(candidate, canon, StringComparison.Ordinal))
+                        return true;
+        }
+
+        if (traits.ExcludeLeafKeys.Count == 0)
             return false;
 
         var leaf = LeafOf(path);
@@ -455,7 +473,7 @@ public static class Deriver
         if (key.Length == 0)
             return false;
 
-        foreach (var candidate in keys)
+        foreach (var candidate in traits.ExcludeLeafKeys)
             if (string.Equals(candidate, key, StringComparison.Ordinal))
                 return true;
 
