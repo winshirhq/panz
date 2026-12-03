@@ -302,7 +302,7 @@ elevationDelta: {
 
 | 表 | 核心字段 | 索引 | 说明 |
 |---|---|---|---|
-| `snapshots` | `id, root, mode, engine, concurrency, engine_rev, started_at, status, totals_json` | `(root, mode, started_at DESC)` | 可比性三元组入口 |
+| `snapshots` | `id, root, mode, engine, concurrency, engine_rev, started_at, duration_ms, status, totals_json` | `(root, mode, started_at DESC)` | 可比性三元组入口。**`started_at` = 扫描开始时刻，`duration_ms` = 扫描枚举耗时**，两者同一时间线；build / 卷影 / 指纹在 `finished_at` 之后收口，不计入 `duration_ms` |
 | `dirs` | `id, root, path` | path 唯一 | 路径字典，只存一次 |
 | `dir_metrics` | `snapshot_id, dir_id` + 六字段 + `child_dirs`/`child_alloc`（见下） | WITHOUT ROWID | **INSERT-only，永不 UPDATE/DELETE** |
 | `dir_attribution` | `dir_id, app_id, cat_id, confidence` | | `confidence ∈ {rule, llm, manual}` |
