@@ -173,7 +173,7 @@ public static class Deriver
             if (IsExcluded(path))
             {
                 skipped.Add(new DeriveSkip(
-                    path, "路径/名字在排除名单里（traits.excludePaths / excludeLeafKeys），不猜归属，留待复核"));
+                    path, "路径在排除名单里（traits.excludePaths），不猜归属，留待复核"));
                 continue;
             }
 
@@ -426,55 +426,36 @@ public static class Deriver
     }
 
     /// <summary>
-    /// 命中排除名单 —— 推导放弃判断，这个目录留在待复核里保持「未判」，等人自己定。
+    /// 路径命中排除名单 —— 推导放弃判断，这个目录留在待复核里保持「未判」，等人自己定。
     ///
-    /// 两段名单，两种粒度：
-    ///   · <c>traits.excludePaths</c> —— **路径级**，走 <see cref="PathCanon"/> 规范化后**精确相等**。
-    ///     管的是「这一层别动」：`users\&lt;user&gt;\documents` 只排除 Documents 本身，
-    ///     不碰 `Program Files\X\documents` 这种同名产品目录。
-    ///   · <c>traits.excludeLeafKeys</c> —— **名字级**，归一化后等于末级段名。
-    ///     管的是「这个名字在哪都别动」：`My Games` / `Saved Games` 可以出现在任意盘。
+    /// 粒度是**整条路径**：`PathCanon` 规范化后**精确相等**，不是前缀。
+    /// 所以 `users\&lt;user&gt;\documents` 只排除 Documents 本身，不碰
+    /// `Program Files\X\documents` 这种同名的产品目录。
     ///
     /// 语义是**放弃判断**，不是「判定为杂项」：不产生任何候选，报表里落「未归类」，
-    /// 目录本身仍进待复核（PendingScan 早就把它列进来了）。和 `nonapp` 的差别就在报表 ——
-    /// nonapp 是「我确定这是杂七杂八」进杂项桶，这里是「我不下判断」。
+    /// 目录本身仍进待复核（`PendingBuilder` 对 PendingScan 的清单无条件 `rows.Add`，
+    /// 候选为 null 时四字段为空）。和 `nonapp` 的差别就在报表 —— nonapp 是
+    /// 「我确定这是杂七杂八」进杂项桶，这里是「我不下判断」。
     ///
     /// **为什么需要这条**：`Documents` 底下随便躺一个 exe（绿色小工具、游戏启动器），
     /// exe 层就会把它当产品，把整个 Documents 判成那个东西 —— 连带微信几十 GB 一起归错。
     /// 排除之后它在待复核里等人判成容器，子目录才浮上来各自归位。
     ///
-    /// ⚠️ 名字段加条目要克制：每加一个名字，**那个名字下所有目录**就再也不会有归属。
-    /// 只放「一层一个 XX、猜了必错」的容器型目录名，不要放发行商 / 产品名
-    /// （排除 `Larian Studios`，博德之门 3 的存档也跟着没了）。
+    /// ⚠️ 只放「这一层整体不该被猜」的路径，不要放单个产品目录 —— 那等于主动丢掉
+    /// 一个本来能判对的归属。
     /// </summary>
     private static bool IsExcluded(string path)
     {
-        var traits = Fingerprint.Fingerprints.SharedTraits;
-        if (traits.ExcludePaths.Count == 0 && traits.ExcludeLeafKeys.Count == 0)
+        var paths = Fingerprint.Fingerprints.SharedTraits.ExcludePaths;
+        if (paths.Count == 0)
             return false;
 
-        if (traits.ExcludePaths.Count > 0)
-        {
-            var canon = Panz.Core.Rules.Fingerprint.PathCanon.For(path);
-            if (canon.Length > 0)
-                foreach (var candidate in traits.ExcludePaths)
-                    if (string.Equals(candidate, canon, StringComparison.Ordinal))
-                        return true;
-        }
-
-        if (traits.ExcludeLeafKeys.Count == 0)
+        var canon = Panz.Core.Rules.Fingerprint.PathCanon.For(path);
+        if (canon.Length == 0)
             return false;
 
-        var leaf = LeafOf(path);
-        if (leaf.Length == 0)
-            return false;
-
-        var key = NameKey.Normalize(leaf);
-        if (key.Length == 0)
-            return false;
-
-        foreach (var candidate in traits.ExcludeLeafKeys)
-            if (string.Equals(candidate, key, StringComparison.Ordinal))
+        foreach (var candidate in paths)
+            if (string.Equals(candidate, canon, StringComparison.Ordinal))
                 return true;
 
         return false;

@@ -159,7 +159,10 @@
 
 **`Documents` 是例外，不能设 app。** 实测本机 `OneDrive\文档` 底下 15 个子目录：`FromSoftware` / `Larian Studios` / `Koei` / `KoeiTecmo` / `My Games` / `DragonNest` / `NBGI` / `Frontier Developments` / `FLiNGTrainer` / `Cherry Fusion` / `FrameView` / `MuMu共享文件夹` —— 全是游戏存档和外设软件的数据目录，没有一个是真文档。微信的 `xwechat_files`、QQ 的 `Tencent Files` 默认也落在这里。设成 app 之后，`Labeler.cs:198` 的 `sealedOf[path] = appName.Length > 0` 会让这些子目录**全部继承「文档」**，微信几十 GB 会算进「文档」，「按软件看占用」这个核心能力直接失效。所以 `Documents` 保持无主：里面的软件目录照常走 `RuleDataDir` 归各自的应用，散文件进「未归类」。
 
-**`Documents` 这一层在 `traits.excludePaths` 里**（路径级，精确匹配），推导见到直接放弃判断，不产生候选，留在待复核里等人自己定是**容器**还是**主体**。不这么做的话，它底下随便躺一个 exe（绿色小工具、游戏启动器），exe 层就会把整个 `Documents` 判成那个东西，连带微信几十 GB 一起归错。用户把它判成容器之后，子目录才会浮上来各自归位。其中 `My Games` / `Saved Games` 另在 `traits.excludeLeafKeys` 里（名字级，任意路径生效）—— 这两个底下一层一款游戏，靠子目录 exe 猜必然把整棵归给恰好先命中的那款。两段的区别见 `SPEC-path-fingerprint.md` §2.1。
+**`Documents` 这一层在 `traits.excludePaths` 里**（路径级，精确匹配），推导见到直接放弃判断，不产生候选，留在待复核里等人自己定是**容器**还是**主体**。不这么做的话，它底下随便躺一个 exe（绿色小工具、游戏启动器），exe 层就会把整个 `Documents` 判成那个东西，连带微信几十 GB 一起归错。用户把它判成容器之后，子目录才会浮上来各自归位，那些 `xwechat_files` 那时才被 `RuleDataDir` 认成微信。详见 `SPEC-path-fingerprint.md` §2.1。
+
+> `My Games` / `Saved Games` 现在**不排除**。它们在 `Documents` 被排除期间根本浮不上来；等它变成容器、
+> 这两个真的进了待复核，如果确实被推成某个游戏名，再考虑加排除（判据写在 SPEC §2.1 的注里）。
 
 三条规则的共同代价，改之前必须知道：
 

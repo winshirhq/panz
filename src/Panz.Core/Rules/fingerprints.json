@@ -2573,10 +2573,6 @@
    "windows",
    "programdata\\microsoft"
   ],
-  "excludeLeafKeys": [
-   "my games",
-   "saved games"
-  ],
   "excludePaths": [
    "users\\<user>\\documents"
   ]

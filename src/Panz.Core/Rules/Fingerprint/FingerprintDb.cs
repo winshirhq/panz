@@ -27,10 +27,9 @@ public sealed record FingerprintTraits(
     IReadOnlyList<string> InstallAreas,
     IReadOnlyList<string> CacheLeafKeys,
     IReadOnlyList<string> SystemPrefixes,
-    IReadOnlyList<string> ExcludeLeafKeys,
     IReadOnlyList<string> ExcludePaths)
 {
-    public static readonly FingerprintTraits Empty = new([], [], [], [], []);
+    public static readonly FingerprintTraits Empty = new([], [], [], []);
 }
 
 public sealed class FingerprintLoadException(string message) : Exception(message);
@@ -397,7 +396,6 @@ public sealed class FingerprintDb
             StrList(traits, "installAreas"),
             StrList(traits, "cacheLeafKeys"),
             StrList(traits, "systemPrefixes"),
-            StrList(traits, "excludeLeafKeys"),
             StrList(traits, "excludePaths"));
     }
 
