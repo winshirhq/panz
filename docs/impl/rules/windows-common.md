@@ -147,18 +147,23 @@
 | `AppData\Local\Packages` | wide | 实测（UWP 数据） |
 | `AppData\Local\Temp` | nonapp | 实测 |
 | `AppData\Local\CrashDumps` / `D3DSCache` / `CEF` | nonapp | 实测 |
-| `Downloads` / `Documents` / `Pictures` / `Videos` / `Music` | 用户数据，非应用 | 实测 |
-| `Desktop` | app「桌面」/ 数据仓 | 见下（唯一一条按位置归主体） |
+| `Downloads` / `Music` | 用户数据，非应用 | 实测 |
+| `Pictures` | app「图片」/ 数据仓 | 见下 |
+| `Videos` | app「视频」/ 数据仓 | 见下 |
+| `Documents` | **不设 app，保持无主** | 见下（里面装的是游戏存档和软件数据，不是文档） |
+| `Desktop` | app「桌面」/ 数据仓 | 见下 |
 | `OneDrive` | OneDrive / 云盘与同步 | 实测 |
 | `.vscode` / `.nuget` / `.cargo` / `.gradle` / `.m2` / `.conda` / `.ssh` | nonapp（开发缓存，没有独立产品） | 实测 |
 
-**`Desktop` 是唯一一个「按位置归主体」的目录**（2026-12-03）。判据不是「里面是什么」，是「用户怎么找它」—— 桌面上东西的人按位置认，不按软件认。`fingerprints.json` 里落了一条 `users\<user>\desktop` → 主体「桌面」/ 类别「数据仓」，`vol: sys`，`s: 88`（和 `program files\cpuid` 同档：可能是产品，也可能不是）。
+**`Desktop` / `Pictures` / `Videos` 按位置归主体**（2026-12-03）。判据不是「里面是什么」，是「用户怎么找它」—— 往这些地方放东西的人按位置认，不按软件认。`fingerprints.json` 里各落一条，主体名分别是「桌面」「图片」「视频」，类别都是 `数据仓`，`vol: sys`，`s: 88`（和 `program files\cpuid` 同档：可能是产品，也可能不是）。
 
-三个代价，改这条之前必须知道：
+**`Documents` 是例外，不能设 app。** 实测本机 `OneDrive\文档` 底下 15 个子目录：`FromSoftware` / `Larian Studios` / `Koei` / `KoeiTecmo` / `My Games` / `DragonNest` / `NBGI` / `Frontier Developments` / `FLiNGTrainer` / `Cherry Fusion` / `FrameView` / `MuMu共享文件夹` —— 全是游戏存档和外设软件的数据目录，没有一个是真文档。微信的 `xwechat_files`、QQ 的 `Tencent Files` 默认也落在这里。设成 app 之后，`Labeler.cs:198` 的 `sealedOf[path] = appName.Length > 0` 会让这些子目录**全部继承「文档」**，微信几十 GB 会算进「文档」，「按软件看占用」这个核心能力直接失效。所以 `Documents` 保持无主：里面的软件目录照常走 `RuleDataDir` 归各自的应用，散文件进「未归类」。
 
-1. **`app` 形态整棵吞。** 桌面上的 `WeChat Files` / `Tencent Files` 会被归成「桌面」而不是微信 —— `RuleDataDir` 在 derive 阶段跑，而指纹命中后这个目录根本不进 pending。想只吞一层做不到：`PathGlob` 的 `*` 跨反斜杠，没有「只认这一层」的写法。
-2. **只覆盖「桌面没被 OneDrive 接管」的机器。** `users\<user>\onedrive` 是 `app`，`Labeler.cs` 的 `parentSealed` 一旦为真，子目录连 `map.Match` 都不调用。所以 `users\<user>\onedrive\桌面` 这类条目**写了也永远轮不到**，不要加 —— 死规则比没有规则更难排查。
-3. **归类 ≠ 能删。** 归到「数据仓」只让桌面的体积看得见，不解决「哪些能删」。东西放桌面，语义就是「我还要用」；判断能不能删得看文件类型（装完没用的 `.exe` / `.msi`），那是清理建议，不在指纹规则里。
+三条规则的共同代价，改之前必须知道：
+
+1. **`app` 形态整棵吞。** 桌面上的 `WeChat Files`、`Pictures\Tencent` 这类会被归成「桌面」「图片」而不是微信 —— `RuleDataDir` 在 derive 阶段跑，而指纹命中后这些目录根本不进 pending。想只吞一层做不到：`PathGlob` 的 `*` 跨反斜杠，没有「只认这一层」的写法。`Pictures` / `Videos` 敢开是因为里面基本都是同质数据；`Documents` 不敢开就是这个原因。
+2. **只覆盖「目录没被 OneDrive 接管」的机器。** `users\<user>\onedrive` 是 `app`，`Labeler.cs:165` 的 `parentSealed` 一旦为真，子目录连 `map.Match` 都不调用。所以 `users\<user>\onedrive\桌面` 这类条目**写了也永远轮不到**，不要加 —— 死规则比没有规则更难排查。开了 OneDrive 备份的机器上，这几个目录会整体归 OneDrive / 云盘与同步，这个是合理的（体积由同步决定）。
+3. **归类 ≠ 能删。** 归到「数据仓」只让体积看得见，不解决「哪些能删」。东西放桌面，语义就是「我还要用」；判断能不能删得看文件类型（装完没用的 `.exe` / `.msi`），那是清理建议，不在指纹规则里。
 
 这条是硬公理：`AppData` 及其 `Local` / `Roaming` / `LocalLow` / `Local\Programs` / `Local\Microsoft` / `Local\Packages` 一律 wide，再深的层才靠证据。理由：`AppData\Local` 装着所有应用的数据，取最深处的 exe 命名必错（实测 15.2 GB 被判成「PowerToys (Preview)」）。
 

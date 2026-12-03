@@ -2487,6 +2487,24 @@
    "s": 96
   },
   {
+   "k": "users\\<user>\\pictures",
+   "vol": "sys",
+   "f": "app",
+   "a": "图片",
+   "c": "数据仓",
+   "n": "",
+   "s": 88
+  },
+  {
+   "k": "users\\<user>\\videos",
+   "vol": "sys",
+   "f": "app",
+   "a": "视频",
+   "c": "数据仓",
+   "n": "",
+   "s": 88
+  },
+  {
    "k": "users\\<user>\\workbuddy",
    "vol": "sys",
    "f": "app",
