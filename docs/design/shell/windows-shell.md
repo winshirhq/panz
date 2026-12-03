@@ -63,6 +63,9 @@
     「按住 + 移动」（滚动条拇指、文本拖选、页面内拖拽）出问题，表现特别像「滚动条坏了」。
     **光标靠 `CursorChanged` 事件推**（`CoreWebView2CompositionControllerEvents`），只靠
     `WM_SETCURSOR` 的话「页面自己改光标」的情况（中键自动滚动）要等鼠标再动一下才生效。
+    取光标要**两条路都走**：`SystemCursorId` 配 `LoadCursorW(nullptr, IDC_*)`；为 0 时退回
+    `Cursor`（HCURSOR）—— 中键自动滚动的四向箭头是 Chromium 自绘的（`kMiddlePanning`），
+    **没有系统 ID**，只走前一条永远设不上。
     `WM_LBUTTONDBLCLK` 目前仍未转发，页面内 `dblclick` 没验过。
     **光标** `CursorChanged` → `SetCursor`；**非客户区命中测试** `WM_NCHITTEST` 先判四边缩放区、
     再问 `GetNonClientRegionAtPoint`，返回 `CAPTION` 就回 `HTCAPTION`（拖动、双击最大化、

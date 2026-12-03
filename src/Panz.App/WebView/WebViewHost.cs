@@ -528,9 +528,19 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
     }
 
     /// <summary>
-    /// 页面当前要的光标。用 <c>SystemCursorId</c> 而不是 <c>Cursor</c>：
-    /// 前者是个整数 ID（和 <c>LoadCursorW(nullptr, IDC_*)</c> 对得上），后者是 HCURSOR，
-    /// 跨进程拿到的句柄在宿主里不能直接用。
+    /// 页面当前要的光标，返回可直接 <c>SetCursor</c> 的句柄。
+    ///
+    /// 两条路，**必须都用**：
+    /// ① <c>SystemCursorId</c> —— 整数 ID，配 <c>LoadCursorW(nullptr, IDC_*)</c>，拿到的
+    ///    是系统共享句柄，跨进程一定有效。绝大多数情况（箭头 / 手型 / I 形 / 竖向缩放）走这条。
+    /// ② <c>Cursor</c>（HCURSOR）—— **Chromium 自绘的光标在这里没有系统 ID**，`SystemCursorId`
+    ///    给的是 0。中键自动滚动的「四向箭头」就是这种（`kMiddlePanning` 系列，Chromium 从
+    ///    自己的资源加载，不是 IDC_SIZEALL）。只走 ① 的话它永远设不上，光标一直是箭头
+    ///    （2026-12-03 实测：自动滚动已经生效，就是图标不变）。
+    ///
+    /// ② 的句柄是另一个进程 LoadCursor 出来的。系统预定义光标是 User32 的共享对象，句柄跨进程
+    /// 通用；Chromium 自绘的那几种是不是也通用没有官方保证 —— 但这是官方示例的做法
+    /// （`cursor = sender->get_Cursor()` 之后直接 `SetCursor(cursor)`），先按它来。
     /// </summary>
     public IntPtr CurrentCursor()
     {
@@ -539,13 +549,26 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
         try
         {
             var id = cc.Object.SystemCursorId;
-            return id == 0 ? IntPtr.Zero : Platform.Win32Native.LoadCursorW(IntPtr.Zero, (IntPtr)id);
+            if (id != 0)
+                return Platform.Win32Native.LoadCursorW(IntPtr.Zero, (IntPtr)id);
+
+            var handle = cc.Object.Cursor;
+            var raw = handle.Value;
+            if (raw != IntPtr.Zero && CursorTrace)
+                Core.Diagnostics.ErrorLog.Note("cursor", $"custom hcursor=0x{raw.ToInt64():X}");
+            return raw;
         }
-        catch
+        catch (Exception ex)
         {
+            if (Interlocked.Exchange(ref _mouseErrorLogged, 1) == 0)
+                Core.Diagnostics.ErrorLog.Report("webview-cursor", ex);
             return IntPtr.Zero;
         }
     }
+
+    /// <summary><c>PANZ_MOUSE_TRACE=1</c>：记下每次「自定义光标」的句柄，查自动滚动图标用。</summary>
+    private static readonly bool CursorTrace =
+        Environment.GetEnvironmentVariable("PANZ_MOUSE_TRACE") == "1";
 
     /// <summary>
     /// 把页面当前要的光标设到屏幕上。由 <c>CursorChanged</c> 回调驱动。
@@ -560,6 +583,9 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
         try
         {
             var cursor = CurrentCursor();
+            // 只想知道「事件到底来没来、给的句柄是什么」时开这个（自动滚动光标排查用）。
+            if (CursorTrace)
+                Core.Diagnostics.ErrorLog.Note("cursor", $"changed -> 0x{cursor.ToInt64():X}");
             if (cursor != IntPtr.Zero)
                 Platform.Win32Native.SetCursor(cursor);
         }
