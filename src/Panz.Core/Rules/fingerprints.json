@@ -2469,6 +2469,15 @@
    "s": 96
   },
   {
+   "k": "users\\<user>\\desktop",
+   "vol": "sys",
+   "f": "app",
+   "a": "桌面",
+   "c": "数据仓",
+   "n": "",
+   "s": 88
+  },
+  {
    "k": "users\\<user>\\onedrive",
    "vol": "sys",
    "f": "app",
