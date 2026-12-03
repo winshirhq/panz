@@ -283,6 +283,15 @@ internal static class Win32Native
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool GetPointerType(uint pointerId, out int pointerType);
 
+    /// <summary>
+    /// 取指针设备的 <c>POINTER_DEVICE_RECT</c>（himetric 空间）和 <c>POINTER_DISPLAY_RECT</c>
+    /// （屏幕像素空间）。两者是 himetric ↔ 像素 的唯一换算依据 ——
+    /// WebView2 的 <c>ICoreWebView2PointerInfo</c> 要求 himetric 也是 WebView 坐标，
+    /// 不给这两个矩形就只能瞎猜。
+    /// </summary>
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool GetPointerDeviceRects(IntPtr device, out Rect pointerDeviceRect, out Rect displayRect);
+
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern IntPtr GetModuleHandleW([MarshalAs(UnmanagedType.LPWStr)] string? name);
 

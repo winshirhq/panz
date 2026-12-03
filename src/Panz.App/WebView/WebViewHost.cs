@@ -472,7 +472,8 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
             var ok = Platform.Win32Native.GetPointerInfo(pointerId, out var raw);
             if (PointerTrace)
                 Core.Diagnostics.ErrorLog.Note("pointer",
-                    $"{kind} id={pointerId} ok={ok} type={raw.pointerType} flags=0x{raw.pointerFlags:X} at={x},{y}");
+                    $"{kind} id={pointerId} ok={ok} type={raw.pointerType} flags=0x{raw.pointerFlags:X} "
+                    + $"screen={raw.ptPixelLocation.x},{raw.ptPixelLocation.y} -> client={x},{y}");
 
             pi.PointerId = pointerId;
             // pointerType 拿不到时按触摸算：这条路径只会被触摸 / 笔走到（PT_MOUSE 在 AppWindow 就放掉了）
@@ -483,13 +484,42 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
             pi.PointerFlags = ok && raw.pointerFlags != 0
                 ? unchecked((uint)raw.pointerFlags)
                 : unchecked((uint)FallbackFlags(kind));
-            // 页面要的是 WebView 内容坐标系（= 客户区物理像素，ClientBorder 是 0）
-            pi.PixelLocation = new POINT(x, y);
-            pi.PixelLocationRaw = new POINT(raw.ptPixelLocationRaw.x, raw.ptPixelLocationRaw.y);
-            pi.HimetricLocation = new POINT(raw.ptHimetricLocation.x, raw.ptHimetricLocation.y);
-            pi.HimetricLocationRaw = new POINT(raw.ptHimetricLocationRaw.x, raw.ptHimetricLocationRaw.y);
+
+            // ★ 所有位置字段都是**相对 WebView 的物理坐标**（官方原文：any of the point or
+            // rect locations are expected to be in WebView physical coordinates）。
+            // **`*Raw` 不是「屏幕坐标」**，只是「未对齐的原始采样」—— 之前把 Raw 填成屏幕值，
+            // 触摸点击就整体偏了「窗口在屏幕上的位置」，而滑动只算增量所以看着是好的。
+            var client = new POINT(x, y);
+            pi.PixelLocation = client;
+            pi.PixelLocationRaw = client;
+
+            // himetric 同理要平移到 WebView 原点：先拿设备的 himetric / 屏幕像素两个矩形，
+            // 把客户区原点（屏幕像素）换成 himetric，再整体减掉。
+            var himetric = new POINT(raw.ptHimetricLocation.x, raw.ptHimetricLocation.y);
+            var himetricRaw = new POINT(raw.ptHimetricLocationRaw.x, raw.ptHimetricLocationRaw.y);
+            if (ok && Platform.Win32Native.GetPointerDeviceRects(
+                    raw.sourceDevice, out var devRect, out var dispRect))
+            {
+                pi.PointerDeviceRect = new RECT(devRect.left, devRect.top, devRect.right, devRect.bottom);
+                pi.DisplayRect = new RECT(dispRect.left, dispRect.top, dispRect.right, dispRect.bottom);
+
+                var origin = new Platform.Win32Native.Point { x = 0, y = 0 };
+                if (Platform.Win32Native.ClientToScreen(_parentWindow, ref origin))
+                {
+                    var ox = PixelToHimetric(origin.x,
+                        devRect.left, dispRect.left, devRect.right - devRect.left, dispRect.right - dispRect.left);
+                    var oy = PixelToHimetric(origin.y,
+                        devRect.top, dispRect.top, devRect.bottom - devRect.top, dispRect.bottom - dispRect.top);
+                    himetric = new POINT(himetric.x - ox, himetric.y - oy);
+                    himetricRaw = new POINT(himetricRaw.x - ox, himetricRaw.y - oy);
+                }
+            }
+
+            pi.HimetricLocation = himetric;
+            pi.HimetricLocationRaw = himetricRaw;
             pi.Time = raw.dwTime;
-            pi.HistoryCount = raw.historyCount;
+            // 历史采样点这套结构没有对应字段，报 0 比报一个假的计数安全
+            pi.HistoryCount = 0;
             pi.InputData = raw.InputData;
             pi.KeyStates = raw.dwKeyStates;
 
@@ -530,6 +560,17 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
         Platform.HostPointerKind.Enter => 0x2,                   // INRANGE
         _ => 0,
     };
+
+    /// <summary>
+    /// 屏幕像素 → himetric（0.01 mm）。按 Windows 的定义，两个矩形把同一块物理区域的
+    /// 两种度量都给出了：<c>himetric = devOrigin + (pixel − dispOrigin) × devSpan / dispSpan</c>。
+    /// 分母为零时给 0 —— 宁可 himetric 不准，也不要除零把进程打崩。
+    /// </summary>
+    private static int PixelToHimetric(int pixel, int devOrigin, int dispOrigin, int devSpan, int dispSpan)
+    {
+        if (devSpan <= 0 || dispSpan <= 0) return 0;
+        return devOrigin + (int)((long)(pixel - dispOrigin) * devSpan / dispSpan);
+    }
 
     /// <summary>
     /// 宿主侧的键状态 → WebView2 的 <c>virtualKeys</c>。
