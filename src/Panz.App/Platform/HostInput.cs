@@ -11,8 +11,26 @@ internal enum HostMouseKind
     LeftUp,
     RightDown,
     RightUp,
+    MiddleDown,
+    MiddleUp,
     Wheel,
     Leave,
+}
+
+/// <summary>
+/// 宿主事件发生时**正按着**的鼠标键 / 修饰键。刻意不用 WebView2 的
+/// <c>COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS</c>：位值不一样（Win32 的 MK_* 和它不同），
+/// 而且 <c>AppWindow</c> 不该知道 WebView2（ADR-001）。转换在 <c>WebViewHost</c> 里做。
+/// </summary>
+[Flags]
+internal enum HostMouseModifiers
+{
+    None = 0,
+    Left = 1,
+    Right = 2,
+    Middle = 4,
+    Shift = 8,
+    Control = 16,
 }
 
 /// <summary>
@@ -25,8 +43,15 @@ internal enum HostMouseKind
 /// </summary>
 internal interface IHostInput
 {
-    /// <summary>转发鼠标。坐标是客户区物理像素（和 controller.Bounds 同一坐标系）。</summary>
-    void HostMouse(HostMouseKind kind, int x, int y, int wheelDelta);
+    /// <summary>
+    /// 转发鼠标。坐标是客户区物理像素（和 controller.Bounds 同一坐标系）。
+    ///
+    /// <paramref name="modifiers"/> 是**事件发生时仍按着**的键，必须如实传 ——
+    /// 它对应 WebView2 的 <c>virtualKeys</c>，也是 Chromium 判断「这是拖动还是单纯移动」
+    /// 的唯一依据。漏了它，滚动条拇指、文本拖选这类「按住 + 移动」全都做不了
+    /// （2026-12-03 报的「滚动条拖不动」就是这里恒传 NONE）。
+    /// </summary>
+    void HostMouse(HostMouseKind kind, int x, int y, HostMouseModifiers modifiers, int wheelDelta);
 
     /// <summary>页面当前要的光标；<see cref="IntPtr.Zero"/> 表示没意见（走宿主默认）。</summary>
     IntPtr CurrentCursor();

@@ -516,14 +516,55 @@ internal sealed unsafe class AppWindow : IDisposable
         Win32Native.TrackMouseEvent(ref tme);
     }
 
-    private static void ForwardMouse(HostMouseKind kind, IntPtr lParam, int wheelDelta)
+    /// <summary>鼠标消息 wParam 低字里的键状态 → 宿主的修饰键集合。</summary>
+    private static HostMouseModifiers ModifiersFromWParam(IntPtr wParam)
+    {
+        var keys = (int)(long)wParam;
+        var m = HostMouseModifiers.None;
+        if ((keys & Win32Native.MK_LBUTTON) != 0) m |= HostMouseModifiers.Left;
+        if ((keys & Win32Native.MK_RBUTTON) != 0) m |= HostMouseModifiers.Right;
+        if ((keys & Win32Native.MK_MBUTTON) != 0) m |= HostMouseModifiers.Middle;
+        if ((keys & Win32Native.MK_SHIFT) != 0) m |= HostMouseModifiers.Shift;
+        if ((keys & Win32Native.MK_CONTROL) != 0) m |= HostMouseModifiers.Control;
+        return m;
+    }
+
+    private static void ForwardMouse(HostMouseKind kind, IntPtr wParam, IntPtr lParam, int wheelDelta)
     {
         var input = _input;
         if (input is null) return;
 
         var x = (short)(lParam.ToInt64() & 0xFFFF);
         var y = (short)((lParam.ToInt64() >> 16) & 0xFFFF);
-        input.HostMouse(kind, x, y, wheelDelta);
+        input.HostMouse(kind, x, y, ModifiersFromWParam(wParam), wheelDelta);
+    }
+
+    /// <summary>
+    /// 按下时把鼠标捕获到宿主窗口，松开时还回去。
+    ///
+    /// composition 之后没有 Chromium 子窗口，「按下 + 移动」这一整段得由宿主保证连续送达：
+    /// 不捕获的话鼠标一拖出窗口就再收不到 MOVE / UP，滚动条拖到边上就断、
+    /// 松手事件直接丢在窗口外（页面就一直停在「按着」的状态）。
+    /// 官方 SendMouseInput 文档点名这条，示例代码的注释写的是「dragging the scroll bar」。
+    ///
+    /// **不维护自己的「是否已捕获」标志**：`GetCapture()` 就是唯一真相。
+    /// 系统会在拖窗口、弹模态框、Alt+Tab 之后把捕获悄悄拿走，自己记一份必然和它不一致。
+    /// </summary>
+    private static void CaptureForDrag()
+    {
+        var window = _current;
+        if (window is null) return;
+        if (Win32Native.GetCapture() != window.Handle)
+            Win32Native.SetCapture(window.Handle);
+    }
+
+    private static void ReleaseDragCapture()
+    {
+        var window = _current;
+        if (window is null) return;
+        // 只还自己拿的那一份：捕获被系统转给别人时，这里放掉就是抢别人的。
+        if (Win32Native.GetCapture() == window.Handle)
+            Win32Native.ReleaseCapture();
     }
 
     /// <summary>窗口每次被激活（WM_ACTIVATE 且非失活）后、激活流程走完时执行的回调。</summary>
@@ -735,30 +776,48 @@ internal sealed unsafe class AppWindow : IDisposable
                 _cursorInside = true;
                 _lastMouseX = (short)(lParam.ToInt64() & 0xFFFF);
                 _lastMouseY = (short)((lParam.ToInt64() >> 16) & 0xFFFF);
-                ForwardMouse(HostMouseKind.Move, lParam, 0);
+                ForwardMouse(HostMouseKind.Move, wParam, lParam, 0);
                 break;
 
             case Win32Native.WM_MOUSELEAVE:
                 _cursorInside = false;
                 if (MouseTrace) Core.Diagnostics.ErrorLog.Note("mouse", "leave via WM_MOUSELEAVE");
                 // 这条消息的 lParam 无效，用最后一次已知坐标。
-                _input?.HostMouse(HostMouseKind.Leave, _lastMouseX, _lastMouseY, 0);
+                _input?.HostMouse(HostMouseKind.Leave, _lastMouseX, _lastMouseY,
+                    HostMouseModifiers.None, 0);
                 break;
 
+            // 按下 → 捕获 → 转发；松开 → 转发 → 还捕获。捕获是「拖动」能成立的前提，
+            // 按键状态（wParam 的 MK_* 位）是 Chromium 判断「还按着」的依据，两样缺一不可。
             case Win32Native.WM_LBUTTONDOWN:
-                ForwardMouse(HostMouseKind.LeftDown, lParam, 0);
+                CaptureForDrag();
+                ForwardMouse(HostMouseKind.LeftDown, wParam, lParam, 0);
                 break;
 
             case Win32Native.WM_LBUTTONUP:
-                ForwardMouse(HostMouseKind.LeftUp, lParam, 0);
+                ForwardMouse(HostMouseKind.LeftUp, wParam, lParam, 0);
+                ReleaseDragCapture();
                 break;
 
             case Win32Native.WM_RBUTTONDOWN:
-                ForwardMouse(HostMouseKind.RightDown, lParam, 0);
+                CaptureForDrag();
+                ForwardMouse(HostMouseKind.RightDown, wParam, lParam, 0);
                 break;
 
             case Win32Native.WM_RBUTTONUP:
-                ForwardMouse(HostMouseKind.RightUp, lParam, 0);
+                ForwardMouse(HostMouseKind.RightUp, wParam, lParam, 0);
+                ReleaseDragCapture();
+                break;
+
+            // 中键：滚动条上按住中键是「自动滚动」，页面里也常用来开新标签页。
+            case Win32Native.WM_MBUTTONDOWN:
+                CaptureForDrag();
+                ForwardMouse(HostMouseKind.MiddleDown, wParam, lParam, 0);
+                break;
+
+            case Win32Native.WM_MBUTTONUP:
+                ForwardMouse(HostMouseKind.MiddleUp, wParam, lParam, 0);
+                ReleaseDragCapture();
                 break;
 
             case Win32Native.WM_MOUSEWHEEL:
@@ -771,7 +830,8 @@ internal sealed unsafe class AppWindow : IDisposable
                 };
                 Win32Native.ScreenToClient(hwnd, ref pt);
                 var delta = (short)((long)wParam >> 16);
-                _input?.HostMouse(HostMouseKind.Wheel, pt.x, pt.y, delta);
+                _input?.HostMouse(HostMouseKind.Wheel, pt.x, pt.y,
+                    ModifiersFromWParam(wParam), delta);
                 break;
             }
 
@@ -816,7 +876,8 @@ internal sealed unsafe class AppWindow : IDisposable
                         {
                             if (MouseTrace)
                                 Core.Diagnostics.ErrorLog.Note("mouse", "leave via heartbeat");
-                            _input?.HostMouse(HostMouseKind.Leave, _lastMouseX, _lastMouseY, 0);
+                            _input?.HostMouse(HostMouseKind.Leave, _lastMouseX, _lastMouseY,
+                                HostMouseModifiers.None, 0);
                         }
                     }
                     return IntPtr.Zero;

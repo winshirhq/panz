@@ -388,7 +388,8 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
     /// 把宿主收到的鼠标事件转给 WebView。**不转发就一个点击都收不到。**
     /// 坐标按客户区物理像素给（和 <c>Bounds</c> 同一坐标系）。
     /// </summary>
-    public void HostMouse(Platform.HostMouseKind kind, int x, int y, int wheelDelta)
+    public void HostMouse(
+        Platform.HostMouseKind kind, int x, int y, Platform.HostMouseModifiers modifiers, int wheelDelta)
     {
         var cc = _composition;
         if (cc is null || _disposed) return;
@@ -399,34 +400,31 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
             return;
         }
 
-        var (evt, vk) = kind switch
+        var evt = kind switch
         {
-            Platform.HostMouseKind.Move => (
+            Platform.HostMouseKind.Move =>
                 COREWEBVIEW2_MOUSE_EVENT_KIND.COREWEBVIEW2_MOUSE_EVENT_KIND_MOVE,
-                COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS.COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_NONE),
-            Platform.HostMouseKind.LeftDown => (
+            Platform.HostMouseKind.LeftDown =>
                 COREWEBVIEW2_MOUSE_EVENT_KIND.COREWEBVIEW2_MOUSE_EVENT_KIND_LEFT_BUTTON_DOWN,
-                COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS.COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_LEFT_BUTTON),
-            Platform.HostMouseKind.LeftUp => (
+            Platform.HostMouseKind.LeftUp =>
                 COREWEBVIEW2_MOUSE_EVENT_KIND.COREWEBVIEW2_MOUSE_EVENT_KIND_LEFT_BUTTON_UP,
-                COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS.COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_NONE),
-            Platform.HostMouseKind.RightDown => (
+            Platform.HostMouseKind.RightDown =>
                 COREWEBVIEW2_MOUSE_EVENT_KIND.COREWEBVIEW2_MOUSE_EVENT_KIND_RIGHT_BUTTON_DOWN,
-                COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS.COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_RIGHT_BUTTON),
-            Platform.HostMouseKind.RightUp => (
+            Platform.HostMouseKind.RightUp =>
                 COREWEBVIEW2_MOUSE_EVENT_KIND.COREWEBVIEW2_MOUSE_EVENT_KIND_RIGHT_BUTTON_UP,
-                COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS.COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_NONE),
-            Platform.HostMouseKind.Wheel => (
+            Platform.HostMouseKind.MiddleDown =>
+                COREWEBVIEW2_MOUSE_EVENT_KIND.COREWEBVIEW2_MOUSE_EVENT_KIND_MIDDLE_BUTTON_DOWN,
+            Platform.HostMouseKind.MiddleUp =>
+                COREWEBVIEW2_MOUSE_EVENT_KIND.COREWEBVIEW2_MOUSE_EVENT_KIND_MIDDLE_BUTTON_UP,
+            Platform.HostMouseKind.Wheel =>
                 COREWEBVIEW2_MOUSE_EVENT_KIND.COREWEBVIEW2_MOUSE_EVENT_KIND_WHEEL,
-                COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS.COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_NONE),
-            _ => (
-                COREWEBVIEW2_MOUSE_EVENT_KIND.COREWEBVIEW2_MOUSE_EVENT_KIND_LEAVE,
-                COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS.COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_NONE),
+            _ => COREWEBVIEW2_MOUSE_EVENT_KIND.COREWEBVIEW2_MOUSE_EVENT_KIND_LEAVE,
         };
 
         try
         {
-            cc.Object.SendMouseInput(evt, vk, unchecked((uint)wheelDelta), new POINT(x, y));
+            cc.Object.SendMouseInput(evt, ToVirtualKeys(modifiers), unchecked((uint)wheelDelta),
+                new POINT(x, y));
         }
         catch (Exception ex)
         {
@@ -434,6 +432,32 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
             if (Interlocked.Exchange(ref _mouseErrorLogged, 1) == 0)
                 Core.Diagnostics.ErrorLog.Report("webview-mouse", ex);
         }
+    }
+
+    /// <summary>
+    /// 宿主侧的键状态 → WebView2 的 <c>virtualKeys</c>。
+    ///
+    /// **这两套位值不一样**（MK_LBUTTON 是 0x1 但 MK_MBUTTON 是 0x10，而 WebView2 那边
+    /// 中间键是 0x4、Shift 是 0x20），所以必须逐位映射，不能强转过去。
+    ///
+    /// 这个参数的用处只有一个：告诉 Chromium「事件发生时哪些键还按着」。鼠标移动时
+    /// 不带它，Chromium 眼里就是「一个松着手的移动」—— 拖动（滚动条拇指、文本拖选、
+    /// 页面内拖拽排序）全部停在按下那一刻（2026-12-03 的「滚动条拖不动」）。
+    /// </summary>
+    private static COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS ToVirtualKeys(Platform.HostMouseModifiers m)
+    {
+        var vk = COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS.COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_NONE;
+        if ((m & Platform.HostMouseModifiers.Left) != 0)
+            vk |= COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS.COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_LEFT_BUTTON;
+        if ((m & Platform.HostMouseModifiers.Right) != 0)
+            vk |= COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS.COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_RIGHT_BUTTON;
+        if ((m & Platform.HostMouseModifiers.Middle) != 0)
+            vk |= COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS.COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_MIDDLE_BUTTON;
+        if ((m & Platform.HostMouseModifiers.Shift) != 0)
+            vk |= COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS.COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_SHIFT;
+        if ((m & Platform.HostMouseModifiers.Control) != 0)
+            vk |= COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS.COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_CONTROL;
+        return vk;
     }
 
     private int _mouseErrorLogged;

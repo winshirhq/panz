@@ -61,9 +61,19 @@ internal static class Win32Native
     public const uint WM_LBUTTONUP = 0x0202;
     public const uint WM_RBUTTONDOWN = 0x0204;
     public const uint WM_RBUTTONUP = 0x0205;
+    public const uint WM_MBUTTONDOWN = 0x0207;
+    public const uint WM_MBUTTONUP = 0x0208;
     public const uint WM_MOUSEWHEEL = 0x020A;
     public const uint WM_MOUSELEAVE = 0x02A3;
     public const uint WM_SETCURSOR = 0x0020;
+
+    // 鼠标消息 wParam 低字里的键状态位。**和 COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS 的位值不同**
+    // （那边是 1/2/4/8/16/32/64 另一套顺序），两边必须显式换算，不能强转。
+    public const int MK_LBUTTON = 0x0001;
+    public const int MK_RBUTTON = 0x0002;
+    public const int MK_SHIFT = 0x0004;
+    public const int MK_CONTROL = 0x0008;
+    public const int MK_MBUTTON = 0x0010;
 
     /// <summary>TrackMouseEvent 的 dwFlags：离开窗口时发 WM_MOUSELEAVE。</summary>
     public const uint TME_LEAVE = 0x00000002;
@@ -349,6 +359,17 @@ internal static class Win32Native
 
     [DllImport("user32.dll")]
     public static extern bool ReleaseCapture();
+
+    /// <summary>
+    /// 把鼠标捕获到宿主窗口。**拖滚动条这类「按下后移动」必须捕获** ——
+    /// composition 下没有 Chromium 子窗口兜着，不捕获的话鼠标一出窗口就收不到
+    /// MOVE / UP，拖动中途断掉、松手事件丢在窗口外（官方 SendMouseInput 文档点名了这条）。
+    /// </summary>
+    [DllImport("user32.dll")]
+    public static extern IntPtr SetCapture(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetCapture();
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern IntPtr SendMessageW(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
