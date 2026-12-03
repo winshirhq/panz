@@ -354,6 +354,27 @@ program files (x86)\ccbcomponents
 
 **这 61 条 AppX pattern 是最大的一块免费收益。** UWP 包名 + publisher hash 完全机器无关（hash 由发布者证书决定，不是机器生成），可以直接进基线。它们的首段是 `program files`，按 §3.4 是 `any` —— 用户把新应用保存位置改到别的盘也能命中。
 
+> **2026-12-04 追加 24 条（280 → 304）。** 从本机 `appmap_rules` 的 25 条里人工逐条过了一遍：
+> 7 条 AppX（`windowsapps\microsoft.*`）、4 条自有产品路径（`winshir` 下 —— 装了 Panz 就一定有，
+> 不依赖用户装过别的什么）、13 条第三方（飞书 / 夸克 / 优酷 / Xbox 包目录 / Python / Inno Setup /
+> .NET / WinDbg / gameinput / bytertclog / `.sheetagent`）。
+> `d:\programdata` 没进来：规范化后是 `programdata`，和库里已有条目重复；指纹的 `vol` 只有
+> `sys` / `any`，表达不了「这个盘符上的这个目录」。
+>
+> 置信度按来源分档：`manual`（人工确认过）96、`auto`（自动归档）90（= `Confidence.AutoArchive`）。
+> 混着给 96 会把自动归档的结论抬成事实，以后按置信度回捞低质条目时两种分不开。
+>
+> **这不是 §5.2 说的「本机提炼」。** 那节讲的是运行时把用户规则攒进 `fingerprints.local.json`
+> 供本机自己用、不上传；这次是人工判断后写进出厂基线，随安装包分发。两者方向相反。
+
+> **⚠️ 生成脚本只跑一次。** `tools/gen_fingerprints.py` 是一次性生成器（`Panz.Core.csproj`
+> 里注明「一次性生成，之后手工维护」）。它从 `appmap.json` **全量重建** `entries`，并且把
+> `traits` 写死在脚本里 —— 直接重跑会抹掉 `traits.excludePaths`（2026-12-03 加）、
+> `users\<user>\desktop` / `pictures` / `videos`（同日加）、以及上面追加的 24 条。
+>
+> **之后改指纹库一律手工编辑 `fingerprints.json`**，改完跑 `panzcli fingerprint check`
+> （校验排序、通配桶上限、GUID 规范化、保留用户名，外加一组冒烟查询）。
+
 ### 5.2 本机提炼（`local`）—— **1.0 不做**
 
 > 本节保留作为后续设计，1.0 不实现（§10.2 已定）。`fingerprints.local.json` 在 1.0 不存在。
