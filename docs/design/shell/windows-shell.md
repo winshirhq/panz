@@ -67,6 +67,13 @@
     `Cursor`（HCURSOR）—— 中键自动滚动的四向箭头是 Chromium 自绘的（`kMiddlePanning`），
     **没有系统 ID**，只走前一条永远设不上。
     `WM_LBUTTONDBLCLK` 目前仍未转发，页面内 `dblclick` 没验过。
+    **触摸 / 笔走 `WM_POINTER*` → `SendPointerInput`，不能拿鼠标那条路糊**：不处理
+    `WM_POINTERDOWN` 时系统会把触点提升成一条合成的 `WM_LBUTTONDOWN`，手指一动提升立刻取消
+    （它判定成滑动手势），表现是「点得动、拖不动、页面也不跟手滚」。处理了就必须 `return 0`
+    （交回 `DefWindowProc` 等于告诉系统「我不要」，它会再合成一遍鼠标消息）；
+    `pointerType == PT_MOUSE` 的要放过去，鼠标有自己的那条路。`ICoreWebView2PointerInfo`
+    只能靠 `Environment.CreateCoreWebView2PointerInfo()` 造空壳再自己填（库里那个
+    `...FromPointerId` 扩展要实验接口），字段从 `GetPointerInfo` 的 `POINTER_INFO` 原样搬。
     **光标** `CursorChanged` → `SetCursor`；**非客户区命中测试** `WM_NCHITTEST` 先判四边缩放区、
     再问 `GetNonClientRegionAtPoint`，返回 `CAPTION` 就回 `HTCAPTION`（拖动、双击最大化、
     右键系统菜单仍是系统原生行为）。键盘不用转发 —— 焦点落在 Chromium 那个 0×0 的

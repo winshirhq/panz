@@ -33,6 +33,16 @@ internal enum HostMouseModifiers
     Control = 16,
 }
 
+/// <summary>指针（触摸 / 笔）事件类型。和 <c>COREWEBVIEW2_POINTER_EVENT_KIND_*</c> 一一对应。</summary>
+internal enum HostPointerKind
+{
+    Down,
+    Update,
+    Up,
+    Enter,
+    Leave,
+}
+
 /// <summary>
 /// 宿主窗口把「落在客户区上的交互」交给 WebView 的通道。
 ///
@@ -52,6 +62,16 @@ internal interface IHostInput
     /// （2026-12-03 报的「滚动条拖不动」就是这里恒传 NONE）。
     /// </summary>
     void HostMouse(HostMouseKind kind, int x, int y, HostMouseModifiers modifiers, int wheelDelta);
+
+    /// <summary>
+    /// 转发触摸 / 笔。坐标是客户区物理像素。
+    ///
+    /// **触摸不能走鼠标那条路**：不处理 <c>WM_POINTER*</c> 时，系统会把触点提升成一条
+    /// 合成的 <c>WM_LBUTTONDOWN</c>，手指一动提升立刻取消（它判定成滑动手势），
+    /// 表现就是「点得动、拖不动、页面也不会跟着手指滚」。
+    /// 交给 Chromium 的指针通道，滚动、惯性、双指缩放才是它自己的行为。
+    /// </summary>
+    void HostPointer(HostPointerKind kind, uint pointerId, int x, int y);
 
     /// <summary>页面当前要的光标；<see cref="IntPtr.Zero"/> 表示没意见（走宿主默认）。</summary>
     IntPtr CurrentCursor();

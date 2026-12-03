@@ -67,6 +67,20 @@ internal static class Win32Native
     public const uint WM_MOUSELEAVE = 0x02A3;
     public const uint WM_SETCURSOR = 0x0020;
 
+    // 指针（触摸 / 笔）：**触摸不走鼠标消息**。不处理这几条的话，系统把触点提升成
+    // 一条合成的 WM_LBUTTONDOWN，手指一动提升就取消（系统判定成滑动手势），
+    // 表现是「点得动、拖不动」（2026-12-03 用户反馈）。
+    public const uint WM_POINTERUPDATE = 0x0245;
+    public const uint WM_POINTERDOWN = 0x0246;
+    public const uint WM_POINTERUP = 0x0247;
+    public const uint WM_POINTERENTER = 0x0249;
+    public const uint WM_POINTERLEAVE = 0x024A;
+    public const uint WM_POINTERCAPTURECHANGED = 0x024C;
+
+    public const int PT_MOUSE = 1;
+    public const int PT_TOUCH = 2;
+    public const int PT_PEN = 3;
+
     // 鼠标消息 wParam 低字里的键状态位。**和 COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS 的位值不同**
     // （那边是 1/2/4/8/16/32/64 另一套顺序），两边必须显式换算，不能强转。
     public const int MK_LBUTTON = 0x0001;
@@ -236,6 +250,38 @@ internal static class Win32Native
         public Rect rcWork;
         public uint dwFlags;
     }
+
+    /// <summary>
+    /// <c>POINTER_INFO</c>（winuser.h）。字段顺序和类型必须逐字对上 ——
+    /// 这个结构是 <c>GetPointerInfo</c> 直接写进我们内存的，错一个字段后面全是垃圾。
+    /// HANDLE / HWND 用 IntPtr（x64 下 8 字节），别用 int。
+    /// </summary>
+    public struct POINTER_INFO
+    {
+        public int pointerType;
+        public uint pointerId;
+        public uint frameId;
+        public int pointerFlags;
+        public IntPtr sourceDevice;
+        public IntPtr hwndTarget;
+        public Point ptPixelLocation;
+        public Point ptHimetricLocation;
+        public Point ptPixelLocationRaw;
+        public Point ptHimetricLocationRaw;
+        public uint dwTime;
+        public uint historyCount;
+        public int InputData;
+        public uint dwKeyStates;
+        public ulong PerformanceCount;
+        public int ButtonChangeType;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool GetPointerInfo(uint pointerId, out POINTER_INFO pointerInfo);
+
+    /// <summary>返回 FALSE 表示这个 id 已经不新鲜了（触点已抬起），调用方直接跳过。</summary>
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool GetPointerType(uint pointerId, out int pointerType);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern IntPtr GetModuleHandleW([MarshalAs(UnmanagedType.LPWStr)] string? name);

@@ -475,6 +475,13 @@ internal sealed unsafe class AppWindow : IDisposable
     private static int _lastMouseX;
     private static int _lastMouseY;
 
+    /// <summary>
+    /// 正在进行的触摸 / 笔的 pointerId（0 = 没有）。**只给 WM_POINTERCAPTURECHANGED 用**：
+    /// 系统把指针收走时（屏幕边缘手势、弹了别的窗口）收不到 UP，页面会卡在「按住」状态，
+    /// 得主动补一条 UP 收尾。
+    /// </summary>
+    private static uint _activePointerId;
+
     /// <summary><c>PANZ_MOUSE_TRACE=1</c> 时记录每次「离开」的来源（查 hover 残留用）。</summary>
     private static readonly bool MouseTrace =
         Environment.GetEnvironmentVariable("PANZ_MOUSE_TRACE") == "1";
@@ -881,6 +888,85 @@ internal sealed unsafe class AppWindow : IDisposable
                 var delta = (short)((long)wParam >> 16);
                 _input?.HostMouse(HostMouseKind.Wheel, pt.x, pt.y,
                     ModifiersFromWParam(wParam), delta);
+                break;
+            }
+
+            // ---- 指针（触摸 / 笔）----
+            //
+            // **触摸不走鼠标消息**。不处理这几条时，系统会把触点提升成一条合成的
+            // WM_LBUTTONDOWN，手指一动提升就取消（它判定成滑动手势）—— 现象是
+            // 「点得动、拖不动、页面也不会跟着手指滚」（2026-12-03 用户反馈）。
+            //
+            // 交给 WebView 的指针通道（SendPointerInput），滚动 / 惯性 / 双指缩放才是
+            // Chromium 自己的行为。**处理了就必须 return 0**：返回给 DefWindowProc 等于
+            // 告诉系统「我不要」，它会把触摸再合成一遍鼠标消息，等于两次输入。
+            //
+            // 鼠标也会产生 WM_POINTER*（pointerType = PT_MOUSE）。那些必须放过去 ——
+            // 鼠标有自己的 WM_MOUSE* 那条路，这里再转一次就是双份。
+            case Win32Native.WM_POINTERDOWN:
+            case Win32Native.WM_POINTERUPDATE:
+            case Win32Native.WM_POINTERUP:
+            case Win32Native.WM_POINTERENTER:
+            case Win32Native.WM_POINTERLEAVE:
+            {
+                var pointerId = (uint)((long)wParam & 0xFFFF);
+                if (!Win32Native.GetPointerType(pointerId, out var pointerType)
+                    || pointerType == Win32Native.PT_MOUSE)
+                    break;
+
+                // 指针消息的 lParam 是**屏幕坐标**（和鼠标消息不一样，那些是客户区坐标）
+                var pt = new Win32Native.Point
+                {
+                    x = (short)(lParam.ToInt64() & 0xFFFF),
+                    y = (short)((lParam.ToInt64() >> 16) & 0xFFFF),
+                };
+                Win32Native.ScreenToClient(hwnd, ref pt);
+
+                var kind = msg switch
+                {
+                    Win32Native.WM_POINTERDOWN => HostPointerKind.Down,
+                    Win32Native.WM_POINTERUPDATE => HostPointerKind.Update,
+                    Win32Native.WM_POINTERUP => HostPointerKind.Up,
+                    Win32Native.WM_POINTERENTER => HostPointerKind.Enter,
+                    _ => HostPointerKind.Leave,
+                };
+
+                // 触点离开客户区（手指滑出窗口边缘）后还要继续收 UPDATE —— 和鼠标拖动同理。
+                if (kind == HostPointerKind.Down)
+                {
+                    _activePointerId = pointerId;
+                    _lastMouseX = pt.x;
+                    _lastMouseY = pt.y;
+                    CaptureForDrag();
+                }
+                else if (kind == HostPointerKind.Up || kind == HostPointerKind.Leave)
+                {
+                    _activePointerId = 0;
+                }
+                else
+                {
+                    _lastMouseX = pt.x;
+                    _lastMouseY = pt.y;
+                }
+
+                _input?.HostPointer(kind, pointerId, pt.x, pt.y);
+                if (kind == HostPointerKind.Up || kind == HostPointerKind.Leave)
+                    ReleaseDragCapture();
+
+                return IntPtr.Zero;
+            }
+
+            // 指针被系统收走（屏幕边缘手势、弹出别的窗口）时不会有 UP，补一条收尾，
+            // 否则页面一直以为自己还被按着。
+            case Win32Native.WM_POINTERCAPTURECHANGED:
+            {
+                var id = _activePointerId;
+                if (id == 0) break;
+                _activePointerId = 0;
+                if (MouseTrace)
+                    Core.Diagnostics.ErrorLog.Note("pointer", $"pointer {id} capture lost, sending UP");
+                _input?.HostPointer(HostPointerKind.Up, id, _lastMouseX, _lastMouseY);
+                ReleaseDragCapture();
                 break;
             }
 

@@ -446,8 +446,93 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
     }
 
     /// <summary>
-    /// 宿主侧的键状态 → WebView2 的 <c>virtualKeys</c>。
+    /// 转发触摸 / 笔。坐标是客户区物理像素。
     ///
+    /// **必须走这条，不能用鼠标那条糊**：触摸只有进 Chromium 的指针通道，滚动、惯性、
+    /// 双指缩放才是它自己的行为。用 <c>SendMouseInput</c> 冒充的话，手指滑动只会被当成
+    /// 「按住左键拖动」，页面根本不会滚。
+    ///
+    /// <c>ICoreWebView2PointerInfo</c> 只能靠 <c>Environment.CreateCoreWebView2PointerInfo()</c>
+    /// 造一个空壳，字段自己填（库里那个 `...FromPointerId` 扩展要实验接口，正式运行时没有）。
+    /// 数据源是 <c>GetPointerInfo</c> 的 <c>POINTER_INFO</c>，**原样搬**，不做二次推导 ——
+    /// flags 里那些位（INRANGE / INCONTACT / DOWN / UP / PRIMARY）Chromium 全要用。
+    /// </summary>
+    public void HostPointer(Platform.HostPointerKind kind, uint pointerId, int x, int y)
+    {
+        var cc = _composition;
+        var env = _env;
+        if (cc is null || env is null || _disposed) return;
+
+        try
+        {
+            var info = env.CreateCoreWebView2PointerInfo();
+            if (info is null) return;
+            var pi = info.Object;
+
+            var ok = Platform.Win32Native.GetPointerInfo(pointerId, out var raw);
+            if (PointerTrace)
+                Core.Diagnostics.ErrorLog.Note("pointer",
+                    $"{kind} id={pointerId} ok={ok} type={raw.pointerType} flags=0x{raw.pointerFlags:X} at={x},{y}");
+
+            pi.PointerId = pointerId;
+            // pointerType 拿不到时按触摸算：这条路径只会被触摸 / 笔走到（PT_MOUSE 在 AppWindow 就放掉了）
+            pi.PointerKind = ok && raw.pointerType != 0
+                ? unchecked((uint)raw.pointerType)
+                : (uint)Platform.Win32Native.PT_TOUCH;
+            pi.FrameId = raw.frameId;
+            pi.PointerFlags = ok && raw.pointerFlags != 0
+                ? unchecked((uint)raw.pointerFlags)
+                : unchecked((uint)FallbackFlags(kind));
+            // 页面要的是 WebView 内容坐标系（= 客户区物理像素，ClientBorder 是 0）
+            pi.PixelLocation = new POINT(x, y);
+            pi.PixelLocationRaw = new POINT(raw.ptPixelLocationRaw.x, raw.ptPixelLocationRaw.y);
+            pi.HimetricLocation = new POINT(raw.ptHimetricLocation.x, raw.ptHimetricLocation.y);
+            pi.HimetricLocationRaw = new POINT(raw.ptHimetricLocationRaw.x, raw.ptHimetricLocationRaw.y);
+            pi.Time = raw.dwTime;
+            pi.HistoryCount = raw.historyCount;
+            pi.InputData = raw.InputData;
+            pi.KeyStates = raw.dwKeyStates;
+
+            var evt = kind switch
+            {
+                Platform.HostPointerKind.Down =>
+                    COREWEBVIEW2_POINTER_EVENT_KIND.COREWEBVIEW2_POINTER_EVENT_KIND_DOWN,
+                Platform.HostPointerKind.Up =>
+                    COREWEBVIEW2_POINTER_EVENT_KIND.COREWEBVIEW2_POINTER_EVENT_KIND_UP,
+                Platform.HostPointerKind.Enter =>
+                    COREWEBVIEW2_POINTER_EVENT_KIND.COREWEBVIEW2_POINTER_EVENT_KIND_ENTER,
+                Platform.HostPointerKind.Leave =>
+                    COREWEBVIEW2_POINTER_EVENT_KIND.COREWEBVIEW2_POINTER_EVENT_KIND_LEAVE,
+                _ => COREWEBVIEW2_POINTER_EVENT_KIND.COREWEBVIEW2_POINTER_EVENT_KIND_UPDATE,
+            };
+
+            cc.Object.SendPointerInput(evt, pi);
+        }
+        catch (Exception ex)
+        {
+            if (Interlocked.Exchange(ref _pointerErrorLogged, 1) == 0)
+                Core.Diagnostics.ErrorLog.Report("webview-pointer", ex);
+        }
+    }
+
+    private int _pointerErrorLogged;
+
+    /// <summary><c>PANZ_MOUSE_TRACE=1</c> 时把每次指针事件写进运行日志。</summary>
+    private static readonly bool PointerTrace =
+        Environment.GetEnvironmentVariable("PANZ_MOUSE_TRACE") == "1";
+
+    /// <summary><c>GetPointerInfo</c> 拿不到时（触点刚抬起、id 已失效）的兜底 flags。</summary>
+    private static int FallbackFlags(Platform.HostPointerKind kind) => kind switch
+    {
+        Platform.HostPointerKind.Down => 0x2 | 0x4 | 0x10000,   // INRANGE | INCONTACT | DOWN
+        Platform.HostPointerKind.Update => 0x2 | 0x4 | 0x20000, // INRANGE | INCONTACT | UPDATE
+        Platform.HostPointerKind.Up => 0x4 | 0x40000,            // INCONTACT | UP
+        Platform.HostPointerKind.Enter => 0x2,                   // INRANGE
+        _ => 0,
+    };
+
+    /// <summary>
+    /// 宿主侧的键状态 → WebView2 的 <c>virtualKeys</c>。
     /// **这两套位值不一样**（MK_LBUTTON 是 0x1 但 MK_MBUTTON 是 0x10，而 WebView2 那边
     /// 中间键是 0x4、Shift 是 0x20），所以必须逐位映射，不能强转过去。
     ///
