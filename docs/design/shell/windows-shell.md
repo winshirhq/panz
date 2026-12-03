@@ -74,6 +74,12 @@
     `pointerType == PT_MOUSE` 的要放过去，鼠标有自己的那条路。`ICoreWebView2PointerInfo`
     只能靠 `Environment.CreateCoreWebView2PointerInfo()` 造空壳再自己填（库里那个
     `...FromPointerId` 扩展要实验接口），字段从 `GetPointerInfo` 的 `POINTER_INFO` 原样搬。
+    **但位置字段不能原样搬**：`ICoreWebView2PointerInfo` 要求所有 point / rect 都是
+    **相对 WebView 的物理坐标**，`*Raw` 也不是屏幕坐标（只是「未对齐的原始采样」）。
+    把屏幕值直接填进去，表现是「滑动正常、点击整体偏窗口在屏幕上的偏移量」——
+    滑动只算增量所以看不出来。himetric 要先用 `GetPointerDeviceRects` 的两个矩形
+    把客户区原点换成 himetric 再整体减；这两个 rect 同时要填进 `PointerDeviceRect` /
+    `DisplayRect`（WebView2 拿它们替代 win32 的 `sourceDevice`）。
     **光标** `CursorChanged` → `SetCursor`；**非客户区命中测试** `WM_NCHITTEST` 先判四边缩放区、
     再问 `GetNonClientRegionAtPoint`，返回 `CAPTION` 就回 `HTCAPTION`（拖动、双击最大化、
     右键系统菜单仍是系统原生行为）。键盘不用转发 —— 焦点落在 Chromium 那个 0×0 的
