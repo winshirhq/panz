@@ -57,8 +57,12 @@
     **三个容易漏的东西**（2026-12-03 补，缺任何一个拖动类交互就不工作）：
     ① 键状态要如实传 `virtualKeys` —— 官方示例是 `GET_KEYSTATE_WPARAM(wParam)`，它和 Win32 的
     `MK_*` **位值不同**，必须逐位映射；② 按下后 `SetCapture`、松开 `ReleaseCapture`，判据一律用
-    `GetCapture()`，别自己记标志；③ 少了这两样，滚轮 / 单击 / hover 都正常，只有「按住 + 移动」
-    （滚动条拇指、文本拖选、页面内拖拽）停在按下那一刻 —— 表现特别像「滚动条坏了」。
+    `GetCapture()`，别自己记标志；③ **有捕获时不许发 LEAVE**（`WM_MOUSELEAVE`、心跳兜底两处都要
+    跳过），鼠标出窗转发 LEAVE 会让 Chromium 认为指针离开视口，拖动当场停在原地 —— 松手时再用
+    `ResetAfterDrag` 按真实光标位置补一刀。少了这几样，滚轮 / 单击 / hover 都正常，只有
+    「按住 + 移动」（滚动条拇指、文本拖选、页面内拖拽）出问题，表现特别像「滚动条坏了」。
+    **光标靠 `CursorChanged` 事件推**（`CoreWebView2CompositionControllerEvents`），只靠
+    `WM_SETCURSOR` 的话「页面自己改光标」的情况（中键自动滚动）要等鼠标再动一下才生效。
     `WM_LBUTTONDBLCLK` 目前仍未转发，页面内 `dblclick` 没验过。
     **光标** `CursorChanged` → `SetCursor`；**非客户区命中测试** `WM_NCHITTEST` 先判四边缩放区、
     再问 `GetNonClientRegionAtPoint`，返回 `CAPTION` 就回 `HTCAPTION`（拖动、双击最大化、

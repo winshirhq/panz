@@ -555,7 +555,17 @@ internal sealed unsafe class AppWindow : IDisposable
         var window = _current;
         if (window is null) return;
         if (Win32Native.GetCapture() != window.Handle)
-            Win32Native.SetCapture(window.Handle);
+        {
+            var old = Win32Native.SetCapture(window.Handle);
+            var now = Win32Native.GetCapture();
+            // 捕获拿不到的话「拖出窗口」必断，而且从别处一点线索都看不出来 —— 留一笔。
+            if (now != window.Handle)
+                Core.Diagnostics.ErrorLog.Note("mouse",
+                    $"SetCapture 未生效 hwnd={window.Handle.ToInt64():X} now={now.ToInt64():X}");
+            else if (MouseTrace)
+                Core.Diagnostics.ErrorLog.Note("mouse",
+                    $"capture hwnd={window.Handle.ToInt64():X} prev={old.ToInt64():X}");
+        }
     }
 
     private static void ReleaseDragCapture()
@@ -565,6 +575,35 @@ internal sealed unsafe class AppWindow : IDisposable
         // 只还自己拿的那一份：捕获被系统转给别人时，这里放掉就是抢别人的。
         if (Win32Native.GetCapture() == window.Handle)
             Win32Native.ReleaseCapture();
+    }
+
+    /// <summary>鼠标是否正被宿主捕获 —— 等价于「一次按下 + 拖动正在进行」。</summary>
+    private static bool DragCaptured()
+    {
+        var window = _current;
+        return window is not null && Win32Native.GetCapture() == window.Handle;
+    }
+
+    /// <summary>
+    /// 拖动结束的收尾。
+    ///
+    /// **捕获期间刻意不发 LEAVE**（见 WM_MOUSELEAVE 那条），所以拖动把鼠标甩到窗口外
+    /// 再松手时，页面的 hover 还粘在最后那个位置。这里按光标真实位置补一刀；
+    /// 光标还在窗内就把 TME_LEAVE 重新挂上（拖动中没挂，不挂的话之后离开收不到通知）。
+    /// </summary>
+    private static void ResetAfterDrag(IntPtr hwnd)
+    {
+        var inside = CursorInClient(hwnd);
+        _cursorInside = inside;
+        if (inside)
+        {
+            ArmLeaveTracking(hwnd);
+            return;
+        }
+
+        if (MouseTrace) Core.Diagnostics.ErrorLog.Note("mouse", "leave after drag");
+        _input?.HostMouse(HostMouseKind.Leave, _lastMouseX, _lastMouseY,
+            HostMouseModifiers.None, 0);
     }
 
     /// <summary>窗口每次被激活（WM_ACTIVATE 且非失活）后、激活流程走完时执行的回调。</summary>
@@ -772,7 +811,10 @@ internal sealed unsafe class AppWindow : IDisposable
             // 鼠标消息现在到不了页面，不转发就一个点击都没有。
             // lParam 是客户区坐标，正好是 SendMouseInput 要的坐标系，不用换算。
             case Win32Native.WM_MOUSEMOVE:
-                ArmLeaveTracking(hwnd);
+                // **拖动中不挂 TME_LEAVE**：一挂，鼠标出客户区就来 WM_MOUSELEAVE，
+                // 把 LEAVE 转给 WebView 之后 Chromium 的拖动状态就断了
+                // （2026-12-03 实测：滚动条拖到窗口外直接断）。
+                if (!DragCaptured()) ArmLeaveTracking(hwnd);
                 _cursorInside = true;
                 _lastMouseX = (short)(lParam.ToInt64() & 0xFFFF);
                 _lastMouseY = (short)((lParam.ToInt64() >> 16) & 0xFFFF);
@@ -781,6 +823,10 @@ internal sealed unsafe class AppWindow : IDisposable
 
             case Win32Native.WM_MOUSELEAVE:
                 _cursorInside = false;
+                // 拖动中（有捕获）鼠标出窗是正常现象，**不能当离开**处理：
+                // 转发 LEAVE 会让 Chromium 认为指针已离开视口，滚动条拇指当场停在原地。
+                // 收尾在 ResetAfterDrag（松开时按真实位置补）。
+                if (DragCaptured()) break;
                 if (MouseTrace) Core.Diagnostics.ErrorLog.Note("mouse", "leave via WM_MOUSELEAVE");
                 // 这条消息的 lParam 无效，用最后一次已知坐标。
                 _input?.HostMouse(HostMouseKind.Leave, _lastMouseX, _lastMouseY,
@@ -797,6 +843,7 @@ internal sealed unsafe class AppWindow : IDisposable
             case Win32Native.WM_LBUTTONUP:
                 ForwardMouse(HostMouseKind.LeftUp, wParam, lParam, 0);
                 ReleaseDragCapture();
+                ResetAfterDrag(hwnd);
                 break;
 
             case Win32Native.WM_RBUTTONDOWN:
@@ -807,6 +854,7 @@ internal sealed unsafe class AppWindow : IDisposable
             case Win32Native.WM_RBUTTONUP:
                 ForwardMouse(HostMouseKind.RightUp, wParam, lParam, 0);
                 ReleaseDragCapture();
+                ResetAfterDrag(hwnd);
                 break;
 
             // 中键：滚动条上按住中键是「自动滚动」，页面里也常用来开新标签页。
@@ -818,6 +866,7 @@ internal sealed unsafe class AppWindow : IDisposable
             case Win32Native.WM_MBUTTONUP:
                 ForwardMouse(HostMouseKind.MiddleUp, wParam, lParam, 0);
                 ReleaseDragCapture();
+                ResetAfterDrag(hwnd);
                 break;
 
             case Win32Native.WM_MOUSEWHEEL:
@@ -869,7 +918,9 @@ internal sealed unsafe class AppWindow : IDisposable
                     // 关闭按钮的 tooltip 一起粘着）。这里按光标位置补一刀：认为在客户区里、
                     // 光标却已经在矩形外，就补发 LEAVE。100 ms 的延迟对视觉无感。
                     var inside = CursorInClient(hwnd);
-                    if (inside != _cursorInside)
+                    // 拖动中（有捕获）鼠标出窗是正常的，别补 LEAVE —— 会把拖动打断。
+                    // 只是把状态同步过去，免得松开时误判成「刚离开」。
+                    if (!DragCaptured() && inside != _cursorInside)
                     {
                         _cursorInside = inside;
                         if (!inside)
@@ -879,6 +930,10 @@ internal sealed unsafe class AppWindow : IDisposable
                             _input?.HostMouse(HostMouseKind.Leave, _lastMouseX, _lastMouseY,
                                 HostMouseModifiers.None, 0);
                         }
+                    }
+                    else
+                    {
+                        _cursorInside = inside;
                     }
                     return IntPtr.Zero;
                 }

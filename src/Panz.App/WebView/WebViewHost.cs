@@ -39,6 +39,12 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
     // 订阅句柄要留着，Dispose 时才能精确退订（WebView2Aot 的委托签名带 EventArgs）
     private EventHandler<ICoreWebView2NavigationCompletedEventArgs>? _navHandler;
     private EventHandler<ICoreWebView2WebMessageReceivedEventArgs>? _msgHandler;
+
+    // 光标变化是 WebView2 主动推的（CursorChanged），不是查询。宿主必须在这条回调里
+    // SetCursor —— visual hosting 下 Chromium 没有窗口，没人替它设；只靠 WM_SETCURSOR
+    // 的话「光标自己变」的情况（中键自动滚动、拖动中变成移动光标）要等下一次鼠标移动才生效。
+    private CoreWebView2CompositionControllerEvents? _ccEvents;
+
     private bool _disposed;
 
     /// <summary>导航结束（成功 / 失败）。在 UI 线程上触发。</summary>
@@ -266,6 +272,11 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
         }
 
         _controller.IsVisible = true;
+
+        // 光标订阅。**必须在这里（controller 起来之后、页面加载之前）就挂上** ——
+        // 这是宿主设光标的唯一正确时机，见字段注释。
+        _ccEvents = new CoreWebView2CompositionControllerEvents(_composition);
+        _ccEvents.CursorChanged += (_, _) => ApplyPageCursor();
 
         _webView = _controller.CoreWebView2
             ?? throw new InvalidOperationException("controller.CoreWebView2 is null");
@@ -533,6 +544,29 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
         catch
         {
             return IntPtr.Zero;
+        }
+    }
+
+    /// <summary>
+    /// 把页面当前要的光标设到屏幕上。由 <c>CursorChanged</c> 回调驱动。
+    ///
+    /// 为什么不能只靠 <c>WM_SETCURSOR</c>：那条消息只在鼠标移动、点击、窗口尺寸变化时来。
+    /// 中键自动滚动、拖动过程中变成移动光标这类「光标由页面自己改、鼠标没动」的情况，
+    /// 就一直是上一次的形状（2026-12-03 报的「按住中键图标不变」）。
+    /// </summary>
+    private void ApplyPageCursor()
+    {
+        if (_disposed) return;
+        try
+        {
+            var cursor = CurrentCursor();
+            if (cursor != IntPtr.Zero)
+                Platform.Win32Native.SetCursor(cursor);
+        }
+        catch (Exception ex)
+        {
+            if (Interlocked.Exchange(ref _mouseErrorLogged, 1) == 0)
+                Core.Diagnostics.ErrorLog.Report("webview-cursor", ex);
         }
     }
 
@@ -1006,6 +1040,10 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
             _msgHandler = null;
         }
 
+        // 光标事件的订阅句柄，和上面的 _events 同一套管理
+        _ccEvents?.Dispose();
+        _ccEvents = null;
+
         // 顺序不能换：先关 controller，再放 webView，最后放 environment
         //
         // 【2026-11-23 起排查；11-24 判成「加 MoveFocus 就修好了」；11-29 证伪后又判成
@@ -1131,3 +1169,4 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
             $"controller.Close={closeMs}ms view={viewMs}ms env={envMs}ms");
     }
 }
+
