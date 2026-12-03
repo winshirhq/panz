@@ -16,8 +16,9 @@ namespace Panz.Core.Rules.Fingerprint;
 /// 其余一律原样保留 —— 包括 Program Files 与 Program Files (x86)（同一个软件可能两个都有，
 /// 合并会丢掉一半）、版本号（抹了会吃掉产品名）。
 ///
-/// ⚠️ **Windows 保留用户名不能抹。** 不保留的话 <c>c:\users\default</c>（判「Windows 系统组件」）
-/// 和 <c>c:\users\me</c>（判 wide）都会变成 <c>users\*</c> —— 结论冲突。
+/// ⚠️ **Windows 保留用户名不能抹。** 不保留的话 <c>c:\users\default</c> 会和
+/// <c>c:\users\me</c> 一起变成 <c>users\&lt;user&gt;</c> —— 前者被后者的 wide 条目吃掉，
+/// 整棵不再进待复核，也就轮不到推导把它归到「其他或公共用户数据」。
 /// 实测：279 条规则不保留会撞 1 处，保留后零碰撞。
 /// </summary>
 public static class PathCanon

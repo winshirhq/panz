@@ -171,6 +171,22 @@
 2. **只覆盖「目录没被 OneDrive 接管」的机器。** `users\<user>\onedrive` 是 `app`，`Labeler.cs:165` 的 `parentSealed` 一旦为真，子目录连 `map.Match` 都不调用。所以 `users\<user>\onedrive\桌面` 这类条目**写了也永远轮不到**，不要加 —— 死规则比没有规则更难排查。开了 OneDrive 备份的机器上，这几个目录会整体归 OneDrive / 云盘与同步，这个是合理的（体积由同步决定）。
 3. **归类 ≠ 能删。** 归到「数据仓」只让体积看得见，不解决「哪些能删」。东西放桌面，语义就是「我还要用」；判断能不能删得看文件类型（装完没用的 `.exe` / `.msi`），那是清理建议，不在指纹规则里。
 
+### 5.1 多用户机器：其他用户的目录整棵归一个主体
+
+`C:\Users\<其他用户名>` 整棵归主体 **「其他或公共用户数据」/ 类别 `数据仓`**（2026-12-03）。
+
+判据在 `Deriver.IsOtherUserHome`：`c:\users\<name>` **恰好两层**，且 name 不是当前登录用户。
+当前用户名取 `PathCanon.LocalUserName()`（`%USERPROFILE%` 的最后一段），**不是** `Environment.UserName` —— 改过名或微软账号登录时两者不一致。
+
+命中后不再往下判，连 `RuleDataDir` 都不跑。理由两条：别人的 `xwechat_files` 判成「微信」，只是把一个跟当前用户无关的体积记到他可能没装的软件头上；而且多用户机器上这些目录的子目录量很大，逐个判会吃掉 exe 扫描预算（每轮上限 200 次），拖慢当前用户自己的归类。
+
+**包含 `Default` / `Public`。** 它们不是「别人」，但同样不属于当前用户，归这里比散在「系统组件」「未归类」里更能回答「这块是谁占的」。`Default` 原来的指纹条目（判「Windows 系统组件」）因此删掉了。
+
+`All Users` / `Default User` 是 junction，扫描器本来就不跟进（本机实测不在 `dirs` 表里），走不到这条判据，不会双算。
+
+> ⚠️ **这件事没法用指纹规则做。** `PathCanon.For` 把 `users\<任何非保留名>` 一律换成 `<user>`，
+> 规则层区分不了当前用户和其他用户（2026-12-03 查证）。只能在代码里判。
+
 这条是硬公理：`AppData` 及其 `Local` / `Roaming` / `LocalLow` / `Local\Programs` / `Local\Microsoft` / `Local\Packages` 一律 wide，再深的层才靠证据。理由：`AppData\Local` 装着所有应用的数据，取最深处的 exe 命名必错（实测 15.2 GB 被判成「PowerToys (Preview)」）。
 
 ## 6. 系统自带应用（官方清单）

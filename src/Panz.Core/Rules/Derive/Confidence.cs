@@ -54,6 +54,13 @@ internal static class Confidence
     internal const int InstallAreaRoot = 92;
 
     /// <summary>
+    /// 其他用户的主目录（<c>主体/其他用户目录</c>）：<c>c:\users\&lt;name&gt;</c>，name 既不是
+    /// 当前登录用户也不是 Windows 自带目录。判据是结构 + 用户名，不是猜，所以不低；
+    /// 但结论是「整棵不细判」，判错也只是把一块体积记到一个笼统主体上，不会算出假数字。
+    /// </summary>
+    internal const int OtherUserData = 92;
+
+    /// <summary>
     /// 数据目录形态（<c>数据目录/子树特征</c>）：两条独立证据同时成立 ——
     /// 目录名在表里，且子目录命名符合该应用的形态（<c>wxid_*</c> / 纯数字 QQ 号）。
     /// 名字像但子树不像的一律不判，所以它比单靠 exe 硬得多。

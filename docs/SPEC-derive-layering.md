@@ -907,7 +907,7 @@ P2 的 ② 会直接拿到 exe 结论并 `return`，③ 的多族守卫根本跑
 
 ### 4.5 一个顺带修掉的分裂
 
-原先 `Deriver` 的 R0 只处理 `Kind == "wide"` 的公理，app 类的（`c:\windows`、`c:\users\default`、卷影副本）**落到 `RuleFallback` 里同名数据再判一次**，就为了拿 conf 85 而不是 92。
+原先 `Deriver` 的 R0 只处理 `Kind == "wide"` 的公理，app 类的（`c:\windows`、卷影副本）**落到 `RuleFallback` 里同名数据再判一次**，就为了拿 conf 85 而不是 92。
 
 那是同一份 `VolumeAxioms.Table` 被两处读、两种置信度。数据化后每条条目自带 `s`，这个分裂自然消失。
 

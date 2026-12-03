@@ -2514,15 +2514,6 @@
    "s": 96
   },
   {
-   "k": "users\\default",
-   "vol": "sys",
-   "f": "app",
-   "a": "Windows 系统组件",
-   "c": "系统组件",
-   "n": "",
-   "s": 96
-  },
-  {
    "k": "windows",
    "vol": "sys",
    "f": "app",

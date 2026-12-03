@@ -62,6 +62,21 @@ public sealed class DeriveResult
 /// </summary>
 public static class Deriver
 {
+    /// <summary>
+    /// 非当前登录用户的目录整棵归到这个主体下。
+    ///
+    /// 起名带上「公共」是因为 `Public` 也算在这里（它不是「别人」，但同样不属于当前用户）。
+    /// 不带「数据仓」三个字是刻意的：类别那一列已经写着「数据仓」，主体名再重复一遍读着别扭。
+    /// </summary>
+    private const string OtherUserApp = "其他或公共用户数据";
+
+    /// <summary>
+    /// 其他用户目录的类别。**字面量**（没有从 <see cref="AppMapSeed.DefaultCategories"/> 取常量）——
+    /// 和 <see cref="CategoryTable"/> 里那 10 个类别名同一个做法。类别改名时这里要一起改，
+    /// `CategoryTable` 注释里「内置类别必须逐字对齐」那条同样适用。
+    /// </summary>
+    private const string DataVaultCategory = "数据仓";
+
     /// <summary>不传证据索引：六层全部跳过，每条 pending 都报「没有可用证据」。只给离线工具用。</summary>
     public static DeriveResult Run(IReadOnlyList<PendingItem> pending, int minSizeMB = 1)
         => Run(pending, null, null, null, minSizeMB);
@@ -89,6 +104,10 @@ public static class Deriver
         var budget = ExeScanBudget.ForPending(pending.Count);
 
         var hasEvidence = evidence is not null && matcher is not null && map is not null;
+
+        // 当前登录用户的目录名，**每轮算一次**。`LocalUserName` 要读 %USERPROFILE%，
+        // 放在逐条循环里就是每个 pending 项一次系统调用。用它判「其他用户目录」。
+        var localUser = Panz.Core.Rules.Fingerprint.PathCanon.LocalUserName();
 
         // 「这个目录是不是独立产品」的唯一判定入口，一次推导内共享缓存。
         // 容器判据和 exe 层判同一个子目录时只算一次 —— 尤其是 exe 层要扫盘，
@@ -141,6 +160,40 @@ public static class Deriver
             var exeBlocked = string.Empty;
             var shortcutBlocked = string.Empty;
             var dataDirBlocked = string.Empty;
+
+            // ---- 其他用户的主目录：整棵归一个主体，不往下判 ----
+            // 放在最前面，连数据目录层都不跑。理由：别人的 `xwechat_files` 判成「微信」，
+            // 只是把一个跟当前用户无关的体积记到他可能根本没装的软件头上。
+            //
+            // 为什么不用指纹规则：`PathCanon.For` 把 `users\<任何非保留名>` 一律换成 `<user>`，
+            // 规则层区分不了当前用户和别的用户（2026-12-03 查证）。只能在代码里判。
+            //
+            // 为什么判 app 而不是 nonapp：nonapp 进「杂项」桶，读到的是「这堆是垃圾」；
+            // 判主体「其他或公共用户数据」才说清「这是别人的东西，占着你的盘」。
+            //
+            // 包含 `Default` / `Public`：它们不是「别人」，但同样不属于当前用户，归这里
+            // 比散在「系统组件」「未归类」里更能回答「这块是谁占的」。`All Users` /
+            // `Default User` 是 junction，扫描器本来就不跟进（本机实测不在 dirs 里）。
+            if (IsOtherUserHome(path, localUser, out var otherUser))
+            {
+                raw.Add(new DeriveCandidate(
+                    Path: path,
+                    Pattern: string.Empty,
+                    Sample: string.Empty,
+                    Kind: "app",
+                    App: OtherUserApp,
+                    Category: DataVaultCategory,
+                    CatInferred: false,
+                    NameReview: false,
+                    Confidence: Confidence.OtherUserData,
+                    Rule: "主体/其他用户目录",
+                    Evidence: $"users\\{otherUser} 不是当前登录用户（{localUser}），整棵不细判",
+                    Note: $"自动推导 · 其他用户：{otherUser} 不是当前登录用户，整棵归「{OtherUserApp}」。"
+                        + "多用户机器上这些目录的子目录数量很大，逐个判会吃掉 exe 扫描预算、"
+                        + "拖慢当前用户的归类，而结论对一个不属于他的目录也没有意义。",
+                    Alloc: item.Alloc));
+                continue;
+            }
 
             // 直接子目录只枚举一次：P2 的容器自查、快捷方式层的门禁共用。
             // **优先查库里的目录树**（dirTree），没有才扫盘 —— 扫描 / 重算时树是全的，
@@ -423,6 +476,46 @@ public static class Deriver
     {
         var i = path.LastIndexOf('\\');
         return i < 0 ? path : path[(i + 1)..];
+    }
+
+    /// <summary>
+    /// 这条路径是不是「别的用户」的主目录 —— <c>c:\users\&lt;name&gt;</c>，恰好两层，
+    /// 且 name 不是当前登录用户。
+    ///
+    /// **不排除 `Default` / `Public`**：它们不是「别人」，但同样不属于当前用户，归到
+    /// 「其他或公共用户数据」比散在「系统组件」「未归类」里更能回答「这块是谁占的」。
+    /// `All Users` / `Default User` 是 junction，扫描器本来就不跟进（本机实测不在 dirs 里），
+    /// 走不到这里。
+    ///
+    /// 为什么不复用 <see cref="PathCanon"/>：它把用户名抹成 `<user>`，正是为了让规则跨机器
+    /// 复用；这里要的恰恰是「名字是不是我」。两个相反的诉求，复用不了。
+    /// </summary>
+    private static bool IsOtherUserHome(string path, string localUser, out string userName)
+    {
+        userName = string.Empty;
+
+        // 拿不到当前用户名就不判 —— 否则会把当前用户自己的目录也归成「其他用户」。
+        if (localUser.Length == 0)
+            return false;
+
+        // path 在循环开头统一处理过：小写、去尾反斜杠、带盘符（c:\users\alice）
+        var i = path.IndexOf('\\');
+        if (i < 0)
+            return false;
+
+        var tail = path[(i + 1)..];
+        if (!tail.StartsWith("users\\", StringComparison.Ordinal))
+            return false;
+
+        var name = tail[6..];
+        if (name.Length == 0 || name.Contains('\\'))
+            return false;
+
+        if (string.Equals(name, localUser, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        userName = name;
+        return true;
     }
 
     /// <summary>
