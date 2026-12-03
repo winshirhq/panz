@@ -40,25 +40,47 @@
   "traits": {
     "installAreas": ["program files", "program files (x86)", "programdata", "program files\\windowsapps", "users\\<user>\\appdata\\local\\packages"],
     "cacheLeafKeys": ["cache", "package cache", "installer", "temp", "logs"],
-    "systemPrefixes": ["windows", "programdata\\microsoft"]
+    "systemPrefixes": ["windows", "programdata\\microsoft"],
+    "excludeLeafKeys": ["my games", "saved games"]
   }
 }
 ```
 
 `entries` 是「路径 → 结论」，`traits` 是「路径 → 性质」，后者供 derive 的算法层查。
 
-### 2.1 traits 三项的语义与匹配方式
+### 2.1 traits 四项的语义与匹配方式
 
 > 2026-11-04 更新：`msProductMarks` 与 `containerRoots` 都已删除（理由见 `SPEC-derive-layering.md` §3），
 > 新增 `systemPrefixes`（原 `RuleExe.IsSystemPath` 里硬编码的两条前缀）。
+> 2026-12-03 新增 `excludeLeafKeys`。
 
 | 字段 | 语义 | 匹配方式 | 消费者 |
 |---|---|---|---|
 | `installAreas` | 哪些区域算安装区 | **前缀匹配**（含所有子路径） | `IsInstallCacheLeaf` 的范围限制 |
 | `cacheLeafKeys` | 目录名像安装缓存 | 归一化后精确等于**末级段名** | 同上 |
 | `systemPrefixes` | 哪些前缀算「系统区」 | **前缀匹配** | exe 层不对系统区读 exe 版本资源 |
+| `excludeLeafKeys` | 这些名字**不猜归属** | 归一化后精确等于**末级段名**，不限路径 | `Deriver` 的 `IsExcludedLeaf` |
 
 前缀匹配统一走 `PathCanon.IsUnder`（带边界判断，否则 `program files` 会吃掉 `program filesx`）。
+
+**`excludeLeafKeys` 的语义是「放弃判断」，不是「判成杂项」。** 命中的目录不产生任何候选，
+报表里落「未归类」；`nonapp` 则是「我确定这是杂七杂八」，会进杂项桶。两种都挡住子孙，
+区别只在报表怎么念。
+
+它解决的是 `nonapp` 覆盖不到的形态：**同一个名字散落在任意位置**。`Documents\My Games`
+和 `D:\Games\My Games` 是同一回事，路径规则要一条条铺，名字级一条就够。
+
+三条硬约束：
+
+1. **位置必须在 `RuleDataDir` 之后**（`Deriver.cs`）。那层认 `xwechat_files` / `Tencent Files`
+   这类已知软件数据目录，先让它认完。反过来的话 `Downloads\xwechat_files` 会被
+   `downloads` 挡掉 —— 微信几十 GB 变无主。实测：加了 `xwechat_files` 用例，推导仍然走到
+   「微信数据目录」那层。
+2. **只放容器型目录名**，不放发行商 / 产品名。排除 `Larian Studios`，博德之门 3 的存档
+   也跟着没了 —— 那正是该归给某个主体的东西。
+3. **加一个名字等于砍掉一片归属。** 每加一条要有证据：这个目录下确实是一层一个 XX，
+   靠子目录 exe 猜必然猜错。目前只有 `My Games` / `Saved Games` 两条（Windows 与多数
+   游戏引擎的存档根，底下每款游戏一个子目录）。
 
 > `containerRoots` 为什么删：那 5 条路径在 `entries` 里本来就是 wide 条目，命中后不进 pending，
 > `LooksContainer` 永远问不到它们。实测零规则 + 指纹时 `pending` 只剩 `C:\OneDriveTemp` 一条，

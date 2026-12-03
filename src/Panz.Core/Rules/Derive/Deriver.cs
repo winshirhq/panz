@@ -161,6 +161,22 @@ public static class Deriver
             if (dataDirReason.Length > 0)
                 dataDirBlocked = dataDirReason;
 
+            // ---- 排除名单：这些名字不猜 ----
+            // 有些目录名推导注定猜错：`My Games` / `Saved Games` 里一层一款游戏，靠子目录 exe
+            // 猜只会把整棵归给恰好先命中的那款，还连带把其它游戏的存档也算进去。宁可留无主 ——
+            // 无主在报表里是「未归类」，用户知道这里没判过；判错了却长得像「归到某款游戏」，
+            // 用户会照着删。
+            //
+            // **必须排在 RuleDataDir 之后。** 那层认的是 `xwechat_files` / `Tencent Files`
+            // 这类已知软件数据目录（名字 + 子树形态，零 IO）。反过来的话
+            // `Downloads\xwechat_files` 会先被排除名单挡掉，微信几十 GB 变无主。
+            if (IsExcludedLeaf(path))
+            {
+                skipped.Add(new DeriveSkip(
+                    path, "目录名在排除名单里（traits.excludeLeafKeys），不猜归属"));
+                continue;
+            }
+
             // ---- P1：免 IO 阶段 ----
             //
             // 只做两件现有层没有的事：安装区根精确命中 → wide、子目录汇总。
@@ -407,6 +423,43 @@ public static class Deriver
     {
         var i = path.LastIndexOf('\\');
         return i < 0 ? path : path[(i + 1)..];
+    }
+
+    /// <summary>
+    /// 目录名命中排除名单（`fingerprints.json` 的 `traits.excludeLeafKeys`）。
+    ///
+    /// 名单按**名字**匹配，不看路径 —— 这类目录可以出现在任意盘任意父目录下
+    /// （`Documents\My Games`、`D:\Games\My Games` 是同一回事），路径规则覆盖不到。
+    /// 归一化走 <see cref="NameKey.Normalize"/>，和 `cacheLeafKeys` 同一个函数：
+    /// 带版本号、架构名、括号注释的变体才能一起命中。
+    ///
+    /// 语义是**放弃判断**，不是「判定为杂项」：命中的目录不产生任何候选，报表里落「未归类」。
+    /// 和 `nonapp` 的差别就在报表 —— nonapp 是「我确定这是杂七杂八」，进杂项桶；
+    /// 这里是「我不下判断」，留在未归类。
+    ///
+    /// ⚠️ 加条目要克制：每加一个名字，**那个名字下所有目录**就再也不会有归属。
+    /// 只放「一层一个 XX、猜了必错」的容器型目录名，不要放发行商 / 产品名
+    /// （排除 `Larian Studios`，博德之门 3 的存档也跟着没了）。
+    /// </summary>
+    private static bool IsExcludedLeaf(string path)
+    {
+        var keys = Fingerprint.Fingerprints.SharedTraits.ExcludeLeafKeys;
+        if (keys.Count == 0)
+            return false;
+
+        var leaf = LeafOf(path);
+        if (leaf.Length == 0)
+            return false;
+
+        var key = NameKey.Normalize(leaf);
+        if (key.Length == 0)
+            return false;
+
+        foreach (var candidate in keys)
+            if (string.Equals(candidate, key, StringComparison.Ordinal))
+                return true;
+
+        return false;
     }
 
     /// <summary>
