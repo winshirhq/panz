@@ -136,6 +136,11 @@ internal static class Program
             request = request with { SviCoveredByVss = shadow.Used >= 0 };
 
             var dirs = new List<DirRec>();
+            // 快照的 started_at 取这一刻（枚举开始），不是 build 那一刻 —— build 在扫描结束后才跑，
+            // 拿它取时间会让「快照时间」晚一整个扫描时长（2026-12-04 实测：90 s 的扫描，标签晚 91 s）。
+            // --started-at 是**点下按钮**的时刻，那是给进度条算「已扫多久」的，含 UAC 等待，
+            // 不适合当「数据是哪一刻的」。
+            var scanStartedAt = DateTimeOffset.UtcNow;
             var tScanStart = sw.ElapsedMilliseconds;
             foreach (var rec in CollectSync(scanner, request))
                 dirs.Add(rec);
@@ -172,7 +177,7 @@ internal static class Program
                 evidenceDir: Panz.Core.Evidence.EvidenceFiles.DefaultDirectory,
                 scanSec: (int)Math.Round(tScan / 1000.0),
                 vssUsed: shadow.Used, vssMax: shadow.Max, vssCount: shadow.Count,
-                minKB: minKb);
+                minKB: minKb, startedAt: scanStartedAt);
 
             // 汇总一行：主程序那边也有 timing 行，两边加起来就是「点按钮到看见新数字」的全账。
             // 进程启动（AOT 加载到 Main）在这一行之外 —— 拿主程序的「helper launch 返回 → 完成」减去这里即可。

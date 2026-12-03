@@ -5455,6 +5455,8 @@ internal static class Program
         Panz.Core.Scan.NtQuery.ScanTimings? scanTimings = null;
         // 只计时扫描本身。同 Helper 的 scanWatch：不传的话 totals.scanSec 恒为 0，
         // 界面上「上次扫描耗时」永远显示 <1 秒。
+        // 同一时刻也当快照的 started_at —— build 在扫描之后才跑，用那里的时间会晚一个扫描时长。
+        var scanStartedAt = DateTimeOffset.UtcNow;
         var scanWatch = System.Diagnostics.Stopwatch.StartNew();
         var dirs = await Task.Run(async () =>
         {
@@ -5497,7 +5499,7 @@ internal static class Program
             return BuildStep.Run(store, dirs, mapLoaded, previousAlloc, mode: "normal", engine: "ntquery",
                 evidenceDir: Panz.Core.Evidence.EvidenceFiles.DefaultDirectory,
                 scanSec: (int)Math.Round(scanWatch.Elapsed.TotalSeconds),
-                minKB: SettingsStore.ScanMinSizeKB);
+                minKB: SettingsStore.ScanMinSizeKB, startedAt: scanStartedAt);
         });
 
         // 3) 界面刷新不在这里做：屏幕要不要切到新快照由用户在「扫描完成」框里定，

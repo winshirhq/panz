@@ -234,8 +234,18 @@ public sealed class Store : IDisposable
         command.ExecuteNonQuery();
     }
 
-    /// <summary>开一份快照（status=running）。返回快照 id。</summary>
-    public long BeginSnapshot(string root, string mode, string engine, int? concurrency, string engineRev, string totalsJson)
+    /// <summary>
+    /// 开一份快照（status=running）。返回快照 id。
+    ///
+    /// <paramref name="startedAt"/> 必须由调用方传**扫描开始那一刻**：这个方法是在扫描结束、
+    /// build 开始时才被调用的，默认取 UtcNow 会把 started_at 记成「扫描结束时刻」——
+    /// 于是 finished−started 只剩 build 的几秒，而 duration_ms 量的是 started_at 之前那段扫描，
+    /// 两个字段指向互不相交的时间窗（2026-12-04 用 peek_db.js 在某台机器上实测出来的：
+    /// 锁 00:24:49 → 扫描 90 s → started_at 00:26:20 → finished 00:26:26）。
+    /// 不传的只有 CLI / 自测这类「没有扫描阶段」的路径。
+    /// </summary>
+    public long BeginSnapshot(string root, string mode, string engine, int? concurrency, string engineRev,
+        string totalsJson, DateTimeOffset? startedAt = null)
     {
         using var command = _connection.CreateCommand();
         command.CommandText = """
@@ -243,7 +253,7 @@ public sealed class Store : IDisposable
             VALUES ($started, $root, $mode, $engine, $concurrency, $engine_rev, 'running', $totals);
             SELECT last_insert_rowid();
             """;
-        command.Parameters.AddWithValue("$started", DateTimeOffset.UtcNow.ToString("o"));
+        command.Parameters.AddWithValue("$started", (startedAt ?? DateTimeOffset.UtcNow).ToString("o"));
         command.Parameters.AddWithValue("$root", ScanPath.NormalizeRoot(root));
         command.Parameters.AddWithValue("$mode", mode);
         command.Parameters.AddWithValue("$engine", engine);

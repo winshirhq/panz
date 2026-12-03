@@ -54,7 +54,8 @@ public static class BuildStep
         EvidenceIndex? evidence = null,
         int scanSec = 0,
         string? evidenceDir = null,
-        int minKB = 0)
+        int minKB = 0,
+        DateTimeOffset? startedAt = null)
     {
         // DirRec 列表（CLI 从 TSV 读）转成 path → 去重占用，交给字典重载。
         IReadOnlyDictionary<string, long>? previousAlloc = null;
@@ -67,7 +68,7 @@ public static class BuildStep
         }
 
         return Run(store, dirs, map, previousAlloc, mode, engine, concurrency, engineRev, evidence, scanSec,
-            evidenceDir, minKB: minKB);
+            evidenceDir, minKB: minKB, startedAt: startedAt);
     }
 
     /// <summary>
@@ -89,7 +90,8 @@ public static class BuildStep
         long vssUsed = -1,
         long vssMax = -1,
         int vssCount = -1,
-        int minKB = 0)
+        int minKB = 0,
+        DateTimeOffset? startedAt = null)
     {
         ArgumentNullException.ThrowIfNull(dirs);
         ArgumentNullException.ThrowIfNull(map);
@@ -149,7 +151,11 @@ public static class BuildStep
                          (minKB > 0 ? $",\"minKB\":{minKB}" : string.Empty) +
                          "}";
 
-        var snapshotId = store.BeginSnapshot(root, mode, engine, concurrency, engineRev ?? string.Empty, totalsJson);
+        // started_at = 调用方给的「扫描开始那一刻」。不传就是 UtcNow（CLI / 自测没有扫描阶段）。
+        // 别改成在这里取时间：这一刻扫描早就结束了，会把 started_at 记成扫描结束时刻，
+        // 而 duration_ms 量的正是它之前那段 —— 两个字段各说各的时间窗。
+        var snapshotId = store.BeginSnapshot(root, mode, engine, concurrency, engineRev ?? string.Empty, totalsJson,
+            startedAt);
 
         // delta 前置表：上一次快照 path → 去重占用
         var before = previousAlloc;
