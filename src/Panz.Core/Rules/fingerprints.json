@@ -534,6 +534,15 @@
    "s": 96
   },
   {
+   "k": "program files\\microsoft gameinput",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "program files\\microsoft onedrive",
    "vol": "any",
    "f": "app",
@@ -786,6 +795,15 @@
    "s": 96
   },
   {
+   "k": "program files\\windowsapps\\microsoft.bingsearch_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "program files\\windowsapps\\microsoft.bingweather_*",
    "vol": "any",
    "f": "app",
@@ -813,6 +831,15 @@
    "s": 96
   },
   {
+   "k": "program files\\windowsapps\\microsoft.directxruntime_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "program files\\windowsapps\\microsoft.edge.gameassist_*",
    "vol": "any",
    "f": "app",
@@ -823,6 +850,15 @@
   },
   {
    "k": "program files\\windowsapps\\microsoft.gamingapp_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Xbox",
+   "c": "游戏",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.gamingservices_*",
    "vol": "any",
    "f": "app",
    "a": "Xbox",
@@ -1011,6 +1047,15 @@
    "s": 96
   },
   {
+   "k": "program files\\windowsapps\\microsoft.vclibs.*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "program files\\windowsapps\\microsoft.vclibs.140.00.uwpdesktop_*",
    "vol": "any",
    "f": "app",
@@ -1047,6 +1092,15 @@
    "s": 96
   },
   {
+   "k": "program files\\windowsapps\\microsoft.webpimageextension_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "program files\\windowsapps\\microsoft.widgetsplatformruntime_*",
    "vol": "any",
    "f": "app",
@@ -1054,6 +1108,15 @@
    "c": "系统组件",
    "n": "",
    "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.windbg_*",
+   "vol": "any",
+   "f": "app",
+   "a": "WinDbg",
+   "c": "开发工具",
+   "n": "",
+   "s": 90
   },
   {
    "k": "program files\\windowsapps\\microsoft.windows.devhome_*",
@@ -1209,6 +1272,15 @@
    "s": 96
   },
   {
+   "k": "program files\\windowsapps\\microsoft.xboxdevices_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Xbox配件",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "program files\\windowsapps\\microsoft.xboxgamingoverlay_*",
    "vol": "any",
    "f": "app",
@@ -1322,6 +1394,15 @@
    "f": "app",
    "a": "Corsair Device Control Service",
    "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\dbg",
+   "vol": "sys",
+   "f": "app",
+   "a": "WinDbg",
+   "c": "开发工具",
    "n": "",
    "s": 96
   },
@@ -1596,6 +1677,15 @@
    "s": 96
   },
   {
+   "k": "users\\<user>\\.dotnet",
+   "vol": "sys",
+   "f": "app",
+   "a": ".NET",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "users\\<user>\\.local",
    "vol": "sys",
    "f": "nonapp",
@@ -1610,6 +1700,15 @@
    "f": "app",
    "a": "NuGet",
    "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\.sheetagent",
+   "vol": "sys",
+   "f": "app",
+   "a": "WorkBuddy",
+   "c": "AI 工具",
    "n": "",
    "s": 96
   },
@@ -1720,6 +1819,15 @@
    "c": "网络与远程",
    "n": "",
    "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\feishu",
+   "vol": "sys",
+   "f": "app",
+   "a": "飞书",
+   "c": "社交与通讯",
+   "n": "",
+   "s": 90
   },
   {
    "k": "users\\<user>\\appdata\\local\\fontconfig",
@@ -1947,6 +2055,15 @@
    "s": 96
   },
   {
+   "k": "users\\<user>\\appdata\\local\\packages\\microsoft.gamingapp_8wekyb3d8bbwe",
+   "vol": "sys",
+   "f": "app",
+   "a": "Xbox",
+   "c": "游戏",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "users\\<user>\\appdata\\local\\packages\\microsoft.microsoftofficehub_8wekyb3d8bbwe",
    "vol": "sys",
    "f": "app",
@@ -2015,6 +2132,15 @@
    "f": "app",
    "a": "Microsoft Store",
    "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\packages\\microsoft.xboxdevices_8wekyb3d8bbwe",
+   "vol": "sys",
+   "f": "app",
+   "a": "Xbox配件",
+   "c": "硬件驱动",
    "n": "",
    "s": 96
   },
@@ -2145,6 +2271,24 @@
    "s": 96
   },
   {
+   "k": "users\\<user>\\appdata\\local\\programs\\common\\xdrive",
+   "vol": "sys",
+   "f": "app",
+   "a": "夸克",
+   "c": "浏览器",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\programs\\inno setup 6",
+   "vol": "sys",
+   "f": "app",
+   "a": "Inno Setup",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "users\\<user>\\appdata\\local\\programs\\microsoft vs code",
    "vol": "sys",
    "f": "app",
@@ -2161,6 +2305,24 @@
    "c": "浏览器",
    "n": "",
    "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\programs\\winshir",
+   "vol": "sys",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 90
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\programs\\winshir\\panz",
+   "vol": "sys",
+   "f": "app",
+   "a": "Panz",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 90
   },
   {
    "k": "users\\<user>\\appdata\\local\\programs\\workbuddy",
@@ -2253,11 +2415,38 @@
    "s": 96
   },
   {
+   "k": "users\\<user>\\appdata\\local\\winshir",
+   "vol": "sys",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 90
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\winshir\\panz",
+   "vol": "sys",
+   "f": "app",
+   "a": "Panz",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 90
+  },
+  {
    "k": "users\\<user>\\appdata\\local\\wslc",
    "vol": "sys",
    "f": "app",
    "a": "WSL",
    "c": "虚拟化环境",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\youku-app-updater",
+   "vol": "sys",
+   "f": "app",
+   "a": "优酷",
+   "c": "媒体与资讯",
    "n": "",
    "s": 96
   },
@@ -2325,11 +2514,29 @@
    "s": 96
   },
   {
+   "k": "users\\<user>\\appdata\\roaming\\bytertclog",
+   "vol": "sys",
+   "f": "nonapp",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "users\\<user>\\appdata\\roaming\\code",
    "vol": "sys",
    "f": "app",
    "a": "Visual Studio Code",
    "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\larkshell",
+   "vol": "sys",
+   "f": "app",
+   "a": "飞书",
+   "c": "社交与通讯",
    "n": "",
    "s": 96
   },
@@ -2366,6 +2573,15 @@
    "f": "wide",
    "a": "",
    "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\python",
+   "vol": "sys",
+   "f": "app",
+   "a": "Python",
+   "c": "开发工具",
    "n": "",
    "s": 96
   },
