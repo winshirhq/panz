@@ -218,9 +218,12 @@ function main() {
       });
 
       // 时间自检：库里的 started_at 与 duration_ms 是不是同一条时间线上。
-      // BuildStep 现状：started_at 在 INSERT（扫描结束后、build 开始时）取 UtcNow，
+      // BuildStep 旧口径：started_at 在 INSERT（扫描结束后、build 开始时）取 UtcNow，
       // duration_ms 只包住扫描枚举那一段 —— 于是 duration 覆盖的是 started_at 之前的时间，
-      // finished−started 只剩 build 的几秒。
+      // finished−started 只剩 build 的几秒。判据只有这一个方向：
+      // duration 比墙钟还长，说明起点记晚了。
+      // 反方向（墙钟 > duration）是正常的：build + 卷影 + 指纹本来就在扫描之外，
+      // 大库上几十秒很常见，不该报警。
       const checks = [];
       if (s.status === 'running') checks.push('status=running（未收尾，finished_at 为空是正常的）');
       if (durationMs !== null && spanMs !== null) {
@@ -228,11 +231,8 @@ function main() {
         if (gap > 5000) {
           checks.push(
             `duration_ms(${fmtMs(durationMs)}) 比 finished−started(${fmtMs(spanMs)}) 多 ${fmtMs(gap)}：` +
-              'started_at 记的是 build 开始的时刻，不是扫描开始'
+              'started_at 记成了扫描结束时刻（旧口径），不是扫描开始'
           );
-        }
-        if (spanMs > durationMs + 5000) {
-          checks.push(`finished−started(${fmtMs(spanMs)}) 明显大于 duration_ms(${fmtMs(durationMs)})：build 与扫描之外还有别的时间花掉了`);
         }
       }
       if (durationMs === 0 || durationMs === null) checks.push('duration_ms 没有值（老库或 0 口径）');
