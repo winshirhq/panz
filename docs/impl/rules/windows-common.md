@@ -201,6 +201,7 @@ Windows 11 24H2 的安装介质自带 36 个商店应用（微软 Tech Community
 - 发布者哈希固定可认：`8wekyb3d8bbwe` = 微软商店包，`cw5n1h2txyewy` = Windows 系统包
 - **没有友好名的包不建应用**。DisplayName 回退成包名（`Microsoft.VCLibs.*` / `Microsoft.UI.Xaml.*` / `WindowsAppRuntime.*`）的一律是运行时组件，建出来就是垃圾应用
 - 媒体扩展（HEIF / HEVC / AV1 / VP9 / WebP / RAW / Web Media）单个几十 MB，归「系统组件」，别按名字拆成一堆应用
+- **语音识别包 / TTS 音色包同理**，归「Windows 系统组件」，不按 locale × 音色逐个建主体 —— 这类包按语言和音色组合增长（en-US/Jenny、en-GB/Aria、zh-CN/Xiaoxiao…），逐个起名是打地鼠。两条前缀通配盖住：`microsoftwindows.speech.*`（识别）和 `microsoftwindows.voice.*`（合成）。**不能写成 `microsoftwindows.*`** —— 那样会把 `microsoftwindows.crossdevice_*`（归「手机连接」）一起吞掉
 - **版本号会变的包用包名前缀通配（`包名.*`），不要用 `包名_版本号_*`。** 2026-12-04 实测：78 条 `windowsapps` 条目里 73 条把版本写死在键里，结果另一台机器上 `microsoft.ui.xaml` 的 2.1 / 2.4 / 2.6 / 2.7、`net.native.framework` 的 1.7、`windowsappruntime` 的 1.1 全部未命中 —— 基线里只有 2.8 / 2.2 / 1.3-1.8，版本一变就漏。改成 `microsoft.ui.xaml.*` / `microsoft.net.native.framework.*` / `microsoft.windowsappruntime.*` 三条前缀通配，一次管住所有版本和架构。`microsoft.vclibs.*` 一直是这个写法。**加包条目前先问一句：这个包的版本号会变吗？会变就走 `.*`。**
 - **`应用安装程序`（`Microsoft.DesktopAppInstaller_*`，同时承载 `winget`）归「系统组件」**，不归「系统工具与安全」，也不归「开发工具」。它是双击 `.msix/.appx` 时执行安装的管道，用户不主动打开，也删不掉 —— 和 `vclibs` / `windowsappruntime` / `webview2` 同性质（都是 Store 投递的 Windows 组件），只是它是安装器而不是运行时。`winget` 命令行确实像开发工具，但那 22 MB 是包本体，不是使用痕迹。指纹 2 条、`appCategoryRules` 的 3 个关键词同批指向这里，规则层只留一个答案
 

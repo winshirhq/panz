@@ -1605,6 +1605,24 @@
    "s": 96
   },
   {
+   "k": "program files\\windowsapps\\microsoftwindows.speech.*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoftwindows.voice.*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "program files\\windowsapps\\realteksemiconductorcorp.realtekaudiocontrol_1.54.398.0_x64__dt26b99r8h8gj",
    "vol": "any",
    "f": "app",
