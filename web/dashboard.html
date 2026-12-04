@@ -13585,7 +13585,10 @@ function __dwMain(bootSnap) {
     for (var i = 0; i < fpItems.length; i++) {
       if (fpItems[i].app) { add(fpItems[i].app) }
     }
-    return out;
+    // 按名称升序（2026-12-04 用户要求）。不能靠宿主给的顺序 —— 那是入库顺序，
+    // 「刚添加的」和「库里原有的」会分成两段。排序走 __dwPy（中英混排，见那段脚本）：
+    // 直接 localeCompare 的话中文会整块聚在字母前面，跟规则表的排序又对不上。
+    return out.sort(window.__dwPy.cmp);
   }
 
   function positionAppList() {
