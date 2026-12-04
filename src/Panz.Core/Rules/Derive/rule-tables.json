@@ -532,9 +532,6 @@
                                            "windows terminal",
                                            "terminal",
                                            "dev home",
-                                           "winget",
-                                           "应用安装程序",
-                                           "app installer",
                                            "windows sdk",
                                            "sdksetup",
                                            "认证工具包",
@@ -626,6 +623,9 @@
                                            "unistore",
                                            "microsoft corporation",
                                            "microsoft 公司",
+                                           "winget",
+                                           "应用安装程序",
+                                           "app installer",
                                            "windows"
                                        ]
                              }

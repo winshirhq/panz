@@ -201,6 +201,7 @@ Windows 11 24H2 的安装介质自带 36 个商店应用（微软 Tech Community
 - 发布者哈希固定可认：`8wekyb3d8bbwe` = 微软商店包，`cw5n1h2txyewy` = Windows 系统包
 - **没有友好名的包不建应用**。DisplayName 回退成包名（`Microsoft.VCLibs.*` / `Microsoft.UI.Xaml.*` / `WindowsAppRuntime.*`）的一律是运行时组件，建出来就是垃圾应用
 - 媒体扩展（HEIF / HEVC / AV1 / VP9 / WebP / RAW / Web Media）单个几十 MB，归「系统组件」，别按名字拆成一堆应用
+- **`应用安装程序`（`Microsoft.DesktopAppInstaller_*`，同时承载 `winget`）归「系统组件」**，不归「系统工具与安全」，也不归「开发工具」。它是双击 `.msix/.appx` 时执行安装的管道，用户不主动打开，也删不掉 —— 和 `vclibs` / `windowsappruntime` / `webview2` 同性质（都是 Store 投递的 Windows 组件），只是它是安装器而不是运行时。`winget` 命令行确实像开发工具，但那 22 MB 是包本体，不是使用痕迹。指纹 2 条、`appCategoryRules` 的 3 个关键词同批指向这里，规则层只留一个答案
 
 ## 7. 高频第三方应用与安装路径
 
