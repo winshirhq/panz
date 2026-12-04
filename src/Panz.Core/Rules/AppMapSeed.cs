@@ -20,7 +20,7 @@ public static class AppMapSeed
     /// **数量不写进注释**：加删类别只改这里，提示词与工具 enum 都从它注入（2026-11-03）。</summary>
     public static readonly string[] DefaultCategories =
     [
-        "系统组件", "数据仓", "硬件驱动", "开发工具", "浏览器", "游戏",
+        "系统组件", "数据仓", "硬件驱动", "开发工具", "浏览器与商店", "游戏",
         "社交与通讯", "办公与文档", "媒体与资讯", "系统工具与安全", "网络与远程",
         "云盘与同步", "虚拟化环境", "AI 工具", "其他",
     ];
@@ -38,16 +38,23 @@ public static class AppMapSeed
     /// 关键词表（`社交与通讯`）、路径表（`硬件驱动`）、指纹库的路径公理（`系统组件`）——
     /// 名字一改，这些判据全部指空，`CategoryResolver` 静默回退「其他」，一个字警告都没有。
     ///
-    /// **唯一的改名先例（2026-12-03）：「回收站」→「数据仓」**。改名动因是这个类别只有
-    /// `$Recycle.Bin` 一个成员，而用户目录下的图库 / 视频 / 文档这类「自己堆的数据」在分类表里
-    /// 一个桶都没有（`CategoryTable` 的路径表全是被软件名命中的）。改成上位词后这些目录有地方去。
-    /// 同批改了四处，漏任何一处都会静默退化：
-    ///   · 本文件的 <see cref="DefaultCategories"/>（`idx` 不变，历史快照靠 `dir_attr_dict` 的 name 显示）
-    ///   · `Derive/rule-tables.json` 的 `appCategoryRules`（改 `N`，`K` 里的关键词保留）
-    ///   · `fingerprints.json` 的 `c` 字段（`a` 仍是主体名「回收站」，**不要一起改**）
-    ///   · `docs/impl/rules/windows-common.md` 卷根表
-    /// 已分发之后再做同类改名要带 migration（`appmap_categories` / `dir_attr_dict` / `appmap_rules` /
-    /// `pending_items` 四处存的是名字不是下标）。这次没有分发，只改了本地库。
+    /// **改名先例（两次，同一套流程）**：
+    ///   · 2026-12-03「回收站」→「数据仓」。这个类别当时只有 `$Recycle.Bin` 一个成员，
+    ///     而用户目录下的图库 / 视频 / 文档这类"自己堆的数据"在分类表里没有桶。
+    ///   · 2026-12-04「浏览器」→「浏览器与商店」。要把 Microsoft Store 并进来 ——
+    ///     浏览器和应用商店都是"获取软件/内容"的入口，分开摆看不出这块体积的规模。
+    ///
+    /// 改名要**同批**改的地方，漏任何一处都静默退化「其他」，没有编译错误：
+    ///   · 本文件的 <see cref="DefaultCategories"/>。**`idx` 不动** —— 历史快照的类别名
+    ///     靠 `dir_attr_dict` 的 name 显示，改 name 不改 id 就自动跟着变，不用重扫。
+    ///   · `CategoryTable.cs` 的 `PathRules`。**只在该类别有路径关键词时才需要**：
+    ///     浏览器有 10 个关键词，回收站没有。
+    ///   · `Derive/rule-tables.json` 的 `appCategoryRules` 改 `N`（`K` 里的关键词保留）。
+    ///   · `fingerprints.json` 里所有 `c` 等于旧名的条目（`a` 是主体名，**不要一起改**）。
+    ///   · `docs/impl/rules/windows-common.md` 里类别列。
+    ///
+    /// 已分发之后再做同类改名要带 migration（`appmap_categories` / `dir_attr_dict` /
+    /// `appmap_rules` / `pending_items` 四处存的是名字不是下标）。这两次都没分发，只改本地库。
     ///
     /// ⚠️ 「回收站」现在只是**主体名**（`$Recycle.Bin` 的主人），不再是类别名。两者同名过一版，
     /// 排查时看到「回收站」先确认问的是哪一个。

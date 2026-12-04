@@ -36,7 +36,7 @@ public static class CategoryTable
         ("办公与文档", ["\\office", "\\wps", "\\notion", "\\obsidian", "\\typora", "\\libreoffice", "\\foxit", "\\adobe acrobat"]),
         ("媒体与资讯", ["\\netease", "\\cloudmusic", "\\qqmusic", "\\qqlive", "\\kugou", "\\vlc", "\\potplayer", "\\spotify", "\\obs-studio", "\\ffmpeg", "\\photoshop", "\\adobe", "\\sunshine", "media player", "photo viewer", "\\weather", "\\news", "feedly", "flipboard", "\\资讯", "\\行情"]),
         ("游戏", ["\\steam", "\\epic games", "\\riot", "\\battlenet", "\\ubisoft", "\\gameviewer", "\\gbfr", "wandering_sword"]),
-        ("浏览器", ["\\chrome", "\\edge", "\\firefox", "chromium", "\\quark", "\\qqbrowser", "\\360se", "\\360chrome", "\\sogouexplorer"]),
+        ("浏览器与商店", ["\\chrome", "\\edge", "\\firefox", "chromium", "\\quark", "\\qqbrowser", "\\360se", "\\360chrome", "\\sogouexplorer"]),
         ("开发工具", ["\\microsoft visual studio", "\\visualstudio", "\\node_modules", "\\npm", "\\.m2", "\\.gradle", "\\go\\pkg", "\\cargo\\", "\\python", "\\jdk", "\\git", "\\jetbrains", "\\docker", "\\wsl", "\\dotnet", "\\neovim", "\\nvim"]),
         ("系统工具与安全", ["\\defender", "\\antivirus", "\\powertoys", "\\cpuid", "\\hwinfo", "process lasso", "\\sysinternals", "\\usoshared", "\\usoprivate", "pc manager", "windows master"]),
         ("系统组件", ["\\winsxs", "\\system32", "\\syswow64", "\\assembly", "\\servicing", "\\powershell", "\\connecteddevicesplatform", "windows"]),

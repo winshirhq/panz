@@ -130,7 +130,7 @@
 | `Microsoft\Windows Defender` / `Windows Security Health` | app | Windows 安全中心 | 系统工具与安全 | 实测 |
 | `USOShared` / `USOPrivate` | app | Windows 系统组件 | 系统组件 | 实测（更新协调器） |
 | `regid.1991-06.com.microsoft` | app | Windows 系统组件 | 系统组件 | 实测（Office / MSI 注册） |
-| `Microsoft\VisualStudio` / `Microsoft\EdgeUpdate` / `Microsoft\NetFramework` | 归各自 app | Visual Studio / Edge / .NET | 开发工具 / 浏览器 / 开发工具 | 实测 |
+| `Microsoft\VisualStudio` / `Microsoft\EdgeUpdate` / `Microsoft\NetFramework` | 归各自 app | Visual Studio / Edge / .NET | 开发工具 / 浏览器与商店 / 开发工具 | 实测 |
 
 `ProgramData\Microsoft` 下要先剔除微软独立产品再判系统目录。已知独立产品：Visual Studio、Edge、Office、ClickToRun、Teams、OneDrive、VS Code、NuGet、SQL Server、Azure、PowerShell、.NET、Skype、WinAppRuntime、Windows Defender、Windows Security Health。
 
@@ -207,6 +207,8 @@ Windows 11 24H2 的安装介质自带 36 个商店应用（微软 Tech Community
 排序是装机常见程度的经验分组，不是统计排名。**同一应用常有 64 位 / 32 位两个落点，两个都要查。**
 
 ### 7.1 浏览器
+
+这一节的主体归类别 **`浏览器与商店`**（2026-12-04 由「浏览器」改名）。Microsoft Store 也在同一个类别下 —— 见 §6 那张系统自带应用清单。两者都是「获取软件 / 内容」的入口，分开摆看不出这块体积的规模。
 
 | 应用 | 默认路径 | 依据 |
 |---|---|---|
