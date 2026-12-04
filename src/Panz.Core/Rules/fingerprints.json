@@ -39,6 +39,15 @@
    "s": 96
   },
   {
+   "k": "program files (x86)\\alibabaprotect",
+   "vol": "any",
+   "f": "app",
+   "a": "阿里服务组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "program files (x86)\\ccbcomponents",
    "vol": "any",
    "f": "app",
@@ -228,6 +237,15 @@
    "s": 96
   },
   {
+   "k": "program files (x86)\\nblink",
+   "vol": "any",
+   "f": "app",
+   "a": "节点小宝",
+   "c": "网络与远程",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "program files (x86)\\nvidia corporation",
    "vol": "any",
    "f": "app",
@@ -381,6 +399,15 @@
    "s": 96
   },
   {
+   "k": "program files (x86)\\youku",
+   "vol": "any",
+   "f": "app",
+   "a": "优酷",
+   "c": "媒体与资讯",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "program files\\7-zip",
    "vol": "any",
    "f": "app",
@@ -404,6 +431,15 @@
    "f": "wide",
    "a": "",
    "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\common files\\iqiyi video",
+   "vol": "any",
+   "f": "app",
+   "a": "爱奇艺",
+   "c": "媒体与资讯",
    "n": "",
    "s": 96
   },
@@ -516,6 +552,141 @@
    "s": 96
   },
   {
+   "k": "program files\\huawei",
+   "vol": "any",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\huawei\\appgallery",
+   "vol": "any",
+   "f": "app",
+   "a": "华为应用市场",
+   "c": "浏览器与商店",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\huawei\\basicservice",
+   "vol": "any",
+   "f": "app",
+   "a": "华为服务组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\huawei\\cloud",
+   "vol": "any",
+   "f": "app",
+   "a": "华为云空间",
+   "c": "云盘与同步",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\huawei\\hiview",
+   "vol": "any",
+   "f": "app",
+   "a": "华为服务组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\huawei\\hms core",
+   "vol": "any",
+   "f": "app",
+   "a": "华为服务组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\huawei\\huawei osd",
+   "vol": "any",
+   "f": "app",
+   "a": "华为服务组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\huawei\\huaweithpservice",
+   "vol": "any",
+   "f": "app",
+   "a": "华为服务组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\huawei\\hwlcdenhancement",
+   "vol": "any",
+   "f": "app",
+   "a": "华为服务组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\huawei\\hwsmartaudio",
+   "vol": "any",
+   "f": "app",
+   "a": "华为服务组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\huawei\\pcmanager",
+   "vol": "any",
+   "f": "app",
+   "a": "华为电脑管家",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\huawei\\pcmigration",
+   "vol": "any",
+   "f": "app",
+   "a": "华为服务组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\huawei\\penkit",
+   "vol": "any",
+   "f": "app",
+   "a": "华为服务组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\huawei\\personal center",
+   "vol": "any",
+   "f": "app",
+   "a": "华为服务组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\huawei\\wucs",
+   "vol": "any",
+   "f": "app",
+   "a": "华为服务组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "program files\\intel",
    "vol": "any",
    "f": "app",
@@ -534,6 +705,15 @@
    "s": 96
   },
   {
+   "k": "program files\\iqiyi video",
+   "vol": "any",
+   "f": "app",
+   "a": "爱奇艺",
+   "c": "媒体与资讯",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "program files\\microsoft gameinput",
    "vol": "any",
    "f": "app",
@@ -543,11 +723,65 @@
    "s": 96
   },
   {
+   "k": "program files\\microsoft office",
+   "vol": "any",
+   "f": "app",
+   "a": "Microsoft Office",
+   "c": "办公与文档",
+   "n": "",
+   "s": 90
+  },
+  {
+   "k": "program files\\microsoft office 15",
+   "vol": "any",
+   "f": "app",
+   "a": "Microsoft Office",
+   "c": "办公与文档",
+   "n": "",
+   "s": 90
+  },
+  {
+   "k": "program files\\microsoft officeplus",
+   "vol": "any",
+   "f": "app",
+   "a": "微软OfficePLUS",
+   "c": "系统组件",
+   "n": "",
+   "s": 90
+  },
+  {
    "k": "program files\\microsoft onedrive",
    "vol": "any",
    "f": "app",
    "a": "OneDrive",
    "c": "云盘与同步",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\microsoft update health tools",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 90
+  },
+  {
+   "k": "program files\\mobileappengine",
+   "vol": "any",
+   "f": "app",
+   "a": "华为移动应用引擎",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\moonlight game streaming",
+   "vol": "any",
+   "f": "app",
+   "a": "Moonlight",
+   "c": "网络与远程",
    "n": "",
    "s": 96
   },
@@ -651,6 +885,15 @@
    "s": 96
   },
   {
+   "k": "program files\\tencent\\qqlive",
+   "vol": "any",
+   "f": "app",
+   "a": "腾讯视频",
+   "c": "媒体与资讯",
+   "n": "",
+   "s": 90
+  },
+  {
    "k": "program files\\tencent\\qqnt",
    "vol": "any",
    "f": "app",
@@ -732,6 +975,15 @@
    "s": 96
   },
   {
+   "k": "program files\\windowsapps\\903db504.store_*",
+   "vol": "any",
+   "f": "app",
+   "a": "腾讯视频",
+   "c": "媒体与资讯",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "program files\\windowsapps\\9426micro-starinternation.msicenter_*",
    "vol": "any",
    "f": "app",
@@ -766,6 +1018,15 @@
    "c": "系统组件",
    "n": "",
    "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.6365217ce6eb4_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Microsoft Defender",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 90
   },
   {
    "k": "program files\\windowsapps\\microsoft.applicationcompatibilityenhancements_*",
@@ -1146,6 +1407,24 @@
    "s": 96
   },
   {
+   "k": "program files\\windowsapps\\microsoft.windowsappruntime.1.3_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows App SDK",
+   "c": "系统组件",
+   "n": "",
+   "s": 90
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.windowsappruntime.1.4_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows App SDK",
+   "c": "系统组件",
+   "n": "",
+   "s": 90
+  },
+  {
    "k": "program files\\windowsapps\\microsoft.windowsappruntime.1.5_*",
    "vol": "any",
    "f": "app",
@@ -1153,6 +1432,15 @@
    "c": "系统组件",
    "n": "",
    "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.windowsappruntime.1.6_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows App SDK",
+   "c": "系统组件",
+   "n": "",
+   "s": 90
   },
   {
    "k": "program files\\windowsapps\\microsoft.windowsappruntime.1.7_*",
@@ -1281,6 +1569,15 @@
    "s": 96
   },
   {
+   "k": "program files\\windowsapps\\microsoft.xboxgameoverlay_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Game Bar",
+   "c": "游戏",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "program files\\windowsapps\\microsoft.xboxgamingoverlay_*",
    "vol": "any",
    "f": "app",
@@ -1315,6 +1612,15 @@
    "c": "媒体与资讯",
    "n": "",
    "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoftcorporationii.microsoftfamily_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Microsoft Family",
+   "c": "系统组件",
+   "n": "",
+   "s": 90
   },
   {
    "k": "program files\\windowsapps\\microsoftcorporationii.quickassist_*",
@@ -1389,6 +1695,15 @@
    "s": 96
   },
   {
+   "k": "programdata\\alibaba",
+   "vol": "sys",
+   "f": "app",
+   "a": "阿里服务组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "programdata\\corsair",
    "vol": "sys",
    "f": "app",
@@ -1411,6 +1726,60 @@
    "vol": "sys",
    "f": "app",
    "a": "小鹤音形",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\huawei",
+   "vol": "sys",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\huawei\\appgallery",
+   "vol": "sys",
+   "f": "app",
+   "a": "华为应用市场",
+   "c": "浏览器与商店",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\huawei\\cloud",
+   "vol": "sys",
+   "f": "app",
+   "a": "华为云空间",
+   "c": "云盘与同步",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\huawei\\driver",
+   "vol": "sys",
+   "f": "app",
+   "a": "华为服务组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\huawei\\hmscore",
+   "vol": "sys",
+   "f": "app",
+   "a": "华为服务组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\huawei\\huaweithp",
+   "vol": "sys",
+   "f": "app",
+   "a": "华为服务组件",
    "c": "系统工具与安全",
    "n": "",
    "s": 96
@@ -1441,6 +1810,15 @@
    "c": "",
    "n": "",
    "s": 96
+  },
+  {
+   "k": "programdata\\microsoft officeplus",
+   "vol": "sys",
+   "f": "app",
+   "a": "微软OfficePLUS",
+   "c": "系统组件",
+   "n": "",
+   "s": 90
   },
   {
    "k": "programdata\\microsoft onedrive",
@@ -1614,6 +1992,15 @@
    "s": 96
   },
   {
+   "k": "programdata\\tencent\\wechat",
+   "vol": "sys",
+   "f": "app",
+   "a": "微信",
+   "c": "社交与通讯",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "programdata\\usoprivate",
    "vol": "sys",
    "f": "app",
@@ -1758,6 +2145,15 @@
    "s": 96
   },
   {
+   "k": "users\\<user>\\appdata\\local\\adrive-desktop-updater",
+   "vol": "sys",
+   "f": "app",
+   "a": "阿里云盘",
+   "c": "云盘与同步",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "users\\<user>\\appdata\\local\\com.212333.app",
    "vol": "sys",
    "f": "app",
@@ -1772,6 +2168,15 @@
    "f": "nonapp",
    "a": "",
    "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\com.kkrainbow.easytier",
+   "vol": "sys",
+   "f": "app",
+   "a": "EasyTier",
+   "c": "网络与远程",
    "n": "",
    "s": 96
   },
@@ -1808,6 +2213,24 @@
    "f": "nonapp",
    "a": "",
    "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\doubao",
+   "vol": "sys",
+   "f": "app",
+   "a": "豆包",
+   "c": "AI 工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\easytier-gui",
+   "vol": "sys",
+   "f": "app",
+   "a": "EasyTier",
+   "c": "网络与远程",
    "n": "",
    "s": 96
   },
@@ -1866,6 +2289,15 @@
    "s": 96
   },
   {
+   "k": "users\\<user>\\appdata\\local\\huaweicloud",
+   "vol": "sys",
+   "f": "app",
+   "a": "华为云空间",
+   "c": "云盘与同步",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "users\\<user>\\appdata\\local\\microsoft",
    "vol": "sys",
    "f": "wide",
@@ -1920,11 +2352,29 @@
    "s": 96
   },
   {
+   "k": "users\\<user>\\appdata\\local\\microsoft\\office",
+   "vol": "sys",
+   "f": "app",
+   "a": "Microsoft Office",
+   "c": "办公与文档",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "users\\<user>\\appdata\\local\\microsoft\\onedrive",
    "vol": "sys",
    "f": "app",
    "a": "OneDrive",
    "c": "云盘与同步",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\microsoft\\onenote",
+   "vol": "sys",
+   "f": "app",
+   "a": "OneNote",
+   "c": "办公与文档",
    "n": "",
    "s": 96
   },
@@ -1961,6 +2411,15 @@
    "f": "app",
    "a": "Windows 系统组件",
    "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\moonlight game streaming project",
+   "vol": "sys",
+   "f": "app",
+   "a": "Moonlight",
+   "c": "网络与远程",
    "n": "",
    "s": 96
   },
@@ -2010,6 +2469,15 @@
    "s": 96
   },
   {
+   "k": "users\\<user>\\appdata\\local\\officeplus",
+   "vol": "sys",
+   "f": "app",
+   "a": "微软OfficePLUS",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "users\\<user>\\appdata\\local\\onedrive",
    "vol": "sys",
    "f": "app",
@@ -2044,6 +2512,15 @@
    "c": "媒体与资讯",
    "n": "",
    "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\packages\\microsoft.6365217ce6eb4*",
+   "vol": "sys",
+   "f": "app",
+   "a": "Microsoft Defender",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 90
   },
   {
    "k": "users\\<user>\\appdata\\local\\packages\\microsoft.desktopappinstaller_8wekyb3d8bbwe",
@@ -2397,11 +2874,29 @@
    "s": 96
   },
   {
+   "k": "users\\<user>\\appdata\\local\\wallstreetcn-updater",
+   "vol": "sys",
+   "f": "app",
+   "a": "华尔街见闻",
+   "c": "媒体与资讯",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "users\\<user>\\appdata\\local\\wandering_sword",
    "vol": "sys",
    "f": "app",
    "a": "逸剑风云诀",
    "c": "游戏",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\web-electron-rabbit-updater",
+   "vol": "sys",
+   "f": "app",
+   "a": "乐播投屏",
+   "c": "网络与远程",
    "n": "",
    "s": 96
   },
@@ -2460,6 +2955,15 @@
    "s": 96
   },
   {
+   "k": "users\\<user>\\appdata\\locallow\\intel",
+   "vol": "sys",
+   "f": "app",
+   "a": "英特尔驱动程序",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "users\\<user>\\appdata\\locallow\\microsoft",
    "vol": "sys",
    "f": "app",
@@ -2514,6 +3018,15 @@
    "s": 96
   },
   {
+   "k": "users\\<user>\\appdata\\roaming\\appgallery",
+   "vol": "sys",
+   "f": "app",
+   "a": "华为应用市场",
+   "c": "浏览器与商店",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "users\\<user>\\appdata\\roaming\\bytertclog",
    "vol": "sys",
    "f": "nonapp",
@@ -2523,11 +3036,56 @@
    "s": 96
   },
   {
+   "k": "users\\<user>\\appdata\\roaming\\chinatelecomgamespeeder",
+   "vol": "sys",
+   "f": "app",
+   "a": "中国电信游戏加速",
+   "c": "网络与远程",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "users\\<user>\\appdata\\roaming\\code",
    "vol": "sys",
    "f": "app",
    "a": "Visual Studio Code",
    "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\huawei",
+   "vol": "sys",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\huawei\\emulator",
+   "vol": "sys",
+   "f": "app",
+   "a": "华为服务组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\huawei\\hmscore",
+   "vol": "sys",
+   "f": "app",
+   "a": "华为服务组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\iqiyi video",
+   "vol": "sys",
+   "f": "app",
+   "a": "爱奇艺",
+   "c": "媒体与资讯",
    "n": "",
    "s": 96
   },
@@ -2568,6 +3126,24 @@
    "s": 96
   },
   {
+   "k": "users\\<user>\\appdata\\roaming\\personalcenter",
+   "vol": "sys",
+   "f": "app",
+   "a": "华为服务组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\potplayermini64",
+   "vol": "sys",
+   "f": "app",
+   "a": "PotPlayer",
+   "c": "媒体与资讯",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "users\\<user>\\appdata\\roaming\\programs",
    "vol": "sys",
    "f": "wide",
@@ -2593,6 +3169,15 @@
    "c": "社交与通讯",
    "n": "",
    "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\quark",
+   "vol": "sys",
+   "f": "app",
+   "a": "夸克",
+   "c": "浏览器与商店",
+   "n": "",
+   "s": 90
   },
   {
    "k": "users\\<user>\\appdata\\roaming\\samsung magician",
@@ -2649,6 +3234,24 @@
    "s": 96
   },
   {
+   "k": "users\\<user>\\appdata\\roaming\\tencent\\wechat",
+   "vol": "sys",
+   "f": "app",
+   "a": "微信",
+   "c": "社交与通讯",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\tencent\\wemeet",
+   "vol": "sys",
+   "f": "app",
+   "a": "腾讯会议",
+   "c": "办公与文档",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "users\\<user>\\appdata\\roaming\\tencent\\xwechat",
    "vol": "sys",
    "f": "app",
@@ -2676,6 +3279,33 @@
    "s": 96
   },
   {
+   "k": "users\\<user>\\appdata\\roaming\\valve corporation",
+   "vol": "sys",
+   "f": "app",
+   "a": "Steam",
+   "c": "游戏",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\youku",
+   "vol": "sys",
+   "f": "app",
+   "a": "优酷",
+   "c": "媒体与资讯",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\youku-app",
+   "vol": "sys",
+   "f": "app",
+   "a": "优酷",
+   "c": "媒体与资讯",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "users\\<user>\\crossdevice",
    "vol": "sys",
    "f": "app",
@@ -2692,6 +3322,15 @@
    "c": "数据仓",
    "n": "",
    "s": 88
+  },
+  {
+   "k": "users\\<user>\\downloads",
+   "vol": "sys",
+   "f": "app",
+   "a": "下载",
+   "c": "数据仓",
+   "n": "",
+   "s": 96
   },
   {
    "k": "users\\<user>\\onedrive",

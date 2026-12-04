@@ -367,10 +367,25 @@ program files (x86)\ccbcomponents
 > **这不是 §5.2 说的「本机提炼」。** 那节讲的是运行时把用户规则攒进 `fingerprints.local.json`
 > 供本机自己用、不上传；这次是人工判断后写进出厂基线，随安装包分发。两者方向相反。
 
+> **同日再从另一台机器追加 71 条（304 → 375）。** 来源是 `\\LEEVEC\Panz\panz.db` 的 73 条规则
+> （华为笔记本，schema v23，8.3 万目录）。**剔除 2 条**：`users\default` / `users\public` ——
+> 推导层的 `IsOtherUserHome` 已经盖住这条公理，而且 `users\default` 的指纹条目当天刚删掉，
+> 收回来等于把刚拔的钉子敲回去。
+>
+> 剩下 71 条：通用软件 45（Office 4.8 GB、优酷三处、微信、豆包…）、华为专属 26（含 3 条 wide
+> 发布者容器：`program files\huawei` / `programdata\huawei` / `users\<user>\appdata\roaming\huawei`）。
+> **这批样本有明显偏斜** —— 华为主机上的东西被手工拆成 26 条，光 `program files\huawei\*` 就有
+> 11 条同归「华为服务组件」，各几 MB。这类条目不误伤，但也不扩大覆盖面：进来是「基线变厚」，
+> 不是「覆盖变广」。判断「该不该进」和「进了会不会错」是两件事。
+>
+> 合并前查了**前缀遮蔽**：库里有不有已存在的 `app` 条目把这些新键封在门外（`Labeler` 的
+> `parentSealed` 一为真，子目录连 `Map.Match` 都不调用）。结果是没有 —— 否则就是一片死规则。
+> 以后再从别的机器提炼，这一步固定做。
+
 > **⚠️ 生成脚本只跑一次。** `tools/gen_fingerprints.py` 是一次性生成器（`Panz.Core.csproj`
 > 里注明「一次性生成，之后手工维护」）。它从 `appmap.json` **全量重建** `entries`，并且把
 > `traits` 写死在脚本里 —— 直接重跑会抹掉 `traits.excludePaths`（2026-12-03 加）、
-> `users\<user>\desktop` / `pictures` / `videos`（同日加）、以及上面追加的 24 条。
+> `users\<user>\desktop` / `pictures` / `videos`（同日加）、以及上面追加的 24 + 71 条。
 >
 > **之后改指纹库一律手工编辑 `fingerprints.json`**，改完跑 `panzcli fingerprint check`
 > （校验排序、通配桶上限、GUID 规范化、保留用户名，外加一组冒烟查询）。
