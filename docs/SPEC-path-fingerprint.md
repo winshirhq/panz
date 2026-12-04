@@ -242,6 +242,7 @@ ADR-004 的原定义要做「末级名 + 父链 + 子树特征」，目的是让
 | `program files` | **`any`** | 安装程序可以在任意盘建，常见于把软件装到 D 盘 |
 | `program files (x86)` | **`any`** | 同上 |
 | `$recycle.bin` | `any` | 每个盘都有回收站 |
+| `recovery` | `sys` | Windows 恢复环境，一个盘一份；`OEM` / `customizations` 里是出厂镜像，只在系统盘有意义（2026-12-05 加） |
 | 其他（用户自建首段） | — | **不进出厂包**，见 §5.1 |
 
 **`sys` 的判定用 `%SystemDrive%`，不是字面 `C`** —— 系统装在 D 盘的机器照样正确。
@@ -382,10 +383,27 @@ program files (x86)\ccbcomponents
 > `parentSealed` 一为真，子目录连 `Map.Match` 都不调用）。结果是没有 —— 否则就是一片死规则。
 > 以后再从别的机器提炼，这一步固定做。
 
+> **同一个库的第二批：36 条（2026-12-05，375 → 407）。** 那台机器重扫过（快照 1 → 2，
+> 待复核 67 → 23），审完待复核之后重新判了一批，**上一批 71 条手工规则已从规则表里清空**
+> —— 它们进了基线，指纹直接命中，规则表不必再留一份。这批 36 条与上一批零重叠：
+> AppX 13 条、路径 20 条、nonapp 3 条。
+>
+> **`c:\recovery` 是首段表第一次收到「系统目录但表里没有」的形态。** 它不能按「用户自建首段」
+> 处理（表下方那条口径：不进出厂包），`C:\Recovery` 是 Windows 恢复环境，只有系统盘那一个；
+> 已在 §3.4 补一行 `recovery → sys`，代码白名单 `PathCanon.ScopeOf` 和
+> `tools/gen_fingerprints.py` 的 `SYS_ROOTS` 同批加（两处必须一起改，否则「脚本能生成、自检拒收」）。
+>
+> 同名风险：`windows-common.md` 的卷根表原先把 `C:\Recovery` 记成「Windows 系统组件」，
+> 和这台机器判的「系统恢复镜像」冲突，已统一成后者 —— 空机器上它是 WindowsRE，
+> 整机厂机器上是出厂镜像，一个名字覆盖两种都成立。
+>
+> 这批 AppX 用的是 `_*` 不是 `.*`：包名本身不含版本（`microsoft.whiteboard_4.x`），
+> `_*` 精度更高；`.*` 只留给**包名里带版本**的那批（`microsoft.ui.xaml.2.8`）。
+
 > **⚠️ 生成脚本只跑一次。** `tools/gen_fingerprints.py` 是一次性生成器（`Panz.Core.csproj`
 > 里注明「一次性生成，之后手工维护」）。它从 `appmap.json` **全量重建** `entries`，并且把
 > `traits` 写死在脚本里 —— 直接重跑会抹掉 `traits.excludePaths`（2026-12-03 加）、
-> `users\<user>\desktop` / `pictures` / `videos`（同日加）、以及上面追加的 24 + 71 条。
+> `users\<user>\desktop` / `pictures` / `videos`（同日加）、以及上面追加的 24 + 71 + 36 条。
 >
 > **之后改指纹库一律手工编辑 `fingerprints.json`**，改完跑 `panzcli fingerprint check`
 > （校验排序、通配桶上限、GUID 规范化、保留用户名，外加一组冒烟查询）。

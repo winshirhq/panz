@@ -399,6 +399,15 @@
    "s": 96
   },
   {
+   "k": "program files (x86)\\winfsp",
+   "vol": "any",
+   "f": "app",
+   "a": "WinFsp",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "program files (x86)\\youku",
    "vol": "any",
    "f": "app",
@@ -912,6 +921,15 @@
    "s": 96
   },
   {
+   "k": "program files\\vb",
+   "vol": "any",
+   "f": "app",
+   "a": "VB 虚拟声卡",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "program files\\windows defender",
    "vol": "any",
    "f": "app",
@@ -993,6 +1011,15 @@
    "s": 96
   },
   {
+   "k": "program files\\windowsapps\\appup.intelgraphicsexperience_*",
+   "vol": "any",
+   "f": "app",
+   "a": "英特尔显卡控制中心",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "program files\\windowsapps\\clipchamp.clipchamp_*",
    "vol": "any",
    "f": "app",
@@ -1020,10 +1047,19 @@
    "s": 96
   },
   {
+   "k": "program files\\windowsapps\\microsoft.549981c3f5f10_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Cortana",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "program files\\windowsapps\\microsoft.6365217ce6eb4_*",
    "vol": "any",
    "f": "app",
-   "a": "Microsoft Defender",
+   "a": "Windows 安全中心",
    "c": "系统工具与安全",
    "n": "",
    "s": 90
@@ -1173,6 +1209,15 @@
    "s": 96
   },
   {
+   "k": "program files\\windowsapps\\microsoft.messaging_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Messaging",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "program files\\windowsapps\\microsoft.microsoftofficehub_*",
    "vol": "any",
    "f": "app",
@@ -1209,6 +1254,24 @@
    "s": 96
   },
   {
+   "k": "program files\\windowsapps\\microsoft.minecrafteducationedition_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Minecraft Education",
+   "c": "游戏",
+   "n": "",
+   "s": 90
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.mixedreality.portal_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "program files\\windowsapps\\microsoft.mpeg2videoextension_*",
    "vol": "any",
    "f": "app",
@@ -1227,6 +1290,15 @@
    "s": 96
   },
   {
+   "k": "program files\\windowsapps\\microsoft.office.actionsserver_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Microsoft Office",
+   "c": "办公与文档",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "program files\\windowsapps\\microsoft.outlookforwindows_*",
    "vol": "any",
    "f": "app",
@@ -1241,6 +1313,15 @@
    "f": "app",
    "a": "画图",
    "c": "媒体与资讯",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.people_*",
+   "vol": "any",
+   "f": "app",
+   "a": "人脉",
+   "c": "办公与文档",
    "n": "",
    "s": 96
   },
@@ -1362,6 +1443,15 @@
    "s": 96
   },
   {
+   "k": "program files\\windowsapps\\microsoft.whiteboard_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Microsoft Whiteboard",
+   "c": "办公与文档",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "program files\\windowsapps\\microsoft.widgetsplatformruntime_*",
    "vol": "any",
    "f": "app",
@@ -1434,10 +1524,28 @@
    "s": 96
   },
   {
+   "k": "program files\\windowsapps\\microsoft.windowscommunicationsapps_*",
+   "vol": "any",
+   "f": "app",
+   "a": "邮件和日历",
+   "c": "办公与文档",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "program files\\windowsapps\\microsoft.windowsfeedbackhub_*",
    "vol": "any",
    "f": "app",
    "a": "反馈中心",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\microsoft.windowsmaps_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Windows 地图",
    "c": "系统组件",
    "n": "",
    "s": 96
@@ -1560,6 +1668,15 @@
    "s": 96
   },
   {
+   "k": "program files\\windowsapps\\microsoft.zunevideo_*",
+   "vol": "any",
+   "f": "app",
+   "a": "电影和电视",
+   "c": "媒体与资讯",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "program files\\windowsapps\\microsoftcorporationii.microsoftfamily_*",
    "vol": "any",
    "f": "app",
@@ -1623,10 +1740,28 @@
    "s": 96
   },
   {
+   "k": "program files\\windowsapps\\msteams_*",
+   "vol": "any",
+   "f": "app",
+   "a": "Microsoft Teams",
+   "c": "办公与文档",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "program files\\windowsapps\\realteksemiconductorcorp.realtekaudiocontrol_1.54.398.0_x64__dt26b99r8h8gj",
    "vol": "any",
    "f": "app",
    "a": "Realtek Audio Driver",
+   "c": "硬件驱动",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "program files\\windowsapps\\senarytechnologylimited.senarysmartaudio_*",
+   "vol": "any",
+   "f": "app",
+   "a": "SenarySmartAudio",
    "c": "硬件驱动",
    "n": "",
    "s": 96
@@ -1663,6 +1798,51 @@
    "vol": "sys",
    "f": "app",
    "a": "阿里服务组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\comms",
+   "vol": "sys",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\comms\\basicservice",
+   "vol": "sys",
+   "f": "app",
+   "a": "华为服务组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\comms\\hiview",
+   "vol": "sys",
+   "f": "app",
+   "a": "华为服务组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\comms\\hwosd",
+   "vol": "sys",
+   "f": "app",
+   "a": "华为服务组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\comms\\pcmanager",
+   "vol": "sys",
+   "f": "app",
+   "a": "华为电脑管家",
    "c": "系统工具与安全",
    "n": "",
    "s": 96
@@ -1893,6 +2073,15 @@
    "s": 96
   },
   {
+   "k": "programdata\\packages",
+   "vol": "sys",
+   "f": "nonapp",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 90
+  },
+  {
    "k": "programdata\\processlasso",
    "vol": "sys",
    "f": "app",
@@ -1983,6 +2172,15 @@
    "s": 96
   },
   {
+   "k": "programdata\\whesvc",
+   "vol": "sys",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "programdata\\windows app certification kit",
    "vol": "sys",
    "f": "app",
@@ -1997,6 +2195,15 @@
    "f": "app",
    "a": "微软电脑管家",
    "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "recovery",
+   "vol": "sys",
+   "f": "app",
+   "a": "系统恢复镜像",
+   "c": "系统组件",
    "n": "",
    "s": 96
   },
@@ -2289,6 +2496,15 @@
    "s": 96
   },
   {
+   "k": "users\\<user>\\appdata\\local\\microsoft\\fontcache",
+   "vol": "sys",
+   "f": "nonapp",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "users\\<user>\\appdata\\local\\microsoft\\gamedvr",
    "vol": "sys",
    "f": "app",
@@ -2320,6 +2536,15 @@
    "vol": "sys",
    "f": "app",
    "a": "Microsoft Office",
+   "c": "办公与文档",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\microsoft\\olk",
+   "vol": "sys",
+   "f": "app",
+   "a": "Outlook",
    "c": "办公与文档",
    "n": "",
    "s": 96
@@ -2481,7 +2706,7 @@
    "k": "users\\<user>\\appdata\\local\\packages\\microsoft.6365217ce6eb4*",
    "vol": "sys",
    "f": "app",
-   "a": "Microsoft Defender",
+   "a": "Windows 安全中心",
    "c": "系统工具与安全",
    "n": "",
    "s": 90
@@ -2501,6 +2726,15 @@
    "f": "app",
    "a": "Xbox",
    "c": "游戏",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\packages\\microsoft.gethelp_8wekyb3d8bbwe",
+   "vol": "sys",
+   "f": "app",
+   "a": "获取帮助",
+   "c": "系统组件",
    "n": "",
    "s": 96
   },
@@ -2559,11 +2793,38 @@
    "s": 96
   },
   {
+   "k": "users\\<user>\\appdata\\local\\packages\\microsoft.windows.photos_8wekyb3d8bbwe",
+   "vol": "sys",
+   "f": "app",
+   "a": "照片",
+   "c": "媒体与资讯",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\packages\\microsoft.windows.shellexperiencehost_cw5n1h2txyewy",
+   "vol": "sys",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "users\\<user>\\appdata\\local\\packages\\microsoft.windows.startmenuexperiencehost_cw5n1h2txyewy",
    "vol": "sys",
    "f": "app",
    "a": "Windows 系统组件",
    "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\packages\\microsoft.windowscommunicationsapps_8wekyb3d8bbwe",
+   "vol": "sys",
+   "f": "app",
+   "a": "邮件和日历",
+   "c": "办公与文档",
    "n": "",
    "s": 96
   },
@@ -2600,6 +2861,15 @@
    "f": "app",
    "a": "手机连接",
    "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\packages\\microsoft.zunevideo_8wekyb3d8bbwe",
+   "vol": "sys",
+   "f": "app",
+   "a": "电影和电视",
+   "c": "媒体与资讯",
    "n": "",
    "s": 96
   },
@@ -2653,6 +2923,15 @@
    "vol": "sys",
    "f": "app",
    "a": "微软电脑管家",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\pcmanager",
+   "vol": "sys",
+   "f": "app",
+   "a": "华为电脑管家",
    "c": "系统工具与安全",
    "n": "",
    "s": 96
@@ -2870,6 +3149,15 @@
    "f": "app",
    "a": "微软电脑管家",
    "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\windowsoobeapphost",
+   "vol": "sys",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
    "n": "",
    "s": 96
   },
@@ -3099,6 +3387,15 @@
    "s": 96
   },
   {
+   "k": "users\\<user>\\appdata\\roaming\\plogs",
+   "vol": "sys",
+   "f": "nonapp",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "users\\<user>\\appdata\\roaming\\potplayermini64",
    "vol": "sys",
    "f": "app",
@@ -3248,6 +3545,33 @@
    "f": "app",
    "a": "Steam",
    "c": "游戏",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\wallstreetcn",
+   "vol": "sys",
+   "f": "app",
+   "a": "华尔街见闻",
+   "c": "媒体与资讯",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\web-electron-rabbit",
+   "vol": "sys",
+   "f": "app",
+   "a": "乐播投屏",
+   "c": "网络与远程",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\xcdn-file",
+   "vol": "sys",
+   "f": "app",
+   "a": "优酷",
+   "c": "媒体与资讯",
    "n": "",
    "s": 96
   },

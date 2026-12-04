@@ -60,7 +60,7 @@
 | `C:\Users\Default` | app | Windows 系统组件 | 系统组件 | 常见 |
 | `C:\$Recycle.Bin` | app | 回收站 | 数据仓 | 实测 |
 | `C:\System Volume Information` | app | 系统还原点（卷影副本） | 系统组件 | 实测 |
-| `C:\Recovery` | app | Windows 系统组件 | 系统组件 | 实测 |
+| `C:\Recovery` | app | 系统恢复镜像 | 系统组件 | 实测（空机器只有 WindowsRE；整机厂有 `OEM` / `customizations` 出厂镜像，见过 4.9 GB） |
 | `C:\PerfLogs` | nonapp | — | — | 实测 |
 | `C:\inetpub` | app | Windows 系统组件（IIS） | 系统组件 | 实测 |
 | `C:\Documents and Settings` | 跳过 | — | — | 实测（junction，指向 `C:\Users`，建规则会双算） |

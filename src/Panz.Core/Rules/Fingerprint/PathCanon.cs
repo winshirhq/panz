@@ -161,10 +161,13 @@ public static class PathCanon
     ///
     /// <c>system volume information</c> 归 <c>any</c>：每个盘都有自己的那一份，
     /// 且各自独立（C 盘那份是系统还原点，D 盘那份不是同一个对象）。
+    ///
+    /// <c>recovery</c>（2026-12-05 加）：Windows 恢复环境，只有系统盘那一个是真的 ——
+    /// 里面的 <c>OEM</c> / <c>customizations</c> 是整机厂的出厂镜像，别的盘上不会有。
     /// </summary>
     public static string? ScopeOf(string head) => head switch
     {
-        "windows" or "users" or "programdata" or "onedrivetemp" => "sys",
+        "windows" or "users" or "programdata" or "onedrivetemp" or "recovery" => "sys",
         "program files" or "program files (x86)" or "$recycle.bin"
             or "system volume information" => "any",
         _ => null,

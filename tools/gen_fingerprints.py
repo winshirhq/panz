@@ -27,7 +27,7 @@ USER_TOKEN = "<user>"
 # 所以盘符根下的独立目录必须在这里登记，否则会被静默丢掉。
 # 「首段不是目录」的直觉是错的 —— `onedrivetemp`（OneDrive 在 C:\ 底下建的临时目录）
 # 就是首段，2026-11-09 因此漏过一条，靠手工补进指纹库才补上。
-SYS_ROOTS = {"windows", "users", "programdata", "system volume information", "onedrivetemp"}
+SYS_ROOTS = {"windows", "users", "programdata", "system volume information", "onedrivetemp", "recovery"}
 ANY_ROOTS = {"program files", "program files (x86)", "$recycle.bin"}
 
 GUID_RE = re.compile(r"\{[0-9a-fA-F-]{8,}\}")
