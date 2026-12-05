@@ -570,20 +570,20 @@
    "s": 96
   },
   {
+   "k": "program files\\huawei\\*",
+   "vol": "any",
+   "f": "app",
+   "a": "华为服务组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "program files\\huawei\\appgallery",
    "vol": "any",
    "f": "app",
    "a": "华为应用市场",
    "c": "浏览器与商店",
-   "n": "",
-   "s": 96
-  },
-  {
-   "k": "program files\\huawei\\basicservice",
-   "vol": "any",
-   "f": "app",
-   "a": "华为服务组件",
-   "c": "系统工具与安全",
    "n": "",
    "s": 96
   },
@@ -597,100 +597,10 @@
    "s": 96
   },
   {
-   "k": "program files\\huawei\\hiview",
-   "vol": "any",
-   "f": "app",
-   "a": "华为服务组件",
-   "c": "系统工具与安全",
-   "n": "",
-   "s": 96
-  },
-  {
-   "k": "program files\\huawei\\hms core",
-   "vol": "any",
-   "f": "app",
-   "a": "华为服务组件",
-   "c": "系统工具与安全",
-   "n": "",
-   "s": 96
-  },
-  {
-   "k": "program files\\huawei\\huawei osd",
-   "vol": "any",
-   "f": "app",
-   "a": "华为服务组件",
-   "c": "系统工具与安全",
-   "n": "",
-   "s": 96
-  },
-  {
-   "k": "program files\\huawei\\huaweithpservice",
-   "vol": "any",
-   "f": "app",
-   "a": "华为服务组件",
-   "c": "系统工具与安全",
-   "n": "",
-   "s": 96
-  },
-  {
-   "k": "program files\\huawei\\hwlcdenhancement",
-   "vol": "any",
-   "f": "app",
-   "a": "华为服务组件",
-   "c": "系统工具与安全",
-   "n": "",
-   "s": 96
-  },
-  {
-   "k": "program files\\huawei\\hwsmartaudio",
-   "vol": "any",
-   "f": "app",
-   "a": "华为服务组件",
-   "c": "系统工具与安全",
-   "n": "",
-   "s": 96
-  },
-  {
    "k": "program files\\huawei\\pcmanager",
    "vol": "any",
    "f": "app",
    "a": "华为电脑管家",
-   "c": "系统工具与安全",
-   "n": "",
-   "s": 96
-  },
-  {
-   "k": "program files\\huawei\\pcmigration",
-   "vol": "any",
-   "f": "app",
-   "a": "华为服务组件",
-   "c": "系统工具与安全",
-   "n": "",
-   "s": 96
-  },
-  {
-   "k": "program files\\huawei\\penkit",
-   "vol": "any",
-   "f": "app",
-   "a": "华为服务组件",
-   "c": "系统工具与安全",
-   "n": "",
-   "s": 96
-  },
-  {
-   "k": "program files\\huawei\\personal center",
-   "vol": "any",
-   "f": "app",
-   "a": "华为服务组件",
-   "c": "系统工具与安全",
-   "n": "",
-   "s": 96
-  },
-  {
-   "k": "program files\\huawei\\wucs",
-   "vol": "any",
-   "f": "app",
-   "a": "华为服务组件",
    "c": "系统工具与安全",
    "n": "",
    "s": 96
@@ -1884,6 +1794,15 @@
    "s": 96
   },
   {
+   "k": "programdata\\huawei\\*",
+   "vol": "sys",
+   "f": "app",
+   "a": "华为服务组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "programdata\\huawei\\appgallery",
    "vol": "sys",
    "f": "app",
@@ -1898,33 +1817,6 @@
    "f": "app",
    "a": "华为云空间",
    "c": "云盘与同步",
-   "n": "",
-   "s": 96
-  },
-  {
-   "k": "programdata\\huawei\\driver",
-   "vol": "sys",
-   "f": "app",
-   "a": "华为服务组件",
-   "c": "系统工具与安全",
-   "n": "",
-   "s": 96
-  },
-  {
-   "k": "programdata\\huawei\\hmscore",
-   "vol": "sys",
-   "f": "app",
-   "a": "华为服务组件",
-   "c": "系统工具与安全",
-   "n": "",
-   "s": 96
-  },
-  {
-   "k": "programdata\\huawei\\huaweithp",
-   "vol": "sys",
-   "f": "app",
-   "a": "华为服务组件",
-   "c": "系统工具与安全",
    "n": "",
    "s": 96
   },
@@ -3315,16 +3207,7 @@
    "s": 96
   },
   {
-   "k": "users\\<user>\\appdata\\roaming\\huawei\\emulator",
-   "vol": "sys",
-   "f": "app",
-   "a": "华为服务组件",
-   "c": "系统工具与安全",
-   "n": "",
-   "s": 96
-  },
-  {
-   "k": "users\\<user>\\appdata\\roaming\\huawei\\hmscore",
+   "k": "users\\<user>\\appdata\\roaming\\huawei\\*",
    "vol": "sys",
    "f": "app",
    "a": "华为服务组件",

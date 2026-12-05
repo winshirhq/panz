@@ -400,6 +400,14 @@ program files (x86)\ccbcomponents
 > 这批 AppX 用的是 `_*` 不是 `.*`：包名本身不含版本（`microsoft.whiteboard_4.x`），
 > `_*` 精度更高；`.*` 只留给**包名里带版本**的那批（`microsoft.ui.xaml.2.8`）。
 
+> **2026-12-05：厂商目录收成通配（407 → 394）。** 华为那一族 16 条精确条目（`hiview` / `hms core`
+> / `penkit` / `wucs` … 各一条）合并成 3 条 `…\huawei\*`，全归「华为服务组件」。
+> **同一层里有独立主体的必须留精确条目压住通配**：`appgallery` / `cloud` / `pcmanager`
+> 五条仍在，因为匹配是**先精确后通配**（`FingerprintDb.TryMatch`）。
+> 同批保留 4 条路径不在 `\huawei\` 下的「华为服务组件」（`programdata\comms` 三条 +
+> `appdata\roaming\personalcenter`）—— 通配覆盖不到，删了就等于丢掉归属。
+> 判据：通配只能用在「这些子目录确实同属一个主体」的那一层。
+
 > **⚠️ 生成脚本只跑一次。** `tools/gen_fingerprints.py` 是一次性生成器（`Panz.Core.csproj`
 > 里注明「一次性生成，之后手工维护」）。它从 `appmap.json` **全量重建** `entries`，并且把
 > `traits` 写死在脚本里 —— 直接重跑会抹掉 `traits.excludePaths`（2026-12-03 加）、
