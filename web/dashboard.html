@@ -12548,7 +12548,12 @@ function __dwMain(bootSnap) {
       var p = trim(o.path).toLowerCase();
       if (!p || !globMatch(p, key)) { continue }
       o.mergedInto = main.id;
-      o.st = '';          // 它已经被这条通配代表，不该再单独提交
+      // 被吃掉期间 st 要清空（它已经由这条通配代表，不该再单独提交），但**得先把原状态
+      // 存下来**：主行被撤销 / 改回精确路径时，这一行要原样还回去。不存的话，先定好主体
+      // 的那一行在通配撤销后会退回「未处理」—— 格子还显示改后的内容，徽标却没了，
+      // 而且保存时也不会提交（2026-12-05 用户报）。
+      o.stHeld = o.st;
+      o.st = '';
       main.coverCount++;
       main.coverAlloc += (o.alloc || 0);
       n++;
@@ -12562,7 +12567,12 @@ function __dwMain(bootSnap) {
     main.coverCount = 0;
     main.coverAlloc = 0;
     for (var i = 0; i < pends.length; i++) {
-      if (pends[i].mergedInto === main.id) { pends[i].mergedInto = 0 }
+      var o = pends[i];
+      if (o.mergedInto !== main.id) { continue }
+      o.mergedInto = 0;
+      // 把吃掉时暂存的状态还回去（'edit' / 'confirm'）。丢了它 = 这一行看着没改过、
+      // 保存时也不提交，用户改的内容静默丢掉（见 absorbCovered）。
+      if (o.stHeld !== undefined) { o.st = o.stHeld; o.stHeld = undefined }
     }
   }
 
