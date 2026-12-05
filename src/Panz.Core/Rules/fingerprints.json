@@ -633,6 +633,15 @@
    "s": 96
   },
   {
+   "k": "program files\\microsoft",
+   "vol": "any",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "program files\\microsoft gameinput",
    "vol": "any",
    "f": "app",
@@ -685,6 +694,15 @@
    "c": "系统组件",
    "n": "",
    "s": 90
+  },
+  {
+   "k": "program files\\microsoft\\onedrive",
+   "vol": "any",
+   "f": "app",
+   "a": "OneDrive",
+   "c": "云盘与同步",
+   "n": "",
+   "s": 96
   },
   {
    "k": "program files\\mobileappengine",
@@ -1869,8 +1887,8 @@
    "k": "programdata\\microsoft\\*",
    "vol": "sys",
    "f": "app",
-   "a": "Windows 系统组件",
-   "c": "系统组件",
+   "a": "微软服务组件",
+   "c": "系统工具与安全",
    "n": "",
    "s": 96
   },
@@ -1889,6 +1907,15 @@
    "f": "app",
    "a": "Visual Studio",
    "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "programdata\\microsoft\\windows",
+   "vol": "sys",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
    "n": "",
    "s": 96
   },
@@ -2370,6 +2397,15 @@
    "s": 96
   },
   {
+   "k": "users\\<user>\\appdata\\local\\microsoft\\*",
+   "vol": "sys",
+   "f": "app",
+   "a": "微软服务组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "users\\<user>\\appdata\\local\\microsoft\\copilot",
    "vol": "sys",
    "f": "app",
@@ -2388,11 +2424,20 @@
    "s": 96
   },
   {
-   "k": "users\\<user>\\appdata\\local\\microsoft\\fontcache",
+   "k": "users\\<user>\\appdata\\local\\microsoft\\edgewebview",
    "vol": "sys",
-   "f": "nonapp",
-   "a": "",
-   "c": "",
+   "f": "app",
+   "a": "Microsoft Edge",
+   "c": "浏览器与商店",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\microsoft\\excel",
+   "vol": "sys",
+   "f": "app",
+   "a": "Microsoft Office",
+   "c": "办公与文档",
    "n": "",
    "s": 96
   },
@@ -2460,6 +2505,15 @@
    "s": 96
   },
   {
+   "k": "users\\<user>\\appdata\\local\\microsoft\\onenote capture",
+   "vol": "sys",
+   "f": "app",
+   "a": "OneNote",
+   "c": "办公与文档",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "users\\<user>\\appdata\\local\\microsoft\\powertoys",
    "vol": "sys",
    "f": "app",
@@ -2492,6 +2546,24 @@
    "f": "app",
    "a": "Windows 系统组件",
    "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\microsoft\\windows terminal",
+   "vol": "sys",
+   "f": "app",
+   "a": "终端",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\local\\microsoft\\word",
+   "vol": "sys",
+   "f": "app",
+   "a": "Microsoft Office",
+   "c": "办公与文档",
    "n": "",
    "s": 96
   },
@@ -3110,6 +3182,42 @@
   {
    "k": "users\\<user>\\appdata\\locallow\\microsoft",
    "vol": "sys",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\locallow\\microsoft\\*",
+   "vol": "sys",
+   "f": "app",
+   "a": "微软服务组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\locallow\\microsoft\\internet explorer",
+   "vol": "sys",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\locallow\\microsoft\\powertoys",
+   "vol": "sys",
+   "f": "app",
+   "a": "PowerToys",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\locallow\\microsoft\\windows",
+   "vol": "sys",
    "f": "app",
    "a": "Windows 系统组件",
    "c": "系统组件",
@@ -3236,9 +3344,81 @@
   {
    "k": "users\\<user>\\appdata\\roaming\\microsoft",
    "vol": "sys",
+   "f": "wide",
+   "a": "",
+   "c": "",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\microsoft\\*",
+   "vol": "sys",
+   "f": "app",
+   "a": "微软服务组件",
+   "c": "系统工具与安全",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\microsoft\\excel",
+   "vol": "sys",
+   "f": "app",
+   "a": "Microsoft Office",
+   "c": "办公与文档",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\microsoft\\internet explorer",
+   "vol": "sys",
    "f": "app",
    "a": "Windows 系统组件",
    "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\microsoft\\office",
+   "vol": "sys",
+   "f": "app",
+   "a": "Microsoft Office",
+   "c": "办公与文档",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\microsoft\\onenote",
+   "vol": "sys",
+   "f": "app",
+   "a": "OneNote",
+   "c": "办公与文档",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\microsoft\\visualstudio",
+   "vol": "sys",
+   "f": "app",
+   "a": "Visual Studio",
+   "c": "开发工具",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\microsoft\\windows",
+   "vol": "sys",
+   "f": "app",
+   "a": "Windows 系统组件",
+   "c": "系统组件",
+   "n": "",
+   "s": 96
+  },
+  {
+   "k": "users\\<user>\\appdata\\roaming\\microsoft\\word",
+   "vol": "sys",
+   "f": "app",
+   "a": "Microsoft Office",
+   "c": "办公与文档",
    "n": "",
    "s": 96
   },

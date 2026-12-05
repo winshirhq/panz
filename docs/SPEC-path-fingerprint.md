@@ -408,6 +408,32 @@ program files (x86)\ccbcomponents
 > `appdata\roaming\personalcenter`）—— 通配覆盖不到，删了就等于丢掉归属。
 > 判据：通配只能用在「这些子目录确实同属一个主体」的那一层。
 
+> **2026-12-05：microsoft 四层整组换成 LEEVEC 的规则（394 → 414）。** 删除
+> `programdata\microsoft\`、`local\microsoft\`、`locallow\microsoft\`、`roaming\microsoft\`
+> 四个位置及其子目录共 24 条，用 LEEVEC 那台机器的 44 条替换（19 条内容一致、22 条新增、3 条改值）。
+>
+> **这一批的关键不是条目数，是形态。** `locallow\microsoft` 和 `roaming\microsoft` 原来是 `app`
+> （主体「Windows 系统组件」），改成 `wide` 容器。不改的话 `…\microsoft\*` 这条通配**永远不生效** ——
+> 父层判出主体名就 `sealedOf[path] = true`（`Labeler.cs:198`），子目录连 `map.Match` 都不会被调用，
+> 通配在桶里躺着一条也匹配不到。同理 `local\microsoft` 本来就是容器，只是之前没配 `\*` 兜底。
+>
+> `programdata\microsoft\*` 的主体从「Windows 系统组件」改成「微软服务组件」，和另外三层统一。
+> 判据：这一层兜住的是 Search / Diagnosis / WER / Device Stage / Wlansvc 这些**服务写入的数据**，
+> 不是系统代码；真正的系统组件（Windows、System32、驱动、VC++ 运行库）在 `c:\windows` 那棵树里。
+> 同名目录在四个位置归同一个主体，报表才能解释。
+>
+> `program files\microsoft` 补了一条容器 —— 原来只有 `(x86)` 那个。64 位机器上这个父层存在
+> （`OneDrive` 就在里面）。
+>
+> 丢掉两条 LEEVEC 没有的：`local\microsoft\fontcache`（`nonapp`，现在落通配归微软服务组件，
+> 接受）、`local\microsoft\vsapplicationinsights`（Visual Studio 遥测，**已补回** ——
+> 别的机器装了 VS 就有，删了等于让 VS 的数据归微软服务组件）。
+>
+> LEEVEC 规则里的 `program files\microsoft\edgeupdater` **没进**：那台机器 `Program Files\Microsoft`
+> 下只有 `OneDrive`，真实的更新器目录名是 `EdgeUpdate`，而且位于 `(x86)` —— 是笔误。
+> 顺手确认了 `programdata\microsoft officeplus` / `onedrive` 两条要保留：它们带空格，
+> 是独立目录不是 `microsoft\` 的子项，按前缀删会连坐。
+
 > **⚠️ 生成脚本只跑一次。** `tools/gen_fingerprints.py` 是一次性生成器（`Panz.Core.csproj`
 > 里注明「一次性生成，之后手工维护」）。它从 `appmap.json` **全量重建** `entries`，并且把
 > `traits` 写死在脚本里 —— 直接重跑会抹掉 `traits.excludePaths`（2026-12-03 加）、
