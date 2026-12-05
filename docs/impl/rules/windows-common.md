@@ -57,7 +57,7 @@
 | `C:\Program Files (x86)` | wide | — | — | 实测 |
 | `C:\ProgramData` | wide | — | — | 实测 |
 | `C:\Users` | wide | — | — | 实测 |
-| `C:\Users\Default` | app | Windows 系统组件 | 系统组件 | 常见 |
+| `C:\Users\Default` | app | 其他或公共用户数据 | 数据仓 | 实测（不是当前用户就算这里，见 §5.1） |
 | `C:\$Recycle.Bin` | app | 回收站 | 数据仓 | 实测 |
 | `C:\System Volume Information` | app | 系统还原点（卷影副本） | 系统组件 | 实测 |
 | `C:\Recovery` | app | 系统恢复镜像 | 系统组件 | 实测（空机器只有 WindowsRE；整机厂有 `OEM` / `customizations` 出厂镜像，见过 4.9 GB） |
@@ -186,6 +186,19 @@
 
 > ⚠️ **这件事没法用指纹规则做。** `PathCanon.For` 把 `users\<任何非保留名>` 一律换成 `<user>`，
 > 规则层区分不了当前用户和其他用户（2026-12-03 查证）。只能在代码里判。
+>
+> ⚠️ **但只靠推导不够，会自动归档再补一层（2026-12-05）。** 推导只处理**进了待复核**的目录，
+> 而待复核有 1 MB 门槛 —— 0 字节 / 几百 KB 的用户目录根本不进来。它自己没被 Judged 不要紧，
+> 要命的是它的子目录会被 `users\<user>\desktop` / `pictures` / `videos` 这类指纹抢走：
+> `<user>` 是「任意用户名」，于是**别人家的桌面被算成当前用户的桌面**。
+>
+> 所以 `AutoClassify.SeedOtherUserHomes` 在每次自动归档开头枚举 `%USERPROFILE%` 的父目录
+> （`C:\Users`），把除当前用户以外的每个目录写成精确规则（`source=auto`，note 以
+> 「自动 · 非当前用户的用户目录」开头），整棵封住。精确规则在 `AppMap.Match` 里排在指纹之前，
+> 子目录于是继承，指纹没有机会。规则持久，换用户后要能自愈 —— 同一函数会删掉「当前用户那条
+> 由它自己写的规则」（note + `source=auto` 双条件认领），用户手工改过的不碰。
+>
+> 于是同一条公理有两个出口：**规则表优先（常态）**，推导兜底（规则表没跑到时，例如 CLI 直接 derive）。
 
 这条是硬公理：`AppData` 及其 `Local` / `Roaming` / `LocalLow` / `Local\Programs` / `Local\Microsoft` / `Local\Packages` 一律 wide，再深的层才靠证据。理由：`AppData\Local` 装着所有应用的数据，取最深处的 exe 命名必错（实测 15.2 GB 被判成「PowerToys (Preview)」）。
 

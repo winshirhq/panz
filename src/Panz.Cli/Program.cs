@@ -2309,8 +2309,9 @@ internal static class Program
         if (dbPath is null || !File.Exists(dbPath))
         {
             Console.Error.WriteLine(
-                "usage: panzcli autoclassify --db <panz.db> [--vol C] [--snap <id>] [--dry-run] [--no-refresh]");
+                "usage: panzcli autoclassify --db <panz.db> [--vol C] [--snap <id>] [--dry-run] [--no-refresh] [--users-root <dir>]");
             Console.Error.WriteLine("  默认对最新一份快照跑；--dry-run 只算不写。");
+            Console.Error.WriteLine("  --users-root 只给排查 / 自测用：指定 users 根，验「其他用户固化」不必真建账户。");
             return 1;
         }
 
@@ -2353,6 +2354,8 @@ internal static class Program
 
         var r = Panz.Core.Store.AutoClassify.Run(
             store, vol, snapId, dryRun: dryRun,
+            // 只给排查 / 自测用：造几个假用户目录就能验「其他用户固化」这条路径，不必真建 Windows 账户
+            usersRoot: OptionValue(args, "--users-root"),
             onRound: (round, written, pending, ms) =>
                 Console.WriteLine($"round {round} | written {written} | pending {pending} | elapsed {ms}ms"));
 

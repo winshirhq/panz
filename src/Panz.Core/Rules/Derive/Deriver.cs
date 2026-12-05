@@ -67,15 +67,19 @@ public static class Deriver
     ///
     /// 起名带上「公共」是因为 `Public` 也算在这里（它不是「别人」，但同样不属于当前用户）。
     /// 不带「数据仓」三个字是刻意的：类别那一列已经写着「数据仓」，主体名再重复一遍读着别扭。
+    ///
+    /// <c>internal</c> 而不是 <c>private</c>：<see cref="Panz.Core.Store.AutoClassify"/> 的
+    /// `SeedOtherUserHomes` 要把同一批目录**提前写成规则**，两处必须是同一个名字 —— 各写一份
+    /// 字面量迟早会分叉（那一天的表现是同一个目录在规则视图和面板视图上叫两个名字）。
     /// </summary>
-    private const string OtherUserApp = "其他或公共用户数据";
+    internal const string OtherUserApp = "其他或公共用户数据";
 
     /// <summary>
     /// 其他用户目录的类别。**字面量**（没有从 <see cref="AppMapSeed.DefaultCategories"/> 取常量）——
     /// 和 <see cref="CategoryTable"/> 里那 10 个类别名同一个做法。类别改名时这里要一起改，
     /// `CategoryTable` 注释里「内置类别必须逐字对齐」那条同样适用。
     /// </summary>
-    private const string DataVaultCategory = "数据仓";
+    internal const string DataVaultCategory = "数据仓";
 
     /// <summary>不传证据索引：六层全部跳过，每条 pending 都报「没有可用证据」。只给离线工具用。</summary>
     public static DeriveResult Run(IReadOnlyList<PendingItem> pending, int minSizeMB = 1)

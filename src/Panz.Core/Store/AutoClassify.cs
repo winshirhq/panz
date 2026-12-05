@@ -139,7 +139,8 @@ public static class AutoClassify
         Func<bool>? isCancelled = null,
         Rules.Derive.DeriveCache? cache = null,
         bool dryRun = false,
-        Action<int, int, int, long>? onRound = null)
+        Action<int, int, int, long>? onRound = null,
+        string? usersRoot = null)
     {
         ArgumentNullException.ThrowIfNull(store);
 
@@ -157,12 +158,21 @@ public static class AutoClassify
         // 把它们判成 app，整棵子树就归错了 —— 而它们是 Program Files 这一级的东西，
         // 错一次就是一整块。固化之后就固定是「容器，子目录各自判」。
         // 幂等：已经有容器规则 / 用户手工设过主体的一律跳过。
-        var seeded = SeedInstallAreaRoots(store, vol, map0, traits);
-        if (seeded > 0)
+        var seeded = SeedInstallAreaRoots(store, vol, map0, traits, dryRun);
+
+        // **再把非当前用户的用户目录固化**（2026-12-05 用户定）。
+        // 推导层已经有 `IsOtherUserHome`，但它只处理**进了待复核**的目录；低于 1 MB 门槛的
+        // 用户目录根本不进待复核，于是它的子目录会被 `users\<user>\xxx` 这类指纹规则抢走 ——
+        // 那类条目把 `<user>` 抹成任意用户名，别人的桌面 / 图库会被算成「当前用户的」。
+        // 提前写成精确规则，整棵先封住，指纹就没机会了。
+        var seededUsers = SeedOtherUserHomes(store, vol, usersRoot, dryRun);
+
+        if (!dryRun && seeded + seededUsers > 0)
         {
             var mapSeeded = AppMap.Load(store, vol);
             var rs = Reclassify.Run(store, snapshotId, mapSeeded, evidenceDir, syncPending: true, cache: cache);
-            ErrorLog.Note("autoclassify", $"seeded {seeded} 个安装区根为容器，重算后待复核 {rs.PendingCount} 条");
+            ErrorLog.Note("autoclassify",
+                $"seeded {seeded} 个安装区根 + {seededUsers} 个其他用户目录，重算后待复核 {rs.PendingCount} 条");
         }
 
         // 「有 pending 才跑」：没有待办就直接返回，日志里留一行说明。
@@ -320,7 +330,8 @@ public static class AutoClassify
     /// <c>&lt;user&gt;</c> 按<b>本机</b>用户名展开 —— 指纹库是跨机器的，规则是这台机器的。
     /// </para>
     /// </summary>
-    private static int SeedInstallAreaRoots(Store store, string vol, AppMap map, FingerprintTraits traits)
+    private static int SeedInstallAreaRoots(
+        Store store, string vol, AppMap map, FingerprintTraits traits, bool dryRun = false)
     {
         if (traits.InstallAreas.Count == 0) return 0;
 
@@ -345,8 +356,131 @@ public static class AutoClassify
 
         if (writes.Count == 0) return 0;
 
+        // `--dry-run` 说「只算不写」，那这里也不能写 —— 以前写了，于是 dry-run 之后规则表里
+        // 多出几条，再跑一次就看不到「本来会写几条」。
+        if (dryRun)
+        {
+            ErrorLog.Note("autoclassify", $"dry-run：拟固化 {writes.Count} 个安装区根（未写库）");
+            return writes.Count;
+        }
+
         store.ApplyAutoClassifiedRules(vol, writes);
         return writes.Count;
+    }
+
+    /// <summary>
+    /// 这条规则是 <see cref="SeedOtherUserHomes"/> 写的 —— 靠它认领，不靠 `source='auto'`
+    /// （规则表里 auto 的还有一堆自动归档的结论，删错了会把人家的判定抹掉）。
+    /// </summary>
+    private const string OtherUserHomeNote =
+        "自动 · 非当前用户的用户目录，整棵归「其他或公共用户数据」";
+
+    /// <summary>
+    /// 把 `c:\users` 下**除当前用户以外**的每个目录提前写成规则，整棵归「其他或公共用户数据」。
+    ///
+    /// **为什么要有这一步（推导层的 `IsOtherUserHome` 不够）**：那一条只在待复核里跑，
+    /// 而待复核有 1 MB 门槛。0 字节 / 几百 KB 的用户目录根本不进待复核 —— 它自己的子目录
+    /// 会被 `users\&lt;user&gt;\desktop` / `pictures` / `videos` 这类指纹条目抢走。<c>&lt;user&gt;</c>
+    /// 不是通配、是「任意用户名」，所以别人家的桌面会被算成「当前用户的桌面」。
+    /// 精确规则在 <see cref="AppMap.Match"/> 里排在指纹之前，写进去就把整棵封住了。
+    ///
+    /// **换用户要能自愈**：规则是持久的，<c>IsOtherUserHome</c> 是当轮算的。所以这里同时做
+    /// 反向清理 —— 当前用户那条如果是本函数写的（note 认领 + <c>source='auto'</c>），删掉；
+    /// 用户手工改过的（source 变 manual）不碰。
+    ///
+    /// 三条跳过：用户自己已经定过的精确规则（不抢人的结论）、junction（`All Users` /
+    /// `Default User` 指向别处，扫描器本来就不跟进，写规则只是多一行噪音）、
+    /// 非系统盘（`users` 跟着系统盘走，指纹里首段也是 `sys`）。
+    /// </summary>
+    /// <param name="usersRootOverride">
+    /// 只给 `panzcli autoclassify --users-root` 用（造几个假用户目录就能验这条路径，不必真建
+    /// Windows 账户）。默认 null = 取当前用户目录的父级。
+    /// </param>
+    private static int SeedOtherUserHomes(
+        Store store, string vol, string? usersRootOverride = null, bool dryRun = false)
+    {
+        // 拿不到当前用户名就不动 —— 分不清谁是「其他用户」，一动就会把当前用户自己封掉。
+        var localUser = PathCanon.LocalUserName();
+        if (localUser.Length == 0) return 0;
+
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (profile.Length == 0) return 0;
+
+        var sysVol = Path.GetPathRoot(profile)?.TrimEnd('\\', ':').ToUpperInvariant() ?? string.Empty;
+        if (sysVol.Length == 0 || !string.Equals(sysVol, vol, StringComparison.OrdinalIgnoreCase))
+            return 0;
+
+        var usersRoot = usersRootOverride is { Length: > 0 }
+            ? usersRootOverride
+            : Path.GetDirectoryName(profile.TrimEnd('\\'));
+        if (string.IsNullOrEmpty(usersRoot) || !Directory.Exists(usersRoot)) return 0;
+
+        // 一次读全卷规则，按 key 建精确索引（不区分大小写：库里的 key 是小写，盘上给的是原样大小写）
+        var exact = new Dictionary<string, AppMapRuleRow>(StringComparer.OrdinalIgnoreCase);
+        foreach (var rule in store.ReadAppMapRules(vol))
+            if (!rule.IsPattern) exact[rule.Key] = rule;
+
+        var writes = new List<RuleWrite>();
+        var removed = 0;
+
+        foreach (var dir in Directory.EnumerateDirectories(usersRoot))
+        {
+            var name = Path.GetFileName(dir);
+            if (name.Length == 0) continue;
+
+            var key = Normalize(dir);
+
+            if (string.Equals(name, localUser, StringComparison.OrdinalIgnoreCase))
+            {
+                // 这台机器换过登录用户：之前按「其他用户」封住的那条要撤，否则他自己的目录也被封着。
+                if (exact.TryGetValue(key, out var own)
+                    && own.Source == "auto"
+                    && string.Equals(own.Note, OtherUserHomeNote, StringComparison.Ordinal))
+                {
+                    removed += store.DeleteAppMapRule(vol, key, false);
+                }
+                continue;
+            }
+
+            if (IsReparsePoint(dir)) continue;
+
+            // 已经有精确规则就不动 —— 不管是谁写的、写的什么。这一层是「补盲」，不是「改判」。
+            if (exact.ContainsKey(key)) continue;
+
+            writes.Add(new RuleWrite(
+                key, false, "app", Deriver.OtherUserApp, Deriver.DataVaultCategory,
+                OtherUserHomeNote, dir, Confidence.OtherUserData));
+        }
+
+        if (dryRun)
+        {
+            if (writes.Count > 0 || removed > 0)
+                ErrorLog.Note("autoclassify",
+                    $"dry-run：拟写入 {writes.Count} 条其他用户目录、拟撤销 {removed} 条（未写库）");
+            return writes.Count;
+        }
+
+        if (writes.Count > 0)
+            store.ApplyAutoClassifiedRules(vol, writes);
+
+        if (writes.Count > 0 || removed > 0)
+            ErrorLog.Note("autoclassify",
+                $"users 层固化：写入 {writes.Count} 条其他用户目录，撤销 {removed} 条（当前用户换人）");
+
+        return writes.Count;
+    }
+
+    /// <summary>目录本身是不是 reparse point（junction / 符号链接）。读不到属性就当是 —— 宁可少写一条。</summary>
+    private static bool IsReparsePoint(string path)
+    {
+        try
+        {
+            return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+        }
+        catch
+        {
+            return true;
+        }
     }
 
     private static void CountWrite(Result result, PendingRow row)
