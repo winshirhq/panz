@@ -1534,7 +1534,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .diff-scroll table{table-layout:fixed}
   /* 三列均分（table-layout:fixed 不给宽度就平分）会把长主体名挤到折行，
      而右边两个数字列明明空着。数字列给固定宽度、主体列吃剩余，
-     名字再长就省略号，完整名称挂在 title 上（2026-11-13 用户截图）。 */
+     名字再长就省略号，完整名称挂在 title 上（2026-11-13 用户截图）。
+     只管增减 Top5 那两张三列表；快照列表的列宽不靠这条（它会被 col 覆盖，
+     见 .snap-menu col 那段），别为了快照列表来改这里的数字。 */
   .diff-scroll th:nth-child(2),.diff-scroll td:nth-child(2),
   .diff-scroll th:nth-child(3),.diff-scroll td:nth-child(3){width:112px}
   .diff-scroll td.path{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal}
@@ -1629,7 +1631,14 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .snap-menu .snap-thead table,.snap-menu .diff-scroll table{width:100%;table-layout:fixed}
   /* 全局 th 是 --surface-2 的灰带，这里和滚动版一样要透明 */
   .snap-menu .snap-thead th{background:transparent}
-  .snap-menu .snap-thead th:nth-child(2),.snap-menu .snap-thead th:nth-child(3){width:112px}
+  /* 列宽写在 col 上（2026-12-05）：两份快照列表的表体第一行是权限分组带
+     （`<td colspan="4">`，见 renderSnapshots / paintCompare），table-layout:fixed
+     按**第一行单元格**分列，跨列那格给不出宽度 → 四列被平分，原来写在
+     th:nth-child 上的 112px 全部落空。「剩余可用」整列往右偏一个列宽，表头
+     跟下面的数字对不上（用户截图）；「已使用」只是碰巧还对得上
+     —— 表头算 W/2 = (W − 112×2)/2 + 112，但那是巧合，不是对齐。
+     col 的宽度优先级高于第一行单元格，表头表体两张表都用这一份。 */
+  .snap-menu col:nth-child(2),.snap-menu col:nth-child(3){width:112px}
   .snap-menu .diff-scroll{flex:1 1 auto;max-height:328px;scrollbar-gutter:stable}
   .snap-menu tbody tr{cursor:pointer}
   .snap-menu tbody tr:hover td{background:var(--surface-hover)}
@@ -9222,6 +9231,12 @@ function __dwMain(bootSnap) {
 
     function modeLabel(mode) { return mode === 'elevated' ? '管理员权限' : '普通权限'; }
 
+    /* 表头和表体共用一套列定义。**必须落在 col 上**：表体第一行是多组时的
+       分组带 `<td colspan="4">`，table-layout:fixed 按第一行单元格分列，跨列
+       那格给不出宽度就把四列平分，写在 th / td 上的 112px 全部作废 ——
+       「剩余可用」整列错开一个列宽（2026-12-05 用户截图）。col 优先于第一行。 */
+    var snapColsHtml = '<colgroup><col><col><col><col></colgroup>';
+
     function rowHtml(item, index) {
       // 清单里列的都是库里 done 的快照，正常都有数据；判不出来时只是不给点。
       var usable = snapAvailable(item.id);
@@ -9258,13 +9273,13 @@ function __dwMain(bootSnap) {
     });
 
     menu.innerHTML =
-      '<div class="snap-thead"><table><thead><tr>' +
+      '<div class="snap-thead"><table>' + snapColsHtml + '<thead><tr>' +
           '<th>快照时间</th>' +
           '<th style="text-align:right">已使用</th>' +
           '<th style="text-align:right">剩余可用</th>' +
           '<th style="text-align:right" title="卷级已用空间之差：本份 used − 同组（同权限）上一份 used，右侧标着两者的时间间隔。跨口径相减是假数：普通扫描少看见几百个目录">较上次（卷级）</th>' +
         '</tr></thead></table></div>' +
-      '<div class="diff-scroll"><table><tbody>' + rows + '</tbody></table></div>';
+      '<div class="diff-scroll"><table>' + snapColsHtml + '<tbody>' + rows + '</tbody></table></div>';
 
     function selectedIndex() { return snapIndexOf(currentSnapId); }
 
@@ -9354,13 +9369,13 @@ function __dwMain(bootSnap) {
 
       if (cmpMenu) {
         cmpMenu.innerHTML =
-          '<div class="snap-thead"><table><thead><tr>' +
+          '<div class="snap-thead"><table>' + snapColsHtml + '<thead><tr>' +
             '<th>快照时间</th>' +
             '<th style="text-align:right">已使用</th>' +
             '<th style="text-align:right">剩余可用</th>' +
             '<th style="text-align:right" title="这份比当前快照早多久">比当前早</th>' +
           '</tr></thead></table></div>' +
-          '<div class="diff-scroll"><table><tbody>' + rows + '</tbody></table></div>';
+          '<div class="diff-scroll"><table>' + snapColsHtml + '<tbody>' + rows + '</tbody></table></div>';
       }
     }
 
