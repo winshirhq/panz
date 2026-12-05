@@ -423,7 +423,20 @@ public static class AutoClassify
         var writes = new List<RuleWrite>();
         var removed = 0;
 
-        foreach (var dir in Directory.EnumerateDirectories(usersRoot))
+        // 枚举失败就整段跳过：`C:\Users` 读不了（权限 / 网络重定向 / 盘被拔了）不该把整轮
+        // 自动归类带崩 —— 这一步是补盲，不是主流程。
+        string[] dirs;
+        try
+        {
+            dirs = Directory.GetDirectories(usersRoot);
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Note("autoclassify", $"users 层固化跳过：枚举 {usersRoot} 失败（{ex.GetType().Name}）");
+            return 0;
+        }
+
+        foreach (var dir in dirs)
         {
             var name = Path.GetFileName(dir);
             if (name.Length == 0) continue;
