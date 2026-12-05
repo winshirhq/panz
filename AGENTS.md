@@ -7,6 +7,7 @@
 
 | 场景 | 用什么 | 耗时 |
 | --- | --- | --- |
+| 改 CSS / 表格列宽对齐 | `node tools/layout_probe.js`（headless Edge，不开窗、不碰库） | ~3 s |
 | 改 CSS / 小交互 / 量一个数字 | `Panz.exe --data-dir <临时目录> --eval "<js>"` | ~3 s |
 | 单个功能点的回归 | 同一段 `--eval`，或临时写个脚本 | ~5 s |
 | **改推导规则（`Rules/Derive`）** | `dotnet run --project tools/Panz.DeriveCases` | 3 s ~ 1 min |
@@ -21,6 +22,17 @@
 第一次跑会慢，热了之后整轮不到 1 秒。耗时差异是磁盘缓存，不是推导不确定：同一份夹具跑两次，结果必须逐字一致。
 
 `--eval` 会正常开窗、加载页面、注入数据，等 1.6 s（首屏数据在页面第一帧后才推），跑完打印 `[eval] <返回值>` 退出。想点按钮就 `.click()`，看样式用 `getComputedStyle`，看数据用 `JSON.stringify`。
+
+**受限环境（CI / agent 沙箱）要加 `--no-sandbox`。** Chromium 自带渲染进程沙箱，和宿主的作业对象冲突：进程照常起来、`paint erase` 正常、`input window ok` 正常，**只有页面不渲染** —— 窗口一片深色，日志里没有「导航完成」，或者直接 `webview 导航失败：COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED`。很容易被误判成「启动慢」。
+
+```bash
+WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--no-sandbox" Panz.exe --data-dir "$T" --eval "..."
+```
+
+判据：加之前 `--self-test` 出 `FAIL: navigation failed`，加之后 `document.title = PANZ_SELFTEST_OK`。
+它只用于界面验证，**不进发布脚本、不改默认启动**。
+
+纯布局问题（列宽、对齐）不必开窗，用 `tools/layout_probe.js`：CSS 和表结构从 `web/dashboard.html` 现抽，交给本机 Edge 的 headless 模式量，列右边界差 0 才算过。
 
 不要为了一个小改动跑 `--smoke`。里面有全盘扫描、规则增删、主题重载——那是交付前最后一道。跑完 `report.txt` 末尾有分段耗时表，总时长变长时先看落到哪一段。
 

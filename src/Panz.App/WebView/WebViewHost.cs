@@ -314,7 +314,7 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
         }
 
         _events = new CoreWebView2Events(_webView);
-        _navHandler = (_, e) => OnNavigationCompleted(e.IsSuccess);
+        _navHandler = (_, e) => OnNavigationCompleted(e.IsSuccess, e.WebErrorStatus);
         _events.NavigationCompleted += _navHandler;
         _msgHandler = (_, e) => OnWebMessageReceived(e);
         _events.WebMessageReceived += _msgHandler;
@@ -1073,6 +1073,12 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
         }
         catch (TimeoutException)
         {
+            // 事件没来和事件来了但返回 false 是两种病：前者是渲染进程根本没起来
+            // （典型：Chromium 自带沙箱和宿主的作业对象冲突，只在 CI / agent 沙箱里出现），
+            // 后者是页面真的加载失败。日志里必须分得开，否则「界面空白」永远只有一个说法。
+            Core.Diagnostics.ErrorLog.Note("webview",
+                $"导航 {timeout.TotalSeconds:F0} s 未完成，NavigationCompleted 没触发"
+                + "（渲染进程没起来？受限环境可加 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--no-sandbox，见 AGENTS.md）");
             return false;
         }
         finally
@@ -1127,8 +1133,15 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
             stream);
     }
 
-    private void OnNavigationCompleted(bool success)
+    private void OnNavigationCompleted(bool success, COREWEBVIEW2_WEB_ERROR_STATUS status)
     {
+        // 失败时 WebView2 只给一个 bool，具体原因在这一格：连接中止、DNS 失败，
+        // 还是渲染进程压根没起来。不记的话，「窗口一片深色 + 日志里没有导航完成」
+        // 只能靠猜 —— 2026-12-05 在受限环境里卡过一次，Chromium 渲染进程起不来，
+        // NavigationCompleted 永不触发，日志一个字的线索都没有。
+        if (!success)
+            Core.Diagnostics.ErrorLog.Note("webview", $"导航失败：{status}");
+
         // 导航会把输入窗口缩回 0×0（InitializeAsync 末尾撑大那一次被它盖掉）。这里补一次，
         // 让启动后的状态和「最小化还原 / 最大化」那几条路径一致 —— 不然就得指望
         // 「初始化时曾经撑大过」留下的副作用，那是隐式的，换台机器不一定成立。
