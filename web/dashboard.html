@@ -1654,9 +1654,6 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .snap-menu tbody tr.grp.ltd .g-dot{background:var(--warn)}
   .snap-menu tbody tr.grp b{color:var(--fg-2);font-weight:600}
   .snap-menu tbody tr.grp .g-n{margin-left:7px}
-  /* 说明文字一律 --fg-2，琥珀只留给那个点：浅色下 --warn(#c8860a) 压在
-     --neutral-soft(#f0f1f3) 上对比度只有 2.7:1，11.5px 的正文读起来发虚。 */
-  .snap-menu tbody tr.grp .g-note{margin-left:10px;font-size:11.5px;color:var(--fg-2)}
   /* 「较上次」后面的时间间隔：差值不分间隔，读法会错（见 renderSnapshots 里的注释） */
   .delta-span{color:var(--muted);font-size:12px;font-weight:400}
   .snap-status{margin-top:4px;font-size:12px;color:var(--muted)}
@@ -9223,35 +9220,7 @@ function __dwMain(bootSnap) {
     });
     // items 已按时间降序，先出现的组就是「最新一份所属的组」，组间顺序天然正确
 
-    // 组头的右侧说明：直接解释「为什么不能跨组比」，省掉每行一个 tooltip。
-    // 取各组最大值，避开早期扫得少的那几份。
-    //
-    // **别说「管理员全部目录可见」**：管理员也有读不到的目录（实测 elevated 的
-    // deniedCount 是 45、normal 是 194）。所以两边都报真实数字，
-    // 「多/少 N 个目录」只用来解释跨口径为什么不能相减。
-    var maxDirs = {};
-    var maxDenied = {};
-    items.forEach(function (it) {
-      var key = it.mode || 'normal';
-      if (!maxDirs[key] || it.dirCount > maxDirs[key]) { maxDirs[key] = it.dirCount; }
-      if (!maxDenied[key] || it.denied > maxDenied[key]) { maxDenied[key] = it.denied; }
-    });
-    var dirGap = (maxDirs.elevated && maxDirs.normal && maxDirs.elevated > maxDirs.normal)
-      ? maxDirs.elevated - maxDirs.normal : 0;
-
     function modeLabel(mode) { return mode === 'elevated' ? '管理员权限' : '普通权限'; }
-
-    function groupNote(mode) {
-      if (groups.length < 2) { return ''; }   // 单组时组头本身就不画
-
-      var dirs = maxDirs[mode] || 0;
-      var denied = maxDenied[mode] || 0;
-      var text = dirs ? dirs.toLocaleString() + ' 个目录' : '';
-      if (denied > 0) {
-        text += (text ? ' · ' : '') + '其中 ' + denied.toLocaleString() + ' 个读不到';
-      }
-      return text;
-    }
 
     function rowHtml(item, index) {
       // 清单里列的都是库里 done 的快照，正常都有数据；判不出来时只是不给点。
@@ -9277,13 +9246,11 @@ function __dwMain(bootSnap) {
     groups.forEach(function (group) {
       // 只有一种口径时不画组头，多一行纯属噪音
       if (groups.length > 1) {
-        var note = groupNote(group.mode);
         rows += '<tr class="grp' + (group.mode === 'elevated' ? '' : ' ltd') + '">' +
                 '<td colspan="4">' +
                   '<i class="g-dot" aria-hidden="true"></i>' +
                   '<b>' + esc(modeLabel(group.mode)) + '</b>' +
                   '<span class="g-n">' + group.idx.length + ' 份</span>' +
-                  (note ? '<span class="g-note">· ' + esc(note) + '</span>' : '') +
                 '</td></tr>';
       }
 
