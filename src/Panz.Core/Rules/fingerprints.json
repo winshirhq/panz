@@ -696,6 +696,15 @@
    "s": 90
   },
   {
+   "k": "program files\\microsoft\\edgeupdater",
+   "vol": "any",
+   "f": "app",
+   "a": "Microsoft Edge",
+   "c": "浏览器与商店",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "program files\\microsoft\\onedrive",
    "vol": "any",
    "f": "app",

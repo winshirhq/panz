@@ -429,8 +429,9 @@ program files (x86)\ccbcomponents
 > 接受）、`local\microsoft\vsapplicationinsights`（Visual Studio 遥测，**已补回** ——
 > 别的机器装了 VS 就有，删了等于让 VS 的数据归微软服务组件）。
 >
-> LEEVEC 规则里的 `program files\microsoft\edgeupdater` **没进**：那台机器 `Program Files\Microsoft`
-> 下只有 `OneDrive`，真实的更新器目录名是 `EdgeUpdate`，而且位于 `(x86)` —— 是笔误。
+> `program files\microsoft\edgeupdater` 一开始按「那台机器上不存在」剔掉了，**是错的**：
+> 它是空目录，1 KB 门槛按 `Size` 过滤，整棵不进快照 —— 「快照里查不到」不等于「磁盘上没有」。
+> 定金判据是直接问用户 / 看文件系统，不是看快照。已补回（415 条）。
 > 顺手确认了 `programdata\microsoft officeplus` / `onedrive` 两条要保留：它们带空格，
 > 是独立目录不是 `microsoft\` 的子项，按前缀删会连坐。
 
