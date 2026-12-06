@@ -48,6 +48,7 @@
 | 文件 | 内容 |
 |---|---|
 | `SPIKE-RESULTS-2026-10-28.md` | NativeAOT / WebView2 / SQLite 三个技术门禁的实测结论 |
+| `ctfmon-crash.md` | ctfmon 累积崩溃：30+ 轮已否路线、判据纪律、为什么最后是换成 composition controller |
 | `S4-full-disk-ab.md` | 全盘 A/B 对账：与脚本版逐字段比对的差异说明 |
 | `S4-scan-first-round.md` | 首次扫描的第一轮实测记录 |
 | `rules/windows-common.md` | 常见系统目录与官方应用的识别规则 |
