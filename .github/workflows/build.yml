@@ -97,6 +97,48 @@ jobs:
             Set-Content dist/SHA256SUMS.txt -Encoding ascii
           Get-Content dist/SHA256SUMS.txt
 
+      # Release 正文 = 这个 tag 的说明（git tag -a 的正文）在前，固定的产物说明在后。
+      #
+      # 顺序是刻意的：打开 Release 的第一件事是看「这一版改了什么」，下载哪个
+      # 包是看过之后才需要的操作，所以固定说明垫底。
+      #
+      # 为什么落到文件而不是用 $GITHUB_ENV：那个上下文看不到 GITHUB_ENV 写的
+      # 变量（2026-12-06 踩过，Release 名变成只有「Panz 」），而 body_path 是
+      # 实打实读文件。tag 说明里可以有换行、列表、markdown，也只能走文件。
+      #
+      # 取 contents:body 而不是 contents：tag 的第一行留给「Panz 0.2.0」这种
+      # 短标题，正文才是给人看的说明。
+      - name: Compose release notes
+        shell: bash
+        run: |
+          # tag push 触发的 checkout 有时只拿到 commit、没拿 annotated tag 对象，
+          # 补一次显式 fetch。已经有了就是 no-op。
+          git fetch --depth=1 --no-tags origin \
+            "+refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}" 2>/dev/null || true
+
+          notes=$(git tag -l --format='%(contents:body)' "${GITHUB_REF_NAME}" 2>/dev/null || true)
+
+          : > release-notes.md
+          if [ -n "$notes" ]; then
+            # 分隔线只在有 tag 说明时写，否则正文会以一根横线开头。
+            printf '%s\n\n---\n\n' "$notes" >> release-notes.md
+          fi
+
+          cat >> release-notes.md <<'FOOTER'
+          ## 下载
+
+          Windows 10 1809+ / Windows 11。
+
+          **Panz-*-x64-setup.exe** —— 安装包。装到 `%LOCALAPPDATA%\Programs\Winshir\Panz`，不需要管理员权限。
+
+          **Panz-*-win-x64-portable.zip** —— 免安装。解压到任意目录，直接跑 `Panz.exe`。
+
+          两个产物都没有代码签名，第一次运行 Windows 会拦一次「未知发布者」，选「更多信息 → 仍要运行」。校验用随附的 `SHA256SUMS.txt`。
+          FOOTER
+
+          echo "----- release-notes.md -----"
+          cat release-notes.md
+
       - name: Create release
         uses: softprops/action-gh-release@v3
         with:
@@ -104,14 +146,7 @@ jobs:
           # only land in the shell environment of later steps. So the version
           # comes from the tag ref here, not from PANZ_VERSION.
           name: Panz ${{ github.ref_name }}
-          body: |
-            Windows 10 1809+ / Windows 11。
-
-            **Panz-*-x64-setup.exe** —— 安装包。装到 `%LOCALAPPDATA%\Programs\Winshir\Panz`，不需要管理员权限。
-
-            **Panz-*-win-x64-portable.zip** —— 免安装。解压到任意目录，直接跑 `Panz.exe`。
-
-            两个产物都没有代码签名，第一次运行 Windows 会拦一次「未知发布者」，选「更多信息 → 仍要运行」。校验用随附的 `SHA256SUMS.txt`。
+          body_path: release-notes.md
           files: |
             dist/*-setup.exe
             dist/*-portable.zip
