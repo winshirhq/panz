@@ -33,7 +33,7 @@
     <!-- WebView2Aot 只带 C# 绑定，不带原生的 WebView2Loader.dll。
          ExcludeAssets="all" 是刻意的：这个包会拖一堆 WPF/WinForms 程序集进来，
          我们只要 runtimes\win-x64\native 下那一个文件，路径靠 GeneratePathProperty 拿。 -->
-    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35"
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26"
                       ExcludeAssets="all" GeneratePathProperty="true" />
   </ItemGroup>
 
