@@ -4717,8 +4717,11 @@ internal static class Program
                 };
                 await host.ExecuteScriptAsync(
                     $"window.__dwUpdate && window.__dwUpdate({payload.ToJsonString()})");
+                // error 一定要记。界面上「连不上」是给用户看的笼统话，而排查时
+                // 「到底是主源不通、GitHub 不通、还是代理没读到」全靠这一行。
                 ErrorLog.Note("update", $"check: {result.State} (current {result.Current}"
-                    + (result.Latest is null ? "" : $", latest {result.Latest}") + ")");
+                    + (result.Latest is null ? "" : $", latest {result.Latest}")
+                    + (result.Error is null ? "" : $", error: {result.Error}") + ")");
             }
             else if (action == "update-open")
             {

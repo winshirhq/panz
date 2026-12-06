@@ -57,8 +57,9 @@ internal static class UpdateChecker
 
     /// <summary>说明文字回给页面的上限。</summary>
     /// <remarks>
-    /// 它会进 <c>setHint</c> 那一行提示，不设限等于让远端决定界面长度。GitHub 的
-    /// <c>body</c> 是整段发布说明，400 字会把「关于」弹窗撑开好几行，所以压到 120。
+    /// 它会进 <c>setHint</c> 那一行提示，不设限等于让远端决定界面长度。自建清单里的
+    /// <c>notes</c> 本来就该是短句，120 字是给「以后想多写一点」留的余量。
+    /// GitHub 的 <c>body</c> 不当 notes 用，见 <see cref="TryFallbackAsync"/>。
     /// </remarks>
     private const int MaxNotesChars = 120;
 
@@ -84,6 +85,13 @@ internal static class UpdateChecker
     /// 副作用是官网刚上线后，已经开着的窗口要重启一次才会走主源 —— 下次检查就恢复了。
     /// </remarks>
     private static bool _primaryUnavailable;
+
+    /// <summary>主源上一次失败的原因，拼进备源失败的 error 里供排查。</summary>
+    /// <remarks>
+    /// 界面上两个源失败都显示同一句「连不上」，用户看到的是结论，排查需要的是原因。
+    /// 这十几个字只进日志，不进界面 —— 前端 <c>offline</c> 分支用的是固定文案。
+    /// </remarks>
+    private static string? _primaryError;
 
     private static HttpClient CreateHttp(int connectSeconds, int totalSeconds, bool github)
     {
@@ -157,22 +165,34 @@ internal static class UpdateChecker
         {
             using var resp = await PrimaryHttp.GetAsync(PrimaryUrl, ct).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode)
+            {
+                _primaryError = $"HTTP {(int)resp.StatusCode}";
                 return null;
+            }
 
             var bytes = await ReadBodyAsync(resp, ct).ConfigureAwait(false);
             if (bytes is null)
+            {
+                _primaryError = "响应过大";
                 return null;
+            }
 
             using var doc = JsonDocument.Parse(bytes);
             var root = doc.RootElement;
 
             var latestText = root.TryGetProperty("version", out var vEl) ? vEl.GetString() : null;
             if (string.IsNullOrWhiteSpace(latestText))
+            {
+                _primaryError = "清单里没有 version";
                 return null;
+            }
 
             var parsed = Compare(latestText, out var state);
             if (parsed is null)
+            {
+                _primaryError = "版本号格式不对";
                 return null;
+            }
 
             var downloadUrl = root.TryGetProperty("url", out var uEl) ? uEl.GetString() : null;
             if (!string.IsNullOrWhiteSpace(downloadUrl) && IsTrustedUrl(downloadUrl))
@@ -188,6 +208,9 @@ internal static class UpdateChecker
         catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException or JsonException or IOException)
         {
             // 超时、DNS 挂了、返回了一页 HTML 而不是 JSON —— 全都在这一条里回退。
+            _primaryError = ex is JsonException
+                ? "清单格式不对"
+                : $"{ex.GetType().Name}: {ex.Message}";
             return null;
         }
     }
@@ -208,7 +231,7 @@ internal static class UpdateChecker
                     404 => "还没有发布过版本",
                     _ => $"服务器返回 {(int)resp.StatusCode}",
                 };
-                return new Result("offline", CurrentVersion, Error: why);
+                return new Result("offline", CurrentVersion, Error: Detail(why));
             }
 
             var bytes = await ReadBodyAsync(resp, ct).ConfigureAwait(false);
@@ -229,21 +252,37 @@ internal static class UpdateChecker
                 return new Result("bad-manifest", CurrentVersion, Error: "版本号格式不对");
 
             LastDownloadUrl = PickDownloadUrl(root);
-            var notes = root.TryGetProperty("body", out var bEl) ? bEl.GetString() : null;
 
-            return new Result(state!, CurrentVersion, parsed, ClipNotes(CleanNotes(notes)));
+            // 不传 notes。GitHub 的 body 是整段发布说明（两个产物的区别、安装路径、
+            // 未签名提示），没有一句是「这次改了什么」，塞进「关于」弹窗那一行只会
+            // 把界面撑成四行，还把 Panz-*-x64-setup.exe 压成 Panz- -x64-setup.exe。
+            // 想看内容点「打开下载页」就能看到全文 —— 那才是它该在的地方。
+            // 自建清单的 notes 是专门为这一行准备的短句，所以主源仍然用。
+            return new Result(state!, CurrentVersion, parsed);
         }
         catch (OperationCanceledException)
         {
-            return new Result("offline", CurrentVersion, Error: "超时");
+            return new Result("offline", CurrentVersion, Error: Detail("超时"));
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or IOException)
         {
             // DNS 污染、连接被重置、JSON 被中间页替换，都会走到这里。
             // 不写日志 —— 用户主动点的检查，结果已经在界面上写着，再压一条只是噪音。
-            return new Result("offline", CurrentVersion, Error: ex is JsonException ? "响应格式不对" : ex.Message);
+            return new Result("offline", CurrentVersion,
+                Error: Detail(ex is JsonException ? "响应格式不对" : $"{ex.GetType().Name}: {ex.Message}"));
         }
     }
+
+    /// <summary>
+    /// 把两个源的失败原因拼起来。
+    /// </summary>
+    /// <remarks>
+    /// 只进日志、不进界面。分开记是因为「主源不通」和「备源不通」是两种完全不同的问题：
+    /// 前者在备案完成前是预期内的，后者说明 GitHub 也走不通，得看代理或网络。
+    /// 写成一句笼统的「连不上」等于每次都要重新猜一遍。
+    /// </remarks>
+    private static string Detail(string fallbackReason) =>
+        _primaryError is null ? fallbackReason : $"主源 {_primaryError}；备源 {fallbackReason}";
 
     /// <summary>读响应体，超过上限返回 <c>null</c>。</summary>
     /// <remarks>
@@ -320,13 +359,11 @@ internal static class UpdateChecker
         notes is { Length: > MaxNotesChars } ? notes[..MaxNotesChars] + "…" : notes;
 
     /// <summary>
-    /// 把发布说明压成一行纯文本。
+    /// 把说明压成一行纯文本并截断，空白结果归成 <c>null</c>。
     /// </summary>
     /// <remarks>
-    /// GitHub 的 <c>body</c> 是 markdown，里面有 <c>**</c>、反引号、列表符号和换行。
-    /// 原样塞进 <c>setHint</c> 会显示成一堆星号。这里只做「压平 + 去掉标记字符」，
-    /// 不追求渲染质量 —— 提示行只需要能读。连字符保留，因为文件名里的 <c>-</c> 有意义。
-    /// 自建清单的 <c>notes</c> 一般是短句，过一遍这个函数也不会坏。
+    /// 只有自建清单的 <c>notes</c> 走这里。清单是人手写的，偶尔会带换行或 markdown，
+    /// 压一遍保证它不会把提示行撑开。
     /// </remarks>
     private static string? CleanNotes(string? body)
     {
