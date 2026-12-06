@@ -30,7 +30,7 @@
 
   <ItemGroup>
     <!-- 版本由 S3 spike 实测锁定，改之前先看 ADR-001 S-28 -->
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.14" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
   </ItemGroup>
 
