@@ -27,8 +27,8 @@ jobs:
 
   # Everything that ships is built only from a tag - pushing to main or
   # opening a PR just compiles. Tag name carries the version: v0.2.0 becomes
-  # 0.2.0 in the assembly, the About box and the installer filename. The three
-  # have to come from one source or they drift.
+  # 0.2.0 in the assembly, the About box, the installer filename and the zip.
+  # All of them have to come from one source or they drift.
   #
   # NativeAOT needs the MSVC toolchain, so this job takes several minutes.
   package:
@@ -36,6 +36,10 @@ jobs:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
+    # Creating a release writes to the repository, and the default token is
+    # read-only on some repository settings.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -62,16 +66,55 @@ jobs:
         shell: cmd
         run: tools\publish_all.bat
 
-      - name: Upload binaries
-        uses: actions/upload-artifact@v4
-        with:
-          name: Panz-exe-win-x64
-          path: src/Panz.App/bin/Release/net10.0/win-x64/publish/
-          if-no-files-found: error
+      # The publish folder is exactly the portable build: Panz.exe,
+      # Panz.Helper.exe and app.ico. app.ico has to travel with them - under
+      # NativeAOT LoadIcon cannot read it out of the exe, so the window and
+      # taskbar icons come from that file.
+      - name: Package portable zip
+        shell: pwsh
+        run: |
+          $src = 'src/Panz.App/bin/Release/net10.0/win-x64/publish'
+          $out = "dist/Panz-$env:PANZ_VERSION-win-x64-portable.zip"
+          Compress-Archive -Path "$src/*" -DestinationPath $out -CompressionLevel Optimal
+          Get-Item $out | Select-Object Name, Length | Format-Table -AutoSize
 
-      - name: Upload installer
+      # README promises a checksum on the release page. Plain sha256sum format
+      # so both `certutil -hashfile` and `sha256sum -c` can be checked against it.
+      - name: Checksums
+        shell: pwsh
+        run: |
+          Get-ChildItem dist -File |
+            Where-Object { $_.Extension -in '.exe', '.zip' } |
+            ForEach-Object {
+              $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+              "$h  $($_.Name)"
+            } |
+            Set-Content dist/SHA256SUMS.txt -Encoding ascii
+          Get-Content dist/SHA256SUMS.txt
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Panz ${{ env.PANZ_VERSION }}
+          body: |
+            Windows 10 1809+ / Windows 11。
+
+            **Panz-*-x64-setup.exe** —— 安装包。装到 `%LOCALAPPDATA%\Programs\Winshir\Panz`，不需要管理员权限。
+
+            **Panz-*-win-x64-portable.zip** —— 免安装。解压到任意目录，直接跑 `Panz.exe`。
+
+            两个产物都没有代码签名，第一次运行 Windows 会拦一次「未知发布者」，选「更多信息 → 仍要运行」。校验用随附的 `SHA256SUMS.txt`。
+          files: |
+            dist/*-setup.exe
+            dist/*-portable.zip
+            dist/SHA256SUMS.txt
+          fail_on_unmatched_files: true
+
+      # Kept as well: artifacts survive 90 days and can be downloaded without
+      # going through the release page.
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Panz-setup-win-x64
-          path: dist/*-setup.exe
+          name: Panz-win-x64
+          path: dist/
           if-no-files-found: error
