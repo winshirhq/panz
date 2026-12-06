@@ -3,6 +3,7 @@ name: build
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -24,13 +25,16 @@ jobs:
       - name: Build
         run: dotnet build Panz.sln -c Release --no-restore
 
-  # NativeAOT publish. Slow (several minutes) and needs the MSVC toolchain,
-  # so it is not on every push - run it from the Actions tab before a release
-  # to prove the shipped binaries can actually be produced from the source.
-  aot:
-    name: native aot / win-x64
+  # Everything that ships is built only from a tag - pushing to main or
+  # opening a PR just compiles. Tag name carries the version: v0.2.0 becomes
+  # 0.2.0 in the assembly, the About box and the installer filename. The three
+  # have to come from one source or they drift.
+  #
+  # NativeAOT needs the MSVC toolchain, so this job takes several minutes.
+  package:
+    name: package / win-x64
     needs: build
-    if: github.event_name == 'workflow_dispatch'
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,18 +44,34 @@ jobs:
         with:
           global-json-file: global.json
 
-      # Helper first: Panz.App's csproj copies Panz.Helper.exe into its own
-      # publish folder. Publishing App alone yields a package with no elevated
-      # helper, and every scan silently falls back to normal rights.
-      - name: Publish Panz.Helper
-        run: dotnet publish src/Panz.Helper/Panz.Helper.csproj -c Release -r win-x64
+      - name: Version from tag
+        shell: bash
+        run: echo "PANZ_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
 
-      - name: Publish Panz.App
-        run: dotnet publish src/Panz.App/Panz.App.csproj -c Release -r win-x64
+      # choco runs the official Inno Setup installer silently and puts ISCC on
+      # PATH. publish_all.bat looks there last, after the three fixed paths.
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress --limit-output
 
-      - name: Upload binary
+      # One command instead of re-implementing the steps here. Helper has to be
+      # published before App (App's csproj copies Panz.Helper.exe into its own
+      # publish folder), and PANZ_VERSION has to reach both the assembly version
+      # and the installer .iss - otherwise the About box and the package report
+      # different numbers.
+      - name: Publish and build installer
+        shell: cmd
+        run: tools\publish_all.bat
+
+      - name: Upload binaries
         uses: actions/upload-artifact@v4
         with:
-          name: Panz-win-x64
+          name: Panz-exe-win-x64
           path: src/Panz.App/bin/Release/net10.0/win-x64/publish/
+          if-no-files-found: error
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Panz-setup-win-x64
+          path: dist/*-setup.exe
           if-no-files-found: error
