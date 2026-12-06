@@ -86,8 +86,6 @@ cmd //c "tools\publish_all.bat"       # 出 exe 和安装包
 
 `cmd //c` 只有 Git Bash 需要。打安装包要先装 Inno Setup 6：`winget install JRSoftware.InnoSetup`。
 
-发版推 `v` 开头的 tag，CI 出安装包和免安装 zip。
-
 ## 文档
 
 - 用法教程 —— 程序里标题栏「帮助」
