@@ -54,8 +54,13 @@ jobs:
           global-json-file: global.json
 
       - name: Version from tag
+        id: ver
         shell: bash
-        run: echo "PANZ_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+        run: |
+          echo "PANZ_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          # Release 名字要用它。$GITHUB_ENV 写的变量只进后续 step 的 shell 环境，
+          # 进不了 ${{ env.* }} 上下文 —— 只有 step output 两边都能读。
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
       # choco runs the official Inno Setup installer silently and puts ISCC on
       # PATH. publish_all.bat looks there last, after the three fixed paths.
@@ -142,10 +147,10 @@ jobs:
       - name: Create release
         uses: softprops/action-gh-release@v3
         with:
-          # The env context does not see values written to $GITHUB_ENV - those
-          # only land in the shell environment of later steps. So the version
-          # comes from the tag ref here, not from PANZ_VERSION.
-          name: Panz ${{ github.ref_name }}
+          # Version comes from the step output, not from PANZ_VERSION and not
+          # from github.ref_name - the latter carries the "v" prefix, which made
+          # the title read "Panz v0.2.0" instead of "Panz 0.2.0".
+          name: Panz ${{ steps.ver.outputs.version }}
           body_path: release-notes.md
           files: |
             dist/*-setup.exe

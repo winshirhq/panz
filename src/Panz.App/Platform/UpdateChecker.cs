@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
@@ -31,27 +32,33 @@ internal static class UpdateChecker
     /// </remarks>
     private const string PrimaryUrl = "https://panz.winshir.com/latest.json";
 
-    /// <summary>备源：GitHub Releases API。</summary>
+    /// <summary>备源：GitHub 发布页的「最新」跳转。</summary>
     /// <remarks>
     /// <para>
-    /// 选它是因为零维护且和发布动作天然同步 —— 打 tag 出 Release，这里立刻能查到，
-    /// 不需要另外维护一份清单。
+    /// 不用 <c>api.github.com/repos/.../releases/latest</c>。那个接口未认证限速
+    /// <b>60 次/小时/IP</b>，共用出口 IP 的几个人一起点就打满了 —— 2026-12-06 实测
+    /// <c>rate_limit</c> 返回 <c>remaining: 0</c>，检查更新稳定报「查询太频繁」。
+    /// 反正只要一个版本号，取 JSON 是杀鸡用牛刀。
     /// </para>
     /// <para>
-    /// 已知代价：<c>api.github.com</c> 在国内不稳定，未认证限速 60 次/小时/IP。
-    /// 所以只在用户主动点「检查更新」时查，不做任何定时轮询 —— 否则共用出口 IP 的用户
-    /// 会互相打满配额。
+    /// 换成这个 HTML 地址：它对最新版本发一个 <c>302</c>，<c>Location</c> 就是
+    /// <c>/releases/tag/v0.2.0</c>。不消耗 API 配额，语义和接口的 releases/latest 一样
+    /// （跳过 draft 和 prerelease），也就没有「打 tag 之后还要同步一份清单」的维护动作。
+    /// </para>
+    /// <para>
+    /// 已知代价：依赖 GitHub 的 URL 形状。这个形状十年没变过，而且真变了只是这一行要改，
+    /// 不会把用户引到错误的地方 —— 解析不出来就报 <c>bad-manifest</c>，不报「已是最新」。
     /// </para>
     /// </remarks>
-    private const string FallbackUrl = "https://api.github.com/repos/winshirhq/panz/releases/latest";
+    private const string FallbackUrl = "https://github.com/winshirhq/panz/releases/latest";
 
     /// <summary>下载页。两个源都给不出可用地址时用它兜底，让用户自己在发布页选。</summary>
     public const string DownloadPage = "https://github.com/winshirhq/panz/releases/latest";
 
     /// <summary>响应最多这么大。</summary>
     /// <remarks>
-    /// GitHub 的 release 响应比自建清单胖得多 —— 资产数组里每个文件都带一串元数据，
-    /// 三个产物连同 body 实测 8.4 KB。256 KB 是给「以后资产变多」留的余量。
+    /// 只有自建清单会走这里，正常就几十字节。256 KB 是给「以后清单里塞点别的」
+    /// 留的余量，不是给 GitHub 的 JSON 留的 —— 那条路已经不吃响应体了。
     /// </remarks>
     private const int MaxBodyBytes = 256 * 1024;
 
@@ -99,6 +106,9 @@ internal static class UpdateChecker
         {
             ConnectTimeout = TimeSpan.FromSeconds(connectSeconds),
             PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            // 备源要自己读 302 的 Location，不能让 handler 把跳转吃掉 ——
+            // 跟到 /releases/tag/v0.2.0 只会白下一整页 HTML。
+            AllowAutoRedirect = !github,
         })
         {
             Timeout = TimeSpan.FromSeconds(totalSeconds),
@@ -106,10 +116,8 @@ internal static class UpdateChecker
 
         if (github)
         {
-            // GitHub 的 API 要求带 User-Agent，缺了直接 403 —— 把 403 当成「离线」报给用户
-            // 等于隐藏真实原因。Accept 指定 v3 媒体类型，免得以后默认格式变了。
+            // GitHub 会 403 掉没有 UA 的请求，缺了它会把「被拒绝」当成「离线」报给用户。
             client.DefaultRequestHeaders.UserAgent.ParseAdd("Panz-UpdateCheck");
-            client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         }
 
         return client;
@@ -220,44 +228,42 @@ internal static class UpdateChecker
     {
         try
         {
-            using var resp = await FallbackHttp.GetAsync(FallbackUrl, ct).ConfigureAwait(false);
-            if (!resp.IsSuccessStatusCode)
+            // 只要响应头，那一页 HTML 一个字都不读。
+            using var resp = await FallbackHttp
+                .GetAsync(FallbackUrl, HttpCompletionOption.ResponseHeadersRead, ct)
+                .ConfigureAwait(false);
+
+            if (!IsRedirect(resp.StatusCode))
             {
-                // 403 基本就是限速（60 次/小时/IP），404 是还没有任何 release。
-                // 两种都不该伪装成「已经是最新版本」。
+                // 404 是还没发过版；403 现在只剩「被 GitHub 当成爬虫」这一种可能，
+                // 不是限速了 —— 配额那条路已经不走。
                 var why = (int)resp.StatusCode switch
                 {
-                    403 => "查询太频繁，稍后再试",
                     404 => "还没有发布过版本",
+                    403 => "被 GitHub 拒绝",
                     _ => $"服务器返回 {(int)resp.StatusCode}",
                 };
                 return new Result("offline", CurrentVersion, Error: Detail(why));
             }
 
-            var bytes = await ReadBodyAsync(resp, ct).ConfigureAwait(false);
-            if (bytes is null)
-                return new Result("bad-manifest", CurrentVersion, Error: "响应过大");
+            var page = ResolveReleasePage(resp);
+            if (page is null)
+                return new Result("bad-manifest", CurrentVersion, Error: Detail("跳转地址不是发布页"));
 
-            using var doc = JsonDocument.Parse(bytes);
-            var root = doc.RootElement;
+            var tag = page.Segments[^1].Trim('/');
+            if (tag.Length == 0)
+                return new Result("bad-manifest", CurrentVersion, Error: Detail("跳转地址里没有 tag"));
 
-            // GitHub 用 tag_name，形如 v0.1.0；自建清单用的是 version。
-            var tag = root.TryGetProperty("tag_name", out var tEl) ? tEl.GetString() : null;
-            if (string.IsNullOrWhiteSpace(tag))
-                return new Result("bad-manifest", CurrentVersion, Error: "响应里没有 tag_name");
-
-            var latestText = StripTagPrefix(tag);
-            var parsed = Compare(latestText, out var state);
+            var parsed = Compare(StripTagPrefix(tag), out var state);
             if (parsed is null)
-                return new Result("bad-manifest", CurrentVersion, Error: "版本号格式不对");
+                return new Result("bad-manifest", CurrentVersion, Error: Detail("版本号格式不对"));
 
-            LastDownloadUrl = PickDownloadUrl(root);
+            // 发布页就是「打开下载页」该去的地方：两个产物和 SHA256SUMS 都在上面。
+            LastDownloadUrl = page.ToString();
 
-            // 不传 notes。GitHub 的 body 是整段发布说明（两个产物的区别、安装路径、
+            // 不传 notes。GitHub 上的说明是整段发布说明（两个产物的区别、安装路径、
             // 未签名提示），没有一句是「这次改了什么」，塞进「关于」弹窗那一行只会
-            // 把界面撑成四行，还把 Panz-*-x64-setup.exe 压成 Panz- -x64-setup.exe。
-            // 想看内容点「打开下载页」就能看到全文 —— 那才是它该在的地方。
-            // 自建清单的 notes 是专门为这一行准备的短句，所以主源仍然用。
+            // 把界面撑成四行。想看内容点「打开下载页」就能看到全文 —— 那才是它该在的地方。
             return new Result(state!, CurrentVersion, parsed);
         }
         catch (OperationCanceledException)
@@ -266,11 +272,35 @@ internal static class UpdateChecker
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or IOException)
         {
-            // DNS 污染、连接被重置、JSON 被中间页替换，都会走到这里。
-            // 不写日志 —— 用户主动点的检查，结果已经在界面上写着，再压一条只是噪音。
+            // DNS 污染、连接被重置都会走到这里。
             return new Result("offline", CurrentVersion,
                 Error: Detail(ex is JsonException ? "响应格式不对" : $"{ex.GetType().Name}: {ex.Message}"));
         }
+    }
+
+    /// <summary>301 / 302 / 303 / 307 / 308 都算跳转。</summary>
+    private static bool IsRedirect(HttpStatusCode code) => (int)code is 301 or 302 or 303 or 307 or 308;
+
+    /// <summary>
+    /// 把 302 的 <c>Location</c> 解析成发布页地址，并校验它确实落在本项目的发布页上。
+    /// </summary>
+    /// <remarks>
+    /// 这个地址来自响应头，可能被中间人改。域名必须是 github.com，路径必须是
+    /// <c>/winshirhq/panz/releases/tag/&lt;tag&gt;</c>。不满足就丢弃 —— 宁可报
+    /// 「解析不出来」，也不能把用户带到别处去。
+    /// </remarks>
+    private static Uri? ResolveReleasePage(HttpResponseMessage resp)
+    {
+        var location = resp.Headers.Location;
+        if (location is null)
+            return null;
+
+        var target = location.IsAbsoluteUri ? location : new Uri(new Uri(FallbackUrl), location);
+
+        return target.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase) &&
+               target.AbsolutePath.StartsWith("/winshirhq/panz/releases/tag/", StringComparison.OrdinalIgnoreCase)
+            ? target
+            : null;
     }
 
     /// <summary>
@@ -313,38 +343,6 @@ internal static class UpdateChecker
 
         state = latest > current ? "newer" : "ok";
         return latestText.Trim();
-    }
-
-    /// <summary>
-    /// 从资产列表里挑下载地址：优先安装包，其次发布页。
-    /// </summary>
-    /// <remarks>
-    /// 不拿「第一个资产」兜底 —— 资产的顺序不稳定，第一个可能是免安装 zip，
-    /// 也可能是 SHA256SUMS.txt。挑不到 setup.exe 就回发布页，让用户自己选，
-    /// 比替他决定下载哪个更省事。任何地址都要过白名单。
-    /// </remarks>
-    private static string PickDownloadUrl(JsonElement root)
-    {
-        if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var asset in assets.EnumerateArray())
-            {
-                var name = asset.TryGetProperty("name", out var n) ? n.GetString() : null;
-                if (name is null || !name.EndsWith("-setup.exe", StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                var url = asset.TryGetProperty("browser_download_url", out var u) ? u.GetString() : null;
-                if (!string.IsNullOrWhiteSpace(url) && IsTrustedUrl(url))
-                    return url!;
-            }
-        }
-
-        // 发布页地址同样来自远端，一样要校验 —— 这行不能省。
-        var page = root.TryGetProperty("html_url", out var h) ? h.GetString() : null;
-        if (!string.IsNullOrWhiteSpace(page) && IsTrustedUrl(page))
-            return page!;
-
-        return DownloadPage;
     }
 
     /// <summary>去掉 tag 的 <c>v</c> 前缀。<c>v0.1.0</c> → <c>0.1.0</c>。</summary>
