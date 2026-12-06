@@ -12,6 +12,4 @@
 
 ## 许可
 
-提交 PR 即表示你同意本次贡献按 [Apache-2.0](LICENSE) 授权。
-
-这是 Apache-2.0 第 5 条（Submission of Contributions）的默认规则 —— 提上来的 patch 默认就按同一许可授权，不需要单独签 CLA。写在这里只是把它说明白，免得以后有人问。
+提交 PR 即表示你同意本次贡献按 [Apache-2.0](LICENSE) 授权。不需要单独签 CLA。
