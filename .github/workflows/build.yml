@@ -95,7 +95,10 @@ jobs:
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
-          name: Panz ${{ env.PANZ_VERSION }}
+          # The env context does not see values written to $GITHUB_ENV - those
+          # only land in the shell environment of later steps. So the version
+          # comes from the tag ref here, not from PANZ_VERSION.
+          name: Panz ${{ github.ref_name }}
           body: |
             Windows 10 1809+ / Windows 11。
 
