@@ -1,3 +1,8 @@
+# Action majors are pinned, not floated. All of them have to run on Node 24:
+# GitHub deprecated Node 20 for Actions (2025-09-19) and already forces the
+# newer runtime, which prints a deprecation warning on every run. If a run
+# starts warning about the runtime again, bump the major - no input in this
+# file depends on a version-specific option, so a bump is a one-line edit.
 name: build
 
 on:
@@ -12,10 +17,10 @@ jobs:
     name: build / win-x64
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
 
@@ -41,10 +46,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
 
@@ -93,7 +98,7 @@ jobs:
           Get-Content dist/SHA256SUMS.txt
 
       - name: Create release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           # The env context does not see values written to $GITHUB_ENV - those
           # only land in the shell environment of later steps. So the version
@@ -116,7 +121,7 @@ jobs:
       # Kept as well: artifacts survive 90 days and can be downloaded without
       # going through the release page.
       - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Panz-win-x64
           path: dist/
