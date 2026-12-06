@@ -37,8 +37,11 @@ cmd //c "dist\Panz-0.1.0-x64-setup.exe /VERYSILENT /DIR=%TEMP%\panz-test"
 
 ## 几个刻意的决定
 
-**装到 `%LOCALAPPDATA%\Programs\Panz`，不是 `Program Files`。**
-`PrivilegesRequired=lowest`，装的时候不弹 UAC。扫描要提权是另一件事，由 `Panz.Helper.exe` 自己触发——用户能理解「扫全盘要权限」，装个软件还要管理员就没必要了。代价是多用户机器上每人一份。
+**装到 `%LOCALAPPDATA%\Programs\Winshir\Panz`，不是 `Program Files`。**
+`PrivilegesRequired=lowest`，装的时候不弹 UAC。扫描要提权是另一件事，由 `Panz.Helper.exe` 自己触发——用户能理解「扫全盘要权限」，装个软件还要管理员就没必要了。代价是多用户机器上每人一份。目录名多一层 `Winshir`，与数据根 `%LOCALAPPDATA%\Winshir\Panz` 的「发布者\产品」两层结构保持一致。
+
+**`AppPublisher=Winshir`，不写个人账号名。**
+「应用和功能」的发布者列回答的是「谁对这个软件负责」，企业做软件白名单核对的就是这一格，个人昵称会被当成第三方重打包版。同时要与安装目录、域名 `winshir.com`、以及未来的代码签名主体保持同一口径，四处对不上就会互相打脸。改这个字段不影响升级识别——Inno 判「同一个软件的新版本」看的是 `AppId`。
 
 **`Panz.exe` 和 `Panz.Helper.exe` 必须一起装。**
 少了 Helper 不报错，只会静默降级成普通权限扫描：23 个拒访目录和卷影副本相关内容全丢，用户看不出来。这是做安装包而不是发 ZIP 的主要理由。

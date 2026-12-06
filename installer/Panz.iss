@@ -21,8 +21,10 @@ AppId={{DF32155F-A264-4A28-8705-2EB278BC6B30}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
-; 显示在「应用和功能」里，域名或公司名都行
-AppPublisher=leevec
+; 显示在「应用和功能」的发布者一列。这一列的语义是「谁对这个软件负责」，
+; 企业做白名单核对的就是这一格，所以写公司品牌名，不写个人账号名。
+; 与安装目录 Winshir、域名 winshir.com、未来的签名主体保持同一口径。
+AppPublisher=Winshir
 DefaultDirName={localappdata}\Programs\Winshir\Panz
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
@@ -39,6 +41,9 @@ OutputDir=..\dist
 OutputBaseFilename=Panz-{#AppVersion}-x64-setup
 SetupIconFile=..\src\Panz.App\app.ico
 UninstallDisplayIcon={app}\{#AppExe}
+; 显示名只放产品名。AppVerName 带版本号，直接拿来当卸载列表的显示名会变成
+; 「Panz 0.1.0」，而 Win11 本来就在下一行单独显示版本号，排版和系统自带条目对不齐。
+UninstallDisplayName={#AppName}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
