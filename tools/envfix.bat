@@ -18,6 +18,23 @@ rem  Keep this file ASCII only + CRLF.
 rem ============================================================
 setlocal
 
+rem ------------------------------------------------------------------
+rem  Fast path. A healthy Windows shell already defines these and has
+rem  dotnet on PATH. Overwriting them would drop the caller's own PATH
+rem  entries and pin MSVC / Windows SDK to one exact build, which fails
+rem  on every other machine. The patch below is only for shells that
+rem  start with an EMPTY environment block (OS / ProgramFiles / ProgramData
+rem  undefined) - that is the only case where NuGet and NativeAOT break.
+rem ------------------------------------------------------------------
+if not defined OS goto patch
+if not defined ProgramFiles goto patch
+if not defined ProgramData goto patch
+where dotnet >nul 2>&1
+if errorlevel 1 goto patch
+dotnet %*
+exit /b %ERRORLEVEL%
+
+:patch
 set "SystemRoot=C:\Windows"
 set "windir=C:\Windows"
 set "SystemDrive=C:"

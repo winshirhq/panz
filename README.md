@@ -75,6 +75,23 @@ Windows 磁盘占用分析。扫一遍整块盘，把占用按「谁占的」重
 
 仓库里另有一个 `panzcli`，能把扫描结果和归属结果导出成表，便于批量对账或者接自己的脚本。它不在安装包里，需要自己编译。参数用 `--help` 看。
 
+## 从源码构建
+
+需要三样：.NET 10 SDK、Visual Studio 2022 Build Tools 的 C++ 工作负载、Windows SDK。后两样是 NativeAOT 要的，缺了会在链接阶段报找不到 `link.exe` 或 `.lib`。
+
+```bash
+dotnet build Panz.sln -c Release        # 只编译，不出 exe
+cmd //c "tools\publish_all.bat"          # 出 exe 和安装包
+```
+
+在 Git Bash 里跑脚本要多一层 `cmd //c` —— 它会把 `/` 开头的参数当成路径去转换。cmd 或 PowerShell 里直接跑 `tools\publish_all.bat` 就行。
+
+`publish_all.bat` 三步：Helper → App → 安装包，顺序不能反。App 的 csproj 会把 `Panz.Helper.exe` 拷进自己的 publish 目录，单独 publish App 得到的是没有提权助手的包，扫描会静默降级成普通权限，23 个拒访目录和卷影副本相关内容全丢。
+
+打安装包还要 Inno Setup 6（`winget install JRSoftware.InnoSetup`）。找不到时脚本会提示并 `exit /b 3`，不会静默跳过。
+
+跑装好的程序不需要 .NET 运行时 —— 发布产物是自包含的 AOT 单文件。
+
 ## 文档
 
 - 用法教程 —— 程序里标题栏「帮助」
