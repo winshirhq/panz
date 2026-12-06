@@ -29,6 +29,11 @@ rem installer takes it from the .iss define. Feed both from PANZ_VERSION or
 rem they drift: the exe would report 0.1.0 while the package says 0.2.0, and
 rem the update check would keep offering a version the user already has.
 set "VERARG="
+rem A local hand-build must not produce a file whose name collides with a
+rem published release. -p:Version goes through NuGet's semver check and a bare
+rem "latest" fails the restore task (MSB4181), so the assembly gets
+rem 0.0.0-latest; the filename label "latest" comes from the .iss AppLabel.
+set "VERARG=-p:Version=0.0.0-latest"
 if defined PANZ_VERSION set "VERARG=-p:Version=%PANZ_VERSION%"
 call "tools\envfix.bat" publish "src\Panz.App\Panz.App.csproj" -c %CFG% -r %RID% %VERARG%
 if errorlevel 1 (
@@ -78,11 +83,13 @@ if not defined ISCC (
 
 echo.
 echo [3/3] build installer
-rem Version defaults to the #define in the .iss; PANZ_VERSION overrides it.
+rem Version defaults to the .iss define; PANZ_VERSION overrides it. AppLabel is
+rem what lands in the filename: a real release passes its version, a local
+rem hand-build passes "latest" so the file cannot be mistaken for a release.
 if defined PANZ_VERSION (
-    "%ISCC%" /DAppVersion=%PANZ_VERSION% "installer\Panz.iss"
+    "%ISCC%" /DAppVersion=%PANZ_VERSION% /DAppLabel=%PANZ_VERSION% "installer\Panz.iss"
 ) else (
-    "%ISCC%" "installer\Panz.iss"
+    "%ISCC%" /DAppVersion=0.0.0 /DAppLabel=latest "installer\Panz.iss"
 )
 if errorlevel 1 (
     echo [!] installer build failed

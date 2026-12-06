@@ -5,10 +5,23 @@
 ;   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\Panz.iss
 ;
 ; 版本号可覆盖，发布脚本就不用手改这个文件：
-;   ISCC.exe /DAppVersion=1.2.3 installer\Panz.iss
+;   ISCC.exe /DAppVersion=1.2.3 /DAppLabel=1.2.3 installer\Panz.iss
+;
+; 两个变量分工不同，不要合并：
+;   AppVersion  进版本资源（VersionInfoVersion）和卸载项的 DisplayVersion。
+;               实测 Inno 6 允许把它写成 latest，编译也不会失败，但产物的
+;               ProductVersion 会变成字符串 "latest"、卸载项版本列同样显示
+;               latest，Inno 自己再也拿不到可比较的数字 —— 所以保持数字。
+;   AppLabel    只影响产物文件名和「Panz x.y.z」这个显示串，任意字符串都行。
+; 本地手工构建传 AppVersion=0.0.0 / AppLabel=latest，产物叫
+; Panz-latest-x64-setup.exe，不会和已发布的同名包混在一起。
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.0.0"
+#endif
+
+#ifndef AppLabel
+  #define AppLabel "latest"
 #endif
 
 #define AppName "Panz"
@@ -20,7 +33,7 @@
 AppId={{DF32155F-A264-4A28-8705-2EB278BC6B30}
 AppName={#AppName}
 AppVersion={#AppVersion}
-AppVerName={#AppName} {#AppVersion}
+AppVerName={#AppName} {#AppLabel}
 ; 显示在「应用和功能」的发布者一列。这一列的语义是「谁对这个软件负责」，
 ; 企业做白名单核对的就是这一格，所以写公司品牌名，不写个人账号名。
 ; 与安装目录 Winshir、域名 winshir.com、未来的签名主体保持同一口径。
@@ -38,7 +51,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 
 OutputDir=..\dist
-OutputBaseFilename=Panz-{#AppVersion}-x64-setup
+OutputBaseFilename=Panz-{#AppLabel}-x64-setup
 SetupIconFile=..\src\Panz.App\app.ico
 UninstallDisplayIcon={app}\{#AppExe}
 ; 显示名只放产品名。AppVerName 带版本号，直接拿来当卸载列表的显示名会变成

@@ -27,12 +27,14 @@ set PANZ_VERSION=0.2.0
 cmd //c "tools\publish_all.bat"
 ```
 
-不设就用脚本里 `#define AppVersion` 的默认值。
+不设 `PANZ_VERSION` 就是本地手工构建：产物叫 `Panz-latest-x64-setup.exe`，程序集版本 `0.0.0-latest`，安装包内部版本 `0.0.0`。这样本地包的文件名不可能和已发布版本撞上。
+
+`.iss` 里 `AppVersion` 和 `AppLabel` 是两个变量：前者进版本资源、保持数字，后者只喂文件名和显示串，可以是 `latest`。程序集版本走另一条限制 —— `-p:Version` 要过 NuGet 的 semver 校验，裸 `latest` 会让 restore 直接失败，所以给 `0.0.0-latest`。
 
 **在 Git Bash 里跑 setup.exe 要过一层 cmd。** 直接调会把 `/VERYSILENT` 当成 Unix 路径转成 `C:/.../PortableGit/VERYSILENT`，安装器解析不了参数直接中止——而且静默参数失效后会**弹出图形安装界面**：
 
 ```bash
-cmd //c "dist\Panz-0.1.0-x64-setup.exe /VERYSILENT /DIR=%TEMP%\panz-test"
+cmd //c "dist\Panz-latest-x64-setup.exe /VERYSILENT /DIR=%TEMP%\panz-test"
 ```
 
 ## 几个刻意的决定
