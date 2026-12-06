@@ -1,4 +1,5 @@
 using System.Net.Http;
+using System.Text;
 using System.Text.Json;
 
 namespace Panz.App.Platform;
@@ -11,45 +12,100 @@ namespace Panz.App.Platform;
 /// </para>
 /// <para>
 /// 地址写死在代码里，不是配置项。用户改不了，也就不存在被改配置劫持成任意 URL 的问题；
-/// 真要换域名，跟着发版走。
+/// 真要换源，跟着发版走。
 /// </para>
 /// </remarks>
 internal static class UpdateChecker
 {
-    /// <summary>版本清单。<b>官网还没上线，这个地址现在必然失败 —— 这是刻意的。</b></summary>
+    /// <summary>主源：自己的域名。官网没备案时必然失败，失败后回退 <see cref="FallbackUrl"/>。</summary>
     /// <remarks>
     /// <para>
-    /// 等 <c>latest.json</c> 放上去，客户端一行不用改、也不用重新发版：检查更新立刻可用。
-    /// 在那之前用户点检查只会看到「连不上更新服务器」，不会看到任何假数据。
+    /// 备案下来之后往这个地址放一份 <c>latest.json</c>（<c>{"version":"0.2.0","url":"...","notes":"..."}</c>），
+    /// <b>客户端一行代码都不用改、也不用重新发版</b>，下一次检查就自动走自己的域名。
+    /// 这是双源唯一的目的：把「什么时候切换」交给部署，不交给发版。
     /// </para>
     /// <para>
-    /// Panz 站走独立子域名，不是 <c>winshir.com/panz/</c>（2026-11-23 定）：清单要 <c>no-cache</c>、
-    /// 页面要长缓存，两套策略各自落在自己的域名下，不跟公司站共用一套按路径的缓存规则。
-    /// </para>
-    /// <para>
-    /// <b>地址随 exe 发布即锁死</b> —— 老客户端里的地址改不了。真要换域名只能发新版，
-    /// 并在旧地址上留一份等价清单兜底。
+    /// 清单要 <c>no-cache</c>，页面要长缓存 —— 所以 Panz 站走独立子域名，不跟公司站共用
+    /// 一套按路径的缓存规则（2026-11-23 定）。
     /// </para>
     /// </remarks>
-    private const string LatestUrl = "https://panz.winshir.com/latest.json";
+    private const string PrimaryUrl = "https://panz.winshir.com/latest.json";
 
-    /// <summary>下载页。清单里没给 <c>url</c> 时用它兜底。</summary>
-    public const string DownloadPage = "https://panz.winshir.com/";
+    /// <summary>备源：GitHub Releases API。</summary>
+    /// <remarks>
+    /// <para>
+    /// 选它是因为零维护且和发布动作天然同步 —— 打 tag 出 Release，这里立刻能查到，
+    /// 不需要另外维护一份清单。
+    /// </para>
+    /// <para>
+    /// 已知代价：<c>api.github.com</c> 在国内不稳定，未认证限速 60 次/小时/IP。
+    /// 所以只在用户主动点「检查更新」时查，不做任何定时轮询 —— 否则共用出口 IP 的用户
+    /// 会互相打满配额。
+    /// </para>
+    /// </remarks>
+    private const string FallbackUrl = "https://api.github.com/repos/winshirhq/panz/releases/latest";
 
-    /// <summary>清单最多这么大。一个版本号 + 几行说明，64 KB 已经宽得离谱。</summary>
-    private const int MaxBodyBytes = 64 * 1024;
+    /// <summary>下载页。两个源都给不出可用地址时用它兜底，让用户自己在发布页选。</summary>
+    public const string DownloadPage = "https://github.com/winshirhq/panz/releases/latest";
 
-    /// <summary>说明文字回给页面的上限 —— 它会进 DOM，不设限等于让远端决定界面长度。</summary>
-    private const int MaxNotesChars = 400;
+    /// <summary>响应最多这么大。</summary>
+    /// <remarks>
+    /// GitHub 的 release 响应比自建清单胖得多 —— 资产数组里每个文件都带一串元数据，
+    /// 三个产物连同 body 实测 8.4 KB。256 KB 是给「以后资产变多」留的余量。
+    /// </remarks>
+    private const int MaxBodyBytes = 256 * 1024;
 
-    private static readonly HttpClient Http = new(new SocketsHttpHandler
+    /// <summary>说明文字回给页面的上限。</summary>
+    /// <remarks>
+    /// 它会进 <c>setHint</c> 那一行提示，不设限等于让远端决定界面长度。GitHub 的
+    /// <c>body</c> 是整段发布说明，400 字会把「关于」弹窗撑开好几行，所以压到 120。
+    /// </remarks>
+    private const int MaxNotesChars = 120;
+
+    /// <summary>
+    /// 主源的连接超时要短。
+    /// </summary>
+    /// <remarks>
+    /// 未备案的域名不是「快速拒绝」，而是**连接一直挂着**（实测直连无响应，不是 RST）。
+    /// 用默认那套 6 秒连接 + 10 秒总超时，用户每次点检查都要先干等 10 秒才回退到 GitHub。
+    /// 主源只有一个小 JSON，2 秒连接不上就说明这条链路不通，足够判断。
+    /// </remarks>
+    private static readonly HttpClient PrimaryHttp = CreateHttp(2, 4, github: false);
+
+    /// <summary>备源用宽松一些的超时：GitHub 的响应本身比自建清单大。</summary>
+    private static readonly HttpClient FallbackHttp = CreateHttp(6, 10, github: true);
+
+    /// <summary>
+    /// 本次进程内已经确认主源不通，别再等。
+    /// </summary>
+    /// <remarks>
+    /// 不持久化是刻意的：用户点「检查更新」的频率很低，重启一次程序重新试主源的成本可以忽略，
+    /// 而把运行状态写进 <c>settings.json</c> 会把「界面偏好」和「网络健康」两种东西混在一起。
+    /// 副作用是官网刚上线后，已经开着的窗口要重启一次才会走主源 —— 下次检查就恢复了。
+    /// </remarks>
+    private static bool _primaryUnavailable;
+
+    private static HttpClient CreateHttp(int connectSeconds, int totalSeconds, bool github)
     {
-        ConnectTimeout = TimeSpan.FromSeconds(6),
-        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-    })
-    {
-        Timeout = TimeSpan.FromSeconds(10),
-    };
+        var client = new HttpClient(new SocketsHttpHandler
+        {
+            ConnectTimeout = TimeSpan.FromSeconds(connectSeconds),
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+        })
+        {
+            Timeout = TimeSpan.FromSeconds(totalSeconds),
+        };
+
+        if (github)
+        {
+            // GitHub 的 API 要求带 User-Agent，缺了直接 403 —— 把 403 当成「离线」报给用户
+            // 等于隐藏真实原因。Accept 指定 v3 媒体类型，免得以后默认格式变了。
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("Panz-UpdateCheck");
+            client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+        }
+
+        return client;
+    }
 
     /// <summary>本程序版本，形如 <c>0.1.0</c>。来自 csproj 的 <c>&lt;Version&gt;</c>。</summary>
     public static string CurrentVersion { get; } = ReadAssemblyVersion();
@@ -70,7 +126,7 @@ internal static class UpdateChecker
     }
 
     /// <summary>
-    /// 拉一次清单并比较版本。
+    /// 先问自己的域名，不通再问 GitHub。
     /// </summary>
     /// <remarks>
     /// 所有失败都收敛成 <c>offline</c> / <c>bad-manifest</c> 两种状态回给页面，不抛异常 ——
@@ -78,26 +134,45 @@ internal static class UpdateChecker
     /// </remarks>
     public static async Task<Result> CheckAsync(CancellationToken ct)
     {
+        if (!_primaryUnavailable)
+        {
+            var fromPrimary = await TryPrimaryAsync(ct).ConfigureAwait(false);
+            if (fromPrimary is { } hit)
+                return hit;
+
+            // 走不到这里说明主源这条链路整体不可用（连不上 / 404 / 清单坏了）。
+            // 三种情况都该回退：清单写坏了更不能拿它当「没有新版本」。
+            _primaryUnavailable = true;
+        }
+
+        return await TryFallbackAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 主源。返回 <c>null</c> 表示「这个源没用，去问下一个」，而不是「没有新版本」。
+    /// </summary>
+    private static async Task<Result?> TryPrimaryAsync(CancellationToken ct)
+    {
         try
         {
-            using var resp = await Http.GetAsync(LatestUrl, ct).ConfigureAwait(false);
+            using var resp = await PrimaryHttp.GetAsync(PrimaryUrl, ct).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode)
-                return new Result("offline", CurrentVersion, Error: $"服务器返回 {(int)resp.StatusCode}");
+                return null;
 
-            // 长度先挡一道，再读内容 —— 不信任远端给的 ContentLength。
-            if (resp.Content.Headers.ContentLength > MaxBodyBytes)
-                return new Result("bad-manifest", CurrentVersion, Error: "清单过大");
-
-            var bytes = await resp.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
-            if (bytes.Length > MaxBodyBytes)
-                return new Result("bad-manifest", CurrentVersion, Error: "清单过大");
+            var bytes = await ReadBodyAsync(resp, ct).ConfigureAwait(false);
+            if (bytes is null)
+                return null;
 
             using var doc = JsonDocument.Parse(bytes);
             var root = doc.RootElement;
 
             var latestText = root.TryGetProperty("version", out var vEl) ? vEl.GetString() : null;
             if (string.IsNullOrWhiteSpace(latestText))
-                return new Result("bad-manifest", CurrentVersion, Error: "清单里没有 version");
+                return null;
+
+            var parsed = Compare(latestText, out var state);
+            if (parsed is null)
+                return null;
 
             var downloadUrl = root.TryGetProperty("url", out var uEl) ? uEl.GetString() : null;
             if (!string.IsNullOrWhiteSpace(downloadUrl) && IsTrustedUrl(downloadUrl))
@@ -106,17 +181,57 @@ internal static class UpdateChecker
                 LastDownloadUrl = DownloadPage;
 
             var notes = root.TryGetProperty("notes", out var nEl) ? nEl.GetString() : null;
-            if (notes is { Length: > MaxNotesChars })
-                notes = notes[..MaxNotesChars] + "…";
+            notes = CleanNotes(notes);
 
-            // 版本号解析不出来就当作坏清单：既有可能是别人填错了，也有可能是这份清单太新，
-            // 认不出来的东西一律不报告「有新版本」，免得把用户引到一个不明地址。
-            if (!TryParseVersion(latestText, out var latest) || !TryParseVersion(CurrentVersion, out var current))
+            return new Result(state!, CurrentVersion, parsed, ClipNotes(notes));
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException or JsonException or IOException)
+        {
+            // 超时、DNS 挂了、返回了一页 HTML 而不是 JSON —— 全都在这一条里回退。
+            return null;
+        }
+    }
+
+    /// <summary>备源。这里的失败要如实回给用户，因为没有下一个源了。</summary>
+    private static async Task<Result> TryFallbackAsync(CancellationToken ct)
+    {
+        try
+        {
+            using var resp = await FallbackHttp.GetAsync(FallbackUrl, ct).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+            {
+                // 403 基本就是限速（60 次/小时/IP），404 是还没有任何 release。
+                // 两种都不该伪装成「已经是最新版本」。
+                var why = (int)resp.StatusCode switch
+                {
+                    403 => "查询太频繁，稍后再试",
+                    404 => "还没有发布过版本",
+                    _ => $"服务器返回 {(int)resp.StatusCode}",
+                };
+                return new Result("offline", CurrentVersion, Error: why);
+            }
+
+            var bytes = await ReadBodyAsync(resp, ct).ConfigureAwait(false);
+            if (bytes is null)
+                return new Result("bad-manifest", CurrentVersion, Error: "响应过大");
+
+            using var doc = JsonDocument.Parse(bytes);
+            var root = doc.RootElement;
+
+            // GitHub 用 tag_name，形如 v0.1.0；自建清单用的是 version。
+            var tag = root.TryGetProperty("tag_name", out var tEl) ? tEl.GetString() : null;
+            if (string.IsNullOrWhiteSpace(tag))
+                return new Result("bad-manifest", CurrentVersion, Error: "响应里没有 tag_name");
+
+            var latestText = StripTagPrefix(tag);
+            var parsed = Compare(latestText, out var state);
+            if (parsed is null)
                 return new Result("bad-manifest", CurrentVersion, Error: "版本号格式不对");
 
-            return latest > current
-                ? new Result("newer", CurrentVersion, latestText!.Trim(), notes)
-                : new Result("ok", CurrentVersion, latestText!.Trim(), notes);
+            LastDownloadUrl = PickDownloadUrl(root);
+            var notes = root.TryGetProperty("body", out var bEl) ? bEl.GetString() : null;
+
+            return new Result(state!, CurrentVersion, parsed, ClipNotes(CleanNotes(notes)));
         }
         catch (OperationCanceledException)
         {
@@ -124,16 +239,126 @@ internal static class UpdateChecker
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or IOException)
         {
-            // 官网没上线时走的就是这条：DNS 或 404。不写日志 —— 用户主动点的检查，
-            // 结果已经在界面上写着，再往日志里压一条只是噪音。
-            return new Result("offline", CurrentVersion, Error: ex is JsonException ? "清单格式不对" : ex.Message);
+            // DNS 污染、连接被重置、JSON 被中间页替换，都会走到这里。
+            // 不写日志 —— 用户主动点的检查，结果已经在界面上写着，再压一条只是噪音。
+            return new Result("offline", CurrentVersion, Error: ex is JsonException ? "响应格式不对" : ex.Message);
         }
+    }
+
+    /// <summary>读响应体，超过上限返回 <c>null</c>。</summary>
+    /// <remarks>
+    /// 先看 ContentLength 再读内容 —— 不信任远端给的声明长度，读完还要再量一次。
+    /// </remarks>
+    private static async Task<byte[]?> ReadBodyAsync(HttpResponseMessage resp, CancellationToken ct)
+    {
+        if (resp.Content.Headers.ContentLength > MaxBodyBytes)
+            return null;
+
+        var bytes = await resp.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+        return bytes.Length > MaxBodyBytes ? null : bytes;
+    }
+
+    /// <summary>
+    /// 比较版本，成功时返回清单里的版本号文本并给出状态；解析不出来返回 <c>null</c>。
+    /// </summary>
+    /// <remarks>
+    /// 版本号解析不出来就当作坏数据：既有可能是 tag 手滑，也有可能是格式太新。
+    /// 认不出来的东西一律不报告「有新版本」，免得把用户引到一个不明地址。
+    /// 两个源的这段判断必须一致，所以抽在这里。
+    /// </remarks>
+    private static string? Compare(string latestText, out string? state)
+    {
+        state = null;
+        if (!TryParseVersion(latestText, out var latest) || !TryParseVersion(CurrentVersion, out var current))
+            return null;
+
+        state = latest > current ? "newer" : "ok";
+        return latestText.Trim();
+    }
+
+    /// <summary>
+    /// 从资产列表里挑下载地址：优先安装包，其次发布页。
+    /// </summary>
+    /// <remarks>
+    /// 不拿「第一个资产」兜底 —— 资产的顺序不稳定，第一个可能是免安装 zip，
+    /// 也可能是 SHA256SUMS.txt。挑不到 setup.exe 就回发布页，让用户自己选，
+    /// 比替他决定下载哪个更省事。任何地址都要过白名单。
+    /// </remarks>
+    private static string PickDownloadUrl(JsonElement root)
+    {
+        if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var asset in assets.EnumerateArray())
+            {
+                var name = asset.TryGetProperty("name", out var n) ? n.GetString() : null;
+                if (name is null || !name.EndsWith("-setup.exe", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var url = asset.TryGetProperty("browser_download_url", out var u) ? u.GetString() : null;
+                if (!string.IsNullOrWhiteSpace(url) && IsTrustedUrl(url))
+                    return url!;
+            }
+        }
+
+        // 发布页地址同样来自远端，一样要校验 —— 这行不能省。
+        var page = root.TryGetProperty("html_url", out var h) ? h.GetString() : null;
+        if (!string.IsNullOrWhiteSpace(page) && IsTrustedUrl(page))
+            return page!;
+
+        return DownloadPage;
+    }
+
+    /// <summary>去掉 tag 的 <c>v</c> 前缀。<c>v0.1.0</c> → <c>0.1.0</c>。</summary>
+    private static string StripTagPrefix(string tag)
+    {
+        var t = tag.Trim();
+        return t.Length > 1 && (t[0] is 'v' or 'V') && char.IsDigit(t[1]) ? t[1..] : t;
+    }
+
+    /// <summary>把说明压成一行纯文本并截断，空白结果归成 <c>null</c>。</summary>
+    private static string? ClipNotes(string? notes) =>
+        notes is { Length: > MaxNotesChars } ? notes[..MaxNotesChars] + "…" : notes;
+
+    /// <summary>
+    /// 把发布说明压成一行纯文本。
+    /// </summary>
+    /// <remarks>
+    /// GitHub 的 <c>body</c> 是 markdown，里面有 <c>**</c>、反引号、列表符号和换行。
+    /// 原样塞进 <c>setHint</c> 会显示成一堆星号。这里只做「压平 + 去掉标记字符」，
+    /// 不追求渲染质量 —— 提示行只需要能读。连字符保留，因为文件名里的 <c>-</c> 有意义。
+    /// 自建清单的 <c>notes</c> 一般是短句，过一遍这个函数也不会坏。
+    /// </remarks>
+    private static string? CleanNotes(string? body)
+    {
+        if (string.IsNullOrWhiteSpace(body))
+            return null;
+
+        var sb = new StringBuilder(body.Length);
+        var pendingSpace = false;
+        foreach (var ch in body)
+        {
+            if (ch is '\r' or '\n' or '#' or '*' or '`' or '>' or '|' || char.IsWhiteSpace(ch))
+            {
+                pendingSpace = sb.Length > 0;
+                continue;
+            }
+
+            if (pendingSpace)
+            {
+                sb.Append(' ');
+                pendingSpace = false;
+            }
+            sb.Append(ch);
+        }
+
+        var text = sb.ToString().Trim();
+        return text.Length == 0 ? null : text;
     }
 
     /// <summary>只允许 https，且必须落在自己的域名或 GitHub 上。</summary>
     /// <remarks>
-    /// 清单是远端内容，理论上可以被改。即便被改，也不允许它把用户带到任意地址去 ——
-    /// 白名单让「投毒一份 latest.json」最多只能指向这两个地方。
+    /// 下载地址来自远端响应，理论上可以被改。即便被改，也不允许它把用户带到任意地址去 ——
+    /// 白名单让最坏情况止于自己的域名和 GitHub。
     /// </remarks>
     private static bool IsTrustedUrl(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
@@ -169,8 +394,8 @@ internal static class UpdateChecker
     /// </para>
     /// <para>
     /// <c>Version.ToString()</c> 会原样吐四段（<c>0.1.0.0</c>），这里固定取前三段 ——
-    /// 「修订号」在 SemVer 里是构建元数据，不进版本号。csproj 里写 <c>0.1.0</c>，
-    /// 界面上就得是 <c>0.1.0</c>，不能多一个 <c>.0</c>。
+    /// 「修订号」在 SemVer 里是构建元数据，不进版本号。本地手工构建的
+    /// <c>0.0.0-latest</c> 也读成 <c>0.0.0</c>，于是检查更新会正确提示有新版本。
     /// </para>
     /// </remarks>
     private static string ReadAssemblyVersion()
