@@ -281,7 +281,7 @@ internal static class Program
         }
 
         // 启动时重置 ctfmon（Platform/CtfmonReset.cs）2026-11-30 暂时撤下。
-        // 根因与边界 2026-11-30 已查清（见 AppWindow.OnActivated 注释、MEMORY-ctfmon.md §10）：
+        // 根因与边界 2026-11-30 已查清（见 AppWindow.OnActivated 注释）：
         // 点过页面再切回的会话仍有一次固定成本，但「只杀 ctfmon」不是答案，这个类留作存档。
         //
         // 撤下的原因：那个做法是每次正常启动都 TerminateProcess 一次，没有任何门控。
@@ -291,7 +291,7 @@ internal static class Program
         //
         // 恢复办法：在上面单实例判定之后、WebViewHost 建 controller 之前，调
         //   CtfmonReset.TryReset("启动重置");
-        // 原实现与实测数据都还在 CtfmonReset.cs 和 .workbuddy/memory/MEMORY-ctfmon.md。
+        // 原实现还在 CtfmonReset.cs。
 
         try
         {
@@ -486,7 +486,7 @@ internal static class Program
             AppWindow.OnActivated(host.FocusContent);
 
             // composition（visual hosting）之后鼠标、光标、非客户区命中测试全归宿主，
-            // 由 WebViewHost 接（2026-12-01，MEMORY-ctfmon.md §12）。
+            // 由 WebViewHost 接（2026-12-01）。
             AppWindow.SetInputTarget(host);
 
             window.Show();

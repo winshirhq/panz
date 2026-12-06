@@ -6418,7 +6418,7 @@ function __dwMain(bootSnap) {
      不能只看 children.length：
        gone 行 —— diff.gone 挂上来的已删目录，alloc 记 0；
        real === false —— buildForest 为挂孙节点递归建出的**祖先占位**。
-         C://Users//39211 就是这样冒出来的：gone 里有它下面的 commits\NN，
+         C://Users//me 就是这样冒出来的：gone 里有它下面的 commits\NN，
          ensure() 一路补出整条链，于是 C://Users 看起来「有子项」，点开只有一条 0 B 的假行。 */
   function liveChildCount(node) {
     var n = 0;

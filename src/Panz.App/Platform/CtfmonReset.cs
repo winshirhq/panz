@@ -18,7 +18,6 @@ namespace Panz.App.Platform;
 /// + 之后一次失焦→恢复」，每会话恰好一次，和 controller 数量无直接关系。
 ///
 /// 这不是修 bug：新进程照样每次切回再 +4，只是把「累积」变成「每次启动归零」。
-/// 崩溃机制、30+ 轮已否清单见 .workbuddy/memory/MEMORY-ctfmon.md。
 ///
 /// 代价：杀掉到系统拉起约 6~14 ms，但那一下输入法状态会重置（正在打的字会断）。
 /// 普通权限就够（`Process.Kill()` 对同会话 ctfmon 成功），不需要 Panz.Helper、不需要 UAC。

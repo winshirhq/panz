@@ -47,7 +47,7 @@ internal enum HostPointerKind
 /// 宿主窗口把「落在客户区上的交互」交给 WebView 的通道。
 ///
 /// 为什么需要：换成 composition（visual hosting）之后 WebView 不再有自己的子窗口
-/// （2026-12-01，为了根治 ctfmon 累积，见 MEMORY-ctfmon.md §12），鼠标落在宿主窗口上，
+/// （2026-12-01，为了根治 ctfmon 累积），鼠标落在宿主窗口上，
 /// 必须由宿主转发给 <c>ICoreWebView2CompositionController::SendMouseInput</c>。
 /// 同样，页面里 <c>app-region:drag</c> 标出来的区域也要靠宿主在 WM_NCHITTEST 里问 WebView。
 /// </summary>

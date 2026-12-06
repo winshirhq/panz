@@ -2,7 +2,7 @@
 
   <!-- S5：验证 NativeAOT 能不能跑 CompositionController。
 
-       S4 已经证明 composition 下 ctfmon 零增长（见 MEMORY-ctfmon.md §12），但 S4 是 JIT，
+       S4 已经证明 composition 下 ctfmon 零增长，但 S4 是 JIT，
        DirectComposition 用的是 ComImport + Marshal.GetObjectForIUnknown —— 这两样在 AOT 下都不能用。
        Panz 是 AOT 单文件，所以这条是整条路唯一的硬风险，先花一小时验它。
 

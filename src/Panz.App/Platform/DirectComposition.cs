@@ -7,8 +7,8 @@ namespace Panz.App.Platform;
 /// DirectComposition 的最小封装：device → target(宿主 HWND) → visual。
 ///
 /// **为什么需要它**：换成 <c>CoreWebView2CompositionController</c> 之后，WebView 不再有
-/// 自己的子窗口，页面画在宿主提供的 visual 上。这条是 2026-12-01 定下的 ctfmon 根治方案
-/// （见 .workbuddy/memory/MEMORY-ctfmon.md §12）：composition 下 ctfmon 零增长，
+/// 自己的子窗口，页面画在宿主提供的 visual 上。这条是 2026-12-01 定下的 ctfmon 根治方案：
+/// composition 下 ctfmon 零增长，
 /// 窗口型每会话 +4~7 MB、三四个会话就 fail-fast。
 ///
 /// **为什么用 GeneratedComInterface 而不是 ComImport**：Panz 是 NativeAOT，

@@ -91,7 +91,7 @@ internal static class InstallArea
     /// 定位路径所属的安装区。不在任何安装区内返回 null。
     ///
     /// 走 <see cref="PathCanon.For"/> 而不是 <see cref="Canon"/>：<c>installAreas</c> 里写的是
-    /// <c>users\&lt;user&gt;\appdata\local</c>，真实路径是 <c>users\39211\…</c>，
+    /// <c>users\&lt;user&gt;\appdata\local</c>，真实路径是 <c>users\&lt;user&gt;\…</c>，
     /// 只有 PathCanon 会把用户名折成占位符。少了这一步，AppData 那五个区永远匹配不上。
     ///
     /// **最长前缀优先**：<c>appdata\local\packages</c> 比 <c>appdata\local</c> 更具体，

@@ -14,7 +14,7 @@
 // 只读保证：open 一律 readOnly，且不开任何写事务；副本用完即删（--keep 保留）。
 //
 // 用法：
-//   node tools/peek_db.js --db \\LEEVEC\Panz\panz.db
+//   node tools/peek_db.js --db \\HOST\Panz\panz.db
 //   node tools/peek_db.js --db <数据目录>            // 目录会自动接 panz.db
 //   node tools/peek_db.js --db panz.db --json       // 机器可读
 //   node tools/peek_db.js --db panz.db --keep       // 保留临时副本

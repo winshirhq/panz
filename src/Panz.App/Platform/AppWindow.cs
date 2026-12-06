@@ -633,7 +633,7 @@ internal sealed unsafe class AppWindow : IDisposable
     /// 它只是把记账推迟到「点过页面后的第一次切回」，每会话仍 +4。
     /// **2026-12-01 换成 composition（visual hosting）之后 Chromium 不再有可见子窗口，这笔账
     /// 整个消失**（4 轮点击+失焦聚焦 5.08 → 5.11，连续开关不累积）。现在这一条只负责
-    /// 「页面拿到文档焦点」，和 ctfmon 无关。细节见 .workbuddy/memory/MEMORY-ctfmon.md §12–§13。
+    /// 「页面拿到文档焦点」，和 ctfmon 无关。
     ///
     /// WM_ACTIVATE 用 WA_ACTIVE(1) / WA_CLICKACTIVE(2)；wParam 为 0 是失活，不触发。
     /// </summary>
@@ -814,7 +814,7 @@ internal sealed unsafe class AppWindow : IDisposable
             // ---- 鼠标：composition 之后全落在宿主窗口上，转发给 WebView ----
             //
             // 换成 visual hosting 后 WebView 不再有自己的子窗口（2026-12-01，为了根治
-            // ctfmon 累积 —— MEMORY-ctfmon.md §12），原来由 Chromium 子窗口直接收的
+            // ctfmon 累积），原来由 Chromium 子窗口直接收的
             // 鼠标消息现在到不了页面，不转发就一个点击都没有。
             // lParam 是客户区坐标，正好是 SendMouseInput 要的坐标系，不用换算。
             case Win32Native.WM_MOUSEMOVE:

@@ -172,7 +172,7 @@ grep -rn "<改掉的旧符号或旧数值>" --include=*.cs --include=*.md .
 | `/benchmark/` | 对账产物与截图，含真实目录结构 |
 | `data/` `logs/` `*.db` `*.ndjson` | 运行时数据 |
 | `bin/` `obj/` `dist/` `publish/` | 构建产物 |
-| `.workbuddy/` | 本地记忆与交接，含本机绝对路径 |
+| 本地记忆 / 交接笔记 | 含本机绝对路径和开发进度 |
 | `~/.panz/model.json` 及任何 key | 密钥 |
 
 新增目录前先想一遍：这份东西公开后，陌生人能读出什么。

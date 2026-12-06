@@ -15,7 +15,7 @@ namespace Panz.S5;
 /// S5 探针：NativeAOT + WebView2Aot + 自写 DirectComposition，验证 composition controller 能不能在 AOT 下跑起来。
 ///
 /// 背景：S4（JIT）已经证明 composition 下 ctfmon 零增长，但 S4 用 ComImport + Marshal.GetObjectForIUnknown，
-/// 这两样 AOT 都不支持。Panz 是 AOT 单文件，所以这一步是硬风险。见 MEMORY-ctfmon.md §12。
+/// 这两样 AOT 都不支持。Panz 是 AOT 单文件，所以这一步是硬风险。
 ///
 /// 只验三件事：建 controller（WebView2Aot）、建 visual（GeneratedComInterface）、页面真的画出来（截图）。
 /// 鼠标/键盘/IME 在 S4 已经验过，和 AOT 无关，这里不做。

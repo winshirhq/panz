@@ -368,7 +368,7 @@ program files (x86)\ccbcomponents
 > **这不是 §5.2 说的「本机提炼」。** 那节讲的是运行时把用户规则攒进 `fingerprints.local.json`
 > 供本机自己用、不上传；这次是人工判断后写进出厂基线，随安装包分发。两者方向相反。
 
-> **同日再从另一台机器追加 71 条（304 → 375）。** 来源是 `\\LEEVEC\Panz\panz.db` 的 73 条规则
+> **同日再从另一台机器追加 71 条（304 → 375）。** 来源是 `\\<HOST>\Panz\panz.db` 的 73 条规则
 > （华为笔记本，schema v23，8.3 万目录）。**剔除 2 条**：`users\default` / `users\public` ——
 > 推导层的 `IsOtherUserHome` 已经盖住这条公理，而且 `users\default` 的指纹条目当天刚删掉，
 > 收回来等于把刚拔的钉子敲回去。
@@ -408,9 +408,9 @@ program files (x86)\ccbcomponents
 > `appdata\roaming\personalcenter`）—— 通配覆盖不到，删了就等于丢掉归属。
 > 判据：通配只能用在「这些子目录确实同属一个主体」的那一层。
 
-> **2026-12-05：microsoft 四层整组换成 LEEVEC 的规则（394 → 414）。** 删除
+> **2026-12-05：microsoft 四层整组换成那台机器的规则（394 → 414）。** 删除
 > `programdata\microsoft\`、`local\microsoft\`、`locallow\microsoft\`、`roaming\microsoft\`
-> 四个位置及其子目录共 24 条，用 LEEVEC 那台机器的 44 条替换（19 条内容一致、22 条新增、3 条改值）。
+> 四个位置及其子目录共 24 条，用那台机器的 44 条替换（19 条内容一致、22 条新增、3 条改值）。
 >
 > **这一批的关键不是条目数，是形态。** `locallow\microsoft` 和 `roaming\microsoft` 原来是 `app`
 > （主体「Windows 系统组件」），改成 `wide` 容器。不改的话 `…\microsoft\*` 这条通配**永远不生效** ——
@@ -425,7 +425,7 @@ program files (x86)\ccbcomponents
 > `program files\microsoft` 补了一条容器 —— 原来只有 `(x86)` 那个。64 位机器上这个父层存在
 > （`OneDrive` 就在里面）。
 >
-> 丢掉两条 LEEVEC 没有的：`local\microsoft\fontcache`（`nonapp`，现在落通配归微软服务组件，
+> 丢掉两条那台机器没有的：`local\microsoft\fontcache`（`nonapp`，现在落通配归微软服务组件，
 > 接受）、`local\microsoft\vsapplicationinsights`（Visual Studio 遥测，**已补回** ——
 > 别的机器装了 VS 就有，删了等于让 VS 的数据归微软服务组件）。
 >

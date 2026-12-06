@@ -199,7 +199,7 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
         //
         // 2026-12-01 换的：窗口型 controller 下，Chromium 那个真实尺寸的子窗口每会话被激活时
         // 让 ctfmon 私有堆多 4~7 MB 且不释放，三四个会话就 fail-fast；换成 composition 之后
-        // 只剩一个 0x0 的输入窗口，连续 8 轮零累积。数据见 MEMORY-ctfmon.md §12，
+        // 只剩一个 0x0 的输入窗口，连续 8 轮零累积。
         // AOT 可行性见 spike/S5-AotComposition。
         //
         // 代价都已补偿：鼠标要自己转发（HostMouse）、光标要自己设（CurrentCursor）、
@@ -373,7 +373,6 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
     /// 修法，后来证明只是把记账推迟到「点过页面后的第一次切回」（每会话仍 +4）。
     /// 2026-12-01 换成 composition（visual hosting）之后 Chromium 不再有可见子窗口，
     /// 那笔账整个消失（4 轮点击+失焦聚焦实测 5.08 → 5.11，连续开关不累积）。
-    /// 详见 .workbuddy/memory/MEMORY-ctfmon.md §12–§13。
     /// </summary>
     public void FocusContent()
     {
@@ -392,7 +391,7 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
     // ------------------------------------------------------------------
     // composition 的三件事：鼠标转发、光标、非客户区命中测试。
     // 窗口型 controller 下这三样都是 Chromium 的子窗口自己干的，换成 visual hosting 后
-    // 落到宿主身上（2026-12-01，MEMORY-ctfmon.md §12）。
+    // 落到宿主身上（2026-12-01）。
     // ------------------------------------------------------------------
 
     /// <summary>
