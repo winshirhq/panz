@@ -1,0 +1,21 @@
+version: 2
+
+# Two ecosystems: the workflow actions and the NuGet packages the app builds
+# against. Both get a PR, nothing gets merged automatically - a NativeAOT build
+# can break on a package bump (that is what the build job is for).
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "ci"
+
+  - package-ecosystem: nuget
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps"

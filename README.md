@@ -1,8 +1,12 @@
 # Panz
 
+[![build](https://github.com/winshirhq/panz/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/winshirhq/panz/actions/workflows/build.yml)
+
 Windows 磁盘占用分析。扫一遍整块盘，把占用按「谁占的」重新归一遍 —— 不是按文件夹，是按软件、按系统组件。
 
 不依赖 .NET 运行时，装上就能用。界面离线，数据只存在本机。
+
+![Panz 主界面：按主体视图。上方四张概览卡，下面是占用增长与缩减各前五名](docs/images/overview.png)
 
 ## 它解决的问题
 
