@@ -307,9 +307,18 @@ public interface IFileSystemScanner
 否则回退 `NtQueryScanner`（`CanHandle`）。engine 名必须写实际用上的那个，否则
 `(root, mode, engine)` 三元组会让 delta 跨口径相减。
 
-**NTFS 元数据不进目录树**（`$MFT` / `$LogFile` / `$Bitmap` / `$Secure` … 与 `$Extend`）：
-目录枚举看不见它们，一直算在 hidden 里。MFT 量得到，但为了两条引擎结果可比，只单独报
-`totals.metaBytes` 给面板出卡片，不并进 `dirAlloc`。
+**NTFS 元数据不进目录树**（`$MFT` / `$LogFile` / `$Bitmap` / `$Secure` … 加 `$Extend` 整棵子树、
+以及所有目录的 `$INDEX_ALLOCATION`）：目录枚举看不见它们，一直算在 hidden 里。MFT 量得到，
+但为了两条引擎结果可比，只单独报 `totals.metaBytes` 给面板出卡片，不并进 `dirAlloc`。
+
+`$Extend`（记录 11）里是 `$UsnJrnl` / `$Quota` / `$Reparse` / `$RmMetadata` / `$Repair` / `$Tops`，
+F 盘合计 78,381,056 B —— 靠父链记忆化标记（`MarkMetaRecords`），判断必须排在 `IsDirectory`
+之前，否则 `$RmMetadata` 这些目录会被先跳过。目录索引块（属性 `0xA0`）是每个目录自己的 B 树，
+既不属于任何文件、资源管理器的「大小」也不含它，F 盘 145,950 个目录共 276,963,328 B。
+
+两块加起来：F 盘 `metaBytes` 1.85 GB → 2.29 GB，`hidden` 2.2 GiB → 48.8 MiB。剩下那点在 MFT 里
+没有主人（2026-12-07 用 `panzcli mft --audit` 逐条记录验过：未进树的记录为 0），是卷级账
+（可用值取整 / boot 副本 / 压缩单元边角），占 3.7 TB 的 0.0013%。
 
 **SVI 也一并直读**（2026-12-07 补充）：原先两个引擎都跳过 `System Volume Information`、
 改用 WMI 的 `Win32_ShadowStorage.UsedSpace` 补一行。MFT 不需要 ACL，能直接把里面 14 个文件
@@ -317,8 +326,12 @@ public interface IFileSystemScanner
 `UsedSpace` 只有 6.79 GB，差 470 MB 是因为差异区不含 `Indexing` / `tracking.log` 这些文件。
 `SviCoveredByVss` 从此只对 NtQuery 有效（含 MftScanner 内部回退到 NtQuery 的情形）。
 
-遗留：活卷 11,486 条孤儿记录（C 盘约 3 GB）尚无兜底；本 ADR 上文「17 s」「9.5 s + 7.5 s」
-这些数字是 2026-10 的实测，现役版本已不同。
+孤儿记录已查清（2026-12-07）：C 盘那 11,486 条不是断链，是 `C://Users//<user>//.workbuddy`
+那一棵 —— 巨型目录的 `$FILE_NAME` 被 NTFS 挪进 `$ATTRIBUTE_LIST` 指向的扩展记录，而建树只读
+`e.NameCount`，整棵子树（11,425 个目录 / 8.9 GB）因此消失。修好后 C 盘孤儿 91 条，其中 86 条
+是 junction、5 条是 `$Extend` 子树，真断链为 0。
+
+本 ADR 上文「17 s」「9.5 s + 7.5 s」这些数字是 2026-10 的实测，现役版本已不同。
 
 #### S4 定义（非阻塞，只评估不实现）
 
