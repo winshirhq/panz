@@ -998,6 +998,30 @@ internal sealed class MftSession : IDisposable
         {
             name = _names[e.FirstName];
             parentRecord = name.ParentRecord;
+
+            // **自己只剩一个 8.3 短名时，长名在 $ATTRIBUTE_LIST 的扩展记录里。**
+            // WinSxS 的组分名（amd64_microsoft-edge-webview_31bf3856ad364e35_10.0.26100.1_…）
+            // 放不进 1 KB 的基础记录，NTFS 把长名挪进扩展记录、基础记录里只留 AM5B15~1.1_N
+            // 这类短名。这里只认自己的 $FILE_NAME 就会把短名当成真名，
+            // 目录树上出现一堆 FOO~1（C 盘实测 1,941 个，其中 1,839 个在 WinSxS，2026-12-07）。
+            // 扩展记录里找**同父号**的长名替换 —— 父号不同的是硬链接，不能互相顶替。
+            if (name.Namespace == MftRecordParser.NameSpaceDos
+                && _extensionNames.TryGetValue(record, out var alt)
+                && alt.Count > 0)
+            {
+                for (var k = 0; k < alt.Count; k++)
+                {
+                    if (alt[k].ParentRecord == parentRecord
+                        && alt[k].Namespace != MftRecordParser.NameSpaceDos)
+                    {
+                        name = alt[k];
+                        if (tally)
+                            _namesFromExtension++;
+                        break;
+                    }
+                }
+            }
+
             return true;
         }
 
