@@ -1443,6 +1443,25 @@ internal sealed class MftSession : IDisposable
                     if (di < 0)
                         continue;
 
+                    // **同父号的名字是同一个目录项的另一种写法**（长名 / 8.3 短名），
+                    // 自己的 $FILE_NAME 已经算过了就不要再加一遍。
+                    // $ATTRIBUTE_LIST 溢出时 $FILE_NAME 会被挪进扩展记录，基础记录里往往
+                    // 还留着一份 —— 两条路径都按「名字个数」无条件累加，整条记录的
+                    // entryAlloc 就会被加两次（C 盘实测 832 个目录正好 2.00×，
+                    // 其中 815 个在 WinSxS，多算 482 MB，2026-12-08）。
+                    // 父号不同才是真硬链接，各算一次是对的，所以判据只能是父号。
+                    var dup = false;
+                    for (var j = 0; j < e.NameCount; j++)
+                    {
+                        if ((int)_names[e.FirstName + j].ParentRecord == parent)
+                        {
+                            dup = true;
+                            break;
+                        }
+                    }
+                    if (dup)
+                        continue;
+
                     hasPath = true;
                     alloc[di] += entryAlloc;
                     size[di] += e.Size;
