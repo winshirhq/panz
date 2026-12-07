@@ -196,7 +196,6 @@ internal sealed class MftSession : IDisposable
     private const long MaxCachedMftBytes = 2_000_000_000;
 
     private string _rootPath = "C:\\";
-    private string _sviPath = "";
     private string _extendPath = "";
 
     private int _badRecords;
@@ -264,7 +263,6 @@ internal sealed class MftSession : IDisposable
         var total = Stopwatch.StartNew();
 
         _rootPath = NormalizeRoot(_request.Volume.Root);
-        _sviPath = _rootPath + "System Volume Information";
         _extendPath = _rootPath + "$Extend";
 
         _volume = MftVolume.TryOpen(_request.Volume.Root, out var error)
@@ -885,9 +883,9 @@ internal sealed class MftSession : IDisposable
 
             if (record != (int)RootRecord)
             {
-                if (_request.SviCoveredByVss
-                    && path.Equals(_sviPath, StringComparison.OrdinalIgnoreCase))
-                    continue;
+                // SVI 不跳过：MFT 直读记录，不需要 ACL、也不需要逐目录枚举，
+                // 里面那几个 {GUID} 差异区文件能如实读到（C 盘实测 6.5 GB）。
+                // 所以 MFT 扫描不做卷影注入 —— 两件事只能选一件，否则同一份字节算两遍。
 
                 // $Extend 是 NTFS 的元数据目录（$UsnJrnl / $Quota / $ObjId / $Reparse），
                 // 目录枚举同样看不见。不排除的话它会作为普通目录进树，

@@ -97,7 +97,7 @@ internal static class MftCommand
 
         // VSS 先采：拿不到值（-1）就不用它 —— Inject 会跳过，SVI 照常留在树里。
         var shadow = VolumeShadow.Measure(root);
-        request = request with { SviCoveredByVss = shadow.Used >= 0 };
+        // MFT 直读 SVI，不走注入；SviCoveredByVss 只对 NtQuery 有意义。
 
         var total = Stopwatch.StartNew();
         var dirs = new List<DirRec>(1 << 16);

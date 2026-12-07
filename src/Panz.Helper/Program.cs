@@ -180,15 +180,19 @@ internal static class Program
             // C:\System Volume Information 记录，并把差额加回卷根 —— 否则它会一直留在
             // hidden（used − 目录树合计）里冒充「无权限目录 + NTFS 元数据」。
             // 只有提权进程读得到；采不到返回 -1，Inject 直接跳过（宁可没有，不编 0）。
-            var injected = VolumeShadow.Inject(dirs, root, shadow.Used);
+            // engine 必须是**实际用上的**那个：MftScanner 打不开卷会回退并改名，
+            // 拿固定的 "ntquery" 去查会让 delta 跨口径相减（数字会突然「涨」几个 GB）。
+            var engine = (scanner as IScanDiagnostics)?.Engine ?? "ntquery";
+
+            // 卷影只能选一种来源：MFT 直读 SVI 时那些 {GUID} 差异区文件已经在树上，
+            // 再按 WMI 差异区补一条就是同一份字节算两遍。只有回退到逐目录枚举时，
+            // 才需要问 WMI 再补一行（那里 SVI 的 ACL 进不去）。
+            var injected = engine == "mft" ? 0 : VolumeShadow.Inject(dirs, root, shadow.Used);
             tVss = sw.ElapsedMilliseconds - tOpen - tScan;
 
             // build 写库（唯一写者）。不变量 6：只拿同 root/mode/engine 的最近 done 快照算 delta。
             // store 在上面的规则载入处就打开了，这里复用同一个连接。
             IReadOnlyDictionary<string, long>? previousAlloc = null;
-            // engine 必须是**实际用上的**那个：MftScanner 打不开卷会回退并改名，
-            // 拿固定的 "ntquery" 去查会让 delta 跨口径相减（数字会突然「涨」几个 GB）。
-            var engine = (scanner as IScanDiagnostics)?.Engine ?? "ntquery";
             var comparable = store.FindLatestComparable(root, "elevated", engine);
             if (comparable is not null)
                 previousAlloc = store.ReadPreviousAlloc(comparable.Value);

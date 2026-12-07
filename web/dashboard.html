@@ -4895,8 +4895,9 @@ function __dwMain(bootSnap) {
       var diffMinText = diff.minKB ? (diff.minKB + ' KB') : '阈值';
 
       // 「扫描看不到的部分」= 卷级 used − 已记录目录的磁盘占用总和 − 预留存储，由 build 算好写进 diff。
-      // 它含：无权限目录 + NTFS 元数据。**卷影副本不在里面** —— 管理员扫描时 collect 会把
-      // C:\System Volume Information 作为虚拟记录注入目录树，它的占用已在目录侧。
+      // 它含：无权限目录 + NTFS 元数据。**卷影副本不在里面** —— 要么是逐目录枚举扫不到时
+      // 由 VSS 值补的那条 C:\System Volume Information，要么是 MFT 直接把 SVI 扫成一棵树，
+      // 两种情形它的占用都在目录侧。
       var hiddenKnown = typeof diff.hiddenCur === 'number' && typeof diff.hiddenPrev === 'number';
       var hiddenText = '';
 
@@ -7414,8 +7415,9 @@ function __dwMain(bootSnap) {
   }
 
   // 卷影副本那条记录（`<盘符>:\System Volume Information`）。
-  // 它的「文件数」永远是 0 —— 差异数据块由 NTFS 直接持有，目录扫描看不见，
+  // 逐目录枚举时它的「文件数」永远是 0 —— 差异数据块由 NTFS 直接持有，扫描看不见，
   // 有意义的是「本卷有几个备份点」，那一格改显示 vssCount。
+  // 提权 MFT 扫描能读到里面的文件，文件数就不再是 0，此时按普通目录显示。
   function isShadowRow(node) {
     return /^[a-z]:\\system volume information$/i.test(String(node.path));
   }
@@ -7790,10 +7792,13 @@ function __dwMain(bootSnap) {
                   : formOfRow === 3 ? ' fm-none'
                   : formOfRow === 4 ? ' fm-scatter' : '';
 
-      // 文件数这一格：卷影副本那行特殊 —— 差异数据块不在目录树里，文件数恒为 0，
-      // 有意义的数是「本卷有几个备份点」，从快照头部的 vssCount 取。
+      // 文件数这一格：卷影副本那一行分两种。
+      //   逐目录枚举（NtQuery）：差异数据块不在目录树里，文件数恒为 0，
+      //     有意义的数是「本卷有几个备份点」，从快照头部的 vssCount 取。
+      //   提权 MFT 扫描：SVI 是个普通目录，{GUID} 差异区文件都真扫进来了，
+      //     文件数有值 —— 照常显示，别再拿备份点数冒充。
       var filesCell;
-      if (isShadowRow(node)) {
+      if (isShadowRow(node) && !(node.files > 0)) {
         var vss = (latest && latest.vssCount !== undefined && latest.vssCount !== null)
           ? Number(latest.vssCount) : -1;
         filesCell = vss >= 0
