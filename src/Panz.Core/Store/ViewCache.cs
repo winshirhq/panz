@@ -62,8 +62,12 @@ public static class ViewCache
     /// 面板新增「引擎 / 耗时」列；同时 delta 链定义从 (root, mode, engine) 收窄到 (root, mode)，
     /// 旧缓存里的 <c>g</c> 还是 null。不升版本 → 新列全是「—」，看着像功能没做。
     /// </para>
+    /// <para>
+    /// v12（2026-12-07）：<c>diff</c> 加了 <c>metaPrev</c> —— 「NTFS 元数据」卡要显示变化量。
+    /// 旧缓存里没有这个键，徽标一个都不出现，同样像功能没做。
+    /// </para>
     /// </summary>
-    public const int Format = 11;
+    public const int Format = 12;
 
     public enum Kind
     {

@@ -1340,6 +1340,16 @@ public static class DashboardExport
             sb.Append(",\"deniedPrev\":").Append(Num(prevTotals, "deniedCount"));
         else
             sb.Append(",\"deniedPrev\":null");
+        // NTFS 元数据的上一份：卡片上要显示它的变化（跟预留存储同一套写法）。
+        // 只在一侧 > 0 时才发 —— 0 在这里有两种含义：「这份没量到」（MFT 之前的快照写的就是 0）
+        // 和「量出来是 0」。把前者当 0 相减，会得到一个正好等于当前值的假增长
+        // （普通权限首次量到 1.11 GB 就变成「+1.11 GB」），那比不显示更糟。
+        // -1 同理：拿它做减法会得到离谱的负数。
+        var metaPrev = (hasPrev && prevTotals is not null) ? Num(prevTotals, "metaBytes", -1) : -1;
+        if (metaPrev > 0)
+            sb.Append(",\"metaPrev\":").Append(metaPrev);
+        else
+            sb.Append(",\"metaPrev\":null");
         sb.Append(",\"deniedCur\":").Append(Num(totals, "deniedCount"));
         // 卷影副本变化：两边都采到才谈「变化」。任一边是 -1（那次非提权）就原样带出去，
         // 让前端自己措辞 —— 拿 -1 做减法会得到一个离谱的负数。
