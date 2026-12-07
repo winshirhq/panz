@@ -32,6 +32,15 @@ public struct DirRec
     public long SelfAlloc;
 
     /// <summary>
+    /// NTFS 元数据文件的占用（$MFT / $LogFile / $Bitmap / $Boot / $Secure …），**只设在卷根那一条上**。
+    ///
+    /// 为什么不进目录树：目录枚举根本看不到这些文件（它们不在根目录索引里），
+    /// 现役 NtQuery 口径把它们算在「隐藏」里。MFT 能看见，但为了两条引擎的结果可比，
+    /// 这里同样不计入合计，只单独报一个数给面板出卡片。0 = 不是 MFT 引擎扫的。
+    /// </summary>
+    public long MetaBytes;
+
+    /// <summary>
     /// 子树**逻辑大小**合计（字节）= 各文件 <c>EndOfFile</c> 之和。
     /// 与 <see cref="Alloc"/> 的差别：逻辑大小不取整到簇、**不做硬链接去重**、**云占位照算**。
     /// 所以 <c>Size ≥ Alloc</c> 不成立，<c>Size &lt; Alloc</c> 也正常（小文件取整损耗）。

@@ -128,6 +128,9 @@ public static class BuildStep
         var cluster = VolumeInfo.ClusterSize(root);
         var totalsJson = $"{{\"dirCount\":{dirs.Count},\"fileCount\":{rootRec.FileCount}," +
                          $"\"dirAlloc\":{rootRec.UniqueAlloc},\"cloudBytes\":{rootRec.CloudBytes},\"deniedCount\":{deniedCount}," +
+                         // NTFS 元数据（$MFT / $LogFile / $Bitmap …）：只有 MFT 引擎量得到，
+                         // 逐目录枚举看不见它们（一直算在 hidden 里）。0 = 这份没量。
+                         $"\"metaBytes\":{rootRec.MetaBytes}," +
                          $"\"size\":{rootRec.Size},\"total\":{volTotal},\"avail\":{volFree},\"used\":{volUsed}," +
                          $"\"cluster\":{cluster},\"scanSec\":{scanSec}," +
                          // 卷保留（NTFS 满盘保命预留 + Windows 保留存储）：不属于任何目录，

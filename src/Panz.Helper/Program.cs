@@ -1,6 +1,7 @@
 using Panz.Core.Diagnostics;
 using Panz.Core.Rules;
 using Panz.Core.Scan;
+using Panz.Core.Scan.Mft;
 using Panz.Core.Store;
 
 namespace Panz.Helper;
@@ -15,7 +16,7 @@ namespace Panz.Helper;
 /// <c>--started-at</c> = 主程序点下扫描的时刻，写进 <c>.task.owner</c> 给「已扫多久」用。
 /// 不传就按自己拿到锁的时间算 —— 那已经晚了一个 UAC，App 重开后数字会少几秒。
 ///
-/// 流程：查提权 → 查 cancel.flag → 扫描（NtQuery，Elevated）→ build 写库（唯一写者，纯 INSERT）
+/// 流程：查提权 → 查 cancel.flag → 扫描（MFT 优先，打不开卷退回 NtQuery）→ build 写库（唯一写者，纯 INSERT）
 ///   → 退出。主程序靠 watermark 轮询 <c>snapshots.status</c>（running → done）拿进度。
 ///
 /// 数据文件（db / cancel.flag）由中 IL 主程序创建，helper 只打开已存在文件写入、**绝不新建**
@@ -113,15 +114,29 @@ internal static class Program
                 noFingerprint ? null : Panz.Core.Rules.Fingerprint.Fingerprints.Shared);
             tOpen = sw.ElapsedMilliseconds;
 
-            // 扫描（提权）。NtQueryScanner 内部已 Task.Run 跑阻塞枚举。
-            var scanner = new NtQueryScanner();
+            // 扫描（提权）。引擎按卷能力选：MFT 能直读 $MFT 时快一个数量级（机械盘差 20 倍以上），
+            // 打不开卷 / 非 NTFS 时 MftScanner 自己退回 NtQuery，上层不用管。
+            // 真正的判断在 CanHandle + TryOpen，这里只挑「值得试」的那个。
+            var volumeRoot = root.EndsWith('\\') ? root : root + "\\";
+            var mft = new MftScanner();
             var request = new ScanRequest
             {
-                Volume = new VolumeTarget { Root = root },
+                Volume = new VolumeTarget
+                {
+                    Root = volumeRoot,
+                    // 文件系统名必须传：MFT 只认 NTFS，ReFS / exFAT 直接路由到 NtQuery，
+                    // 少这一次判断就是每个非 NTFS 卷都先失败一遍再回退。
+                    FileSystem = VolumeInfo.FileSystem(volumeRoot),
+                },
                 Mode = ScanMode.Elevated,
                 MinSizeBytes = minKb * 1024L,
-                CloudRoots = CloudRoots.Detect(root),
+                CloudRoots = CloudRoots.Detect(volumeRoot),
             };
+
+            IFileSystemScanner scanner = mft.CanHandle(request.Volume, request.Mode)
+                ? mft
+                : new NtQueryScanner();
+
             if (!scanner.CanHandle(request.Volume, request.Mode))
             {
                 ErrorLog.Report("helper", new NotSupportedException($"cannot scan {root}"));
@@ -147,8 +162,13 @@ internal static class Program
             tScan = sw.ElapsedMilliseconds - tScanStart;
             // 扫描内部四段（枚举 / 分配 / 硬链接 / 累加）。之前这个对象只在内存里，
             // 从没进过日志 —— 想知道 19 秒里枚举和句柄分配各占多少，只能靠这行。
-            if (scanner.LastTimings is { } st)
-                ErrorLog.Note("helper-timing", "scan " + st);
+            if (scanner is IScanDiagnostics diag)
+            {
+                if (diag.LastTimings is { } st)
+                    ErrorLog.Note("helper-timing", "scan " + st);
+                if (diag.LastNote is { Length: > 0 } note)
+                    ErrorLog.Note("helper", "scan-note " + note);
+            }
 
             if (File.Exists(cancelFlag))
             {
@@ -166,14 +186,17 @@ internal static class Program
             // build 写库（唯一写者）。不变量 6：只拿同 root/mode/engine 的最近 done 快照算 delta。
             // store 在上面的规则载入处就打开了，这里复用同一个连接。
             IReadOnlyDictionary<string, long>? previousAlloc = null;
-            var comparable = store.FindLatestComparable(root, "elevated", "ntquery");
+            // engine 必须是**实际用上的**那个：MftScanner 打不开卷会回退并改名，
+            // 拿固定的 "ntquery" 去查会让 delta 跨口径相减（数字会突然「涨」几个 GB）。
+            var engine = (scanner as IScanDiagnostics)?.Engine ?? "ntquery";
+            var comparable = store.FindLatestComparable(root, "elevated", engine);
             if (comparable is not null)
                 previousAlloc = store.ReadPreviousAlloc(comparable.Value);
 
             // 证据采集入口同上：pending 非空才强制重采，否则吃 7 天缓存。
             // Helper 是提权进程，但同一用户 profile —— evidence 落在同一个
             // %LOCALAPPDATA%\Winshir\Panz\evidence\，App 和 Helper 共用一份。
-            var summary = BuildStep.Run(store, dirs, map, previousAlloc, mode: "elevated", engine: "ntquery",
+            var summary = BuildStep.Run(store, dirs, map, previousAlloc, mode: "elevated", engine: engine,
                 evidenceDir: Panz.Core.Evidence.EvidenceFiles.DefaultDirectory,
                 scanSec: (int)Math.Round(tScan / 1000.0),
                 vssUsed: shadow.Used, vssMax: shadow.Max, vssCount: shadow.Count,
@@ -209,11 +232,11 @@ internal static class Program
     }
 
     /// <summary>把 IAsyncEnumerable 同步收集成列表（helper 是控制台 WinExe，无异步上下文）。</summary>
-    private static IEnumerable<DirRec> CollectSync(NtQueryScanner scanner, ScanRequest request)
+    private static IEnumerable<DirRec> CollectSync(IFileSystemScanner scanner, ScanRequest request)
     {
         // ScanAsync 内部 Task.Run 跑阻塞枚举，然后 foreach yield。用 GetAwaiter 同步消费
         // 是安全的：扫描主体在后台线程池，这里只是等它跑完。
-        var enumerator = scanner.ScanAsync(request).GetAsyncEnumerator();
+        var enumerator = scanner.ScanAsync(request, CancellationToken.None).GetAsyncEnumerator();
         try
         {
             while (true)

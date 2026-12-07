@@ -16,8 +16,11 @@ namespace Panz.Core.Scan;
 /// **不是「边扫边出结果」**，是「扫完一次性流式消费」。真要做边扫边出，得把后序累加改成
 /// 增量更新或放弃父目录合计 —— 那是产品决策，不是实现细节。
 /// </summary>
-public sealed class NtQueryScanner : IFileSystemScanner
+public sealed class NtQueryScanner : IFileSystemScanner, IScanDiagnostics
 {
+    /// <summary>落库的引擎名。MFT 实现是 <c>mft</c>，两者的数字不许直接相减。</summary>
+    public string Engine => "ntquery";
+
     /// <summary>最近一次扫描的自证计数。诊断用，不参与结果。</summary>
     public ScanCounters? LastCounters { get; private set; }
 
@@ -26,6 +29,9 @@ public sealed class NtQueryScanner : IFileSystemScanner
 
     /// <summary>枚举失败的目录路径（不含祖先链）。与 PS 版的 DeniedPaths 同口径。</summary>
     public IReadOnlyList<string> LastDeniedPaths { get; private set; } = [];
+
+    /// <summary>逐目录枚举没有需要额外自证的量，恒为 null。</summary>
+    public string? LastNote => null;
 
     public bool CanHandle(VolumeTarget volume, ScanMode mode)
     {

@@ -29,6 +29,20 @@ public static class VolumeInfo
     }
 
     /// <summary>
+    /// 文件系统名，形如 NTFS / ReFS / FAT32 / exFAT。
+    /// **读不到返回 null（未知），不要当成「不支持」** —— 采集层要按「未知就试一次」处理，
+    /// 猜错会让本来能扫的卷直接失败。
+    /// </summary>
+    public static string? FileSystem(string root)
+    {
+        var buffer = new StringBuilder(32);
+        if (GetVolumeInformationW(root, null, 0, out _, out _, out _, buffer, (uint)buffer.Capacity))
+            return buffer.Length == 0 ? null : buffer.ToString();
+
+        return null;
+    }
+
+    /// <summary>
     /// 卷容量、可用空间、保留区总量、以及保留区里属于 Windows「保留存储」的那部分（字节）。
     /// <b>-1 表示没读到</b>，<b>0 表示确实没有</b>，两者不能混。
     ///
@@ -188,8 +202,18 @@ public static class VolumeInfo
     }
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-    private static extern bool GetDiskFreeSpaceW(
+    private static extern bool GetVolumeInformationW(
         string rootPathName,
+        StringBuilder? volumeNameBuffer,
+        uint volumeNameSize,
+        out uint volumeSerialNumber,
+        out uint maximumComponentLength,
+        out uint fileSystemFlags,
+        StringBuilder fileSystemNameBuffer,
+        uint fileSystemNameSize);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool GetDiskFreeSpaceW(        string rootPathName,
         out uint sectorsPerCluster,
         out uint bytesPerSector,
         out uint numberOfFreeClusters,

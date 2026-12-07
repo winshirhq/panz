@@ -5056,8 +5056,13 @@ function __dwMain(bootSnap) {
       // 预留存储 / 隐藏的目录·大小（各自带变化徽标）
       if (recon) { cards = cards.concat(recon.cards); }
 
-      // 云端 / 手机占位：放最后。它只计入「大小」、本地一个簇都不占，跟上面几张不同类
-      if (typeof top.cloudBytes === 'number') {
+      // NTFS 元数据（$MFT / $LogFile / $Bitmap …）：提权走 MFT 扫描时能量到，
+      // 逐目录枚举看不见它们 —— 这块一直混在「隐藏」里。没有这个数（普通权限 /
+      // NtQuery 引擎）就退回原来那张云端占位卡。
+      if (typeof top.metaBytes === 'number' && top.metaBytes > 0) {
+        cards.push(cardOf('NTFS 元数据', fmt(top.metaBytes), '文件系统自用，仍算在「隐藏」里',
+          { cls: 'dim', help: 'meta' }));
+      } else if (typeof top.cloudBytes === 'number') {
         cards.push(cardOf('云端 / 手机占位', fmt(top.cloudBytes), '只计入「大小」，本地一个簇都不占',
           { cls: 'dim', help: 'cloud' }));
       }
@@ -5103,8 +5108,10 @@ function __dwMain(bootSnap) {
       html:
         '<p>已经用掉、但扫描没算到的部分：<b>卷级已用 − 目录树合计 − 预留存储</b>。</p>' +
         '<p>主要是两样：<b>读不到的目录</b>（前面那个数就是这类目录的个数，普通权限下不少' +
-        '系统目录会被跳过）；<b>NTFS 元数据</b>（文件系统的索引和日志，几十到几百 MB，' +
-        '不挂在任何文件名上）。</p>'
+        '系统目录会被跳过）；<b>NTFS 元数据</b>（文件系统的索引和日志，不挂在任何文件名上，' +
+        '目录枚举也看不见）。</p>' +
+        '<p>提权走 MFT 扫描时，元数据那一块能量到，单独出一张「NTFS 元数据」卡；' +
+        '这里的数字仍然包含它，不重复计入目录树合计。</p>'
     },
     cloud: {
       title: '云端 / 手机占位',
@@ -5112,6 +5119,18 @@ function __dwMain(bootSnap) {
         '<p>OneDrive、iCloud、网盘和手机同步来的占位文件 —— 内容在云端，本地只是个标记，' +
         '要用的时候才下载。</p>' +
         '<p>所以这个数是它们全部下载到本地后会占多大，当前实际占用是 0。</p>'
+    },
+    meta: {
+      title: 'NTFS 元数据',
+      html:
+        '<p>文件系统自己用的文件：<code>$MFT</code>（全部文件的索引）、' +
+        '<code>$LogFile</code>（日志）、<code>$Bitmap</code>（簇占用位图）、' +
+        '<code>$Secure</code>（权限表）、<code>$Boot</code> 等。</p>' +
+        '<p>它们挂在这个卷的根目录下，但<b>目录枚举看不见</b> —— 资源管理器里也不会显示，' +
+        '所以这部分一直是「隐藏」里面说不清的那块。现在提权走 MFT 扫描时能读到它们的真实分配。</p>' +
+        '<p>大小和卷有关：<code>$MFT</code> 按记录数 × 1 KB 算，几十万文件就是几百 MB 到 2 GB；' +
+        '系统盘还多一份 <code>$LogFile</code> 和权限表。</p>' +
+        '<p><b>卡片数字仍然算在「隐藏」里</b>，不重复计入目录树合计 —— 两条扫描引擎的结果才能直接比。</p>'
     }
   };
 

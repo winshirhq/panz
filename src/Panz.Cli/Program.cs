@@ -80,6 +80,7 @@ internal static class Program
         {
             "--version" or "-v" => PrintVersion(),
             "scan" => await ScanAsync(args),
+            "mft" => await MftCommand.RunAsync(args),
             "why" => WhyCommand.Run(args),
             "map" => Map(args),
             "label" => Label(args),

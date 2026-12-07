@@ -1,3 +1,5 @@
+using Panz.Core.Scan.NtQuery;
+
 namespace Panz.Core.Scan;
 
 /// <summary>
@@ -94,4 +96,35 @@ public interface IFileSystemScanner
 
     /// <summary>流式产出目录级聚合结果。调用方可以边收边显示。</summary>
     IAsyncEnumerable<DirRec> ScanAsync(ScanRequest request, CancellationToken ct);
+}
+
+/// <summary>
+/// 采集实现的自证信息。给 Helper 打日志用（分段耗时 / 自证计数 / denied 路径），
+/// **UI、规则、存储三层不许依赖它**。
+///
+/// 之所以单独成接口而不是塞进 <see cref="IFileSystemScanner"/>：这些字段是「这个实现
+/// 怎么做到的」的细节，两个实现的口径不同（MFT 没有 denied 流程，NtQuery 没有 runlist）。
+/// 上层要的只有 {@link DirRec}。
+/// </summary>
+public interface IScanDiagnostics
+{
+    /// <summary>
+    /// 落库到 <c>snapshots.engine</c> 的值。**换采集实现必须换这个名字** ——
+    /// delta 的判据是 (root, mode, engine) 三元组，两个引擎的数字不许直接相减。
+    /// </summary>
+    string Engine { get; }
+
+    /// <summary>最近一次扫描的分段耗时。</summary>
+    ScanTimings? LastTimings { get; }
+
+    ScanCounters? LastCounters { get; }
+
+    /// <summary>枚举失败的目录（不含祖先链）。MFT 实现恒为空 —— 它不需要逐目录开句柄。</summary>
+    IReadOnlyList<string> LastDeniedPaths { get; }
+
+    /// <summary>
+    /// 一行诊断摘要（记录数 / 坏记录 / $ATTRIBUTE_LIST 跟随数 / 碎片数）。
+    /// 只在日志里有价值，没有就给 null。
+    /// </summary>
+    string? LastNote { get; }
 }
