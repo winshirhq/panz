@@ -1154,7 +1154,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* 三角按正文字号画会跟数字一样大，压一档；跟数字基线上抬 1px 免得看着偏下 */
   .v .dl i{font-size:9.5px;font-style:normal;margin-right:2px;vertical-align:1px}
   .card .v.warn{color:var(--warn)}   /* 提醒「这块看不到 / 不是真占用」的数字用琥珀，别跟涨跌的红绿混在一起 */
-  .card .v.dim{color:var(--fg-2)}      /* 云端 / 手机占位这类「不算本地占用」的数字压暗一档 */
+  .card .v.dim{color:var(--fg-2)}      /* NTFS 元数据这类「不在目录里」的数字压暗一档 */
 
   /* 对账说明：三张对账卡已并进概览的卡片栅格，这里只剩下面那段解释 */
   .recon-note{font-size:12px;color:var(--fg-2);line-height:1.8}
@@ -3174,16 +3174,14 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
           <tr><td>目录树合计</td><td>扫到的目录实际占了多少盘。</td></tr>
           <tr><td>预留存储</td><td>系统提前划走的一块，扫描看不到，但算进「已用」。</td></tr>
           <tr><td>隐藏的目录 / 大小</td><td>已用里扫描没算到的部分 —— 主要是读不到的目录。
-            文件系统的索引和日志也算在这里，但提权走 MFT 扫描时它们会被单独量出来，
-            那张「NTFS 元数据」卡会替掉「云端 / 手机占位」。</td></tr>
+            文件系统的索引和日志也算在这里，但提权走 MFT 扫描时它们会被单独量出来。</td></tr>
           <tr><td>NTFS 元数据</td><td>文件系统自用的 <code>$MFT</code> / <code>$LogFile</code> /
-            <code>$Bitmap</code> 等，目录里看不见。<b>已从「隐藏」里扣掉</b>，不重复计。</td></tr>
-          <tr><td>云端 / 手机占位</td><td>内容在云端，本地一个簇都不占，只计入大小。
-            只在没量到 NTFS 元数据时（普通权限扫描）占那个卡位。</td></tr>
+            <code>$Bitmap</code> 等，目录里看不见。量得到时<b>已从「隐藏」里扣掉</b>，不重复计；
+            普通权限扫描读不到，显示 0（这块就还在「隐藏」里）。</td></tr>
         </tbody>
       </table>
-      <p>前三张加起来正好是「已使用」。每张卡右上角有个「?」，点开是这一格的口径，
-      算不清的时候看那里。</p>
+      <p>这四张加起来正好是「已使用」（普通权限扫描时元数据那一格是 0，它在「隐藏」里）。
+      每张卡右上角有个「?」，点开是这一格的口径，算不清的时候看那里。</p>
 
       <h3>三、看目录树</h3>
       <p>点卷卡片进到这个盘的详情。目录按路径一层层展开，一行的数字是这个目录连同子目录的合计。</p>
@@ -5020,9 +5018,9 @@ function __dwMain(bootSnap) {
   }
 
   function renderCards() {
-    /* 一行四张：目录树合计 / 目录树变化 / 预留存储 / 隐藏的目录·大小。
-       2026-11-17 用户要求砍掉的：剩余可用、已使用（顶栏已经有了）、云端手机占位、
-       卷级变化、目录·文件 —— 一行放得下，也不用再把眼睛从左边挪到右边第二行。 */
+    /* 一行四张：目录树合计 / 预留存储 / 隐藏的目录·大小 / NTFS 元数据。
+       2026-11-17 用户要求砍掉的：剩余可用、已使用（顶栏已经有了）、卷级变化、目录·文件。
+       2026-12-07 又砍掉「云端 / 手机占位」—— 那个卡位固定给 NTFS 元数据，量不到就显示 0。 */
     var top = latest;
     var cards = [];
 
@@ -5067,15 +5065,13 @@ function __dwMain(bootSnap) {
       if (recon) { cards = cards.concat(recon.cards); }
 
       // NTFS 元数据（$MFT / $LogFile / $Bitmap …）：提权走 MFT 扫描时能量到，
-      // 逐目录枚举看不见它们 —— 这块一直混在「隐藏」里。没有这个数（普通权限 /
-      // NtQuery 引擎）就退回原来那张云端占位卡。
-      if (typeof top.metaBytes === 'number' && top.metaBytes > 0) {
-        cards.push(cardOf('NTFS 元数据', fmt(top.metaBytes), '已从「隐藏」里单列，不重复计',
-          { cls: 'dim', help: 'meta' }));
-      } else if (typeof top.cloudBytes === 'number') {
-        cards.push(cardOf('云端 / 手机占位', fmt(top.cloudBytes), '只计入「大小」，本地一个簇都不占',
-          { cls: 'dim', help: 'cloud' }));
-      }
+      // 逐目录枚举看不见它们 —— 这块一直混在「隐藏」里。
+      // **任何引擎都占这个卡位**（2026-12-07 用户定）：量不到（普通权限 / NtQuery）就显示 0，
+      // 不再退回云端占位那张 —— 同一个位置两种含义，比空着更容易误读。
+      var metaVal = (top && typeof top.metaBytes === 'number' && top.metaBytes > 0) ? top.metaBytes : 0;
+      cards.push(cardOf('NTFS 元数据', fmt(metaVal),
+        metaVal > 0 ? '已从「隐藏」里单列，不重复计' : '这次没量到（要提权扫描才读得到）',
+        { cls: 'dim', help: 'meta' }));
     }
 
     document.getElementById('cards').innerHTML = cards.map(function (item) {
@@ -5123,13 +5119,6 @@ function __dwMain(bootSnap) {
         '目录枚举也看不见）。</p>' +
         '<p>提权走 MFT 扫描时，元数据那一块能量到，单独出一张「NTFS 元数据」卡，' +
         '并且<b>已经从这里的数字里扣掉</b>，同一块空间不会说两遍。</p>'
-    },
-    cloud: {
-      title: '云端 / 手机占位',
-      html:
-        '<p>OneDrive、iCloud、网盘和手机同步来的占位文件 —— 内容在云端，本地只是个标记，' +
-        '要用的时候才下载。</p>' +
-        '<p>所以这个数是它们全部下载到本地后会占多大，当前实际占用是 0。</p>'
     },
     meta: {
       title: 'NTFS 元数据',
