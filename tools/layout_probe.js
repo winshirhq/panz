@@ -66,17 +66,21 @@ function extract(src) {
 }
 
 /* 表体的样本行：分组行必须留（它才是触发条件），数据行给两份不同的数字，
-   顺带看右对齐是「按列右边界」还是「按文字长度」。 */
+   顺带看右对齐是「按列右边界」还是「按文字长度」。
+   列数要跟 renderSnapshots 生成的一致（现在是 快照时间 / 已用 / 可用 /
+   较上次 / 引擎·耗时）；加了列就跟着加，否则量的是错位的列。 */
 const SAMPLE_ROWS =
-  '<tr class="grp"><td colspan="4">' +
+  '<tr class="grp"><td colspan="5">' +
     '<i class="g-dot" aria-hidden="true"></i><b>管理员权限</b><span class="g-n">69 份</span>' +
   '</td></tr>' +
-  '<tr><td class="path">2026-12-05 16:04</td>' +
-    '<td class="sz">122.83 GB</td><td class="sz">295.21 GB</td>' +
-    '<td class="sz">+1.27 GB<span class="delta-span"> · 1.6 天</span></td></tr>' +
-  '<tr><td class="path">2026-12-05 14:20</td>' +
-    '<td class="sz">121.56 GB</td><td class="sz">296.48 GB</td>' +
-    '<td class="sz">+0.42 GB<span class="delta-span"> · 1.7 时</span></td></tr>';
+  '<tr><td class="path">2026-12-07 17:52</td>' +
+    '<td class="sz">128.27 GB</td><td class="sz">289.77 GB</td>' +
+    '<td class="sz">-33.4 MB<span class="delta-span"> · 18 分钟</span></td>' +
+    '<td class="snap-eng">MFT · 11 秒</td></tr>' +
+  '<tr><td class="path">2026-12-07 17:34</td>' +
+    '<td class="sz">128.31 GB</td><td class="sz">289.73 GB</td>' +
+    '<td class="sz">+0.42 GB<span class="delta-span"> · 1.7 时</span></td>' +
+    '<td class="snap-eng">枚举 · 1 分 20 秒</td></tr>';
 
 function buildPage(css, cols, expr) {
   const snapColsHtml = Function('return ' + (cols || "''"))();
@@ -155,7 +159,7 @@ function main() {
   console.log('');
 
   if (bad.length === 0) {
-    console.log('PASS  四列全部对齐');
+    console.log('PASS  ' + res.head.length + ' 列全部对齐');
     if (!KEEP) fs.rmSync(dir, { recursive: true, force: true });
     return 0;
   }

@@ -1656,7 +1656,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      跟下面的数字对不上（用户截图）；「已使用」只是碰巧还对得上
      —— 表头算 W/2 = (W − 112×2)/2 + 112，但那是巧合，不是对齐。
      col 的宽度优先级高于第一行单元格，表头表体两张表都用这一份。 */
-  /* 数字四列等宽（2026-12-07 用户要求）：已使用 / 剩余可用 / 较上次（卷级）/ 引擎·耗时。
+  /* 数字四列等宽（2026-12-07 用户要求）：已用 / 可用 / 较上次（卷级）/ 引擎·耗时。
      152 是按最宽的那格量的 ——「+804.3 MB · 12 小时」，13px 字号 + 左右 padding，
      再留一点余量给「引擎 / 耗时」右对齐后贴着内边距的字。
      时间列继续吃剩余：它的内容短，固定宽度反而会让右边空出一大块。
@@ -5176,7 +5176,7 @@ function __dwMain(bootSnap) {
       html:
         '<p>扫到的目录里，文件实际占了多少盘（资源管理器的「占用空间」，不是文件大小）。' +
         '云端 / 手机占位不计入 —— 本地不占盘。</p>' +
-        '<p><b>为什么比「已使用」小</b>：已使用 = 目录树合计 + NTFS 元数据 + 预留存储 + ' +
+        '<p><b>为什么比「已用」小</b>：已用 = 目录树合计 + NTFS 元数据 + 预留存储 + ' +
         '隐藏的目录 / 大小。后三块不对应任何目录，扫不到。</p>' +
         '<p><b>关于目录「占用」和资源管理器「占用空间」不一致</b>：两边对不上是正常的，' +
         '主要有两处差别。</p>' +
@@ -9272,7 +9272,7 @@ function __dwMain(bootSnap) {
       '<div class="snap-wrap">' +
         '<div class="snap-bar">' +
           '<button type="button" class="snap-btn" id="snapBtn" aria-expanded="false" aria-controls="snapMenu">' +
-            '<span class="s-lab">快照</span>' +
+            '<span class="s-lab">当前快照</span>' +
             '<span class="s-txt" id="snapTxt"></span>' +
             '<span class="s-car" aria-hidden="true">&#9662;</span>' +
           '</button>' +
@@ -9400,8 +9400,8 @@ function __dwMain(bootSnap) {
     menu.innerHTML =
       '<div class="snap-thead"><table>' + snapColsHtml + '<thead><tr>' +
           '<th>快照时间</th>' +
-          '<th style="text-align:right">已使用</th>' +
-          '<th style="text-align:right">剩余可用</th>' +
+          '<th style="text-align:right">已用</th>' +
+          '<th style="text-align:right">可用</th>' +
           '<th style="text-align:right" title="卷级已用空间之差：本份 used − 同组（同权限）上一份 used，右侧标着两者的时间间隔。跨口径相减是假数：普通扫描少看见几百个目录">较上次（卷级）</th>' +
           '<th style="text-align:right" title="扫描引擎与墙钟耗时。MFT = 直读 $MFT（需管理员），枚举 = NtQueryDirectoryFile（普通权限）。引擎不同也能比；不能相减的只有权限口径（普通 / 管理员）">引擎 / 耗时</th>' +
         '</tr></thead></table></div>' +
@@ -9475,7 +9475,7 @@ function __dwMain(bootSnap) {
       if (cmpTxt) {
         cmpTxt.innerHTML = pick
           ? '<b>' + esc(pick.time) + '</b>' +
-            '<u>已使用 ' + esc(fmtVol(pick.used)) + '</u>' +
+            '<u>已用 ' + esc(fmtVol(pick.used)) + '</u>' +
             '<u>比当前早 ' + esc(spanText(cur.order - pick.order)) + '</u>'
           : '<i>没有更早的同口径快照</i>';
       }
@@ -9498,8 +9498,8 @@ function __dwMain(bootSnap) {
         cmpMenu.innerHTML =
           '<div class="snap-thead"><table>' + snapColsHtml + '<thead><tr>' +
             '<th>快照时间</th>' +
-            '<th style="text-align:right">已使用</th>' +
-            '<th style="text-align:right">剩余可用</th>' +
+            '<th style="text-align:right">已用</th>' +
+            '<th style="text-align:right">可用</th>' +
             '<th style="text-align:right" title="这份比当前快照早多久">比当前早</th>' +
             '<th style="text-align:right" title="扫描引擎与墙钟耗时。引擎不同也能比（MFT 升级后历史不断），不能相减的只有权限口径">引擎 / 耗时</th>' +
           '</tr></thead></table></div>' +
@@ -9531,7 +9531,7 @@ function __dwMain(bootSnap) {
         return '<i title="同权限口径下没有更早的快照，没法比">无对比基线</i>';
       }
 
-      return '<u title="对比基线 ' + esc(baseTime) + '（卷级已用空间之差：这一份的已使用 − 基线那份的已使用）">较 ' +
+      return '<u title="对比基线 ' + esc(baseTime) + '（卷级已用空间之差：这一份的已用 − 基线那份的已用）">较 ' +
              esc(baseTime) + ' ' + deltaHtml(deltaVal) +
              (span && deltaVal !== null ? ' <i>' + esc(span) + '</i>' : '') + '</u>';
     }
@@ -9545,8 +9545,8 @@ function __dwMain(bootSnap) {
 
       txt.innerHTML =
         '<b>' + esc(item.time) + '</b>' +
-        '<u>已使用 ' + esc(fmtVol(item.used)) + '</u>' +
-        '<u>剩余可用 ' + esc(fmtVol(item.avail)) + '</u>' +
+        '<u>已用 ' + esc(fmtVol(item.used)) + '</u>' +
+        '<u>可用 ' + esc(fmtVol(item.avail)) + '</u>' +
         baseCellHtml(item, live) +
         '<i>' + (isLatestSnap(item.id) ? '最新' : '历史') + '</i>';
 
