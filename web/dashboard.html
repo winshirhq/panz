@@ -492,10 +492,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .bg-chart-5{background:var(--chart-5)} .bg-chart-6{background:var(--chart-6)} .bg-chart-7{background:var(--chart-7)} .bg-chart-8{background:var(--chart-8)}
   /* 折线图配色也放进 CSS，切主题时无需重绘 */
   #chart .ln-u{stroke:var(--accent)} #chart .ln-a{stroke:var(--series-alloc)}
-  /* 隐藏占用：琥珀 —— 和「看不到 / 不是真占用」的警告语义同一套色，
-     且它走右轴，量程与已用 / 可用完全不同，颜色区分比靠位置更可靠 */
-  #chart .ln-h{stroke:var(--warn)}
-  #chart .ln-r{stroke:var(--chart-5)}
+  /* 隐藏占用那条线 2026-12-07 删了（用户要求）：它是「卷已用 − 目录树合计」的余数，
+     混着读不到的目录和没量到的元数据，一条线看不出是哪种在动，反而比卡片更容易误读。
+     现在右轴只剩「预留」一条，用琥珀（--warn）—— 跟「预留存储」那张卡的 warn 色对得上，
+     原来那支紫（--chart-5）跟「隐藏」delete 后没剩下语义。 */
+  #chart .ln-r{stroke:var(--warn)}
   /* 采样点的描边、空心点的填充都取 --surface。
      面板改半透明之后这里**不用**换成 --surface-solid：.trend-block 的底就是这个同一个
      alpha 的白，描边叠上去等于「卡片色 + 4.5% 白」，肉眼分辨不出；换成实色 #1C1F26
@@ -506,8 +507,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   #chart .dt-live{fill:var(--surface);stroke:var(--accent)}
   /* 实时点的 hover 热区：视觉半径才 4 px，鼠标瞄不准。透明但可命中，不参与绘制 */
   #chart .dt-hot{fill:transparent;pointer-events:all}
-  #chart .dt-h{fill:var(--warn);stroke:var(--surface)}
-  #chart .dt-r{fill:var(--chart-5);stroke:var(--surface)}
+  #chart .dt-r{fill:var(--warn);stroke:var(--surface)}
   #chart .gl{stroke:var(--border)}
   #chart .ax{fill:var(--muted)}
   *{box-sizing:border-box;margin:0;padding:0}
@@ -1124,9 +1124,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* 异常状态直接标在卡片的说明行上：琥珀 = 需要留意，红 = 数据不可信 */
   .card .n.warn{color:var(--warn)}
   .card .n.bad{color:var(--danger)}
-  /* 卡片里的占比条：颜色走 class（主题变量），宽度走 style.width —— 不写内联色值 */
-  .cbar{height:4px;background:var(--border-soft);border-radius:3px;margin-top:9px;overflow:hidden;display:flex}
-  .cbar i{display:block;height:100%;border-radius:3px;flex:none}
+  /* 卡片里的占比条（.cbar）2026-12-07 随目录树合计那张卡一起删了 —— 见 renderCards 里的注释 */
   /* 次要指标：同一套卡片，只是更小、一行四张 */
   .cards.sub{grid-template-columns:repeat(5,1fr);margin-top:8px}
   /* 概览两行：第一行 4 张（容量现状），第二行 6 张（变化与口径），卡片统一用小号 */
@@ -1134,8 +1132,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      带占比条的卡比不带的低一截，2×2 排出来两行高度不一样，整块看着歪。
      只在 ov-row4 上加，别的卡片组（次级指标）本来就不换行。 */
   .cards.ov-row4{grid-template-columns:repeat(4,1fr);grid-auto-rows:1fr}
-  /* 下限兜底：内容少的时候别让整组塌成一条 */
-  .cards.ov-row4 > .card{min-height:112px}
+  /* 卡片高度**不设下限**（2026-12-07 用户要求）：以前有个 min-height，是为了让
+     「内容少的那张」跟有进度条的那张一样高。进度条删掉之后这个下限就只是在卡片底部
+     白留一行 —— 四张卡的说明行本来就不一样长，硬撑成一样只会让短的那几张空一块。
+     同排等高交给 grid-auto-rows:1fr：一行里最高的那张决定行高，其余跟着拉平。 */
   .card.sm{padding:9px 12px}
   .card.sm .k{font-size:11.5px}
   .card.sm .v{font-size:17px;margin-top:1px}
@@ -1143,14 +1143,32 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .card.sm .n{font-size:11.5px;margin-top:2px;line-height:1.45}
   /* 概览那四张「容量现状」卡：标题行和数字行各放大一档（2026-11-25 用户要求）。
      只认 .ov-row4 —— 别的卡片组也用 .sm（次级指标一排五张），跟着放大会挤。
-     数字 17→18.5、标题 11.5→12.5：两条一起抬同样的比例，层级关系不变。 */
+     数字 18.5→21（2026-12-07 用户要求「占用数字再大一点」），标题 12.5 不动 ——
+     标题是标签、数字是结论，两者拉开的层级正好；徽标 / small 同步抬一档免得比例失衡。 */
   .cards.ov-row4 > .card .k{font-size:12.5px}
-  .cards.ov-row4 > .card .v{font-size:18.5px}
-  .cards.ov-row4 > .card .v small{font-size:12.5px}
-  .cards.ov-row4 > .card .v .dl{font-size:15px}
+  /* 数值行用 flex：数字和变化徽标是两个 flex 项（2026-12-07 用户要求）。
+     不用 inline —— 纯 inline 时浏览器会在「▲23.8」和「MB」之间断行，单位跟数值分家；
+     也不能只靠 margin-left 错开，那样换行后第二行会缩进一截、跟上面的数字对不齐。
+     flex-wrap + column-gap 的效果：单行时间距 5px（比原来的 margin-left:8px 紧），
+     放不下时整块落到第二行、左缘就是容器的左缘（= 数字的左缘，0 偏移）。
+     基线对齐交给 align-items:baseline，比原来的 vertical-align:2px 准。 */
+  .cards.ov-row4 > .card .v{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:5px;font-size:21px}
+  .cards.ov-row4 > .card .v .dl{margin-left:0}
+  /* 「两行版式」：某张卡的数字折行时，四张一起切到这个版式（JS 加 .vl2）。
+     flex-basis:100% 让徽标独占一整行 —— 否则它仍旧挂在数字右边，四张看起来是两种排法。
+     margin-top:-6px 只压这两行之间的距离：行盒本身不改（.v 的 line-height 保持继承，
+     改它会把数字跟上面标题、下面说明的间距一起带走）。
+     两行默认空出的那截 = 21px 数字行盒的下半 + 16px 徽标行盒的上半，约 11px。 */
+  .cards.ov-row4 > .card .v.vl2 .dl{flex-basis:100%;margin-top:-6px}
+  .cards.ov-row4 > .card .v small{font-size:13px}
+  .cards.ov-row4 > .card .v .dl{font-size:16px}
   .up{color:var(--danger)} .down{color:var(--success)}
-  /* 卡片数值后面的变化徽标：比主数值小一档，颜色沿用 .up/.down（增长红、减少绿） */
-  .v .dl{font-size:14px;font-weight:700;margin-left:8px;vertical-align:2px;letter-spacing:0}
+  /* 卡片数值后面的变化徽标：比主数值小一档，颜色沿用 .up/.down（增长红、减少绿）。
+     **inline-block + nowrap：整个「▲ 23.8 MB」是一个不可拆的块**（2026-12-07 用户报）。
+     以前是纯 inline，空间不够时浏览器会在「▲23.8」和「MB」之间断开 —— 数字行变成
+     「2478.48 GB ▲23.8」换行「MB」，单位跟数值分了家。现在挤不下就整块落到第二行，
+     起点正好和上面的数字左对齐。 */
+  .v .dl{display:inline-block;white-space:nowrap;font-size:14px;font-weight:700;margin-left:8px;vertical-align:2px;letter-spacing:0}
   /* 三角按正文字号画会跟数字一样大，压一档；跟数字基线上抬 1px 免得看着偏下 */
   .v .dl i{font-size:9.5px;font-style:normal;margin-right:2px;vertical-align:1px}
   .card .v.warn{color:var(--warn)}   /* 提醒「这块看不到 / 不是真占用」的数字用琥珀，别跟涨跌的红绿混在一起 */
@@ -2557,8 +2575,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
             <div class="legend">
               <span><i class="dot bg-accent"></i>已用</span>
               <span><i class="dot bg-series-alloc"></i>可用</span>
-              <span id="lgHidden"><i class="dot bg-warn"></i>隐藏（右轴）</span>
-              <span id="lgReserved"><i class="dot bg-chart-5"></i>预留（右轴）</span>
+              <span id="lgReserved"><i class="dot bg-warn"></i>预留（右轴）</span>
             </div>
             <span class="tag" id="trendTag">—</span>
             <div class="seg" id="trendScope" role="radiogroup" aria-label="权限口径">
@@ -2972,16 +2989,14 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
           <span class="rb-dot" aria-hidden="true"></span>
           <span class="rb-text">
             <span class="rb-name">管理员权限 <span class="rb-rec">推荐</span></span>
-            <span class="rb-desc">能扫描到的目录比普通权限多，但不是全部，
-              会弹一次 UAC，需要你点「是」。</span>
+            <span class="rb-desc">能读到的目录比普通权限多，扫得也快得多 —— 提权后直接读 NTFS 的文件索引表，不逐个目录翻，能在几秒钟内完成扫描。会弹一次 UAC，需要你点「是」。</span>
           </span>
         </div>
         <div class="rb-opt" data-sc="normal" role="radio" aria-checked="false">
           <span class="rb-dot" aria-hidden="true"></span>
           <span class="rb-text">
             <span class="rb-name">普通权限</span>
-            <span class="rb-desc">不弹 UAC，直接开扫，很多系统级目录无法扫描到，
-              这些会算进「隐藏的目录 / 大小」。</span>
+            <span class="rb-desc">不弹 UAC，直接开扫。很多系统目录读不到，那部分会算进「隐藏的目录 / 大小」；扫描是逐目录枚举，比管理员权限慢 —— SSD&nbsp;盘几十秒，HDD&nbsp;甚至要几分钟。</span>
           </span>
         </div>
       </div>
@@ -3167,9 +3182,8 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
       <h3>一、先扫一次</h3>
       <p>点右上角的「扫描」按钮（按钮上写着当前盘符）。第一次会问用哪种权限，选完再点「开始扫描」。</p>
       <ul>
-        <li><b>管理员权限</b>：能读到系统目录，会弹一次 UAC，需要你点「是」。推荐这个。</li>
-        <li><b>普通权限</b>：不弹窗，直接开扫，但很多系统级目录读不到，那部分会算进
-          「隐藏的目录 / 大小」。</li>
+        <li><b>管理员权限</b>：能读到的目录比普通权限多，扫得也快 —— 提权后直接读 NTFS 的文件索引表，不逐个目录翻，几秒钟就扫完。会弹一次 UAC，需要你点「是」。推荐这个。</li>
+        <li><b>普通权限</b>：不弹窗，直接开扫，但很多系统目录读不到，那部分会算进「隐藏的目录 / 大小」。扫描是逐目录枚举，比管理员权限慢 —— SSD&nbsp;盘几十秒，HDD&nbsp;甚至要几分钟。</li>
       </ul>
       <p>两种权限扫出来的快照不能直接对比，所以尽量固定用一种。</p>
 
@@ -3181,11 +3195,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
         </thead>
         <tbody>
           <tr><td>目录树合计</td><td>扫到的目录实际占了多少盘。</td></tr>
-          <tr><td>NTFS 元数据</td><td>文件系统自用的 <code>$MFT</code> / <code>$LogFile</code> /
-            <code>$Bitmap</code> 等，目录里看不见。<b>已从「隐藏」里扣掉</b>，不重复计。
-            普通权限只能读到其中约 85%（<code>$MFT</code> 和每个目录的索引块），
-            剩下的 <code>$LogFile</code> / <code>$Bitmap</code> / <code>$Secure</code> /
-            <code>$Extend</code> 读不到，仍留在「隐藏」里。</td></tr>
+          <tr><td>NTFS 元数据</td><td>文件系统自用的「内部数据」，目录里看不见。普通权限只能读到其中约 85%，剩下的算在「隐藏」里。</td></tr>
           <tr><td>预留存储</td><td>系统提前划走的一块，扫描看不到，但算进「已用」。</td></tr>
           <tr><td>隐藏的目录 / 大小</td><td>已用里扫描没算到的部分 —— 主要是读不到的目录，
             加上没读到的元数据。</td></tr>
@@ -3201,8 +3211,6 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
         <li><b>琥珀色</b>：它自己能读，但里面有些子目录读不到。</li>
         <li><b>灰色删除线</b>：上次扫描还在，这次没了，后面跟的是释放出来的量。</li>
       </ul>
-      <p>「目录树合计」那张卡下面的进度条：紫色是扫到的部分，黄色是「NTFS 元数据 + 预留存储 +
-      隐藏的目录 / 大小」。黄色那截不对应任何目录，所以永远扫不出来。</p>
 
       <h3>四、让目录归到「主体」</h3>
       <p>扫描只知道每个目录占多少，不知道它属于哪个软件。这一步靠规则，在标题栏「规则」里做。</p>
@@ -4859,19 +4867,11 @@ function __dwMain(bootSnap) {
              (item.u ? '<small>' + esc(item.u) + '</small>' : '') +
              deltaSpan(item.delta) +
            '</div>' +
-           (item.bar
-             ? '<div class="cbar"' + (item.barTip ? ' title="' + esc(item.barTip) + '"' : '') + '>' +
-               '<i class="' + esc(item.bar) + '" style="width:' + esc(item.pct) + '%"></i>' +
-               (item.bar2
-                 ? '<i class="' + esc(item.bar2) + '" style="width:' + esc(item.pct2) + '%"></i>'
-                 : '') +
-               '</div>'
-             : '') +
            '<div' + noteClass + '>' + esc(item.n) + '</div>' +
            '</div>';
   }
 
-  // 卡片构造：把可选字段（u / bar / pct / cls / warn / bad）叠上去，省得每处都写一个大对象。
+  // 卡片构造：把可选字段（u / cls / warn / bad / help / delta）叠上去，省得每处都写一个大对象。
   function cardOf(k, v, n, extra) {
     var item = { k: k, v: v, n: n };
     if (extra) {
@@ -5023,13 +5023,14 @@ function __dwMain(bootSnap) {
       if (diff && typeof diff.hiddenCur === 'number' && typeof diff.hiddenPrev === 'number') {
         hiddenDelta = diff.hiddenCur - diff.hiddenPrev;
       }
-      // MFT 扫描会把 NTFS 元数据单独报出来（上面那张卡），hidden 已经减过它 ——
-      // 副标题跟着改，否则会出现「两张卡说的是同一块空间」的错觉。
-      var metaSeparated = !!(latest && typeof latest.metaBytes === 'number' && latest.metaBytes > 0);
+      // 副标题改成一句话说清「这是什么东西」（2026-12-07 用户改）：
+      // 以前按 mode 分两句（元数据有没有单列），读者要先懂口径才看得懂这行字。
+      // 元数据是否单列不影响这一格的含义 —— hidden 本来就是「没统计到的那部分」，
+      // 差多少去「NTFS 元数据」那张卡看。
       cards.push(cardOf(
         '隐藏的目录 / 大小',
         (denied === null ? '' : denied + ' / ') + fmt(hiddenCur),
-        metaSeparated ? '读不到的目录等（元数据已单列）' : '无权限目录和 NTFS 元数据等',
+        '本次扫描没有统计到的目录和文件大小',
         { cls: 'warn', help: 'hidden', delta: hiddenDelta }
       ));
     }
@@ -5065,19 +5066,12 @@ function __dwMain(bootSnap) {
       var recon = computeRecon(treeUniq);
 
       if (treeUniq > 0) {
-        // 进度条两段：紫 = 目录树扫到的占用，琥珀 = 扫描看不到的那截（两者相加正好是「已使用」）。
-        // 颜色跟趋势图里那两条线一致，横竖对得上。
-        var gapUsed = top.used - treeUniq;
-        var treePct = top.total ? (treeUniq / top.total * 100) : 0;
-        var gapPct = (top.total && gapUsed > 0) ? (gapUsed / top.total * 100) : 0;
+        // 进度条整条删掉了（2026-12-07 用户要求）。原来那条紫线想表达「目录树占了整盘的多少」，
+        // 但四个数（合计 / 元数据 / 预留 / 隐藏）自己就能加减出来，多一条细线只会让人
+        // 拿它去和顶栏的已用占比对，两个分母还不一样（一个减预留、一个不减）。
         cards.push(cardOf('目录树合计', fmt(treeUniq),
           '含硬链接 ' + fmt(treeUniq + treeLink) + '（本地实际 ' + fmt(treeUniq) + '）',
           {
-            bar: 'bg-violet', pct: treePct.toFixed(1),
-            bar2: gapPct > 0 ? 'bg-warn' : '', pct2: gapPct.toFixed(1),
-            // 黄段是「卷级已用 − 目录树合计」，也就是 预留存储 + 隐藏的目录/大小 两块之和。
-            // 光看一条细黄线看不出来，title 里写明白。
-            barTip: '紫：目录树合计　黄：NTFS 元数据 + 预留存储 + 隐藏的目录 / 大小',
             help: 'tree',
             delta: recon ? recon.treeDelta : null
           }));
@@ -5099,7 +5093,9 @@ function __dwMain(bootSnap) {
         metaDelta = metaVal - diff.metaPrev;
       }
       cards.push(cardOf('NTFS 元数据', fmt(metaVal),
-        metaVal > 0 ? '已从「隐藏」里单列，不重复计' : '这份快照没量到（重扫一次就有）',
+        // 说明行说「这是什么」（2026-12-07 用户改）；只有量不到时才换成提示 ——
+        // 0 B 配上一句定义，看着像「文件系统占了 0」，得说清是这份没量。
+        metaVal > 0 ? '文件系统自己使用的「内部数据」' : '这份快照没量到（重扫一次就有）',
         { cls: 'dim', help: 'meta', delta: metaDelta }));
 
       // 预留存储 / 隐藏的目录·大小（各自带变化徽标）
@@ -5109,7 +5105,65 @@ function __dwMain(bootSnap) {
     document.getElementById('cards').innerHTML = cards.map(function (item) {
       return cardHtml(item, true);
     }).join('');
+    // 画完立刻量一次：一张的数字换行了，其余三张也撑到同样高度，说明行才能落在一条线上。
+    equalizeCardValues();
   }
+
+  /* 四张摘要卡的数值行统一版式（2026-12-07 用户要求）。
+     宽度变窄时某张卡的数字放不下会折行，只有它那张的徽标沉到第二行、说明行跟着下移 ——
+     四张摆在一起参差不齐。这里做两件事：
+     ① 只要有一张折行了，四张统一切到「两行版式」（.vl2，徽标独占一行）；
+     ② 再按最高的那张把其余撑平，四张的说明行才落在一条线上。
+     **每步都要先回到自然状态再量**：不清掉上一轮的 class / min-height，量到的是旧结果，
+     窗口变宽后数字回到一行也缩不回去。
+     只动 #cards 里的 —— 概览页那组卡有自己的布局。 */
+  function equalizeCardValues() {
+    var box = document.getElementById('cards');
+    if (!box) { return; }
+    var vals = box.querySelectorAll('.card .v');
+    var n = vals.length, i, h;
+    if (!n) { return; }
+
+    var tallest = function () {
+      var max = 0;
+      for (var k = 0; k < n; k++) {
+        var v = vals[k].offsetHeight;
+        if (v > max) { max = v; }
+      }
+      return max;
+    };
+    var shortest = function () {
+      var min = Infinity;
+      for (var k = 0; k < n; k++) {
+        var v = vals[k].offsetHeight;
+        if (v < min) { min = v; }
+      }
+      return min;
+    };
+
+    for (i = 0; i < n; i++) { vals[i].classList.remove('vl2'); vals[i].style.minHeight = ''; }
+
+    // 高度不齐 = 有卡折行了（四张的内容量本来就不一样，但单行时高度完全相等）
+    if (tallest() > shortest()) {
+      for (i = 0; i < n; i++) { vals[i].classList.add('vl2'); }
+    }
+
+    // 切完版式高度可能仍不齐 —— 数字本身占两行的那张比别家高，按它撑平
+    var max = tallest();
+    for (i = 0; i < n; i++) {
+      h = vals[i].offsetHeight;
+      if (h < max) { vals[i].style.minHeight = max + 'px'; }
+    }
+  }
+  // 窗口宽度变了要重算（两张卡可能从两行变回一行）。监听只绑一次，handler 只转发 ——
+  // 别在这里直接闭包捕获，__dwMain 会被反复执行（2026-12-07 那批事故同源）。
+  if (!window.__dwEqValsBound) {
+    window.__dwEqValsBound = true;
+    window.addEventListener('resize', function () {
+      if (window.__dwEqualizeCardValues) { window.__dwEqualizeCardValues(); }
+    });
+  }
+  window.__dwEqualizeCardValues = equalizeCardValues;
 
   /* ---------- 四张卡的说明弹窗（2026-11-29） ----------
      卡片的按钮只带一个 data-help 键，文案全在这张表里 —— 卡片本身是 innerHTML 整块
@@ -5123,8 +5177,7 @@ function __dwMain(bootSnap) {
         '<p>扫到的目录里，文件实际占了多少盘（资源管理器的「占用空间」，不是文件大小）。' +
         '云端 / 手机占位不计入 —— 本地不占盘。</p>' +
         '<p><b>为什么比「已使用」小</b>：已使用 = 目录树合计 + NTFS 元数据 + 预留存储 + ' +
-        '隐藏的目录 / 大小。后三块不对应任何目录，扫不到。下面进度条紫的是目录树，' +
-        '黄的是后三块。</p>' +
+        '隐藏的目录 / 大小。后三块不对应任何目录，扫不到。</p>' +
         '<p><b>关于目录「占用」和资源管理器「占用空间」不一致</b>：两边对不上是正常的，' +
         '主要有两处差别。</p>' +
         '<p><b>权限</b>：普通权限进不去的目录，资源管理器直接按 0 算，里面有多少东西都看不见；' +
@@ -5145,8 +5198,7 @@ function __dwMain(bootSnap) {
     hidden: {
       title: '隐藏的目录 / 大小',
       html:
-        '<p>已经用掉、但扫描没算到的部分：<b>卷级已用 − 目录树合计 − 预留存储 − NTFS 元数据</b>' +
-        '（元数据那块单独出卡，不在这里重复）。</p>' +
+        '<p>已经用掉、但扫描没算到的部分：<b>卷级已用 − 目录树合计 − NTFS 元数据 − 预留存储</b>。</p>' +
         '<p>主要是两样：<b>读不到的目录</b>（前面那个数就是这类目录的个数，普通权限下不少' +
         '系统目录会被跳过）；<b>读不到的 NTFS 元数据</b>（普通权限拿不到 <code>$LogFile</code> / ' +
         '<code>$Bitmap</code> / <code>$Secure</code> / <code>$Extend</code> 子树，这部分留在这一格里）。</p>' +
@@ -5164,18 +5216,12 @@ function __dwMain(bootSnap) {
         '它也挂在根目录下，同样看不见。</p>' +
         '<p>另外每个目录自己还有一份 B 树索引块（<code>$INDEX_ALLOCATION</code>，子项多的目录才占地方），' +
         '它不算任何文件、资源管理器的「大小」也不含它，同样记在这一格里。</p>' +
-        '<p>它们挂在这个卷的根目录下，但<b>目录枚举看不见</b> —— 资源管理器里也不会显示，' +
-        '所以这部分一直是「隐藏」里面说不清的那块。</p>' +
         '<p><b>两种模式拿到的范围不同</b>：提权走 MFT 是全集；普通权限只能按名字读到 ' +
         '<code>$MFT</code> / <code>$MFTMirr</code> / <code>$AttrDef</code> / <code>$UpCase</code> ' +
         '和每个目录的索引块（本机 C 盘约占全集的 85%），<code>$LogFile</code> / <code>$Bitmap</code> / ' +
         '<code>$Secure</code> / <code>$Extend</code> 子树读不到，仍留在「隐藏」里。</p>' +
         '<p>大小和卷有关：<code>$MFT</code> 按记录数 × 1 KB 算，几十万文件就是几百 MB 到 2 GB；' +
-        '系统盘还多一份 <code>$LogFile</code> 和权限表。</p>' +
-        '<p>这块<b>已从「隐藏」里扣掉</b>，也不进目录树合计 —— used = 目录树 + 元数据 + 预留存储 + ' +
-        '隐藏，四段闭合。</p>' +
-        '<p><b>换权限扫描时这张卡会跳一下</b>：同一块盘，提权扫是全量、普通权限只量到八成多，' +
-        '两张快照相减得到的不是「文件系统变大了」。真的要看增长，用同一种权限扫两次。</p>'
+        '系统盘还多一份 <code>$LogFile</code> 和权限表。</p>'
     }
   };
 
@@ -5225,11 +5271,9 @@ function __dwMain(bootSnap) {
     return (list || []).filter(function (point) {
       return parseTime(point.t) !== null;
     }).map(function (point) {
-      // h = 隐藏占用（卷级 used − 目录树合计）。只有全量快照才有，探针点没有 → null
       return {
         t: parseTime(point.t), a: point.a, u: point.u, k: point.k,
         m: String(point.m || ''),
-        h: (typeof point.h === 'number' && point.h !== -1) ? point.h : null,
         // 预留存储。老载荷没有这个字段 → undefined，跟 -1（没采到）一样当 null
         r: (typeof point.r === 'number' && point.r !== -1) ? point.r : null
       };
@@ -5297,8 +5341,6 @@ function __dwMain(bootSnap) {
   /* 趋势线末端那个「现在」的点。
      已用 / 可用 / 预留 是刚才读 Windows 拿到的实时值 —— 跟总览卡片同一个来源、
      同一个刷新时机（`__dwVolumes`），所以卡片上的数和线末端那个点是同一刻的。
-     隐藏占用不重扫拿不到（= 卷级已用 − 目录树合计），按用户口径沿用上一份快照的值，
-     图上表现为「隐藏」那条线水平延到当前时刻。
      实时点不进 series：series 是落库的采样点，这个每次重画现算。 */
   function liveTrendPoint() {
     var vols = window.DW_VOLUMES || [];
@@ -5316,17 +5358,14 @@ function __dwMain(bootSnap) {
     var shown = window.__dwCardFree ? window.__dwCardFree[letter] : null;
     var free = (typeof shown === 'number' && shown >= 0) ? shown : v.free;
 
-    var h = null;
     /* 预留存储正常读得到（不需要管理员），读不到（-1）才退回上一份 ——
        否则这一条会在末端断掉，右轴量程跟着跳一下。
-       rLive 记的是「这个值是不是此刻读的」，只给浮层文案用：预留一般是实时的，
-       写死「隐藏、预留都沿用上一份」就是错的（2026-11-20 用户指出）。 */
+       rLive 记的是「这个值是不是此刻读的」，只给浮层文案用。 */
     var rLive = typeof v.reserved === 'number' && v.reserved >= 0;
     var r = rLive ? v.reserved : null;
-    // 从后往前找：h / r 各自取最后一份真正采到的
-    for (var j = series.length - 1; j >= 0 && (h === null || r === null); j--) {
-      if (h === null && series[j].h !== null) { h = series[j].h }
-      if (r === null && series[j].r !== null) { r = series[j].r }
+    // 从后往前找最后一份真正采到预留的快照
+    for (var j = series.length - 1; j >= 0 && r === null; j--) {
+      if (series[j].r !== null) { r = series[j].r }
     }
 
     return {
@@ -5335,7 +5374,6 @@ function __dwMain(bootSnap) {
       u: Math.max(0, v.total - free),
       k: 'live',
       m: '',            // 实时值跟采集权限无关，任何口径下都画（inTrendMode 只过滤 full）
-      h: h,
       r: r,
       rLive: rLive
     };
@@ -5458,7 +5496,7 @@ function __dwMain(bootSnap) {
     var width = Math.round(container.clientWidth) || 1040;
     var height = Math.min(420, Math.max(240, Math.round(width * 300 / 1040)));
     // marginTop 留够「GB」单位标签与最高刻度之间的空隙，两者贴在一起会重叠；
-    // marginRight 留出右轴（隐藏占用的量程跟左轴完全不同，只能用第二根轴）。
+    // marginRight 留出右轴（预留存储是 0.x~几 GB，跟左轴几百 GB 不是同一量级，只能用第二根轴）。
     /* marginRight 只放右轴的数字。标题不再单独占一条 —— 它跟数字同一个右边缘、往左
        压到绘图区上方（y 在绘图区之上，不会压到折线），所以右边只剩数字那二十来像素。 */
     /* marginLeft 只留给左轴数字：按 4 位数的宽度（1000+ GB 的盘）算，44 够用。
@@ -5498,12 +5536,11 @@ function __dwMain(bootSnap) {
     svg += '<text x="' + (marginLeft - 8) + '" y="' + (marginTop - 14) +
            '" text-anchor="end" font-size="11" class="ax">GB</text>';
 
-    /* 隐藏占用和预留存储都是 0.x~几 GB 量级，画在几百 GB 的左轴上会贴死底边、
-       看不出波动，所以共用一根右轴：量程取两条线合起来的 min/max，上下各留 25% 余量。 */
-    var hiddenPoints = points.filter(function (p) { return p.h !== null; });
+    /* 右轴只剩「预留存储」一条线（隐藏那条 2026-12-07 删了）。
+       它是 0.x~几 GB 量级，画在几百 GB 的左轴上会贴死底边、看不出波动，
+       所以单独一根轴：量程取这条线的 min/max，上下各留 25% 余量。 */
     var reservedPoints = points.filter(function (p) { return p.r !== null; });
-    var rightVals = hiddenPoints.map(function (p) { return p.h / G; })
-      .concat(reservedPoints.map(function (p) { return p.r / G; }));
+    var rightVals = reservedPoints.map(function (p) { return p.r / G; });
     // 有一个点就要能立轴：老快照的 totals 里没有 reserved 时，最新那份可能是唯一的点，
     // 按 > 1 判就整条线连图例一起消失（2026-11-17 用户报的「有数字但折线没显示」）。
     var rightKnown = rightVals.length >= 1;
@@ -5551,34 +5588,26 @@ function __dwMain(bootSnap) {
                '" text-anchor="end" font-size="11" class="ax">' + rightGiB.toFixed(1) + '</text>';
       }
       /* 标题和数字共用一个右边缘（rightEdge），往左铺到绘图区上方。
-         「隐藏 / 预留 GB」约 72px，左端落在绘图区里 —— 右边就不用再留一条给它。 */
+         「预留 GB」约 44px，左端落在绘图区里 —— 右边就不用再留一条给它。 */
       svg += '<text x="' + rightEdge + '" y="' + (marginTop - 14) +
-             '" text-anchor="end" font-size="11" class="ax">隐藏 / 预留 GB</text>';
+             '" text-anchor="end" font-size="11" class="ax">预留 GB</text>';
     }
 
-    /* 两条都只有全量扫描才采得到，点比上面两条稀疏。
-       折线要两个点才画得出来，所以每条都补点 —— 只有一个点的时候（比如只有最新那份采到了
+    /* 预留只有全量扫描才采得到，点比上面两条稀疏。
+       折线要两个点才画得出来，所以补点 —— 只有一个点的时候（比如只有最新那份采到了
        reserved），用户至少能看见那个点，而不是什么都没有。 */
-    if (hiddenPoints.length > 1) { svg += lineOf(hiddenPoints, 'h', 'ln-h', yOfRight); }
     if (reservedPoints.length > 1) { svg += lineOf(reservedPoints, 'r', 'ln-r', yOfRight); }
-    /* 只有「一个点」的那条才补圆点：折线要两个点才画得出来，单点不给点就什么都没有了。
-       两个点以上的线不画点（2026-11-18 用户要求）—— 这两条线本来就稀疏，
+    /* 只有「一个点」才补圆点：折线要两个点才画得出来，单点不给点就什么都没有了。
+       两个点以上的线不画点（2026-11-18 用户要求）—— 这条线本来就稀疏，
        一串圆点比线本身还显眼。 */
-    var rightDots = [[hiddenPoints, 'h', 'dt-h'], [reservedPoints, 'r', 'dt-r']];
-    for (var rd = 0; rd < rightDots.length; rd++) {
-      var list = rightDots[rd][0];
-      if (list.length > 1) { continue }
-      for (var ri = 0; ri < list.length; ri++) {
-        svg += '<circle cx="' + xOf(list[ri].t.getTime()).toFixed(1) +
-               '" cy="' + yOfRight(list[ri][rightDots[rd][1]]).toFixed(1) +
-               '" r="2.5" class="' + rightDots[rd][2] + '" stroke-width="1"/>';
-      }
+    if (reservedPoints.length === 1) {
+      svg += '<circle cx="' + xOf(reservedPoints[0].t.getTime()).toFixed(1) +
+             '" cy="' + yOfRight(reservedPoints[0].r).toFixed(1) +
+             '" r="2.5" class="dt-r" stroke-width="1"/>';
     }
 
     /* 图例只列真画出来的线。留着一条根本没有数据的图例等于撒谎（设计文档 08 §1.2 第 3 条）。
        老快照没有 reserved（普通权限没采到），那就不显示「预留」。 */
-    var lgH = document.getElementById('lgHidden');
-    if (lgH) { lgH.hidden = !(hiddenPoints.length > 0); }
     var lgR = document.getElementById('lgReserved');
     if (lgR) { lgR.hidden = !(reservedPoints.length > 0); }
 
@@ -5599,10 +5628,8 @@ function __dwMain(bootSnap) {
       var ly = yOf(live.u).toFixed(1);
       svg += '<circle cx="' + lx + '" cy="' + ly + '" r="4" class="dt-live" stroke-width="2"/>';
 
-      /* 只有真的沿用了上一份的那几项才写出来：隐藏一定沿用（不重扫拿不到），
-         预留正常是此刻读到的（读不到才回落）。 */
+      /* 只有真的沿用了上一份的才写出来：预留正常是此刻读到的，读不到才回落。 */
       var reused = [];
-      if (live.h !== null) { reused.push('隐藏') }
       if (live.r !== null && !live.rLive) { reused.push('预留') }
       var reusedLine = reused.length
         ? '&#10;' + reused.join('、') + '沿用最后一份快照'

@@ -158,7 +158,7 @@
 
         "seriesUsed":   { "value": "#59A7E8", "type": "color", "usage": "趋势图：已用" },
         "seriesAlloc":  { "value": "#44D1A2", "type": "color", "usage": "趋势图：应用占用" },
-        "seriesHidden": { "value": "#E0A53A", "type": "color", "usage": "趋势图：未核验/隐藏占用（虚线）" },
+        "seriesHidden": { "value": "#E0A53A", "type": "color", "usage": "已停用：趋势图 2026-12-07 起不再画隐藏占用那条线" },
 
         "catSys":       { "value": "#8A97AB", "type": "color", "usage": "系统组件 / 系统工具与安全 / 硬件驱动" },
         "catDev":       { "value": "#4FA3C7", "type": "color", "usage": "开发工具" },
