@@ -65,7 +65,8 @@ public static class SummaryDigest
         // 用 NullableHuman：第一份快照没有对比基线，这里必须给 null。
         // 折成 0 的话模型看到的是「已用变化 0」，跟页面上的「—」对不上。
         sb.Append(",\"usedDeltaText\":").Append(NullableHuman(diff, "usedDelta"));
-        // 目录树合计的变化（Σ 自身变化）。跟面板「目录树变化」那张卡同一个数；
+        // 目录树合计的变化（Σ 自身变化）。跟面板「目录树合计」卡上那个变化徽标同一个数
+        // （2026-11-17 起「目录树变化」不再单独占一张卡，并入合计卡）；
         // 概述里引用它时才对得上卡片，别让它自己拿 topGrown 去加。
         sb.Append(",\"dirDeltaText\":").Append(NullableHuman(diff, "treeDelta"));
         sb.Append(",\"dirAllocText\":").Append(Quote(Human(dirAlloc, signed: false)));
@@ -81,8 +82,10 @@ public static class SummaryDigest
         sb.Append(",\"scanSec\":").Append(Long(latest, "scanSec"));
         sb.Append('}');
 
-        // ---- 隐藏（卷级 used − 目录树去重合计 − 预留存储）----
-        // 恒等式：used = dirAlloc + reserved + hidden.cur（三块加起来正好是卷已用）。
+        // ---- 隐藏（卷级 used − 目录树去重合计 − NTFS 元数据 − 预留存储）----
+        // 恒等式：used = dirAlloc + metaBytes + reserved + hidden.cur（四块加起来正好是卷已用）。
+        // hiddenCur 由 DashboardExport.Hidden() 算，**元数据和预留都已经减过** ——
+        // 所以材料里这个数就是面板「隐藏的目录 / 大小」卡上那个，不含已量到的元数据。
         // 差额就是 hidden 的变化，这里是唯一的口径出口。体量同样只给文字。
         sb.Append(",\"hidden\":{\"prevText\":").Append(NullableHuman(diff, "hiddenPrev", signed: false))
           .Append(",\"curText\":").Append(Quote(Human(Long(diff, "hiddenCur"), signed: false))).Append('}');

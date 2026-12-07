@@ -41,7 +41,9 @@ public struct DirRec
     ///   · NtQuery（普通权限）：能按名字查到的那部分 —— 目录索引块 + $MFT / $MFTMirr /
     ///     $AttrDef / $UpCase + 根目录索引块，见 <c>MetaProbe</c>。$LogFile / $Bitmap /
     ///     $Boot / $Secure / $Extend 子树读不到，留在 hidden 里。
-    /// 所以同一个卷两个 mode 的这张卡数字不同是正常的（mode 在 delta 三元组里，不会跨口径相减）。
+    /// 所以同一个卷两个 mode 的这张卡数字不同是正常的。delta 只接同 mode 的链
+    /// （(root, mode) 二元组，engine 不参与），所以不会跨权限相减；
+    /// 反过来，引擎升级（ntquery → mft）那一次的跳变就来自这里，属于预期。
     /// 0 = 这次一点都没量到（非 NTFS，或连属性查询都被拦）。
     /// </summary>
     public long MetaBytes;

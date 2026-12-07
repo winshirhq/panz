@@ -139,7 +139,7 @@ public static class BuildStep
                          // 卷保留（NTFS 满盘保命预留 + Windows 保留存储）：不属于任何目录，
                          // 也不在 avail 里。走卷上根目录的句柄查，**普通权限也读得到**。
                          // 面板把它单独做成一张卡「预留存储」，再从 hidden 里减掉 ——
-                         // 这样 used = 目录树 + 预留存储 + hidden 仍然闭合。
+                         // 这样 used = 目录树 + 元数据 + 预留存储 + hidden 仍然闭合。
                          // 减的前提是卡上真有数字：读不到时不能当 0 减。
                          $"\"reserved\":{volReserved}," +
                          // 上面那个数里属于 Windows 保留存储（Reserved Storage）的部分。

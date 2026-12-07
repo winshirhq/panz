@@ -172,11 +172,9 @@ public static class DashboardExport
         // ListDoneSnapshots 不带 mode，从快照行摘要里取（snaps 那一段也用这份，不查两遍）。
         var rowDigests = store.ListSnapshotRows(root).OrderBy(r => r.Id).ToList();
         var modeById = new Dictionary<long, string>();
-        var treeAllocById = new Dictionary<long, long>();
         foreach (var row in rowDigests)
         {
             modeById[row.Id] = row.Mode.Length > 0 ? row.Mode : "normal";
-            treeAllocById[row.Id] = row.DirAlloc;
         }
 
         // 趋势点：只有落了 used/avail 的快照才能画。
@@ -206,9 +204,11 @@ public static class DashboardExport
             sb.Append("{\"t\":").Append(J(IsoOf(s.StartedAt)));
             sb.Append(",\"a\":").Append(avail);
             sb.Append(",\"u\":").Append(used);
-            sb.Append(",\"h\":").Append(Hidden(s.Totals, used, treeAllocById.GetValueOrDefault(s.Id)));
+            // 趋势图只画已用 / 可用 / 预留。隐藏那条 2026-12-07 删了（用户要求）：
+            // 它是「卷已用 − 目录树合计 − 预留 − 元数据」的余数，混着读不到的目录和
+            // 没量到的元数据，一条线看不出是哪种在动。要看得去「隐藏的目录 / 大小」卡。
             // 预留存储（NTFS 满盘保命预留 + Windows 保留存储）：-1 = 这份没采到，0 = 确实没有。
-            // 跟 hidden 一起画在右轴上 —— 两者都是 0.x~几 GB，左轴是几百 GB，放一起就贴底了。
+            // 它是 0.x~几 GB，左轴是几百 GB，所以单独画在右轴上。
             sb.Append(",\"r\":").Append(s.Totals is null ? -1 : Num(s.Totals, "reserved", -1));
             sb.Append(",\"k\":\"full\"");
             sb.Append(",\"m\":").Append(J(modeById.TryGetValue(s.Id, out var mode) ? mode : "normal"));
@@ -409,8 +409,8 @@ public static class DashboardExport
         // -1 = 没拆出来（老快照没有这个字段，走了卷设备兜底），页面只显示总数不显示拆分。
         sb.Append(",\"storageReserve\":").Append(Num(totals, "storageReserve", -1));
         sb.Append(",\"dirCount\":").Append(view.Tree.Count);
-        // 卷根的去重占用 = 「占比」那根进度条的分母。以前页面从 dirs 里找根行拿它，
-        // 目录树改成按需之后首帧没有 dirs，所以直接给。
+        // 卷根的去重占用 = 「目录树合计」那张卡的值（也是 hidden 公式里的被减数）。
+        // 以前页面从 dirs 里找根行拿它，目录树改成按需之后首帧没有 dirs，所以直接给。
         sb.Append(",\"rootAlloc\":").Append(view.TotalAlloc);
         // 隐藏 = used − 目录树 − 预留存储 − NTFS 元数据。**成品直接给，别让前端再拼一遍。**
         // 这条口径已经改过两次，而前端手里是同样四样原料、自己写了一遍公式：
@@ -1422,13 +1422,22 @@ public static class DashboardExport
 
     /// <summary>
     /// hidden = 卷已用 − 目录树去重合计 − 预留存储（Windows 的 Reserved Storage /
-    /// NTFS 卷保留簇）。三块加起来正好等于卷已用：
-    /// <c>used = 目录树 + 预留存储 + hidden</c>。
+    /// NTFS 卷保留簇）− NTFS 元数据。四块加起来正好等于卷已用：
+    /// <c>used = 目录树 + NTFS 元数据 + 预留存储 + hidden</c>。
     ///
     /// <para>
-    /// 预留这块单独做成一张卡摆在旁边（「预留存储」），所以从这里减掉不会让账对不上。
-    /// <b>但只有真读到数字时才减</b> —— 没采到的时候 <c>reserved</c> 是 -1（不知道），
-    /// 拿 -1 或 0 去减会把「不知道」当成「没有」，账反而歪。老快照也没有这个字段。
+    /// 预留和元数据各自单独做成一张卡摆在旁边（「预留存储」「NTFS 元数据」），
+    /// 所以从这里减掉不会让账对不上；**不减的话同一块空间会被两张卡各说一遍**
+    /// （2026-12-07：「元数据 2.13 GB / 隐藏 2.18 GB」那次）。
+    /// <b>但只有真读到数字时才减</b> —— 没采到的时候 <c>reserved</c> / <c>metaBytes</c>
+    /// 是 -1（不知道），拿 -1 或 0 去减会把「不知道」当成「没有」，账反而歪。
+    /// 老快照也没有这两个字段。
+    /// </para>
+    ///
+    /// <para>
+    /// 两条引擎填的 <c>metaBytes</c> 范围不同（MFT 是全集，普通权限只量到约 85%），
+    /// 所以同一个卷换个权限扫，这一格和「NTFS 元数据」卡都会变 ——
+    /// 那不是「隐藏的东西变多了」，是量到的范围变宽了。
     /// </para>
     ///
     /// 优先读 totals 里的 dirAlloc（扫描时写进去的），**没有就用目录树卷根那一行的去重占用**（<paramref name="treeAlloc"/>）。

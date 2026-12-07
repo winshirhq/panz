@@ -25,7 +25,9 @@ public sealed class MftScanner : IFileSystemScanner, IScanDiagnostics
 {
     /// <summary>
     /// 落库的引擎名，恒为 <c>mft</c>：这个类不再回退，跑不出结果就抛异常。
-    /// 它是 delta 判据三元组之一，所以不能出现「标着 mft、实际是逐目录枚举」的快照。
+    /// engine 已不是 delta 判据（2026-12-07 收窄到 (root, mode)，跨引擎照样连着算），
+    /// 但名字仍必须是实际用上的那个 —— 面板「引擎 / 耗时」列靠它解释
+    /// 「升级那一次 delta 为什么会跳」。所以不能出现「标着 mft、实际是逐目录枚举」的快照。
     /// </summary>
     public string Engine => "mft";
 
