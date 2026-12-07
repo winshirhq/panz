@@ -1529,6 +1529,11 @@ internal sealed class MftSession : IDisposable
                 continue;
 
             var paths = new List<(string Path, int DirIndex)>(names);
+            // 同父号的多个名字是**同一个目录项**的另一种写法（长名 / 8.3 短名），
+            // 判据必须和 BuildFiles 里 alloc 的那份一致，否则两边记账对不上：
+            // alloc 只认一条、link 却按名字个数累加，UniqueAlloc（= Alloc − Link）会算成负数
+            // （EdgeCore 实测 −275 MB、EdgeCore\Optimized −317 MB，2026-12-08 对 WizTree 时发现）。
+            var seenParents = new List<int>(names);
 
             foreach (var (parent, name) in EnumerateNames(i))
             {
@@ -1538,6 +1543,19 @@ internal sealed class MftSession : IDisposable
                 var di = dirIndexByRecord[parent];
                 if (di < 0)
                     continue;
+
+                var dupParent = false;
+                for (var j = 0; j < seenParents.Count; j++)
+                {
+                    if (seenParents[j] == parent)
+                    {
+                        dupParent = true;
+                        break;
+                    }
+                }
+                if (dupParent)
+                    continue;
+                seenParents.Add(parent);
 
                 var parentPath = DirPathOf(parent);
                 var leaf = _pool.Slice(name.NameOffset, name.NameLength);
