@@ -3173,9 +3173,13 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
         <tbody>
           <tr><td>目录树合计</td><td>扫到的目录实际占了多少盘。</td></tr>
           <tr><td>预留存储</td><td>系统提前划走的一块，扫描看不到，但算进「已用」。</td></tr>
-          <tr><td>隐藏的目录 / 大小</td><td>已用里扫描没算到的部分 —— 读不到的目录，
-            加上文件系统的索引和日志。</td></tr>
-          <tr><td>云端 / 手机占位</td><td>内容在云端，本地一个簇都不占，只计入大小。</td></tr>
+          <tr><td>隐藏的目录 / 大小</td><td>已用里扫描没算到的部分 —— 主要是读不到的目录。
+            文件系统的索引和日志也算在这里，但提权走 MFT 扫描时它们会被单独量出来，
+            那张「NTFS 元数据」卡会替掉「云端 / 手机占位」。</td></tr>
+          <tr><td>NTFS 元数据</td><td>文件系统自用的 <code>$MFT</code> / <code>$LogFile</code> /
+            <code>$Bitmap</code> 等，目录里看不见。<b>已从「隐藏」里扣掉</b>，不重复计。</td></tr>
+          <tr><td>云端 / 手机占位</td><td>内容在云端，本地一个簇都不占，只计入大小。
+            只在没量到 NTFS 元数据时（普通权限扫描）占那个卡位。</td></tr>
         </tbody>
       </table>
       <p>前三张加起来正好是「已使用」。每张卡右上角有个「?」，点开是这一格的口径，
@@ -3188,8 +3192,8 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
         <li><b>琥珀色</b>：它自己能读，但里面有些子目录读不到。</li>
         <li><b>灰色删除线</b>：上次扫描还在，这次没了，后面跟的是释放出来的量。</li>
       </ul>
-      <p>「目录树合计」那张卡下面的进度条：紫色是扫到的部分，黄色是「预留存储 + 隐藏的目录 / 大小」。
-      黄色那截不对应任何目录，所以永远扫不出来。</p>
+      <p>「目录树合计」那张卡下面的进度条：紫色是扫到的部分，黄色是「预留存储 + 隐藏的目录 / 大小」
+      （提权 MFT 扫描还要再加「NTFS 元数据」）。黄色那截不对应任何目录，所以永远扫不出来。</p>
 
       <h3>四、让目录归到「主体」</h3>
       <p>扫描只知道每个目录占多少，不知道它属于哪个软件。这一步靠规则，在标题栏「规则」里做。</p>
@@ -4869,7 +4873,8 @@ function __dwMain(bootSnap) {
     return item;
   }
 
-  // 对账：卷级变化与目录树变化不是一个数，差额来自无权限目录、NTFS 元数据和预留存储。
+  // 对账：卷级变化与目录树变化不是一个数，差额来自预留存储、读不到的目录，
+  // 以及老口径下混在里面的 NTFS 元数据（MFT 扫描会把它单列并从 hidden 减掉）。
   // 「隐藏的目录 / 大小」任何时候都能算（used − 目录树合计），
   // 另外两张要跟上一份比 —— 第一份快照没有基线，出占位卡，别让第二行塌出空白。
   function computeRecon(treeUniq) {
@@ -4894,8 +4899,9 @@ function __dwMain(bootSnap) {
       }
       var diffMinText = diff.minKB ? (diff.minKB + ' KB') : '阈值';
 
-      // 「扫描看不到的部分」= 卷级 used − 已记录目录的磁盘占用总和 − 预留存储，由 build 算好写进 diff。
-      // 它含：无权限目录 + NTFS 元数据。**卷影副本不在里面** —— 要么是逐目录枚举扫不到时
+      // 「扫描看不到的部分」= 卷级 used − 已记录目录的磁盘占用总和 − 预留存储
+      // （MFT 扫描再减掉 NTFS 元数据），由 build 算好写进 diff。
+      // 它含：无权限目录（+ 老口径下的 NTFS 元数据）。**卷影副本不在里面** —— 要么是逐目录枚举扫不到时
       // 由 VSS 值补的那条 C:\System Volume Information，要么是 MFT 直接把 SVI 扫成一棵树，
       // 两种情形它的占用都在目录侧。
       var hiddenKnown = typeof diff.hiddenCur === 'number' && typeof diff.hiddenPrev === 'number';
@@ -4999,10 +5005,13 @@ function __dwMain(bootSnap) {
       if (diff && typeof diff.hiddenCur === 'number' && typeof diff.hiddenPrev === 'number') {
         hiddenDelta = diff.hiddenCur - diff.hiddenPrev;
       }
+      // MFT 扫描会把 NTFS 元数据单独报出来（上面那张卡），hidden 已经减过它 ——
+      // 副标题跟着改，否则会出现「两张卡说的是同一块空间」的错觉。
+      var metaSeparated = !!(latest && typeof latest.metaBytes === 'number' && latest.metaBytes > 0);
       cards.push(cardOf(
         '隐藏的目录 / 大小',
         (denied === null ? '' : denied + ' / ') + fmt(hiddenCur),
-        '无权限目录和 NTFS 元数据等',
+        metaSeparated ? '读不到的目录等（元数据已单列）' : '无权限目录和 NTFS 元数据等',
         { cls: 'warn', help: 'hidden', delta: hiddenDelta }
       ));
     }
@@ -5048,7 +5057,7 @@ function __dwMain(bootSnap) {
             bar2: gapPct > 0 ? 'bg-warn' : '', pct2: gapPct.toFixed(1),
             // 黄段是「卷级已用 − 目录树合计」，也就是 预留存储 + 隐藏的目录/大小 两块之和。
             // 光看一条细黄线看不出来，title 里写明白。
-            barTip: '紫：目录树合计　黄：预留存储 + 隐藏的目录 / 大小',
+            barTip: '紫：目录树合计　黄：预留存储 + 隐藏的目录 / 大小（+ NTFS 元数据）',
             help: 'tree',
             delta: recon ? recon.treeDelta : null
           }));
@@ -5061,7 +5070,7 @@ function __dwMain(bootSnap) {
       // 逐目录枚举看不见它们 —— 这块一直混在「隐藏」里。没有这个数（普通权限 /
       // NtQuery 引擎）就退回原来那张云端占位卡。
       if (typeof top.metaBytes === 'number' && top.metaBytes > 0) {
-        cards.push(cardOf('NTFS 元数据', fmt(top.metaBytes), '文件系统自用，仍算在「隐藏」里',
+        cards.push(cardOf('NTFS 元数据', fmt(top.metaBytes), '已从「隐藏」里单列，不重复计',
           { cls: 'dim', help: 'meta' }));
       } else if (typeof top.cloudBytes === 'number') {
         cards.push(cardOf('云端 / 手机占位', fmt(top.cloudBytes), '只计入「大小」，本地一个簇都不占',
@@ -5107,12 +5116,13 @@ function __dwMain(bootSnap) {
     hidden: {
       title: '隐藏的目录 / 大小',
       html:
-        '<p>已经用掉、但扫描没算到的部分：<b>卷级已用 − 目录树合计 − 预留存储</b>。</p>' +
+        '<p>已经用掉、但扫描没算到的部分：<b>卷级已用 − 目录树合计 − 预留存储</b>' +
+        '（提权 MFT 扫描再减掉「NTFS 元数据」—— 那块单独出卡，不在这里重复）。</p>' +
         '<p>主要是两样：<b>读不到的目录</b>（前面那个数就是这类目录的个数，普通权限下不少' +
         '系统目录会被跳过）；<b>NTFS 元数据</b>（文件系统的索引和日志，不挂在任何文件名上，' +
         '目录枚举也看不见）。</p>' +
-        '<p>提权走 MFT 扫描时，元数据那一块能量到，单独出一张「NTFS 元数据」卡；' +
-        '这里的数字仍然包含它，不重复计入目录树合计。</p>'
+        '<p>提权走 MFT 扫描时，元数据那一块能量到，单独出一张「NTFS 元数据」卡，' +
+        '并且<b>已经从这里的数字里扣掉</b>，同一块空间不会说两遍。</p>'
     },
     cloud: {
       title: '云端 / 手机占位',

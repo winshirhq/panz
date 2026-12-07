@@ -386,6 +386,9 @@ public static class DashboardExport
         sb.Append(",\"used\":").Append(used);
         sb.Append(",\"fileCount\":").Append(view.TotalFiles);
         sb.Append(",\"cloudBytes\":").Append(Num(totals, "cloudBytes"));
+        // NTFS 元数据（$MFT / $LogFile / $Bitmap …）：只有 MFT 引擎量得到，0 = 这份没量。
+        // 面板用它出「NTFS 元数据」卡，并从 hidden 里减掉 —— 否则同一块空间两张卡各说一遍。
+        sb.Append(",\"metaBytes\":").Append(Num(totals, "metaBytes", -1));
         sb.Append(",\"deniedCount\":").Append(Num(totals, "deniedCount"));
         // 卷影副本：-1 = 这次没采到（非提权），面板据此画「—」而不是 0。
         sb.Append(",\"vssUsed\":").Append(Num(totals, "vssUsed", -1));
@@ -1422,8 +1425,11 @@ public static class DashboardExport
 
         // -1 / 缺字段 = 没采到，不减
         var reserved = Num(totals, "reserved", -1);
+        // NTFS 元数据同理：单独一张卡，这里减掉才不重复（2026-12-07 用户要求）。
+        // 老快照没有这个字段 → -1 → 不减，hidden 仍然是原来的含义。
+        var meta = Num(totals, "metaBytes", -1);
 
-        var v = used - dirAlloc - (reserved > 0 ? reserved : 0);
+        var v = used - dirAlloc - (reserved > 0 ? reserved : 0) - (meta > 0 ? meta : 0);
         return v > 0 ? v : 0;
     }
 

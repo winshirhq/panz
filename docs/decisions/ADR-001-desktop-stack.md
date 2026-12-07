@@ -311,6 +311,12 @@ public interface IFileSystemScanner
 目录枚举看不见它们，一直算在 hidden 里。MFT 量得到，但为了两条引擎结果可比，只单独报
 `totals.metaBytes` 给面板出卡片，不并进 `dirAlloc`。
 
+**SVI 也一并直读**（2026-12-07 补充）：原先两个引擎都跳过 `System Volume Information`、
+改用 WMI 的 `Win32_ShadowStorage.UsedSpace` 补一行。MFT 不需要 ACL，能直接把里面 14 个文件
+扫成真目录（C 盘 7.26 GB），所以 MFT 路径**不再注入** —— 两者同时做就是同一份字节算两遍。
+`UsedSpace` 只有 6.79 GB，差 470 MB 是因为差异区不含 `Indexing` / `tracking.log` 这些文件。
+`SviCoveredByVss` 从此只对 NtQuery 有效（含 MftScanner 内部回退到 NtQuery 的情形）。
+
 遗留：活卷 11,486 条孤儿记录（C 盘约 3 GB）尚无兜底；本 ADR 上文「17 s」「9.5 s + 7.5 s」
 这些数字是 2026-10 的实测，现役版本已不同。
 
