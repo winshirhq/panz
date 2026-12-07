@@ -1406,12 +1406,25 @@ internal sealed class MftSession : IDisposable
             var entryAlloc = isCloud ? 0 : e.Alloc;
             var hasPath = false;
 
+            // 同一个目录项的多个名字（长名 / 8.3 短名）只算一次 —— 判据是父号。
+            // 一份表跨下面两个循环共用：名字可能一部分自己留着、一部分被 $ATTRIBUTE_LIST
+            // 挪进扩展记录，**两处都要判**。只查「基础记录里有没这个父号」不够 ——
+            // 基础记录的名字属于别的目录、扩展记录里却有两条同父号的（长名 + 短名），
+            // 那两条都过判据，整条记录的 entryAlloc 又被加两遍
+            // （C 盘实测残留 5 个目录正好 2.00×，Edge 的 EmbeddedBrowserWebView.dll，
+            //  links=6、基础记录 1 条 $FILE_NAME、扩展里 2 条同父，2026-12-08）。
+            var seenParents = new List<int>(e.NameCount);
+
             for (var k = 0; k < e.NameCount; k++)
             {
                 var n = _names[e.FirstName + k];
                 var parent = (int)n.ParentRecord;
                 if (parent < 0 || parent >= total)
                     continue;
+
+                if (seenParents.Contains(parent))
+                    continue;
+                seenParents.Add(parent);
 
                 if (DebugEnabled && parent == (int)RootRecord && DebugRootFiles.Count < 40)
                 {
@@ -1443,24 +1456,11 @@ internal sealed class MftSession : IDisposable
                     if (di < 0)
                         continue;
 
-                    // **同父号的名字是同一个目录项的另一种写法**（长名 / 8.3 短名），
-                    // 自己的 $FILE_NAME 已经算过了就不要再加一遍。
-                    // $ATTRIBUTE_LIST 溢出时 $FILE_NAME 会被挪进扩展记录，基础记录里往往
-                    // 还留着一份 —— 两条路径都按「名字个数」无条件累加，整条记录的
-                    // entryAlloc 就会被加两次（C 盘实测 832 个目录正好 2.00×，
-                    // 其中 815 个在 WinSxS，多算 482 MB，2026-12-08）。
-                    // 父号不同才是真硬链接，各算一次是对的，所以判据只能是父号。
-                    var dup = false;
-                    for (var j = 0; j < e.NameCount; j++)
-                    {
-                        if ((int)_names[e.FirstName + j].ParentRecord == parent)
-                        {
-                            dup = true;
-                            break;
-                        }
-                    }
-                    if (dup)
+                    // 同父号 = 同一个目录项的另一种写法，不管这名字留在自己的记录里、
+                    // 还是被挪进了扩展记录，都只能算一次。
+                    if (seenParents.Contains(parent))
                         continue;
+                    seenParents.Add(parent);
 
                     hasPath = true;
                     alloc[di] += entryAlloc;
