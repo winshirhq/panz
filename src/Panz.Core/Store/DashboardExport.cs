@@ -404,6 +404,12 @@ public static class DashboardExport
         // 卷根的去重占用 = 「占比」那根进度条的分母。以前页面从 dirs 里找根行拿它，
         // 目录树改成按需之后首帧没有 dirs，所以直接给。
         sb.Append(",\"rootAlloc\":").Append(view.TotalAlloc);
+        // 隐藏 = used − 目录树 − 预留存储 − NTFS 元数据。**成品直接给，别让前端再拼一遍。**
+        // 这条口径已经改过两次，而前端手里是同样四样原料、自己写了一遍公式：
+        // 后端加 metaBytes 那次它没跟，结果是「元数据 2.13 GB」和「隐藏 2.18 GB」
+        // 把同一块空间各说了一遍（2026-12-07 截图）。发成品就不会再分叉。
+        // 没基线（单快照 / 基线还没扫）时前端也只能靠这个数。
+        sb.Append(",\"hidden\":").Append(Hidden(totals, used, view.TotalAlloc));
         // 硬链接合计：概览「目录树合计」卡片要显示「按路径 X，其中硬链接 Y」。
         // 这两个数以前是页面遍历全量 dirs 加出来的，按需加载后首屏没有 dirs，卡片会整张消失。
         sb.Append(",\"linkTotal\":").Append(view.TotalLink);

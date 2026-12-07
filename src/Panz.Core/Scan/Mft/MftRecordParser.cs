@@ -25,6 +25,12 @@ internal struct MftRecordInfo
     public uint Attributes;
     /// <summary>Σ 所有 $DATA 流的分配合计（常驻记 0）。已按簇取整。</summary>
     public long Alloc;
+
+    /// <summary>
+    /// 目录的 B 树索引块占用（`$INDEX_ALLOCATION`，属性 0xA0）。
+    /// 不分给任何文件、目录枚举也看不见 —— 归到「NTFS 元数据」，不进目录树。
+    /// </summary>
+    public long IndexAlloc;
     /// <summary>主数据流的逻辑大小。没有主数据流时为 0。</summary>
     public long Size;
     public bool HasData;
@@ -58,6 +64,7 @@ internal static unsafe class MftRecordParser
     public const uint AttrFileName = 0x30;
     public const uint AttrData = 0x80;
     public const uint AttrEnd = 0xFFFFFFFF;
+    public const uint AttrIndexAllocation = 0xA0;
     public const uint AttrReparsePoint = 0xC0;
 
     public const byte NameSpacePosix = 0;
@@ -127,6 +134,7 @@ internal static unsafe class MftRecordParser
 
         var first = names.Count;
         var alloc = 0L;
+        var indexAlloc = 0L;
         var size = 0L;
         var hasData = false;
         var hasSi = false;
@@ -201,6 +209,24 @@ internal static unsafe class MftRecordParser
                     }
                     break;
 
+                case AttrIndexAllocation:
+                    // 目录的 B 树索引块（子项的索引页）。**谁也不认它**：
+                    //   · 不属于任何文件 —— 按文件求和永远拿不到；
+                    //   · 不在目录枚举的可见范围 —— 资源管理器的「大小」只算文件；
+                    //   · 所以两条引擎都漏，一直落在 hidden 里。
+                    // 同样是 runlist 数簇（稀疏段不计），和 $DATA 一套算法。
+                    if (nonResident && bytesPerCluster > 0)
+                    {
+                        var runListOffset = U16(p + 32);
+                        if (runListOffset > 0 && runListOffset < length)
+                        {
+                            var clusters = CountAllocatedClusters(p + runListOffset, (int)(length - runListOffset));
+                            if (clusters > 0)
+                                indexAlloc += clusters * bytesPerCluster;
+                        }
+                    }
+                    break;
+
                 case AttrReparsePoint:
                     info.HasReparsePoint = true;
                     break;
@@ -225,6 +251,7 @@ internal static unsafe class MftRecordParser
 
         info.Attributes = attrs;
         info.Alloc = alloc;
+        info.IndexAlloc = indexAlloc;
         info.Size = size;
         info.HasData = hasData;
         info.FirstName = first;

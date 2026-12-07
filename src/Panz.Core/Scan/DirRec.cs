@@ -32,7 +32,8 @@ public struct DirRec
     public long SelfAlloc;
 
     /// <summary>
-    /// NTFS 元数据文件的占用（$MFT / $LogFile / $Bitmap / $Boot / $Secure …），**只设在卷根那一条上**。
+    /// NTFS 元数据的占用（$MFT / $LogFile / $Bitmap / $Boot / $Secure … 加 $Extend 整棵子树、
+    /// 以及所有目录的 $INDEX_ALLOCATION 索引块），**只设在卷根那一条上**。
     ///
     /// 为什么不进目录树：目录枚举根本看不到这些文件（它们不在根目录索引里），
     /// 现役 NtQuery 口径把它们算在「隐藏」里。MFT 能看见，但为了两条引擎的结果可比，

@@ -4986,12 +4986,20 @@ function __dwMain(bootSnap) {
       }
     ));
 
-    // 隐藏卡跟基线无关，任何时候都能算：used − 目录树合计 − 预留存储（和卡片口径一致）。
-    // 预留是 -1（没采到）时不能减 —— 那等于把「不知道」当成「没有」。
+    // 隐藏卡跟基线无关，任何时候都能算：used − 目录树合计 − 预留存储 − NTFS 元数据。
+    // **三项都要减**，口径跟 DashboardExport.Hidden() 一模一样：后端加元数据那次只改了 C#，
+    // 这里漏跟，于是「元数据 2.13 GB」和「隐藏 2.18 GB」把同一块空间各说了一遍
+    // （2026-12-07 截图）。老快照没有 metaBytes 就不减，含义跟以前一致。
+    // 预留/元数据是 -1 或 0（没采到）时不能减 —— 那等于把「不知道」当成「没有」。
     // 拿不到 dirs 时退回 diff 里 build 算好的值。
     var hiddenCur = null;
-    if (treeUniq > 0 && latest) {
-      hiddenCur = latest.used - treeUniq - (reservedCur > 0 ? reservedCur : 0);
+    // 优先用后端算好的成品（latest.hidden，已经减过预留和元数据）。
+    // 下面那段是**兜底**：只给老 payload 用，新版本永远走上面这一行。
+    if (typeof latest.hidden === 'number' && latest.hidden >= 0) {
+      hiddenCur = latest.hidden;
+    } else if (treeUniq > 0 && latest) {
+      var metaCur = (typeof latest.metaBytes === 'number' && latest.metaBytes > 0) ? latest.metaBytes : 0;
+      hiddenCur = latest.used - treeUniq - (reservedCur > 0 ? reservedCur : 0) - metaCur;
     }
     if (hiddenCur === null && diff && typeof diff.hiddenCur === 'number') { hiddenCur = diff.hiddenCur; }
     if (hiddenCur !== null && hiddenCur < 0) { hiddenCur = 0 }
@@ -5126,11 +5134,17 @@ function __dwMain(bootSnap) {
         '<p>文件系统自己用的文件：<code>$MFT</code>（全部文件的索引）、' +
         '<code>$LogFile</code>（日志）、<code>$Bitmap</code>（簇占用位图）、' +
         '<code>$Secure</code>（权限表）、<code>$Boot</code> 等。</p>' +
+        '<p>还有 <code>$Extend</code> 那一支：<code>$UsnJrnl</code>（变更日志，改一个文件追加一条）、' +
+        '<code>$Quota</code>（磁盘配额）、<code>$Reparse</code>（目录联结的索引表）。' +
+        '它也挂在根目录下，同样看不见。</p>' +
+        '<p>另外每个目录自己还有一份 B 树索引块（<code>$INDEX_ALLOCATION</code>，子项多的目录才占地方），' +
+        '它不算任何文件、资源管理器的「大小」也不含它，同样记在这一格里。</p>' +
         '<p>它们挂在这个卷的根目录下，但<b>目录枚举看不见</b> —— 资源管理器里也不会显示，' +
         '所以这部分一直是「隐藏」里面说不清的那块。现在提权走 MFT 扫描时能读到它们的真实分配。</p>' +
         '<p>大小和卷有关：<code>$MFT</code> 按记录数 × 1 KB 算，几十万文件就是几百 MB 到 2 GB；' +
         '系统盘还多一份 <code>$LogFile</code> 和权限表。</p>' +
-        '<p><b>卡片数字仍然算在「隐藏」里</b>，不重复计入目录树合计 —— 两条扫描引擎的结果才能直接比。</p>'
+        '<p>这块<b>已从「隐藏」里扣掉</b>，也不进目录树合计 —— used = 目录树 + 预留存储 + ' +
+        '隐藏 + 元数据，四段闭合，两条扫描引擎的结果才能直接比。</p>'
     }
   };
 

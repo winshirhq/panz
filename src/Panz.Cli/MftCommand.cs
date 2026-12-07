@@ -25,6 +25,8 @@ internal static class MftCommand
         var sawRoot = false;
         string? debugName = null;
         string? debugDir = null;
+        var showOrphans = false;
+        var audit = false;
         long? debugRecord = null;
 
         for (var i = 1; i < args.Length; i++)
@@ -45,6 +47,12 @@ internal static class MftCommand
                     break;
                 case "--debug-name" when i + 1 < args.Length:
                     debugName = args[++i];
+                    break;
+                case "--orphans":
+                    showOrphans = true;
+                    break;
+                case "--audit":
+                    audit = true;
                     break;
                 case "--debug-dir" when i + 1 < args.Length:
                     debugDir = args[++i];
@@ -80,6 +88,7 @@ internal static class MftCommand
             DebugRecordName = debugName,
             DebugDirPath = debugDir,
             DebugRecordNumber = debugRecord,
+            Audit = audit,
         };
         var request = new ScanRequest
         {
@@ -149,6 +158,21 @@ internal static class MftCommand
             Console.WriteLine($"记录属性 dump（匹配 \"{debugName}\"）");
             foreach (var d in scanner.LastDebugRecordDumps)
                 Console.WriteLine(d);
+        }
+
+        if (scanner.LastAuditLines.Count > 0)
+        {
+            Console.WriteLine();
+            foreach (var line in scanner.LastAuditLines)
+                Console.WriteLine(line);
+        }
+
+        if (showOrphans)
+        {
+            Console.WriteLine();
+            Console.WriteLine($"孤儿目录（{scanner.LastOrphanLines.Count} 条，最多列 200）");
+            foreach (var line in scanner.LastOrphanLines)
+                Console.WriteLine("  " + line);
         }
 
         if (scanner.LastDebugRecordLines.Count > 0)
@@ -227,6 +251,8 @@ internal static class MftCommand
               --dump <path>  把目录行导出成 TSV（path/alloc/link/size/files/cloud/...）
               --top <n>      打印占用前 n 个目录，默认 15
               --debug-files  打印卷根直属文件的解析结果（name / size / alloc / 属性位）
+              --orphans      打印孤儿目录明细（父链断在哪）
+              --audit        审计：把「已用里没进树」的字节按归属拆开
 
             需要管理员权限。非 NTFS 或未提权会回退到 NtQuery 并返回退出码 5。
             """);

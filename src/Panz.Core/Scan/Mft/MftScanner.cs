@@ -53,9 +53,17 @@ public sealed class MftScanner : IFileSystemScanner, IScanDiagnostics
     /// <summary>调试：把这一条记录的 Parse 结果原样打出来（判断标志位有没有置上）。</summary>
     public long? DebugRecordNumber { get; set; }
 
+    /// <summary>审计：把「已用里没进树」的字节按归属拆开（--audit）。</summary>
+    public bool Audit { get; set; }
+
+    public IReadOnlyList<string> LastAuditLines { get; private set; } = [];
+
     public IReadOnlyList<string> LastDebugDirLines { get; private set; } = [];
 
     public IReadOnlyList<string> LastDebugRecordLines { get; private set; } = [];
+
+    /// <summary>孤儿目录明细（--orphans 打印）。</summary>
+    public IReadOnlyList<string> LastOrphanLines { get; private set; } = [];
 
     public IReadOnlyList<string> LastDebugRecordDumps { get; private set; } = [];
 
@@ -98,6 +106,7 @@ public sealed class MftScanner : IFileSystemScanner, IScanDiagnostics
                 DebugName = DebugRecordName,
                 DebugDir = DebugDirPath,
                 DebugRecordNo = DebugRecordNumber,
+                AuditEnabled = Audit,
             };
             records = await Task.Run(() => session.Run(ct), ct).ConfigureAwait(false);
 
@@ -109,6 +118,8 @@ public sealed class MftScanner : IFileSystemScanner, IScanDiagnostics
             LastDebugRecordDumps = session.DebugRecordDumps;
             LastDebugDirLines = session.DebugDirLines;
             LastDebugRecordLines = session.DebugRecordLines;
+            LastAuditLines = session.AuditLines;
+            LastOrphanLines = session.OrphanLines;
         }
         catch (MftUnavailableException ex)
         {
@@ -214,12 +225,23 @@ internal sealed class MftSession : IDisposable
 
     /// <summary>记录号 0..11 是 NTFS 保留的元数据文件（$Extend 是第 11 条，目录）。</summary>
     private const int MetadataRecords = 12;
+
+    /// <summary>$Extend 的固定记录号。</summary>
+    private const uint ExtendRecord = 11;
     private int _wantedHits;
     private int _mergeParseFail;
     private int _mergeBaseInvalid;
     private int _attributeListFollowed;
     private long _metaBytes;
+
+    /// <summary>
+    /// 每条记录是否属于「NTFS 元数据」：0 = 未判定，1 = 是，2 = 不是。
+    /// $Extend 整棵子树靠父链记忆化判定（见 <see cref="MarkMetaRecords"/>）。
+    /// </summary>
+    private byte[] _metaMark = [];
     private int _orphans;
+    private int _namesFromExtension;
+    private int _skippedLinks;
     private int _fileCount;
 
     public MftSession(ScanRequest request)
@@ -244,6 +266,14 @@ internal sealed class MftSession : IDisposable
 
     public List<string> DebugRecordLines { get; } = [];
 
+    /// <summary>孤儿目录明细（最多 200 条）：记录号 / 父号 / 名字 / 断在哪。</summary>
+    public List<string> OrphanLines { get; } = [];
+
+    /// <summary>审计开关：把「已用里没进树」的字节按归属拆开。</summary>
+    public bool AuditEnabled { get; init; }
+
+    public List<string> AuditLines { get; } = [];
+
     public List<string> DebugRootFiles { get; } = [];
 
     public ScanTimings Timings => _timings;
@@ -255,7 +285,9 @@ internal sealed class MftSession : IDisposable
         $"hasAL={_hasAttrList} foundAL={_foundAttrList} nonResAL={_nonResidentAL} " +
         $"nonResFail={_nonResidentFailed} nonResEmpty={_nonResidentEmpty} " +
         $"hits={_wantedHits} badParse={_mergeParseFail} badBase={_mergeBaseInvalid} " +
-        $"merged={_attributeListFollowed} meta={_metaBytes} orphans={_orphans} frags={_volume?.FragmentCount ?? 0} " +
+        $"merged={_attributeListFollowed} extNames={_namesFromExtension} meta={_metaBytes} " +
+        $"orphans={_orphans} skipped={_skippedLinks} " +
+        $"frags={_volume?.FragmentCount ?? 0} " +
         $"cached={(_mftRaw is not null ? "yes" : "no")}";
 
     public DirRec[] Run(CancellationToken ct)
@@ -301,6 +333,9 @@ internal sealed class MftSession : IDisposable
                 }
             }
             _timings.AccumulateMs = sw.Elapsed.TotalMilliseconds;
+
+            if (AuditEnabled)
+                RunAudit(dirIndexByRecord);
 
             if (!string.IsNullOrEmpty(DebugName))
                 DumpMatchingRecords();
@@ -795,6 +830,7 @@ internal sealed class MftSession : IDisposable
 
                     ref var b = ref _entries[baseIndex];
                     b.Alloc += info.Alloc;
+                    b.IndexAlloc += info.IndexAlloc;
                     if (!b.HasData && info.HasData)
                     {
                         b.HasData = true;
@@ -850,10 +886,14 @@ internal sealed class MftSession : IDisposable
         for (var i = 0; i < total; i++)
         {
             ref var e = ref _entries[i];
-            if (!e.InUse || !e.IsDirectory || e.NameCount == 0)
+            if (!e.InUse || !e.IsDirectory)
                 continue;
 
-            var parent = (int)(_names[e.FirstName].ParentRecord);
+            // 名字可能在扩展记录里（见 TryGetNameRecord），不能只看 e.NameCount。
+            if (!TryGetNameRecord(i, out var parentRecord, out _))
+                continue;
+
+            var parent = (int)parentRecord;
             if (parent < 0 || parent >= total || parent == i)
                 continue;
 
@@ -913,14 +953,373 @@ internal sealed class MftSession : IDisposable
         }
 
         // 有名字但没进树 = 父链断（活卷上记录被复用的结果）。统计出来，别让它静默消失。
+        // 明细留着：光一个数字看不出是「父记录被回收」还是「父不是目录」，修法完全不同。
         for (var i = 0; i < total; i++)
         {
             ref var e = ref _entries[i];
-            if (e.InUse && e.IsDirectory && e.NameCount > 0 && dirIndexByRecord[i] < 0)
+            if (!e.InUse || !e.IsDirectory || dirIndexByRecord[i] >= 0)
+                continue;
+
+            if (!TryGetNameRecord(i, out var parentRecord, out var nameRef, tally: false))
+                continue;
+
+            if (OrphanLines.Count >= 200)
+                continue;
+
+            var parent = (int)parentRecord;
+            var name = _pool.Slice(nameRef.NameOffset, nameRef.NameLength).ToString();
+
+            // 分类顺序很重要：先排掉「按口径本来就不跟」的，否则真断了的那几条会被淹没
+            // （2026-12-07：91 条里 80 多条是 junction 和 $Extend，一开始全标成「祖先断」）。
+            string why;
+            if (IsUnderExtend(i)) why = "$Extend 子树（口径跳过）";
+            else if (e.HasReparsePoint) why = "重解析点（junction / 符号链接，口径不跟）";
+            else if (parent == i) why = "父号指向自己";
+            else if (parent < 0 || parent >= total) why = "父记录号越界";
+            else if (!_entries[parent].InUse) why = "父记录已回收";
+            else if (!_entries[parent].IsDirectory) why = "父记录不是目录";
+            else why = "父目录没进树（其它）";
+
+            var parentName = "";
+            if (parent >= 0 && parent < total && TryGetNameRecord(parent, out _, out var pn, tally: false))
+                parentName = _pool.Slice(pn.NameOffset, pn.NameLength).ToString();
+
+            // 前两类是**按口径本就不跟**，不是丢失 —— 只统计后四类，否则诊断行会吓人
+            // （2026-12-07：C 盘 91 条里 86 是 junction、5 是 $Extend，真断链 0 条）。
+            if (why.StartsWith("$Extend", StringComparison.Ordinal)
+                || why.StartsWith("重解析点", StringComparison.Ordinal))
+                _skippedLinks++;
+            else
                 _orphans++;
+
+            OrphanLines.Add($"rec={i} parent={parent}" + (parentName.Length > 0 ? $"({parentName})" : "")
+                            + $" name={name}  ← {why}");
         }
 
         return (dirs, parentIndex, dirIndexByRecord);
+    }
+
+    /// <summary>
+    /// 取一条记录的「可用名字」：自己的 $FILE_NAME 优先，没有就问 $ATTRIBUTE_LIST 合并进来的扩展记录。
+    ///
+    /// **为什么不能只看 e.NameCount**：巨型目录（C://Users//&lt;user&gt;//.workbuddy，11,370 个子目录）
+    /// 的 $INDEX_ALLOCATION 占满整条 1 KB 记录，NTFS 会把 $FILE_NAME 挪进扩展记录。
+    /// 只读自己的名字时它 NameCount=0，建树直接跳过 —— 整棵子树（67,570 个文件 / 8.3 GB）
+    /// 一条都不进树，而且不报错（2026-12-07 实测）。文件那边早就两处都看，所以只有目录中招。
+    /// </summary>
+    private bool TryGetNameRecord(int record, out ulong parentRecord, out MftNameRef name, bool tally = true)
+    {
+        ref var e = ref _entries[record];
+        if (e.NameCount > 0)
+        {
+            name = _names[e.FirstName];
+            parentRecord = name.ParentRecord;
+            return true;
+        }
+
+        if (_extensionNames.TryGetValue(record, out var extra) && extra.Count > 0)
+        {
+            if (tally)
+                _namesFromExtension++;
+            // 扩展记录里可能先塞了 DOS 短名，优先取非 DOS 的。
+            var pick = extra[0];
+            for (var k = 0; k < extra.Count; k++)
+            {
+                if (extra[k].Namespace != MftRecordParser.NameSpaceDos)
+                {
+                    pick = extra[k];
+                    break;
+                }
+            }
+
+            name = pick;
+            parentRecord = pick.ParentRecord;
+            return true;
+        }
+
+        name = default;
+        parentRecord = 0;
+        return false;
+    }
+
+    /// <summary>
+    /// 标出「属于 NTFS 元数据」的记录。记录 0..11 是固定位置，$Extend 的子孙只能靠
+    /// 父链往上追 —— 逐条走一遍太慢，这里按路径记忆化：一条链只判定一次，
+    /// 整卷 O(记录数)，F 盘 144 万条实测几十毫秒。
+    /// </summary>
+    private void MarkMetaRecords()
+    {
+        var n = _entries.Length;
+        _metaMark = new byte[n];
+        if (n <= ExtendRecord)
+            return;
+
+        var stack = new int[64];
+
+        for (var i = 0; i < n; i++)
+        {
+            if (!_entries[i].InUse || _metaMark[i] != 0)
+                continue;
+
+            var depth = 0;
+            var cur = i;
+            var hit = false;
+
+            while (true)
+            {
+                if (cur < 0 || cur >= n)
+                    break;
+
+                if (cur == (int)ExtendRecord)
+                {
+                    hit = true;
+                    break;
+                }
+
+                // 撞上已经判定过的祖先，直接继承结论
+                if (_metaMark[cur] != 0)
+                {
+                    hit = _metaMark[cur] == 1;
+                    break;
+                }
+
+                if (depth >= stack.Length)
+                    break;
+
+                stack[depth++] = cur;
+
+                if (!TryGetNameRecord(cur, out var parentRecord, out _, tally: false))
+                    break;
+
+                var parent = (int)parentRecord;
+                if (parent == cur)
+                    break;
+
+                cur = parent;
+            }
+
+            var mark = hit ? (byte)1 : (byte)2;
+
+            if (depth == 0)
+                _metaMark[i] = mark;
+            else
+                for (var k = 0; k < depth; k++)
+                    _metaMark[stack[k]] = mark;
+        }
+    }
+
+    private bool IsMetaRecord(int record) =>
+        record >= 0 && record < _metaMark.Length && _metaMark[record] == 1;
+
+    /// <summary>这条记录是不是挂在 $Extend 底下（那个目录按口径整棵跳过）。</summary>
+    /// <summary>
+    /// 审计：把「已用里没进树」的字节按归属拆开。
+    ///
+    /// 存在的理由：`hidden = used − 目录树 − 预留存储 − 元数据` 是个**减出来的余数**，
+    /// 数字对得上也说明不了是谁。F 盘实测还剩 147 MiB / 2.4 TB，这个量级没法靠猜
+    /// （2026-12-07：先怀疑「索引块漏了」，量完索引块 264 MiB 早就进了 meta，白猜一轮）。
+    /// 这里逐条记录走：能挂上路径的、归元数据的、剩下的按「为什么没挂上」分类。
+    /// </summary>
+    private void RunAudit(int[] dirIndexByRecord)
+    {
+        var total = _entries.Length;
+
+        long placedBytes = 0;
+        var placedFiles = 0;
+        long unplacedBytes = 0;
+        var unplacedFiles = 0;
+
+        var buckets = new Dictionary<string, (long Bytes, int Count, string Example)>(StringComparer.Ordinal);
+        var top = new List<(long Bytes, string Text)>(32);
+
+        for (var i = 0; i < total; i++)
+        {
+            ref var e = ref _entries[i];
+            if (!e.InUse || e.Alloc <= 0)
+                continue;
+
+            if (i < MetadataRecords || IsMetaRecord(i))
+                continue;
+
+            // 判据必须和 AggregateFiles 完全一致：任一名字的父目录进了树，这条就有路径。
+            var placed = false;
+            for (var k = 0; k < e.NameCount; k++)
+            {
+                var p = (int)_names[e.FirstName + k].ParentRecord;
+                if (p >= 0 && p < total && dirIndexByRecord[p] >= 0)
+                {
+                    placed = true;
+                    break;
+                }
+            }
+
+            if (!placed && _extensionNames.TryGetValue(i, out var extra))
+            {
+                for (var k = 0; k < extra.Count; k++)
+                {
+                    var p = (int)extra[k].ParentRecord;
+                    if (p >= 0 && p < total && dirIndexByRecord[p] >= 0)
+                    {
+                        placed = true;
+                        break;
+                    }
+                }
+            }
+
+            if (placed)
+            {
+                placedBytes += e.Alloc;
+                placedFiles++;
+                continue;
+            }
+
+            unplacedBytes += e.Alloc;
+            unplacedFiles++;
+
+            var why = ClassifyUnplaced(i, dirIndexByRecord, out var owner);
+            var name = NameOfRecord(i);
+
+            if (buckets.TryGetValue(why, out var b))
+                buckets[why] = (b.Bytes + e.Alloc, b.Count + 1,
+                    b.Example.Length > 0 ? b.Example : owner + "\\" + name);
+            else
+                buckets[why] = (e.Alloc, 1, owner + "\\" + name);
+
+            if (top.Count < 32)
+                top.Add((e.Alloc, $"{e.Alloc,15:N0}  {why}  {owner}\\{name}"));
+            else
+            {
+                var minIdx = 0;
+                for (var k = 1; k < top.Count; k++)
+                    if (top[k].Bytes < top[minIdx].Bytes)
+                        minIdx = k;
+                if (e.Alloc > top[minIdx].Bytes)
+                    top[minIdx] = (e.Alloc, $"{e.Alloc,15:N0}  {why}  {owner}\\{name}");
+            }
+        }
+
+        var space = VolumeInfo.GetSpace(_request.Volume.Root);
+        var used = space.TotalBytes - space.FreeBytes;
+        var reserved = space.ReservedBytes + space.StorageReserveBytes;
+        var accounted = placedBytes + reserved + _metaBytes + unplacedBytes;
+
+        AuditLines.Add($"审计  卷级已用 {used:N0}（总 {space.TotalBytes:N0} − 可用 {space.FreeBytes:N0}）  " +
+                       $"预留 {reserved:N0}");
+        AuditLines.Add($"      进树 {placedBytes:N0}（{placedFiles:N0} 个文件）  " +
+                       $"元数据 {_metaBytes:N0}  未进树 {unplacedBytes:N0}（{unplacedFiles:N0} 个文件）  " +
+                       $"合计 {accounted:N0}  差 {used - accounted:N0}");
+
+        if (unplacedBytes == 0)
+            return;
+
+        AuditLines.Add("  未进树的按原因拆：");
+        foreach (var kv in buckets.OrderByDescending(x => x.Value.Bytes))
+            AuditLines.Add($"    {kv.Key}  {kv.Value.Bytes,15:N0}  {kv.Value.Count,7:N0} 个  " +
+                           $"例：{kv.Value.Example}");
+
+        AuditLines.Add("  最大的 20 个：");
+        foreach (var (bytes, text) in top.OrderByDescending(x => x.Bytes).Take(20))
+            AuditLines.Add("    " + text);
+    }
+
+    /// <summary>
+    /// 一条没挂上路径的记录，断在哪、属于谁。断点 = 「进了树的那个祖先」下面那个目录，
+    /// 那是被整棵丢掉的那棵子树的根 —— 名字就是用户能认出来的那一层。
+    /// </summary>
+    private string ClassifyUnplaced(int record, int[] dirIndexByRecord, out string owner)
+    {
+        owner = "";
+
+        var total = _entries.Length;
+        var e = _entries[record];
+
+        if (e.NameCount == 0 && !_extensionNames.ContainsKey(record))
+            return "没有名字（记录里和扩展记录里都没有 $FILE_NAME）";
+
+        var cur = e.NameCount > 0
+            ? (int)_names[e.FirstName].ParentRecord
+            : (int)_extensionNames[record][0].ParentRecord;
+
+        var below = cur;
+
+        for (var depth = 0; depth < 64; depth++)
+        {
+            if (cur < 0 || cur >= total)
+            {
+                owner = NameOfRecord(below);
+                return "父记录号越界";
+            }
+
+            if (!_entries[cur].InUse)
+            {
+                owner = NameOfRecord(below);
+                return "父记录已回收（记录被复用的中间态）";
+            }
+
+            if (dirIndexByRecord[cur] >= 0)
+            {
+                owner = NameOfRecord(below);
+                return below >= 0 && below < total && _entries[below].HasReparsePoint
+                    ? "重解析点子树（口径不跟）"
+                    : "子目录没进树（其它原因）";
+            }
+
+            if (cur == (int)ExtendRecord)
+            {
+                owner = "$Extend";
+                return "$Extend 子树（应该已被元数据收走）";
+            }
+
+            if (!TryGetNameRecord(cur, out var parentRecord, out _, tally: false))
+            {
+                owner = NameOfRecord(below);
+                return "父链断（中间某级没有名字）";
+            }
+
+            var next = (int)parentRecord;
+            if (next == cur)
+            {
+                owner = NameOfRecord(cur);
+                return "父号指向自己";
+            }
+
+            below = cur;
+            cur = next;
+        }
+
+        owner = NameOfRecord(below);
+        return "父链超过 64 层";
+    }
+
+    private string NameOfRecord(int record)
+    {
+        if (record < 0 || record >= _entries.Length)
+            return "?";
+
+        if (!TryGetNameRecord(record, out _, out var name, tally: false))
+            return "?";
+
+        return _pool.Slice(name.NameOffset, name.NameLength).ToString();
+    }
+
+    private bool IsUnderExtend(int record)
+    {
+        var cur = record;
+        for (var depth = 0; depth < 64 && cur > 0 && cur < _entries.Length; depth++)
+        {
+            if (cur == (int)ExtendRecord)
+                return true;
+
+            if (!TryGetNameRecord(cur, out var parent, out _, tally: false))
+                return false;
+
+            if ((int)parent == cur)
+                return false;
+
+            cur = (int)parent;
+        }
+
+        return false;
     }
 
     private string DirPathOf(int record)
@@ -932,15 +1331,14 @@ internal sealed class MftSession : IDisposable
         if (record == (int)RootRecord)
             return _dirPath[record] = _rootPath;
 
-        ref var e = ref _entries[record];
-        if (e.NameCount == 0)
+        if (!TryGetNameRecord(record, out var parentRecord, out var nameRef))
             return _dirPath[record] = _rootPath;
 
-        var parent = (int)_names[e.FirstName].ParentRecord;
+        var parent = (int)parentRecord;
         if (parent == record || parent < 0 || parent >= _entries.Length)
             return _dirPath[record] = _rootPath;
 
-        var name = _pool.Slice(_names[e.FirstName].NameOffset, _names[e.FirstName].NameLength);
+        var name = _pool.Slice(nameRef.NameOffset, nameRef.NameLength);
         var prefix = DirPathOf(parent);
         var path = prefix.EndsWith('\\')
             ? string.Concat(prefix, name)
@@ -954,6 +1352,10 @@ internal sealed class MftSession : IDisposable
     private (long[] Alloc, long[] Size, int[] Files, long[] Cloud) AggregateFiles(
         int[] dirIndexByRecord, int dirCount)
     {
+        // $Extend 子树的标记必须在这里做 —— 上一版替换没命中（签名从 1 参变 2 参），
+        // 这行静默丢了，结果 $Extend 那 78 MB 一直没进 meta（2026-12-07 审计抓出来）。
+        MarkMetaRecords();
+
         var total = _entries.Length;
 
         var alloc = new long[dirCount];
@@ -967,17 +1369,30 @@ internal sealed class MftSession : IDisposable
         for (var i = 0; i < total; i++)
         {
             ref var e = ref _entries[i];
-            if (!e.InUse || e.IsDirectory)
+            if (!e.InUse)
                 continue;
 
-            // 0..11 是 NTFS 固定元数据记录（$MFT / $LogFile / $Bitmap / $Secure …）。
-            // 它们挂在卷根下，但目录枚举看不见 —— 单独计数，不进目录树。
-            if (i < MetadataRecords)
+            // 目录的 B 树索引块（$INDEX_ALLOCATION）：不在目录树里、不属于任何文件，
+            // 两条引擎都算不到，一直落在 hidden 里。全部记进元数据。
+            if (e.IndexAlloc > 0)
+                _metaBytes += e.IndexAlloc;
+
+            // NTFS 元数据：记录 0..11（$MFT / $LogFile / $Bitmap / $Secure …）
+            // 加上 $Extend 整棵子树（$UsnJrnl / $Quota / $Reparse / $RmMetadata）。
+            // 它们挂在卷根下，但目录枚举看不见 —— 单独报数，不进目录树。
+            //
+            // **判断要排在 IsDirectory 之前**：记录 5（根）和 11（$Extend）本身是目录，
+            // $RmMetadata / $Txf / $TxfLog 也是目录，先跳过目录就把这棵子树漏光了
+            // （2026-12-07：漏掉的那 78,381,056 字节一直落在 hidden 里，标签是错的）。
+            if (i < MetadataRecords || IsMetaRecord(i))
             {
                 if (!IsCloudPlaceholder(e.Attributes))
                     _metaBytes += e.Alloc;
                 continue;
             }
+
+            if (e.IsDirectory)
+                continue;
 
             var isCloud = IsCloudPlaceholder(e.Attributes);
             var entryAlloc = isCloud ? 0 : e.Alloc;
@@ -1229,5 +1644,6 @@ internal sealed class MftSession : IDisposable
         _mftRaw = null;
         _entries = [];
         _dirPath = [];
+        _metaMark = [];
     }
 }
