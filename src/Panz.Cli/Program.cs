@@ -625,6 +625,7 @@ internal static class Program
         Console.WriteLine($"unique    = {rootRec.UniqueAlloc} B  ({rootRec.UniqueAlloc / 1048576.0:F1} MB)  [Alloc - Link]");
         Console.WriteLine($"size      = {rootRec.Size} B  ({rootRec.Size / 1048576.0:F1} MB)  [logical, no dedup, cloud included]");
         Console.WriteLine($"self      = {rootRec.SelfAlloc} B  ({rootRec.SelfAlloc / 1048576.0:F1} MB)");
+        Console.WriteLine($"meta      = {rootRec.MetaBytes} B  ({rootRec.MetaBytes / 1048576.0:F1} MB)  [NTFS metadata, 普通权限只有索引块 + $MFT 那几项]");
         Console.WriteLine($"files     = {rootRec.FileCount}");
         Console.WriteLine($"counters  = {scanner.LastCounters}");
         Console.WriteLine();
@@ -2469,7 +2470,7 @@ internal static class Program
         Console.WriteLine($"补齐 {filled} 份快照的 delta（root = {vol}:{System.IO.Path.DirectorySeparatorChar}）");
 
         // 把每个 root 的差值打出来：列表那列就是这个数，核对照着看最直接
-        foreach (var (_, startedAt, mode, _, delta, _) in store.ListSnapshotRows(vol + ":" + (char)92))
+        foreach (var (_, startedAt, mode, _, delta, _, _) in store.ListSnapshotRows(vol + ":" + (char)92))
         {
             var text = delta is null ? "—（链首 / 无可比对象）" : (delta.Value >= 0 ? "+" : "") + delta.Value.ToString("N0");
             Console.WriteLine($"  {DashboardExport.StampOf(startedAt)}  {mode,-9} {text}");

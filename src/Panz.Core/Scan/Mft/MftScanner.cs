@@ -7,10 +7,11 @@ namespace Panz.Core.Scan.Mft;
 /// <summary>
 /// <see cref="IFileSystemScanner"/> 的第二实现：直读 NTFS 的 $MFT。
 ///
-/// 和 <see cref="NtQueryScanner"/> 的关系是**增量并存，不是替换**：
-///   · 要管理员（<c>\\.\X:</c>）；UAC 被拒时这里直接回退到 NtQuery，上层无感
-///   · 只认 NTFS；ReFS / exFAT / 网络盘回退
-///   · 机械盘上差一个数量级（实测 F 盘 355 s → 十几秒），SSD 上是 18 s → 几秒
+/// 和 <see cref="NtQueryScanner"/> 的关系是**按卷能力路由，且不回退**（2026-12-07 用户定）：
+///   · 提权 + NTFS → 走这里；其余（普通权限 / ReFS / exFAT / 网络盘）由调用方选 NtQuery
+///   · **卷打不开就是错**，不偷偷换引擎 —— 静默换引擎会让用户面对一次慢 20 倍的扫描，
+///     而快照里的 engine 又变了，事后谁也说不清「为什么这次数字不一样」
+///   · 机械盘上差一个数量级（实测 F 盘 355 s → 11 s），SSD 上是 18 s → 几秒
 ///
 /// 口径（2026-12-07 用 WizTree 4.34 的 CSV 对 C/F 两盘逐目录核过）：
 ///   · **硬链接沿用现有规则**：同一 FileId 的多个路径按完整路径 Ordinal 排序，
@@ -22,13 +23,11 @@ namespace Panz.Core.Scan.Mft;
 /// </summary>
 public sealed class MftScanner : IFileSystemScanner, IScanDiagnostics
 {
-    private readonly NtQueryScanner _fallback = new();
-
     /// <summary>
-    /// 落库的引擎名。**回退到 NtQuery 时会变成 <c>ntquery</c>** —— 这个值必须在扫描
-    /// 结束后才读，它就是 delta 的判据之一。
+    /// 落库的引擎名，恒为 <c>mft</c>：这个类不再回退，跑不出结果就抛异常。
+    /// 它是 delta 判据三元组之一，所以不能出现「标着 mft、实际是逐目录枚举」的快照。
     /// </summary>
-    public string Engine { get; private set; } = "mft";
+    public string Engine => "mft";
 
     public ScanTimings? LastTimings { get; private set; }
 
@@ -77,10 +76,11 @@ public sealed class MftScanner : IFileSystemScanner, IScanDiagnostics
         if (MftNative.DevicePathOf(volume.Root) is null)
             return false;
 
-        // 文件系统未知时放行：卷真打不开会在 ScanAsync 里回退，比在这里猜更准。
+        // **只认 NTFS，文件系统读不出来也算「其余」**（2026-12-07 用户定：NTFS + 管理员才走 MFT）。
+        // 以前这里对空字符串放行，理由是「真打不开会在 ScanAsync 里回退」—— 现在不回了，
+        // 放行就等于让一个可能不是 NTFS 的卷直接失败，不如交给 NtQuery。
         var fs = volume.FileSystem;
-        return string.IsNullOrEmpty(fs)
-               || fs.Equals("NTFS", StringComparison.OrdinalIgnoreCase);
+        return fs is not null && fs.Equals("NTFS", StringComparison.OrdinalIgnoreCase);
     }
 
     public async IAsyncEnumerable<DirRec> ScanAsync(
@@ -96,7 +96,6 @@ public sealed class MftScanner : IFileSystemScanner, IScanDiagnostics
 
         MftSession? session = null;
         DirRec[] records;
-        var fellBack = false;
 
         try
         {
@@ -121,30 +120,9 @@ public sealed class MftScanner : IFileSystemScanner, IScanDiagnostics
             LastAuditLines = session.AuditLines;
             LastOrphanLines = session.OrphanLines;
         }
-        catch (MftUnavailableException ex)
-        {
-            // 卷打不开（权限、非 NTFS、BitLocker 锁）—— 退回逐目录枚举，别让用户扫不了。
-            // 回退原因要留在 LastNote 里：静默换成另一个引擎会让「为什么这次慢/数字变了」
-            // 变成悬案。
-            fellBack = true;
-            LastNote = ex.Message;
-            records = [];
-        }
         finally
         {
             session?.Dispose();
-        }
-
-        if (fellBack)
-        {
-            Engine = _fallback.Engine;
-            await foreach (var record in _fallback.ScanAsync(request, ct).ConfigureAwait(false))
-                yield return record;
-
-            LastTimings = _fallback.LastTimings;
-            LastCounters = _fallback.LastCounters;
-            LastDeniedPaths = _fallback.LastDeniedPaths;
-            yield break;
         }
 
         foreach (var record in records)
@@ -155,8 +133,12 @@ public sealed class MftScanner : IFileSystemScanner, IScanDiagnostics
     }
 }
 
-/// <summary>卷打不开 —— 让 <see cref="MftScanner"/> 决定回退，而不是把异常抛给用户。</summary>
-internal sealed class MftUnavailableException(string message) : Exception(message);
+/// <summary>
+/// 卷读不了（非 NTFS、BitLocker 锁、句柄被独占、卷数据结构异常）。
+/// **对调用方是硬错误**：这张卡不再静默回退到逐目录枚举（2026-12-07 用户定），
+/// Helper 捕获它 → 记日志 + 非零退出，App 提示「这次没扫成」，而不是给一份慢 20 倍的快照。
+/// </summary>
+public sealed class MftUnavailableException(string message) : Exception(message);
 
 /// <summary>
 /// 一次 MFT 扫描的全部状态。流程与 <c>ScanSession</c> 的四个阶段对应，只是

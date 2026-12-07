@@ -1200,7 +1200,8 @@ internal static class Program
             + "return 'mode='+cur+' 选项='+bs.length+' 越界='+bad.length;})()")}"
             + "  (expect 越界=0)");
 
-        // 「卷级变化」那张卡的时间区间，起点必须是**同链**上一份（同 root/mode/engine）。
+        // 「卷级变化」那张卡的时间区间，起点必须是**同链**上一份（同 root/mode；engine 不参与，
+        // 引擎升级不切断历史，2026-12-07）。
         // 以前取的是列表里的前一份：跨口径的时候卷级变化和目录树变化落在两个不同的
         // 时间区间上，而「两者差」拿它们相减 —— 数字看着像账，其实是错位。
         var diffChainScript = """
@@ -5403,6 +5404,20 @@ internal static class Program
                     return false;
                 }
 
+                // 8 = Helper 知道这次没扫成（MFT 读不了卷），不是崩溃 —— 直说原因，
+                // 别报「异常退出」让用户去翻一个不存在的 bug。（6 是 db 不存在，别混。）
+                if (HelperLauncher.ExitCode(helperProcess) == 8)
+                {
+                    var why6 = ErrorLog.Tail(3);
+                    var msg6 = why6.Length > 0
+                        ? $"这次没扫成：{why6}"
+                        : $"这次没扫成：MFT 读不了这个卷（日志：{ErrorLog.Directory}）";
+                    ErrorLog.Report("scan", msg6);
+                    await host.ExecuteScriptAsync(
+                        $"window.__dwScanState({{\"state\":\"error\",\"error\":\"{JsonEscape(msg6)}\"}})");
+                    return false;
+                }
+
                 var why = ErrorLog.Tail(3);
                 var msg = latest.id > beforeId
                     ? $"扫描进程中断（快照停在 {latest.status}）"
@@ -5491,9 +5506,10 @@ internal static class Program
             using var store = Store.Open(db);
             var mapLoaded = LoadMap(store, VolumeOfPath(scanRoot));
 
-            // 不变量 6：只拿「同 root/mode/engine」的最近 done 快照算 delta，否则 delta 全 NULL。
+            // 不变量 6：只拿「同 root/mode」的最近 done 快照算 delta。engine 不参与 ——
+            // 引擎升级（ntquery → mft）不切断历史；权限不同才算跨口径，delta 全 NULL。
             IReadOnlyDictionary<string, long>? previousAlloc = null;
-            var comparable = store.FindLatestComparable(scanRoot, "normal", "ntquery");
+            var comparable = store.FindLatestComparable(scanRoot, "normal");
             if (comparable is not null)
                 previousAlloc = store.ReadPreviousAlloc(comparable.Value);
 

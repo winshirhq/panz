@@ -124,12 +124,6 @@ internal static class MftCommand
 
         total.Stop();
 
-        if (scanner.Engine != "mft")
-        {
-            Console.Error.WriteLine($"MFT 不可用，已回退到 {scanner.Engine}：{scanner.LastNote}");
-            return 5;
-        }
-
         var rootRec = dirs.Count > 0 ? dirs[0] : default;
 
         Console.WriteLine($"卷            {root}");

@@ -303,13 +303,33 @@ public interface IFileSystemScanner
 | F: | 耗时 | **11.25 s** | 355 s |
 | C: | 逐目录相等 | 67,265 / 68,911（97.6%） | — |
 
-**路由仍然是按卷能力，不是按用户的提权选项**：提权 + NTFS + `\\.\X:` 打得开才走 MFT，
-否则回退 `NtQueryScanner`（`CanHandle`）。engine 名必须写实际用上的那个，否则
-`(root, mode, engine)` 三元组会让 delta 跨口径相减。
+**路由仍然按卷能力，不是按用户的提权选项**：提权 + NTFS → MFT，其余（普通权限 / ReFS / exFAT /
+网络盘 / 文件系统读不出来的卷）→ `NtQueryScanner`。判断全在 `CanHandle`。
+
+**但不许静默回退**（2026-12-07 用户定）：`CanHandle` 说能走 MFT、结果卷打不开（BitLocker 锁、
+句柄被独占、`FSCTL_GET_NTFS_VOLUME_DATA` 失败），**直接报错，不换引擎**。理由两条 ——
+① 换引擎等于让用户面对一次慢 20 倍的扫描，而界面上没有任何地方显示「换过」；
+② 同一个卷忽快忽慢、快照的 engine 又变了，事后谁也说不清「为什么这次数字不一样」
+（engine 自 2026-12-07 起不再切断 delta，面板上「引擎 / 耗时」那一列是唯一线索）。所以
+`MftScanner.Engine` 恒为 `mft`，`MftUnavailableException` 是
+硬错误：Helper 捕获 → 记日志 → 退出码 8，App 提示「这次没扫成：<原因>」。
+engine 名仍然必须写实际用上的那个 —— 它不进 delta 判据，但用户靠它解释跳变。
+
+**2026-12-07 修订：engine 退出可比性判据。** 用户裁定「跨引擎可以对比，只有跨权限不可对比」。
+`FindLatestComparable` / `PreviousInChain` / `NullChainHeadDelta` / `delta-backfill` 的链定义
+从 `(root, mode, engine)` 收窄到 `(root, mode)`。理由是路由本身决定的：NTFS + 管理员 → mft，
+其余 → ntquery，所以同一个卷上 engine 是 mode 的函数，唯一会变的情况是**版本升级**
+（老快照 elevated+ntquery，新快照 elevated+mft）。按旧判据，升级那一刻历史直接断开，
+用户看到一列「—」—— 而趋势连续性是这个产品最该保住的东西。
+
+代价写清楚：跨越升级点的那一份 delta 会掺进引擎差异（MFT 能直读 SVI 内部，本机约 +470 MB；
+`metaBytes` 口径也不同），表现为一次跳变。面板上「引擎 / 耗时」列就是为了让用户自己解释它。
+**权限（mode）仍不可比** —— 那是「看得见 / 看不见」的差别，不是测量精度的差别。
 
 **NTFS 元数据不进目录树**（`$MFT` / `$LogFile` / `$Bitmap` / `$Secure` … 加 `$Extend` 整棵子树、
-以及所有目录的 `$INDEX_ALLOCATION`）：目录枚举看不见它们，一直算在 hidden 里。MFT 量得到，
-但为了两条引擎结果可比，只单独报 `totals.metaBytes` 给面板出卡片，不并进 `dirAlloc`。
+以及所有目录的 `$INDEX_ALLOCATION`）：目录枚举看不见它们，一直算在 hidden 里。MFT 量得到全集
+（普通权限也能量到其中 85%，见下），但为了两条引擎结果可比，只单独报 `totals.metaBytes`
+给面板出卡片，不并进 `dirAlloc`。
 
 `$Extend`（记录 11）里是 `$UsnJrnl` / `$Quota` / `$Reparse` / `$RmMetadata` / `$Repair` / `$Tops`，
 F 盘合计 78,381,056 B —— 靠父链记忆化标记（`MarkMetaRecords`），判断必须排在 `IsDirectory`
@@ -320,11 +340,32 @@ F 盘合计 78,381,056 B —— 靠父链记忆化标记（`MarkMetaRecords`）�
 没有主人（2026-12-07 用 `panzcli mft --audit` 逐条记录验过：未进树的记录为 0），是卷级账
 （可用值取整 / boot 副本 / 压缩单元边角），占 3.7 TB 的 0.0013%。
 
+**普通权限也能量到一部分**（2026-12-07 补，用户定「只报量出来的，不推算」）：NtQuery 拿不到
+卷句柄 —— `\\.\X:` 的 `GENERIC_READ` 直接 `ACCESS_DENIED`(5)；0 访问 / `FILE_READ_ATTRIBUTES`
+能打开句柄，但 `FSCTL_GET_NTFS_VOLUME_DATA` / `GET_VOLUME_BITMAP` / `QUERY_USN_JOURNAL` /
+`GET_NTFS_FILE_RECORD` 全部返回 `ERROR_INVALID_FUNCTION`(1)，内核在卷设备上按访问权筛 IOCTL。
+能拿的是两条侧门：
+
+- `GetFileAttributesEx` 按名字读根目录下的元数据文件（不需要文件句柄）：C 盘 `$MFT` 825,753,600 /
+  `$MFTMirr` 4,096 / `$AttrDef` 2,560 / `$UpCase` 131,072。`$LogFile` / `$Bitmap` / `$Boot` /
+  `$BadClus` / `$Volume` 报 ACCESS_DENIED，`$Secure` 与 `$Extend` 子树报「找不到文件」（NTFS
+  对元数据名的路径伪装）。
+- 目录句柄的 `FILE_STANDARD_INFO.AllocationSize` 就是该目录的 `$INDEX_ALLOCATION`。**枚举条目里
+  的 AllocationSize 对目录恒为 0**（NTFS 按 `$DATA` 报，目录的 `$DATA` 是空的），必须问句柄；
+  句柄在 `DirectoryEnumerator.TryOpen` 里已经打开、也带了 `FILE_READ_ATTRIBUTES`，只多一次
+  `NtQueryInformationFile`，实测全盘 10 万目录 +0.2 s（噪声内）。
+
+C 盘实测：普通权限 `metaBytes` 1,109,092,864 B，提权 MFT 1,298,042,880 B，前者是后者的 **85.4%**。
+差的 189 MB 是 `$LogFile` / `$Bitmap` / `$Secure` / `$Extend` 子树 / `$Boot`，仍留在 hidden。
+`$Bitmap` 虽然能按 `clusters/8` 推（C 盘 13,701,120 B）、`$LogFile` 默认固定 64 MB，但那是推算
+不是测量，**不进卡片**。同一个卷换个 mode 扫，这张卡和 hidden 会变 —— mode 是 delta 判据，
+不会跨权限相减（engine 不参与，见上文修订）。
+
 **SVI 也一并直读**（2026-12-07 补充）：原先两个引擎都跳过 `System Volume Information`、
 改用 WMI 的 `Win32_ShadowStorage.UsedSpace` 补一行。MFT 不需要 ACL，能直接把里面 14 个文件
 扫成真目录（C 盘 7.26 GB），所以 MFT 路径**不再注入** —— 两者同时做就是同一份字节算两遍。
 `UsedSpace` 只有 6.79 GB，差 470 MB 是因为差异区不含 `Indexing` / `tracking.log` 这些文件。
-`SviCoveredByVss` 从此只对 NtQuery 有效（含 MftScanner 内部回退到 NtQuery 的情形）。
+`SviCoveredByVss` 从此只对 NtQuery 有效（MftScanner 已不回退，走 MFT 就不会再有这个开关）。
 
 孤儿记录已查清（2026-12-07）：C 盘那 11,486 条不是断链，是 `C://Users//<user>//.workbuddy`
 那一棵 —— 巨型目录的 `$FILE_NAME` 被 NTFS 挪进 `$ATTRIBUTE_LIST` 指向的扩展记录，而建树只读
@@ -360,6 +401,7 @@ F 盘合计 78,381,056 B —— 靠父链记忆化标记（`MarkMetaRecords`）�
 
 **`engine` 值不变（`ntquery`）。** 换语言没换 API、没换口径，`(root, mode, engine)` 三元组不受影响，
 用户历史趋势不会断 —— 这正是「修正一」要保护的场景，现在有了实证。
+（2026-12-07：engine 已退出可比性判据，跨引擎不再切断历史，见 §MFT 修订。）
 
 **口径与卷实际占用自洽**：去重后 91.55 GB，卷已用 98.7 GB，缺口 7.15 GB ≈ 卷影副本 6.851 GB + NTFS 元数据 + denied 目录内含。不是「算出一个更大的数没法解释」。
 
@@ -372,6 +414,10 @@ F 盘合计 78,381,056 B —— 靠父链记忆化标记（`MarkMetaRecords`）�
 #### 引擎冻结门禁：引擎选型必须在对外发布前定死（PM 提出，架构采纳并修正两处）
 
 PM 提出的约束（原文精神）：可比性三元组是 `(root, mode, engine)`，**换引擎会切断每个已有用户的历史趋势，而历史无法重扫、断点不可修复**。历史连续性是本产品唯一的护城河（趋势对比是这个品类公认唯一值得付费的理由）。因此**引擎决策是发布前的门禁项，不是发布后的优化项**——不能带着「以后再优化」的想法发布。
+
+> **2026-12-07 作废**：用户裁定「跨引擎可以对比，只有跨权限不可对比」。判据收窄为 `(root, mode)`，
+> 换引擎不再切断历史，跳变由面板「引擎 / 耗时」列解释。下面「修正一 / 修正二」保留作为当时口径边界
+> 的推导记录（`engine` 值的定义仍然有效，只是不再参与可比性）。
 
 **我接受这条约束，但必须修正两处，否则它会不必要地锁死我们自己：**
 
@@ -394,6 +440,7 @@ PM 提出的约束（原文精神）：可比性三元组是 `(root, mode, engin
 
 1. **引擎选型在 v1.0 发布前定稿并冻结。** S4 的评估必须在发布前完成；若并行枚举可行且通过 A-B 对账 → **发布前落地**；若不可行 → 接受 `NtQueryDirectoryFile` 并冻结，**不带「以后再优化」的前提发布**。
 2. **跨 engine 的 delta 是否允许，由切换时的 A-B 对账结果决定**：对账通过 → delta 连续，并在快照元数据里留一条 `engine_switch_verified` 事件（审计可追溯）；对账不通过 → 按 PM 要求标断点 + 明确说明原因，**绝不静默把两种引擎的数据算成一个 delta**。
+   **2026-12-07 用户裁定作废这道门禁**：跨引擎一律连续，不做 A-B 对账前置条件；那次跳变由面板「引擎 / 耗时」列解释。见 §MFT 那节的修订。
 3. **换引擎时对新旧实现各跑一份快照并做 A-B 对账，把可归因差值公开出来**（PM 的第 3 条建议，采纳）。这样即使出现断点，也是可解释的断点，不是神秘的断点。
 
 **唯一允许的例外**：发现口径 bug 必须修。此时按第 2 条的「不通过」分支处理（标断点 + 说明），而不是静默切换。
@@ -444,7 +491,7 @@ PM 提出的约束（原文精神）：可比性三元组是 `(root, mode, engin
 | NFR-3 | 扫描进程空闲优先级 IO | `PROCESS_MODE_BACKGROUND_BEGIN` + `FileIoPriorityHint`（**不需要管理员权限**） |
 | NFR-4 | 不得并行扫多卷（SSD 与 HDD 互抢 IO） | 全局串行 + 同卷 mutex（见 ADR-003 §2.2） |
 | NFR-5 | 不自提权；单次 UAC 显式询问；**拒绝后降级为「部分可见」并在 UI 明确标注不可见范围** | ADR-003 §4；降级快照的 `denied` 目录清单必须在 UI 可展开查看 |
-| NFR-6 | **同卷不得混跑管理员 / 普通权限**（混跑会让差异一次性补全，delta 全是假的；`deniedCount` 跨引擎对比已失真过一次） | ADR-002「不变量 6」：`snapshots` 记 `mode` + `engine`，`delta` 只在同 `root` + 同 `mode` + 同 `engine` 之间算，否则写 `NULL` 并在 UI 明确提示「本次变化量不可比」 |
+| NFR-6 | **同卷不得混跑管理员 / 普通权限**（混跑会让差异一次性补全，delta 全是假的；`deniedCount` 跨引擎对比已失真过一次） | ADR-002「不变量 6」：`snapshots` 记 `mode` + `engine`，`delta` 只在同 `root` + 同 `mode` 之间算（**engine 自 2026-12-07 起退出判据**，见 §MFT 那节修订），否则写 `NULL` 并在 UI 明确提示「本次变化量不可比」 |
 | NFR-7 | **提权差额必须显式解释**（**P0 正式功能，不是提示文案**） | 用户做了一次提权扫描后必须给出「本次提权比日常系列多看到 X GB（其中还原点 Y GB、无权限目录 N 项）」，X / Y / N 均为动态计算值。**禁止出现两个未解释的相差数字。** 这条把权限缺口从缺陷变成功能点——它是用户第一次真正看懂「资源管理器口径 vs 磁盘分析工具口径」差在哪的地方 |
 
 NFR-6 的防护机制（评审要求的两部分，都已落）：

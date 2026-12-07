@@ -36,8 +36,13 @@ public struct DirRec
     /// 以及所有目录的 $INDEX_ALLOCATION 索引块），**只设在卷根那一条上**。
     ///
     /// 为什么不进目录树：目录枚举根本看不到这些文件（它们不在根目录索引里），
-    /// 现役 NtQuery 口径把它们算在「隐藏」里。MFT 能看见，但为了两条引擎的结果可比，
-    /// 这里同样不计入合计，只单独报一个数给面板出卡片。0 = 不是 MFT 引擎扫的。
+    /// 不单独报就一直落在「隐藏」里。两个引擎都填，但拿到的范围不同：
+    ///   · MFT（提权）：全集，逐条记录量出来的分配量；
+    ///   · NtQuery（普通权限）：能按名字查到的那部分 —— 目录索引块 + $MFT / $MFTMirr /
+    ///     $AttrDef / $UpCase + 根目录索引块，见 <c>MetaProbe</c>。$LogFile / $Bitmap /
+    ///     $Boot / $Secure / $Extend 子树读不到，留在 hidden 里。
+    /// 所以同一个卷两个 mode 的这张卡数字不同是正常的（mode 在 delta 三元组里，不会跨口径相减）。
+    /// 0 = 这次一点都没量到（非 NTFS，或连属性查询都被拦）。
     /// </summary>
     public long MetaBytes;
 

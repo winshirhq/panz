@@ -29,19 +29,32 @@ internal sealed unsafe class DirectoryEnumerator : IDisposable
     private readonly IntPtr _handle;
     private readonly byte* _buffer;
     private readonly int _bufferSize;
+    private readonly long _indexAlloc;
     private IntPtr _bufferPtr;
 
     private int _offset;
     private int _returned;
     private bool _exhausted;
 
-    private DirectoryEnumerator(IntPtr handle, IntPtr buffer, int bufferSize)
+    private DirectoryEnumerator(IntPtr handle, IntPtr buffer, int bufferSize, long indexAlloc)
     {
         _handle = handle;
         _bufferPtr = buffer;
         _buffer = (byte*)buffer;
         _bufferSize = bufferSize;
+        _indexAlloc = indexAlloc;
     }
+
+    /// <summary>
+    /// 这个目录自己的 <c>$INDEX_ALLOCATION</c> 大小（B 树索引块）。
+    ///
+    /// 不能取枚举条目里的 AllocationSize —— NTFS 对目录报的是 <c>$DATA</c> 的分配量，
+    /// 而目录的 <c>$DATA</c> 是空的，实测（2026-12-07）所有目录条目都返回 0；
+    /// 句柄的 <c>FILE_STANDARD_INFO</c> 才给索引块（空目录 0、400 个文件的目录 98,304、
+    /// System32 1,048,576）。句柄本来就已经打开、也带了 FILE_READ_ATTRIBUTES，
+    /// 这里只多一次 NtQueryInformationFile，不需要重新解析路径。
+    /// </summary>
+    public long IndexAllocBytes => _indexAlloc;
 
     /// <summary>
     /// 打开目录。失败时 <paramref name="accessDenied"/> 为 true 表示被 ACL 挡住（要记 denied），
@@ -68,7 +81,19 @@ internal sealed unsafe class DirectoryEnumerator : IDisposable
             return null;
         }
 
-        return new DirectoryEnumerator(handle, buffer, NtNative.DirectoryBufferSize);
+        return new DirectoryEnumerator(handle, buffer, NtNative.DirectoryBufferSize, QueryIndexAlloc(handle));
+    }
+
+    /// <summary>
+    /// 句柄的分配量 = 目录的索引块大小（目录没有 $DATA，这个字段只可能是索引）。
+    /// 查询失败按 0 处理：少报一个目录的 4 KB 比让整次扫描失败强。
+    /// </summary>
+    private static long QueryIndexAlloc(IntPtr handle)
+    {
+        var buf = stackalloc byte[24];   // FILE_STANDARD_INFO 实长 24（两个 LARGE_INTEGER + 4 + 1 + 1 + 补位）
+        return NtNative.GetFileInformationByHandleEx(handle, NtNative.FileStandardInfo, (IntPtr)buf, 24)
+            ? *(long*)buf
+            : 0;
     }
 
     public bool MoveNext(out DirEntry entry)

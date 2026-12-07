@@ -110,7 +110,8 @@ public interface IScanDiagnostics
 {
     /// <summary>
     /// 落库到 <c>snapshots.engine</c> 的值。**换采集实现必须换这个名字** ——
-    /// delta 的判据是 (root, mode, engine) 三元组，两个引擎的数字不许直接相减。
+    /// 它要如实记下这一份是哪个实现扫的（跨引擎对比时，用户靠它解释跳变）。
+    /// 但**可比性判据里没有它**：delta 只看 (root, mode)，引擎升级不切断历史（2026-12-07）。
     /// </summary>
     string Engine { get; }
 

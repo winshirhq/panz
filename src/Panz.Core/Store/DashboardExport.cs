@@ -221,7 +221,7 @@ public static class DashboardExport
         // 列表要显示**全部**快照 —— 之前两者共用同一个数组，结果 8 份快照只列出 4 份，
         // 用户看到的就是「列表跟库里对不上」。
         //
-        // 变化量直接用库里存的 delta（同 root/mode/engine 才比过，不变量 6）。
+        // 变化量直接用库里存的 delta（同 root/mode 才比过；engine 不参与，不变量 6）。
         // 页面原来拿相邻两行的 used 相减：一份 normal 一份 elevated 也照样减，
         // 而 elevated 比 normal 多看见 300 个目录 —— 那个差值是假的。
         sb.Append("],\"snaps\":[");
@@ -246,6 +246,12 @@ public static class DashboardExport
             sb.Append(",\"i\":").Append(row.Id);
             sb.Append(",\"s\":").Append(J(StampOf(row.StartedAt)));
             sb.Append(",\"m\":").Append(J(mode));
+            // 扫描引擎：列表要显示「MFT / 枚举」—— 用户看不出快照为什么快 20 倍，
+            // 也看不出两份数字为什么不一致，engine 是唯一线索。空（老快照）= 不知道。
+            sb.Append(",\"e\":").Append(J(row.Engine));
+            // 扫描墙钟耗时（秒）。duration_ms 与它同源（都是 scanSec × 1000），
+            // 老快照没落这个字段 → 0，页面画「—」，不能画成 0 秒。
+            sb.Append(",\"sec\":").Append(Num(row.Totals ?? "{}", "scanSec"));
             sb.Append(",\"d\":").Append(Num(row.Totals ?? "{}", "dirCount"));
             // 无权限目录数：**管理员也读不全**（实测 elevated=45、normal=194），
             // 组头要如实写，不能再说「全部目录可见」。
@@ -297,8 +303,9 @@ public static class DashboardExport
     /// 历史快照切过去仍按原样（0 → 页面画成「—」），不拿今天的数据冒充昨天。
     /// </param>
     /// <param name="compareId">
-    /// 对比基线：**0 = 同链上一份**（root + mode + engine 都相同的那份，缺省行为，跟以前一样）；
-    /// **大于 0 = 指定任意一份更早的快照**（面板上「对比」选的那份）。
+    /// 对比基线：**0 = 同链上一份**（root + mode 相同的那份，缺省行为，跟以前一样）；
+    /// **大于 0 = 指定任意一份更早的快照**（面板上「对比」选的那份）。engine 不参与 ——
+    /// 引擎升级后的两份照样能比，只有权限口径不同才是「不能相减」。
     ///
     /// 不论哪一种，delta 都是**现场按基线重算**的（见 <see cref="DeltaMaps"/>），
     /// 不读库里存的 dir_metrics.delta —— 那条值只对着「扫这一份时的上一份」算过。
@@ -386,7 +393,8 @@ public static class DashboardExport
         sb.Append(",\"used\":").Append(used);
         sb.Append(",\"fileCount\":").Append(view.TotalFiles);
         sb.Append(",\"cloudBytes\":").Append(Num(totals, "cloudBytes"));
-        // NTFS 元数据（$MFT / $LogFile / $Bitmap …）：只有 MFT 引擎量得到，0 = 这份没量。
+        // NTFS 元数据（$MFT / $LogFile / $Bitmap …）：MFT 引擎是全集，NtQuery 只有能按名字
+        // 读到的那部分（索引块 + $MFT 等，C 盘约 85%）。0 / -1 = 这份没量到。
         // 面板用它出「NTFS 元数据」卡，并从 hidden 里减掉 —— 否则同一块空间两张卡各说一遍。
         sb.Append(",\"metaBytes\":").Append(Num(totals, "metaBytes", -1));
         sb.Append(",\"deniedCount\":").Append(Num(totals, "deniedCount"));
@@ -1254,7 +1262,7 @@ public static class DashboardExport
     /// 用总变化会让 C:\、C:\Windows 这类祖先刷屏，那不是「到底谁涨了」。
     ///
     /// <paramref name="baseline"/> 是**已经在 <see cref="ResolveBaseline"/> 里定好**的那一份：
-    /// 缺省时是同链上一份（root + mode + engine 相同），面板上选了「对比」时是任意一份更早的快照。
+    /// 缺省时是同链上一份（root + mode 相同；engine 不参与），面板上选了「对比」时是任意一份更早的快照。
     /// 跨口径的基线不在这里挡 —— 挡在 UI 上（页面上写明「跨权限口径，数字不可直接相减」），
     /// 因为「我就想看 3 天前普通扫描那份」是个合法请求，替用户拒绝比给个警告更烦。
     /// </summary>

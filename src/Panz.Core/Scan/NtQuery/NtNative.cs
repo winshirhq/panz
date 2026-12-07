@@ -18,6 +18,9 @@ internal static unsafe class NtNative
 
     public const int FileStreamInfo = 7;
 
+    /// <summary>FILE_STANDARD_INFO：AllocationSize / EndOfFile / NumberOfLinks / 目录标志。</summary>
+    public const int FileStandardInfo = 1;
+
     /// <summary>枚举缓冲区 128 KB。PS 版实测这个尺寸够用，再大反而拖慢首次返回。</summary>
     public const int DirectoryBufferSize = 1 << 17;
 

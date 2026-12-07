@@ -57,8 +57,13 @@ public static class ViewCache
     /// 宿主读出来直接交给 <c>PostWebMessageAsJson</c>，省掉 15 MB 串的二次复制。
     /// 旧文件里是片段，发出去页面收不到，必须整批作废。
     /// </para>
+    /// <para>
+    /// v11（2026-12-07）：<c>snaps</c> 每行加了 <c>e</c>（engine）与 <c>sec</c>（扫描秒数），
+    /// 面板新增「引擎 / 耗时」列；同时 delta 链定义从 (root, mode, engine) 收窄到 (root, mode)，
+    /// 旧缓存里的 <c>g</c> 还是 null。不升版本 → 新列全是「—」，看着像功能没做。
+    /// </para>
     /// </summary>
-    public const int Format = 10;
+    public const int Format = 11;
 
     public enum Kind
     {

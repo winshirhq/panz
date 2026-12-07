@@ -1638,7 +1638,16 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      跟下面的数字对不上（用户截图）；「已使用」只是碰巧还对得上
      —— 表头算 W/2 = (W − 112×2)/2 + 112，但那是巧合，不是对齐。
      col 的宽度优先级高于第一行单元格，表头表体两张表都用这一份。 */
-  .snap-menu col:nth-child(2),.snap-menu col:nth-child(3){width:112px}
+  /* 数字四列等宽（2026-12-07 用户要求）：已使用 / 剩余可用 / 较上次（卷级）/ 引擎·耗时。
+     152 是按最宽的那格量的 ——「+804.3 MB · 12 小时」，13px 字号 + 左右 padding，
+     再留一点余量给「引擎 / 耗时」右对齐后贴着内边距的字。
+     时间列继续吃剩余：它的内容短，固定宽度反而会让右边空出一大块。
+     两个快照菜单（选快照 / 选基线）共用这份 colgroup，宽度也必须共用。 */
+  .snap-menu col:nth-child(2),.snap-menu col:nth-child(3),
+  .snap-menu col:nth-child(4),.snap-menu col:nth-child(5){width:152px}
+  /* 右对齐：最后一列是「MFT · 11 秒」，靠右贴着「较上次」那一列，视觉上跟前面三列数字成一组。
+     表头同样是右对齐（th 上的 inline style），否则表头和表体会错开一个词的位置。 */
+  .snap-menu td.snap-eng{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right;color:var(--fg-2);font-size:12px}
   .snap-menu .diff-scroll{flex:1 1 auto;max-height:328px;scrollbar-gutter:stable}
   .snap-menu tbody tr{cursor:pointer}
   .snap-menu tbody tr:hover td{background:var(--surface-hover)}
@@ -1647,7 +1656,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .snap-menu tbody tr.sel .path{font-weight:700}
   .snap-menu tbody tr.off td{opacity:.55}
   .snap-menu tbody tr.off{cursor:not-allowed}
-  /* 权限分组行：colspan=4 的一条带子，不是独立表头 —— 放在表格里才能跟
+  /* 权限分组行：colspan=5 的一条带子，不是独立表头 —— 放在表格里才能跟
      sticky th 一起滚，放外面会被 scroll 容器切成两截。
      底色用 --neutral-soft 而不用 th 的 --surface-2：浅色下 --surface-2(#fafbfc) 跟白底几乎同色，带子会消失。 */
   .snap-menu tbody tr.grp{cursor:default}
@@ -5120,13 +5129,13 @@ function __dwMain(bootSnap) {
     hidden: {
       title: '隐藏的目录 / 大小',
       html:
-        '<p>已经用掉、但扫描没算到的部分：<b>卷级已用 − 目录树合计 − 预留存储</b>' +
-        '（提权 MFT 扫描再减掉「NTFS 元数据」—— 那块单独出卡，不在这里重复）。</p>' +
+        '<p>已经用掉、但扫描没算到的部分：<b>卷级已用 − 目录树合计 − 预留存储 − NTFS 元数据</b>' +
+        '（元数据那块单独出卡，不在这里重复）。</p>' +
         '<p>主要是两样：<b>读不到的目录</b>（前面那个数就是这类目录的个数，普通权限下不少' +
-        '系统目录会被跳过）；<b>NTFS 元数据</b>（文件系统的索引和日志，不挂在任何文件名上，' +
-        '目录枚举也看不见）。</p>' +
-        '<p>提权走 MFT 扫描时，元数据那一块能量到，单独出一张「NTFS 元数据」卡，' +
-        '并且<b>已经从这里的数字里扣掉</b>，同一块空间不会说两遍。</p>'
+        '系统目录会被跳过）；<b>读不到的 NTFS 元数据</b>（普通权限拿不到 <code>$LogFile</code> / ' +
+        '<code>$Bitmap</code> / <code>$Secure</code> / <code>$Extend</code> 子树，这部分留在这一格里）。</p>' +
+        '<p>提权走 MFT 扫描时元数据能全部量到；普通权限只量得到 <code>$MFT</code> 和目录索引块那几项，' +
+        '所以同一个卷换个权限扫，这一格和「NTFS 元数据」都会变。</p>'
     },
     meta: {
       title: 'NTFS 元数据',
@@ -5140,11 +5149,15 @@ function __dwMain(bootSnap) {
         '<p>另外每个目录自己还有一份 B 树索引块（<code>$INDEX_ALLOCATION</code>，子项多的目录才占地方），' +
         '它不算任何文件、资源管理器的「大小」也不含它，同样记在这一格里。</p>' +
         '<p>它们挂在这个卷的根目录下，但<b>目录枚举看不见</b> —— 资源管理器里也不会显示，' +
-        '所以这部分一直是「隐藏」里面说不清的那块。现在提权走 MFT 扫描时能读到它们的真实分配。</p>' +
+        '所以这部分一直是「隐藏」里面说不清的那块。</p>' +
+        '<p><b>两种模式拿到的范围不同</b>：提权走 MFT 是全集；普通权限只能按名字读到 ' +
+        '<code>$MFT</code> / <code>$MFTMirr</code> / <code>$AttrDef</code> / <code>$UpCase</code> ' +
+        '和每个目录的索引块（本机 C 盘约占全集的 85%），<code>$LogFile</code> / <code>$Bitmap</code> / ' +
+        '<code>$Secure</code> / <code>$Extend</code> 子树读不到，仍留在「隐藏」里。</p>' +
         '<p>大小和卷有关：<code>$MFT</code> 按记录数 × 1 KB 算，几十万文件就是几百 MB 到 2 GB；' +
         '系统盘还多一份 <code>$LogFile</code> 和权限表。</p>' +
         '<p>这块<b>已从「隐藏」里扣掉</b>，也不进目录树合计 —— used = 目录树 + 预留存储 + ' +
-        '隐藏 + 元数据，四段闭合，两条扫描引擎的结果才能直接比。</p>'
+        '隐藏 + 元数据，四段闭合。</p>'
     }
   };
 
@@ -9116,7 +9129,8 @@ function __dwMain(bootSnap) {
     if (!box) { return; }
 
     /* 列表数据源是宿主给的 data.snaps：**该卷全部 done 快照**，每行带
-       mode / 目录数 / 目录合计，以及「同 root+mode+engine 的上一份」算出的变化量。
+       mode / 引擎 / 目录数 / 目录合计，以及「同 root+mode 的上一份」算出的变化量
+       （engine 不参与：引擎升级后的两份照样能比，2026-12-07）。
 
        之前这里用 data.series（趋势点）当列表源，两个后果：
          · series 为了不把折线拽到底，剔掉了没落 used/avail 的老快照 → 8 份只列出 4 份
@@ -9134,7 +9148,7 @@ function __dwMain(bootSnap) {
         return;
       }
       list = fulls.map(function (point) {
-        return { t: point.t, u: point.u, v: point.a, g: null, m: '', ps: '', i: 0 };
+        return { t: point.t, u: point.u, v: point.a, g: null, m: '', ps: '', i: 0, e: '', sec: null };
       });
     }
 
@@ -9158,6 +9172,9 @@ function __dwMain(bootSnap) {
         denied: Number(row.dn) || 0,
         dirAlloc: Number(row.c) || 0,
         mode: String(row.m || ''),
+        // 扫描引擎与墙钟耗时。老载荷没有这两个字段 → 空 / null，画「—」，不画 0 秒。
+        engine: String(row.e || ''),
+        scanSec: (typeof row.sec === 'number' && row.sec > 0) ? row.sec : null,
         prevStamp: String(row.ps || ''),
         prevId: Number(row.pi) || 0,
         order: isNaN(ms) ? 0 : ms
@@ -9251,8 +9268,9 @@ function __dwMain(bootSnap) {
 
     // ---- 按权限口径分组 ----
     //
-    // 不是审美选择：delta 在库里就是按 (root, mode, engine) 分链算的，组内相邻
-    // 两行正好就是「较上次」的对比对象（实测 8 份快照无一例外）。按时间穿插着排，
+    // 不是审美选择：delta 在库里就是按 (root, mode) 分链算的，组内按时间相邻
+    // 两行正好就是「较上次」的对比对象。引擎不再分组 —— 同一个模式下 mft / ntquery
+    // 混在一条链里（升级不切断历史）。按时间穿插着排，
     // 「2 天前的 +5.70 GB」会紧挨在「5 分钟前的 -234 MB」下面，读成一分钟涨 5.7 GB。
     var groups = [];
     var groupOf = {};
@@ -9269,10 +9287,34 @@ function __dwMain(bootSnap) {
     function modeLabel(mode) { return mode === 'elevated' ? '管理员权限' : '普通权限'; }
 
     /* 表头和表体共用一套列定义。**必须落在 col 上**：表体第一行是多组时的
-       分组带 `<td colspan="4">`，table-layout:fixed 按第一行单元格分列，跨列
-       那格给不出宽度就把四列平分，写在 th / td 上的 112px 全部作废 ——
+       分组带 `<td colspan="5">`，table-layout:fixed 按第一行单元格分列，跨列
+       那格给不出宽度就把各列平分，写在 th / td 上的 112px 全部作废 ——
        「剩余可用」整列错开一个列宽（2026-12-05 用户截图）。col 优先于第一行。 */
-    var snapColsHtml = '<colgroup><col><col><col><col></colgroup>';
+    var snapColsHtml = '<colgroup><col><col><col><col><col></colgroup>';
+
+    /* 「引擎 / 耗时」那一格。engine 只是说明「这一份是哪个实现扫的」——
+       它**不参与**可比性判据（2026-12-07 用户定：同权限下引擎升级照样能比，
+       那次 delta 里的跳变就是引擎差异）。老快照（早期版本 / 脚本导入）
+       没有 engine 和 scanSec，画「—」，不画 0 秒。
+
+       **秒数必须自己格式化，不能调 fmtSec**：那个函数定义在总览那个 `<script>` 块里
+       （dashboard.html 有 9 个独立 script 块，各自的作用域不互通），这里调它会抛
+       ReferenceError，把整个 __dwMain 打断 —— 2026-12-07 详情页只剩骨架就是它。 */
+    function engineCell(item) {
+      var e = String(item.engine || '').toLowerCase();
+      var name = e === 'mft' ? 'MFT' : (e === 'ntquery' ? '枚举' : '');
+      if (!name) {
+        return '<span title="这份快照没记录扫描引擎与耗时（早期版本或脚本导入）">—</span>';
+      }
+      var s = item.scanSec;
+      var secText = (s === null || s === undefined || s <= 0) ? ''
+        : (s < 1 ? '不到 1 秒' : (s < 60 ? Math.round(s) + ' 秒' : (s / 60).toFixed(1) + ' 分'));
+      var tip = e === 'mft'
+        ? 'MFT：直读 $MFT，需要管理员权限（engine=mft）'
+        : '逐目录枚举 NtQueryDirectoryFile，普通权限也能跑（engine=ntquery）';
+      return '<span title="' + esc(tip) + '">' + esc(name) +
+             (secText ? ' · ' + esc(secText) : '') + '</span>';
+    }
 
     function rowHtml(item, index) {
       // 清单里列的都是库里 done 的快照，正常都有数据；判不出来时只是不给点。
@@ -9291,6 +9333,7 @@ function __dwMain(bootSnap) {
                (item.span && item.delta !== null
                  ? '<span class="delta-span"> · ' + esc(item.span) + '</span>'
                  : '') + '</td>' +
+             '<td class="snap-eng">' + engineCell(item) + '</td>' +
              '</tr>';
     }
 
@@ -9299,7 +9342,7 @@ function __dwMain(bootSnap) {
       // 只有一种口径时不画组头，多一行纯属噪音
       if (groups.length > 1) {
         rows += '<tr class="grp' + (group.mode === 'elevated' ? '' : ' ltd') + '">' +
-                '<td colspan="4">' +
+                '<td colspan="5">' +
                   '<i class="g-dot" aria-hidden="true"></i>' +
                   '<b>' + esc(modeLabel(group.mode)) + '</b>' +
                   '<span class="g-n">' + group.idx.length + ' 份</span>' +
@@ -9315,6 +9358,7 @@ function __dwMain(bootSnap) {
           '<th style="text-align:right">已使用</th>' +
           '<th style="text-align:right">剩余可用</th>' +
           '<th style="text-align:right" title="卷级已用空间之差：本份 used − 同组（同权限）上一份 used，右侧标着两者的时间间隔。跨口径相减是假数：普通扫描少看见几百个目录">较上次（卷级）</th>' +
+          '<th style="text-align:right" title="扫描引擎与墙钟耗时。MFT = 直读 $MFT（需管理员），枚举 = NtQueryDirectoryFile（普通权限）。引擎不同也能比；不能相减的只有权限口径（普通 / 管理员）">引擎 / 耗时</th>' +
         '</tr></thead></table></div>' +
       '<div class="diff-scroll"><table>' + snapColsHtml + '<tbody>' + rows + '</tbody></table></div>';
 
@@ -9401,6 +9445,7 @@ function __dwMain(bootSnap) {
                 '<td class="sz">' + esc(fmtVol(item.used)) + '</td>' +
                 '<td class="sz">' + esc(fmtVol(item.avail)) + '</td>' +
                 '<td class="sz">' + esc(spanText(cur.order - item.order)) + '</td>' +
+                '<td class="snap-eng">' + engineCell(item) + '</td>' +
                 '</tr>';
       });
 
@@ -9411,6 +9456,7 @@ function __dwMain(bootSnap) {
             '<th style="text-align:right">已使用</th>' +
             '<th style="text-align:right">剩余可用</th>' +
             '<th style="text-align:right" title="这份比当前快照早多久">比当前早</th>' +
+            '<th style="text-align:right" title="扫描引擎与墙钟耗时。引擎不同也能比（MFT 升级后历史不断），不能相减的只有权限口径">引擎 / 耗时</th>' +
           '</tr></thead></table></div>' +
           '<div class="diff-scroll"><table>' + snapColsHtml + '<tbody>' + rows + '</tbody></table></div>';
       }

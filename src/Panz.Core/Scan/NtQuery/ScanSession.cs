@@ -57,6 +57,15 @@ internal sealed class ScanSession : IDisposable
 
     private IntPtr _directoryBuffer;
 
+    /// <summary>
+    /// 所有目录的 <c>$INDEX_ALLOCATION</c> 合计。枚举父目录时，子目录条目里的
+    /// <c>AllocationSize</c> 就是子目录自己的 B 树索引块大小（实测空目录 0、
+    /// 400 个文件的目录 98,304、System32 1,048,576，全是 4096 的整数倍），
+    /// 顺手累加，不需要额外系统调用。这些字节不属于任何文件，MFT 引擎也单独报
+    /// <c>MetaBytes</c>，两边同口径（见 <see cref="DirRec.MetaBytes"/>）。
+    /// </summary>
+    private long _indexAllocBytes;
+
     public ScanSession(ScanRequest request)
     {
         _request = request;
@@ -141,6 +150,7 @@ internal sealed class ScanSession : IDisposable
             // 4. 累加 + 填结果
             sw.Restart();
             Accumulate(dirs, parentIndex, alloc, linkAlloc, ownFiles, ownSize, ownCloudBytes);
+            ApplyMetaBytes(dirs);
             var result = BuildResult(dirs);
             _timings.AccumulateMs = sw.Elapsed.TotalMilliseconds;
 
@@ -259,6 +269,10 @@ internal sealed class ScanSession : IDisposable
                             if (Interlocked.Decrement(ref outstanding) == 0) break;
                             continue;
                         }
+
+                        // 这个目录自己的索引块。枚举条目对目录的 AllocationSize 恒为 0，
+                        // 必须问句柄要（见 DirectoryEnumerator.IndexAllocBytes）。
+                        Interlocked.Add(ref _indexAllocBytes, enumerator.IndexAllocBytes);
 
                         var fileCount = 0;
                         long size = 0;
@@ -487,6 +501,9 @@ internal sealed class ScanSession : IDisposable
                 }
                 continue;
             }
+
+            // 这个目录自己的索引块，口径见并行版同一处。
+            _indexAllocBytes += enumerator.IndexAllocBytes;
 
             var fileCount = 0;
             long size = 0;
@@ -717,6 +734,25 @@ internal sealed class ScanSession : IDisposable
                 span[i].ParentPath = span[parent].Path;
         }
 
+    }
+
+    /// <summary>
+    /// 把 NTFS 元数据记到卷根那一条上（口径见 <see cref="DirRec.MetaBytes"/>）。
+    ///
+    /// NtQuery 拿不到卷句柄，只报量得到的部分：枚举时顺手累加的目录索引块
+    /// （<c>_indexAllocBytes</c>）+ <see cref="MetaProbe"/> 按名字查到的
+    /// <c>$MFT</c> / <c>$MFTMirr</c> / <c>$AttrDef</c> / <c>$UpCase</c> 与根目录索引块。
+    /// <c>$LogFile</c> / <c>$Bitmap</c> / <c>$Boot</c> / <c>$Secure</c> / <c>$Extend</c> 子树
+    /// 读不到，仍留在 hidden 里 —— 卡片上只放量出来的数，不推算。
+    /// </summary>
+    private void ApplyMetaBytes(List<DirRec> dirs)
+    {
+        if (dirs.Count == 0)
+            return;
+
+        var root = dirs[0];
+        root.MetaBytes = _indexAllocBytes + MetaProbe.Probe(root.Path);
+        dirs[0] = root;
     }
 
     /// <summary>

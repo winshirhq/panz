@@ -37,8 +37,9 @@ public sealed class BuildResult
 ///   · delta = 本次 alloc − 上次 alloc（同路径）；<paramref name="previous"/> 为 null 时全 NULL
 ///
 /// 不变量 6（同卷权限与 delta 可比性）落定处：<paramref name="mode"/> / <paramref name="engine"/>
-/// 由调用方传入。生产上调用方要先查「同 root/mode/engine 的最近一次 done 快照」，
-/// 三者一致才把 <paramref name="previous"/> 传进来；不一致就传 null（delta 全 NULL）。
+/// 由调用方传入（engine 只记进快照，不参与可比性判断）。生产上调用方要先查
+/// 「同 root/mode 的最近一次 done 快照」——**engine 不参与**，引擎升级不切断历史；
+/// 权限口径不同就传 null（delta 全 NULL）。
 /// </summary>
 public static class BuildStep
 {
@@ -128,8 +129,10 @@ public static class BuildStep
         var cluster = VolumeInfo.ClusterSize(root);
         var totalsJson = $"{{\"dirCount\":{dirs.Count},\"fileCount\":{rootRec.FileCount}," +
                          $"\"dirAlloc\":{rootRec.UniqueAlloc},\"cloudBytes\":{rootRec.CloudBytes},\"deniedCount\":{deniedCount}," +
-                         // NTFS 元数据（$MFT / $LogFile / $Bitmap …）：只有 MFT 引擎量得到，
-                         // 逐目录枚举看不见它们（一直算在 hidden 里）。0 = 这份没量。
+                         // NTFS 元数据（$MFT / $LogFile / $Bitmap …）：逐目录枚举看不见它们
+                         // （一直算在 hidden 里）。两个引擎都填，范围不同 —— MFT 是全集，
+                         // NtQuery 只有目录索引块 + $MFT/$MFTMirr/$AttrDef/$UpCase（约占 85%）。
+                         // 0 = 这份一点都没量到。
                          $"\"metaBytes\":{rootRec.MetaBytes}," +
                          $"\"size\":{rootRec.Size},\"total\":{volTotal},\"avail\":{volFree},\"used\":{volUsed}," +
                          $"\"cluster\":{cluster},\"scanSec\":{scanSec}," +

@@ -114,9 +114,9 @@ internal static class Program
                 noFingerprint ? null : Panz.Core.Rules.Fingerprint.Fingerprints.Shared);
             tOpen = sw.ElapsedMilliseconds;
 
-            // 扫描（提权）。引擎按卷能力选：MFT 能直读 $MFT 时快一个数量级（机械盘差 20 倍以上），
-            // 打不开卷 / 非 NTFS 时 MftScanner 自己退回 NtQuery，上层不用管。
-            // 真正的判断在 CanHandle + TryOpen，这里只挑「值得试」的那个。
+            // 扫描（提权）。引擎按卷能力选：**提权 + NTFS 走 MFT，其余走 NtQuery**。
+            // 这里不再有「试一下不行就回退」—— 2026-12-07 用户定：MftScanner 打不开卷就报错，
+            // 静默换引擎会让用户面对一次慢 20 倍的扫描，事后还没有任何地方能看出换过。
             var volumeRoot = root.EndsWith('\\') ? root : root + "\\";
             var mft = new MftScanner();
             var request = new ScanRequest
@@ -125,7 +125,7 @@ internal static class Program
                 {
                     Root = volumeRoot,
                     // 文件系统名必须传：MFT 只认 NTFS，ReFS / exFAT 直接路由到 NtQuery，
-                    // 少这一次判断就是每个非 NTFS 卷都先失败一遍再回退。
+                    // 少这一次判断就是每个非 NTFS 卷都先白试一遍 MFT。
                     FileSystem = VolumeInfo.FileSystem(volumeRoot),
                 },
                 Mode = ScanMode.Elevated,
@@ -180,20 +180,22 @@ internal static class Program
             // C:\System Volume Information 记录，并把差额加回卷根 —— 否则它会一直留在
             // hidden（used − 目录树合计）里冒充「无权限目录 + NTFS 元数据」。
             // 只有提权进程读得到；采不到返回 -1，Inject 直接跳过（宁可没有，不编 0）。
-            // engine 必须是**实际用上的**那个：MftScanner 打不开卷会回退并改名，
-            // 拿固定的 "ntquery" 去查会让 delta 跨口径相减（数字会突然「涨」几个 GB）。
+            // engine 必须是**实际用上的**那个（路由可能选了 NtQuery）。写死任何一个都会让
+            // delta 跨口径相减（数字会突然「涨」几个 GB）。MftScanner 不再回退，跑不出来就抛。
             var engine = (scanner as IScanDiagnostics)?.Engine ?? "ntquery";
 
             // 卷影只能选一种来源：MFT 直读 SVI 时那些 {GUID} 差异区文件已经在树上，
-            // 再按 WMI 差异区补一条就是同一份字节算两遍。只有回退到逐目录枚举时，
-            // 才需要问 WMI 再补一行（那里 SVI 的 ACL 进不去）。
+            // 再按 WMI 差异区补一条就是同一份字节算两遍。走 NtQuery 时才需要问 WMI
+            // 再补一行（那里 SVI 的 ACL 进不去）。
             var injected = engine == "mft" ? 0 : VolumeShadow.Inject(dirs, root, shadow.Used);
             tVss = sw.ElapsedMilliseconds - tOpen - tScan;
 
-            // build 写库（唯一写者）。不变量 6：只拿同 root/mode/engine 的最近 done 快照算 delta。
+            // build 写库（唯一写者）。不变量 6：只拿同 root/mode 的最近 done 快照算 delta。
+            // engine 不参与 —— 引擎升级不切断历史（2026-12-07）。看上一份的是谁无所谓，
+            // 是 ntquery 还是 mft 都能比；但权限口径不同仍然不能比。
             // store 在上面的规则载入处就打开了，这里复用同一个连接。
             IReadOnlyDictionary<string, long>? previousAlloc = null;
-            var comparable = store.FindLatestComparable(root, "elevated", engine);
+            var comparable = store.FindLatestComparable(root, "elevated");
             if (comparable is not null)
                 previousAlloc = store.ReadPreviousAlloc(comparable.Value);
 
@@ -227,6 +229,14 @@ internal static class Program
                 $"build dirs={summary.DirCount} apps={summary.AppCount} "
                 + $"pending={summary.PendingCount} derive={summary.DeriveCandidates}");
             return 0;
+        }
+        catch (MftUnavailableException ex)
+        {
+            // 卷读不了：明确告诉上一层「不是扫出来的数少，是这次没扫成」，别让它当成空结果。
+            ErrorLog.Report("helper", ex);
+            // 8 = 卷读不了（不是崩溃、不是撞车）。6 已被「db 不存在」占用。
+            Console.Error.WriteLine($"MFT 无法读取 {root}：{ex.Message}");
+            return 8;
         }
         catch (Exception ex)
         {

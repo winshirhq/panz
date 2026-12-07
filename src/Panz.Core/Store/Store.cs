@@ -735,13 +735,17 @@ public sealed class Store : IDisposable
     }
 
     /// <summary>
-    /// 同一条链上的上一份 done 快照：root + mode + engine 三者都相同的、id 比它小的最后一份。
+    /// 同一条链上的上一份 done 快照：root + mode 相同的、id 比它小的最后一份。
     /// 拿不到就返回 null（链头，没有可比对象）。
     ///
     /// **不能拿「列表里的前一个」当上一份**：那个可能是别的权限口径、甚至别的卷。
-    /// 普通扫描比管理员少看见几百个目录，两个口径的 used / 目录树合计相减都是假数；
-    /// 而且 <c>dir_metrics.delta</c> 本来就是按 (root, mode, engine) 算的 ——
-    /// 卷级变化和目录树变化必须落在同一个区间上，「两者差」才有意义。
+    /// 普通扫描比管理员少看见几百个目录，两个口径的 used / 目录树合计相减都是假数。
+    ///
+    /// **engine 不参与判据**（2026-12-07 用户定）：同一个卷、同样的权限，升级后引擎从
+    /// ntquery 换成 mft，历史不该断。代价是那一次 delta 里会掺进引擎差异
+    /// （MFT 能读 SVI 内部、metaBytes 口径也不同），表现为一次跳变 —— 这是可接受的，
+    /// 用户要的是「同权限下一直可比」，而不是「引擎一变就重新开始」。
+    /// 权限（mode）不同仍然不可比：那是看得见 / 看不见的区别，不是测量精度的区别。
     /// </summary>
     public (long Id, string StartedAt, string? Totals)? PreviousInChain(long snapshotId)
     {
@@ -750,7 +754,7 @@ public sealed class Store : IDisposable
             SELECT p.id, p.started_at, p.totals_json
               FROM snapshots c
               JOIN snapshots p
-                ON p.root = c.root AND p.mode = c.mode AND p.engine = c.engine
+                ON p.root = c.root AND p.mode = c.mode
                AND p.status = 'done' AND p.id < c.id
              WHERE c.id = $id
              ORDER BY p.id DESC
@@ -863,7 +867,7 @@ public sealed class Store : IDisposable
             }
         }
 
-        // 裁掉最老的 N 份之后，每条 (root, mode, engine) 链的**头一份**就跟上一份失联了：
+        // 裁掉最老的 N 份之后，每条 (root, mode) 链的**头一份**就跟上一份失联了：
         // 它那条 delta 是对着已删除的快照算的。留着的话快照列表会多出一行「有变化量、没有
         // 对比对象」（库里 g 有值、ps 为空，tooltip 还写着「没有可比的上一份」）。
         NullChainHeadDelta(transaction);
@@ -976,9 +980,10 @@ public sealed class Store : IDisposable
     }
 
     /// <summary>
-    /// 把每条 (root, mode, engine) 链头那份快照的**根目录** delta 清成 NULL。
+    /// 把每条 (root, mode) 链头那份快照的**根目录** delta 清成 NULL。
     /// 只清根那一行：目录级 delta 服务于「变化」视图，取值本身仍然成立，清掉等于把历史变化抹了。
-    /// 链头 = 同一链里没有更早快照的那一份。
+    /// 链头 = 同一链里没有更早快照的那一份。engine 不参与判据 —— 与
+    /// <see cref="PreviousInChain"/> 一致，否则删完老快照后引擎切换那条边界的 delta 永远清不掉。
     ///
     /// 根目录行不能靠 <c>depth = 0</c> 或 <c>parent_id IS NULL</c> 认：前者对子目录也成立
     /// （实测 C:\ 与 C:\Users 的 depth 都是 0），后者会匹配到一条带尾斜杠的脏路径
@@ -1002,7 +1007,7 @@ public sealed class Store : IDisposable
                    AND NOT EXISTS (
                          SELECT 1 FROM snapshots p
                           WHERE p.status = 'done' AND p.id < s.id
-                            AND p.root = s.root AND p.mode = s.mode AND p.engine = s.engine)
+                            AND p.root = s.root AND p.mode = s.mode)
                 """;
             using var reader = query.ExecuteReader();
             while (reader.Read())
@@ -1036,12 +1041,13 @@ public sealed class Store : IDisposable
     }
 
     /// <summary>
-    /// 快照列表用的一行：时间 / 权限 / 目录数 / 目录合计 / 根 delta / 卷容量原始 totals。
+    /// 快照列表用的一行：时间 / 权限 / 引擎 / 目录数 / 目录合计 / 根 delta / 卷容量原始 totals。
     /// <c>Delta</c> 是**同 root/mode/engine 的上一份**算出来的（不变量 6），
     /// 没有可比对象时为 null —— 跨权限模式的差值是假的，宁可空着。
     /// </summary>
     public sealed record SnapshotRowDigest(
-        long Id, string StartedAt, string Mode, long DirAlloc, long? Delta, string? Totals);
+        long Id, string StartedAt, string Mode, long DirAlloc, long? Delta, string? Totals,
+        string Engine);
 
     /// <summary>
     /// 该卷全部 done 快照的列表行（含卷容量缺失的老快照 —— 列表要显示它们，
@@ -1063,7 +1069,7 @@ public sealed class Store : IDisposable
         using var command = _connection.CreateCommand();
         command.CommandText = """
             SELECT s.id, s.started_at, s.mode, s.totals_json,
-                   COALESCE(m.alloc, 0), m.delta
+                   COALESCE(m.alloc, 0), m.delta, s.engine
               FROM snapshots s
               LEFT JOIN dirs d       ON d.path_hash = $hash AND d.path = $root
               LEFT JOIN dir_metrics m ON m.snapshot_id = s.id AND m.dir_id = d.id
@@ -1083,7 +1089,8 @@ public sealed class Store : IDisposable
                 reader.IsDBNull(2) ? string.Empty : reader.GetString(2),
                 reader.GetInt64(4),
                 reader.IsDBNull(5) ? null : reader.GetInt64(5),
-                reader.IsDBNull(3) ? null : reader.GetString(3)));
+                reader.IsDBNull(3) ? null : reader.GetString(3),
+                reader.IsDBNull(6) ? string.Empty : reader.GetString(6)));
         }
 
         return list;
@@ -1157,7 +1164,8 @@ public sealed class Store : IDisposable
     /// 哪怕每份快照的目录树都是完整的。口径跟 <see cref="BuildStep"/> 一致：
     /// <c>delta</c> = 本次去重占用 − 同链上一份同路径的占用（上一份没有这条路 = 新目录，按 0 算），
     /// <c>own_delta</c> = <c>delta</c> − 各直接子目录 <c>delta</c> 之和。
-    /// 链 = 同 root / mode / engine（不变量 6），跨口径不相减。
+    /// 链 = 同 root / mode（不变量 6）。engine 不参与 —— 引擎升级不切断历史，
+    /// 跨权限仍然相减无意义。
     ///
     /// **只补整份都还没有差值的快照**：扫描写进去的是现场数据（硬链接、排除目录都算过），
     /// 这里重算的只是「按路径对账」的近似，能不动就不动。
@@ -1166,15 +1174,15 @@ public sealed class Store : IDisposable
     /// <returns>实际补了多少份快照。</returns>
     public int BackfillDeltas(string root)
     {
-        var chainOf = new List<(long Id, string Mode, string Engine)>();
+        var chainOf = new List<(long Id, string Mode)>();
         using (var command = _connection.CreateCommand())
         {
             command.CommandText =
-                "SELECT id, mode, engine FROM snapshots WHERE status = 'done' AND root = $r ORDER BY id";
+                "SELECT id, mode FROM snapshots WHERE status = 'done' AND root = $r ORDER BY id";
             command.Parameters.AddWithValue("$r", root);
             using var reader = command.ExecuteReader();
             while (reader.Read())
-                chainOf.Add((reader.GetInt64(0), reader.GetString(1), reader.GetString(2)));
+                chainOf.Add((reader.GetInt64(0), reader.GetString(1)));
         }
 
         var previous = new Dictionary<string, long?>(StringComparer.Ordinal);
@@ -1182,9 +1190,9 @@ public sealed class Store : IDisposable
 
         using var transaction = _connection.BeginTransaction();
 
-        foreach (var (id, mode, engine) in chainOf)
+        foreach (var (id, mode) in chainOf)
         {
-            var chain = mode + "\u0000" + engine;
+            var chain = mode;
             long? prevId = previous.TryGetValue(chain, out var prev) ? prev : null;
             previous[chain] = id;
 
@@ -2858,20 +2866,22 @@ public sealed class Store : IDisposable
     }
 
     /// <summary>
-    /// 不变量 6（同卷权限与 delta 可比性）：找「同 root + mode + engine」的最近一份 done 快照。
-    /// 三者一致才允许拿它算 delta；不一致返回 null，调用方让 delta 全 NULL。
+    /// 不变量 6（同卷权限与 delta 可比性）：找「同 root + mode」的最近一份 done 快照。
+    ///
+    /// **engine 不参与**（2026-12-07 用户定）：同一个卷、同样的权限下，引擎从 ntquery 换成
+    /// mft 不该切断历史。那一次 delta 会掺进引擎差异（MFT 能读 SVI 内部、metaBytes 口径不同），
+    /// 表现为一次跳变，可接受。权限不同仍返回 null —— 看得见 / 看不见的差别不能相减。
     /// </summary>
-    public long? FindLatestComparable(string root, string mode, string engine)
+    public long? FindLatestComparable(string root, string mode)
     {
         using var command = _connection.CreateCommand();
         command.CommandText = """
             SELECT id FROM snapshots
-             WHERE root = $root AND mode = $mode AND engine = $engine AND status = 'done'
+             WHERE root = $root AND mode = $mode AND status = 'done'
              ORDER BY id DESC LIMIT 1;
             """;
         command.Parameters.AddWithValue("$root", ScanPath.NormalizeRoot(root));
         command.Parameters.AddWithValue("$mode", mode);
-        command.Parameters.AddWithValue("$engine", engine);
         var value = command.ExecuteScalar();
         return value is null or DBNull ? null : (long)value;
     }
