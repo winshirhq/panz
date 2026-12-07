@@ -2667,6 +2667,15 @@
    "s": 96
   },
   {
+   "k": "users\\<user>\\appdata\\local\\packages\\903db504.store*",
+   "vol": "sys",
+   "f": "app",
+   "a": "腾讯视频",
+   "c": "媒体与资讯",
+   "n": "",
+   "s": 96
+  },
+  {
    "k": "users\\<user>\\appdata\\local\\packages\\clipchamp.clipchamp_yxz26nhyzhsrt",
    "vol": "sys",
    "f": "app",
