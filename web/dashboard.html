@@ -5798,18 +5798,18 @@ function __dwMain(bootSnap) {
 
     /* 四个无主桶（未归类 / 容器 / 杂项 / 零散目录）不在 apps 里 —— 它们是「按主体」
        视图单出的四行。排名不能漏：卷根那堆散目录合起来常常比任何单一主体都大，
-       漏掉就成了「Top5 加起来对不上总数」，用户还得自己去别处翻。
-       goto 下标是负数，正好是那四行的 key（app:-3 / app:-2 / app:-1 / app:-4），
-       和 renderAppView 里那张 BUCKETS 表一一对应 —— 容器 form=1 用 -2、杂项 form=2
-       用 -1，不是按 form 直接取负，别顺手改成一个公式。 */
-    var BUCKET_GOTO = { 3: -3, 1: -2, 2: -1, 4: -4 };
+       漏掉就成了「Top5 加起来对不上总数」。
+       名字和跳转下标都从 BUCKET_ROWS 取：下标就是按主体视图那行的 key（app:-3 等），
+       不另外存一份 form→下标 的映射 —— 那会变成第三处要同步的表。 */
     (latest.buckets || []).forEach(function (bk) {
       var bd = Number(bk.d) || 0;
       if (!(positive ? bd > 0 : bd < 0)) { return }
-      var spec = BUCKET_TIPS[Number(bk.f)];
-      var gotoIdx = BUCKET_GOTO[Number(bk.f)];
-      if (!spec || !gotoIdx) { return }
-      all.push({ n: spec.label, d: bd, b: Number(bk.b) || 0, i: gotoIdx, tip: spec.tip });
+      var spec = bucketSpecOf(Number(bk.f));
+      if (!spec) { return }
+      all.push({
+        n: spec.label, d: bd, b: Number(bk.b) || 0,
+        i: Number(spec.key.slice(spec.key.indexOf(':') + 1)), tip: spec.tip
+      });
     });
 
     all.sort(function (a, b) { return positive ? b.d - a.d : a.d - b.d; });
@@ -7539,20 +7539,27 @@ function __dwMain(bootSnap) {
     return base + share;
   }
 
-  // 四个无主桶的说明，挂在**名字**那一格上（占用格另有一套 allocTipOf）。
-  //
-  // 两个视图各建一份同名的行：按主体视图是 BUCKETS，按类别视图是「无主 × 形态」
-  // 那层 CAT_FORM_ROWS，标签逐字相同。所以这里靠「形态 + 名字」双条件命中 ——
-  // 只看形态会把普通目录里恰好判成杂项 / 零散的那些也带上说明，那些是有真实路径的。
-  //
-  // 顺带修一个老问题：桶行的 path 是 'app:-3' / 'cat:-1/form:3' 这种内部键，
-  // 原来 title 直接输出 node.path，悬停显示出来是一串看不懂的字符串。
-  var BUCKET_TIPS = {
-    3: { label: '未归类', tip: '这些目录还没判断出属于哪个主体。\n到「规则 → 待复核」里给它们写一条规则，也可以让 AI 判。' },
-    1: { label: '容器', tip: '装着多个主体的文件夹，比如 AppData、Program Files。\n里面的内容已经分别算给各自的主体了。' },
-    2: { label: '杂项', tip: '不属于任何主体的目录。\n系统临时文件、卸载残留多半落在这里。' },
-    4: { label: '零散目录', tip: '一堆小目录凑成的地方，每个都不到 1 MB。\n单独列出来没有意义，所以合成一行。' }
-  };
+  /* 四个无主桶：名字、形态、按主体视图的行键、名字格的说明 —— **只在这张表里写一遍**。
+     以前是三处：BUCKET_TIPS（名字 + 说明）、renderAppView 里的 BUCKETS（名字 + 行键）、
+     增减 Top5 又要第三份映射才知道点它该跳哪。三份分开写，改一处忘两处。
+     key 跟 form 不是同一个数：容器 form=1 用 app:-2、杂项 form=2 用 app:-1（历史命名，
+     照抄库里那套形态下标，别按 form 取反）。Top5 的点击下标从 key 里解析，不另存一份。 */
+  var BUCKET_ROWS = [
+    { form: 3, label: '未归类', key: 'app:-3', tip: '这些目录还没判断出属于哪个主体。\n到「规则 → 待复核」里给它们写一条规则，也可以让 AI 判。' },
+    { form: 1, label: '容器', key: 'app:-2', tip: '装着多个主体的文件夹，比如 AppData、Program Files。\n里面的内容已经分别算给各自的主体了。' },
+    { form: 2, label: '杂项', key: 'app:-1', tip: '不属于任何主体的目录。\n系统临时文件、卸载残留多半落在这里。' },
+    { form: 4, label: '零散目录', key: 'app:-4', tip: '一堆小目录凑成的地方，每个都不到 1 MB。\n单独列出来没有意义，所以合成一行。' }
+  ];
+
+  /* form → 那一行。按形态认，因为「按主体」和「按类别（无主 × 形态）」两处标签逐字相同。
+     光看形态不够：普通目录里恰好判成杂项 / 零散的那些也带这个形态，它们有真实路径，
+     不该挂桶的说明 —— 所以调用方还要比一下名字。 */
+  function bucketSpecOf(form) {
+    for (var i = 0; i < BUCKET_ROWS.length; i++) {
+      if (BUCKET_ROWS[i].form === form) { return BUCKET_ROWS[i] }
+    }
+    return null;
+  }
 
   /* 「卷根散文件」这个名字是宿主那边的口径常量（Labeler.VolumeRootFiles），
      这里按名字认行，跟上面四个桶同一套做法。 */
@@ -7570,7 +7577,7 @@ function __dwMain(bootSnap) {
   function rowTipOf(node) {
     var form = (node.bucketForm !== undefined) ? node.bucketForm
              : (node.formIdx !== undefined ? node.formIdx : -1);
-    var spec = BUCKET_TIPS[form];
+    var spec = bucketSpecOf(form);
     if (spec && String(node.name) === spec.label) { return spec.tip }
 
     if (String(node.name) === '卷根散文件') { return VOLUME_ROOT_TIP }
@@ -8696,18 +8703,13 @@ function __dwMain(bootSnap) {
       // 不平铺。散目录的子孙在 Labeler 里就是跟着父记 scatter 的，这里靠 topNodesIn 收敛；
       // 父目录还没判定（none）的子树压根不算散目录，所以不会出现「C:\Users 还没判、
       // 它下面的小目录先冒出来」那种情况。
-      var BUCKETS = [
-        { label: '未归类', form: 3, key: 'app:-3' },
-        { label: '容器',   form: 1, key: 'app:-2' },
-        { label: '杂项',   form: 2, key: 'app:-1' },
-        { label: '零散目录', form: 4, key: 'app:-4' }
-      ];
+      // 四行的名字 / 形态 / 行键都在 BUCKET_ROWS（跟增减 Top5 共用一份）。
       // 桶摘要**无条件**建：digest 分支要用它画第一层，全量分支也要用它取 tc（处数），
       // 只在 digest 里填的话，全量模式下桶行的处数会退回 children.length，切视图数字会变。
       var bucketDigest = {};
       (latest.buckets || []).forEach(function (b) { bucketDigest[Number(b.f)] = b; });
 
-      BUCKETS.forEach(function (spec) {
+      BUCKET_ROWS.forEach(function (spec) {
         var bucketKey = 'f:' + spec.form;
         var bucket = makeNode(spec.label, spec.key);
         bucket.isApp = true;
@@ -8771,7 +8773,7 @@ function __dwMain(bootSnap) {
     // （未归类 / 容器 / 杂项 / 零散目录），和「按主体」视图的四个桶同一口径、同一批目录。
     // 这里不再按内容猜子分类（音乐 / 视频 / 代码仓库）—— 那套 2026-11-02 删了：
     // 这些目录现在可以直接建成主体（比如一个「数据仓」），比按关键词替用户猜准得多。
-    // 零散目录同样只出「每条散目录树的根」，理由见上面 BUCKETS 的注释。
+    // 零散目录同样只出「每条散目录树的根」，理由见上面那段。
     var CAT_FORM_ROWS = [
       { label: '未归类', form: 3 },
       { label: '容器',   form: 1 },
