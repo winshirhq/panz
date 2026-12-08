@@ -333,7 +333,12 @@ internal sealed class MftSession : IDisposable
             _timings.Dirs = dirs.Count;
             _timings.Files = _fileCount;
             _timings.AllocThreads = 1;
-            _timings.IsHdd = false;
+            // 介质要真探一次，不能写死。MFT 路径不按介质调线程（单线程顺序读 MFT），
+            // 但日志里那行 media 是排查「这次扫描为什么慢」时唯一的介质依据 ——
+            // 写死 false 会让 HDD 显示成 ssd（2026-12-08 实测 F 盘 WD40EZRZ 就这么被标错，
+            // 顺着日志查枚举开销时先得回头核实盘到底是啥）。
+            // 探测失败返回 false、按 ssd 处理，与 ScanSession 的 _isHdd 同口径。
+            _timings.IsHdd = VolumeInfo.Describe(_request.Volume.Root).IsHdd;
             return result;
         }
         finally
