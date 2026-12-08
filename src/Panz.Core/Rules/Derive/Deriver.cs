@@ -39,7 +39,10 @@ public sealed class DeriveResult
 ///
 /// 按证据强度从强到弱（**顺序不能调换**，先命中的就是结论）：
 ///
-///   P1（免 IO）→ 卸载项 → AppX → P2（exe + 递归）→〔跨安装区同构〕→ 路径词 → 快捷方式 → 布局杂项
+///   P1（免 IO）→ 卸载项 → AppX →〔体积闸门〕→ P2（exe + 递归）→〔跨安装区同构〕→ 路径词 → 快捷方式 → 布局杂项
+///
+/// 体积闸门（<see cref="ExeProbeMaxGB"/>）只挡 exe 与快捷方式两层：超过 30 GB 的待复核目录
+/// 不扫 exe、不预热子树，零 IO 的层照跑。见 <see cref="ExeProbeMaxBytes"/> 的理由。
 ///
 /// 跨安装区同构（<see cref="RuleCrossArch"/>）夹在 P2 后面、而且只在 P2「判不出来」时才试：
 /// 它去另一个安装区找结构一致的目录，**把那个目录的推导结论整条搬过来**（<see cref="DerivePeer"/>）。
@@ -62,6 +65,35 @@ public sealed class DeriveResult
 /// </summary>
 public static class Deriver
 {
+    /// <summary>
+    /// 待复核目录超过这个体积就不做 exe 探测（2026-12-08 用户定）。
+    ///
+    /// <para>
+    /// **为什么按体积而不是文件数**：体积是 pending 行上现成的字段（<see cref="PendingItem.Alloc"/>），
+    /// 不用额外 IO；而「慢」跟体积高度相关 —— 目录越大，子目录越多，3 层预热要扫的目录也越多。
+    /// 实测 F 盘 8 条待复核里 5 条超过 30 GB（Games 2203 GB / Download 212 GB / Courses 88 GB /
+    /// Backup 73 GB / Photos 64 GB），一次扫描的 pending/derive 要 63 秒，几乎全花在这几条上；
+    /// 同一份数据在磁盘缓存热的时候只要 1.6 秒 —— 慢的是 IO，不是判定。
+    /// </para>
+    ///
+    /// <para>
+    /// **放弃的只有 exe 层（P2）和快捷方式层的容器门禁**，零 IO 的层照跑：卸载项 / AppX / 指纹 /
+    /// 数据目录 / 路径词 / 布局目录。所以大目录不是「不判」，而是「只用不读盘的证据判」。
+    /// </para>
+    ///
+    /// <para>
+    /// 这些目录本来就判不出能自动落盘的结论：F:\Games 的 wide 候选只有 76 分，
+    /// 离 <see cref="Panz.Core.Store.AutoClassify.WideMinConfidence"/> 的 90 差 14 分，
+    /// 扫一遍也照样留待复核。花 60 秒换一条不会落盘的候选，不划算。
+    /// </para>
+    /// </summary>
+    public const int ExeProbeMaxGB = 30;
+
+    /// <summary>
+    /// <see cref="ExeProbeMaxGB"/> 的字节形式。判据统一用这个常量，别在调用处各写一份乘法。
+    /// </summary>
+    public const long ExeProbeMaxBytes = ExeProbeMaxGB * 1024L * 1024 * 1024;
+
     /// <summary>
     /// 非当前登录用户的目录整棵归到这个主体下。
     ///
@@ -141,6 +173,11 @@ public static class Deriver
                 new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = degree },
                 it =>
                 {
+                    // 超过体积闸门的不预热：P2 也不会扫它（见 <see cref="ExeProbeMaxBytes"/>）。
+                    // 预热是这条路径上最大的一笔 IO —— 3 层、每条最多 256 个目录，
+                    // 冷缓存下几百个目录就是几十秒。
+                    if (it.Alloc > ExeProbeMaxBytes) return;
+
                     var p = it.Path.ToLowerInvariant().TrimEnd('\\');
                     if (p.Length > 0)
                         probe.Prefetch(p);
@@ -278,11 +315,17 @@ public static class Deriver
                 }
             }
 
+            // ---- 体积闸门：超过 30 GB 不做 exe 探测（见 <see cref="ExeProbeMaxBytes"/>）----
+            // 位置在零 IO 层（数据目录 / P1 / 卸载项 / AppX）之后、P2 之前 ——
+            // 到这里还没结论，再往下就是读盘的 exe 扫描和子树递归。
+            // 只挡 exe 与快捷方式两层；后面的路径词 / 布局目录是纯字符串判断，照跑。
+            var tooBigForExe = item.Alloc > ExeProbeMaxBytes;
+
             // ---- P2：exe 阶段（替代原 exe 层）----
             //
             // 只看**本层直接子 exe**，没有才递归子目录；同层多个产品族 → 直接待定，
             // 不再挑主导产品判应用（那种目录多半是安装缓存/共享目录，猜就是替用户瞎猜）。
-            if (hasEvidence)
+            if (hasEvidence && !tooBigForExe)
             {
                 var hit = P2Resolver.TryResolve(path, item.Alloc, map!, matcher!, probe!, dirTree,
                     out var p2Stop, out var p2MultiProduct, out var p2Reason);
@@ -314,6 +357,15 @@ public static class Deriver
                 }
 
                 if (p2Reason.Length > 0) exeBlocked = p2Reason;
+            }
+            else if (tooBigForExe && hasEvidence)
+            {
+                // 写进 skipped 的原因。别用「没有可用证据」—— 那会让人以为判过了、只是证据弱，
+                // 实际是这条根本没扫（下次想查「为什么 F:\Games 没有候选」时要能一眼看到）。
+                // 带 hasEvidence 是因为没证据索引时本来就一层都不跑，那种情况的真实原因是
+                // 「没有可用证据」，不该被体积原因盖掉。
+                exeBlocked = $"目录 {item.Alloc / 1073741824.0:F1} GB，超过 {ExeProbeMaxGB} GB，"
+                    + "不做 exe 探测（零 IO 的层已跑过）";
             }
 
             // ---- 路径词层：目录名 → 既有应用 ----
@@ -355,7 +407,9 @@ public static class Deriver
             }
 
             // ---- 快捷方式层 ----
-            if (hasEvidence)
+            // 也要挡体积闸门：它的容器门禁会调 ContainerCheck.LooksContainer，
+            // 子目录 ≤4 时那一步会真的扫 exe（见 ProductProbe.ExeProbeMaxKids）。
+            if (hasEvidence && !tooBigForExe)
             {
                 var hit = RuleShortcut.TryResolve(path, item.Alloc, kids, evidence!, matcher!, map!, probe!, out var reason);
                 if (hit is not null) { raw.Add(hit); continue; }

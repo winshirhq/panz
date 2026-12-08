@@ -177,7 +177,7 @@
 
 **现在顺序只由 `Deriver.Run` 的调用链表达**（以代码为准）：
 
-`RuleDataDir（数据目录，零 IO）→ P1 → 卸载项 → AppX → P2 → 跨安装区同构（仅 P2 判不出时）→ 路径词 → 快捷方式 → ContainerCheck 布局杂项`，末尾过 `CandidateGate` 闸门。
+`RuleDataDir（数据目录，零 IO）→ P1 → 卸载项 → AppX →〔体积闸门：>30 GB 不跑 exe〕→ P2 → 跨安装区同构（仅 P2 判不出时）→ 路径词 → 快捷方式 → ContainerCheck 布局杂项`，末尾过 `CandidateGate` 闸门。
 
 标识只描述「这是哪一类判据」。增删层不用改任何已有标识。
 
@@ -1051,6 +1051,13 @@ wide（子目录 AppData 是容器），`Program Files (x86)` / `CPUID` 从 conf
   133 条别名基本全废，`Windows Photo Viewer` 会报成「Microsoft® Windows® Operating System」。
 - **待定不猜**：一堆不同产品的 exe 堆在同一层（典型是安装缓存、共享目录），挑文件数最多的那个
   等于替用户瞎猜 —— 这正是现状 exe 层最容易出错的场景
+- **体积闸门**（2026-12-08）：待复核目录超过 30 GB（`Deriver.ExeProbeMaxGB`）时，P2 和快捷方式层
+  都不跑，`Prefetch` 也不预热它的子树；零 IO 的层（P1 / 卸载项 / AppX / 路径词 / 布局目录）照常。
+  判据是 `PendingItem.Alloc`，不需要额外 IO。实测 F 盘 8 条待复核里 5 条超过 30 GB
+  （Games 2203 GB / Download 212 GB / Courses 88 GB / Backup 73 GB / Photos 64 GB），
+  一次扫描的 `pending/derive` 63 秒几乎全花在这几条上；同一份数据在缓存热时只要 1.6 秒 ——
+  慢的是 exe 版本资源读取，不是判定。这些目录本来也落不了盘（wide 76 分 < 门槛 90），
+  所以跳过不改变结论，只省掉重复 IO。
 
 #### 与现状的差异
 
