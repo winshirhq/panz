@@ -1235,6 +1235,14 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* 增减 Top5 的首列：只在这两栏里放大到 14（比 td 的 13 大 1）。
      不直接改 .path —— 快照下拉的时间列也用这个类，跟着放大会挤压旁边的列。 */
   #grownBox .path,#shrunkBox .path{font-size:14px;font-family:inherit}
+  /* 增减 Top5 里的四个无主桶：名字按形态上色，跟「按主体」视图那四行同一套语义
+     （容器紫 / 杂项·零散灰 / 未归类琥珀，见 .tree-row .tnm.fm-* 那三条）。
+     普通主体行不上色 —— 形态色是「这行不是正常主体」的标记，不是给名字加装饰。
+     桶行的 class 由 BUCKET_ROWS[].cls 带过来，跟着那张表走，别在这里硬编码 form。 */
+  #grownBox .path.fm-cont,#shrunkBox .path.fm-cont{color:var(--violet)}
+  #grownBox .path.fm-nonapp,#shrunkBox .path.fm-nonapp,
+  #grownBox .path.fm-scatter,#shrunkBox .path.fm-scatter{color:var(--neutral)}
+  #grownBox .path.fm-none,#shrunkBox .path.fm-none{color:var(--todo)}
   .note{color:var(--muted);font-size:12px}
   /* 增减 Top5 的「占用」列（td.sz.note）。2026-11-22 提成纯白 + 回到 13px：
      .note 的 muted/12px 是给树行名字旁那种附注用的，占用量是这一栏的主数字，
@@ -5808,7 +5816,8 @@ function __dwMain(bootSnap) {
       if (!spec) { return }
       all.push({
         n: spec.label, d: bd, b: Number(bk.b) || 0,
-        i: Number(spec.key.slice(spec.key.indexOf(':') + 1)), tip: spec.tip
+        i: Number(spec.key.slice(spec.key.indexOf(':') + 1)),
+        tip: spec.tip, cls: spec.cls
       });
     });
 
@@ -5821,8 +5830,11 @@ function __dwMain(bootSnap) {
     }
 
     var rows = all.slice(0, topN).map(function (x) {
+      /* 桶行带形态 class（fm-cont 等）给名字上色；主体行只给 path，不加装饰。
+         用 className 拼而不是往里塞 inline style —— 颜色只写在 CSS 里一份。 */
       return '<tr class="diff-goto" data-goto-app="' + x.i + '">' +
-             '<td class="path" title="' + esc(x.tip ? x.tip : x.n + '（点击跳到按主体视图）') + '">' + esc(x.n) + '</td>' +
+             '<td class="' + (x.cls ? 'path ' + x.cls : 'path') + '" title="'
+               + esc(x.tip ? x.tip : x.n + '（点击跳到按主体视图）') + '">' + esc(x.n) + '</td>' +
              '<td class="sz ' + (positive ? 'up' : 'down') + '">' + esc(signed(x.d)) + '</td>' +
              '<td class="sz note">' + esc(fmt(x.b)) + '</td>' +
              '</tr>';
@@ -7539,16 +7551,17 @@ function __dwMain(bootSnap) {
     return base + share;
   }
 
-  /* 四个无主桶：名字、形态、按主体视图的行键、名字格的说明 —— **只在这张表里写一遍**。
+  /* 四个无主桶：名字、形态、按主体视图的行键、名字格的说明、名字的颜色 —— **只在这张表里写一遍**。
      以前是三处：BUCKET_TIPS（名字 + 说明）、renderAppView 里的 BUCKETS（名字 + 行键）、
      增减 Top5 又要第三份映射才知道点它该跳哪。三份分开写，改一处忘两处。
      key 跟 form 不是同一个数：容器 form=1 用 app:-2、杂项 form=2 用 app:-1（历史命名，
-     照抄库里那套形态下标，别按 form 取反）。Top5 的点击下标从 key 里解析，不另存一份。 */
+     照抄库里那套形态下标，别按 form 取反）。Top5 的点击下标从 key 里解析，不另存一份。
+     cls 是名字的语义色，跟「按主体」视图的 .tnm.fm-* 同一套：容器紫 / 杂项·零散灰 / 未归类琥珀。 */
   var BUCKET_ROWS = [
-    { form: 3, label: '未归类', key: 'app:-3', tip: '这些目录还没判断出属于哪个主体。\n到「规则 → 待复核」里给它们写一条规则，也可以让 AI 判。' },
-    { form: 1, label: '容器', key: 'app:-2', tip: '装着多个主体的文件夹，比如 AppData、Program Files。\n里面的内容已经分别算给各自的主体了。' },
-    { form: 2, label: '杂项', key: 'app:-1', tip: '不属于任何主体的目录。\n系统临时文件、卸载残留多半落在这里。' },
-    { form: 4, label: '零散目录', key: 'app:-4', tip: '一堆小目录凑成的地方，每个都不到 1 MB。\n单独列出来没有意义，所以合成一行。' }
+    { form: 3, label: '未归类', key: 'app:-3', cls: 'fm-none', tip: '这些目录还没判断出属于哪个主体。\n到「规则 → 待复核」里给它们写一条规则，也可以让 AI 判。' },
+    { form: 1, label: '容器', key: 'app:-2', cls: 'fm-cont', tip: '装着多个主体的文件夹，比如 AppData、Program Files。\n里面的内容已经分别算给各自的主体了。' },
+    { form: 2, label: '杂项', key: 'app:-1', cls: 'fm-nonapp', tip: '不属于任何主体的目录。\n系统临时文件、卸载残留多半落在这里。' },
+    { form: 4, label: '零散目录', key: 'app:-4', cls: 'fm-scatter', tip: '一堆小目录凑成的地方，每个都不到 1 MB。\n单独列出来没有意义，所以合成一行。' }
   ];
 
   /* form → 那一行。按形态认，因为「按主体」和「按类别（无主 × 形态）」两处标签逐字相同。
