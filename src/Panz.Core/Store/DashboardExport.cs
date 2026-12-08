@@ -646,11 +646,17 @@ public static class DashboardExport
     /// 所以 b 和 sa 恒等。
     /// </para>
     /// </summary>
-    private static void AppendBucketRow(StringBuilder sb, int form, AppView bv, int topCount)
+    private static void AppendBucketRow(StringBuilder sb, int form, string formKey, AppView bv,
+        DeltaMaps? deltas, int topCount)
     {
+        // d 跟 apps 走同一套：有基线就用按基线重算的形态聚合（含已删目录），
+        // 没有基线才退回库里存的那个值。**不能一律用 bv.OwnDelta** —— 它是对着
+        // 「扫这份时的同链上一份」算的，换基线（或基线带删除）之后跟页面上展开的子行
+        // 不在同一个区间：杂项折叠显示 +25.2 MB、点开是 −2.19 GB（2026-12-08 用户报的）。
+        var delta = deltas is null ? bv.OwnDelta : deltas.FormOwn.GetValueOrDefault(formKey);
         sb.Append("{\"f\":").Append(form)
           .Append(",\"b\":").Append(bv.SelfAlloc)
-          .Append(",\"d\":").Append(bv.OwnDelta)
+          .Append(",\"d\":").Append(delta)
           .Append(",\"sa\":").Append(bv.SelfAlloc)
           .Append(",\"ol\":").Append(bv.OwnLink)
           .Append(",\"of\":").Append(bv.OwnFiles)
@@ -1014,11 +1020,13 @@ public static class DashboardExport
     }
 
     /// <summary>
-    /// 把已删目录的释放量（−基线 alloc）按**基线归属**补进 AppOwn / CatOwn。
+    /// 把已删目录的释放量（−基线 alloc）按**基线归属**补进 AppOwn / CatOwn / FormOwn。
     ///
     /// <see cref="DeltaMaps.Build"/> 只遍历当前树的目录，已删的那些不在里面，
     /// 于是「删除」这一半永远不进聚合值：主体行显示 +10.2 MB（新增 9.1 + 子目录 1.0），
     /// 而展开后子行合计是 +1.0 MB（新增 9.1 − 删除 9.1 + 1.0）。
+    ///
+    /// 桶行同理：只补存留目录的话，杂项折叠显示 +25.2 MB、展开却是 −2.19 GB。
     /// </summary>
     private static void ApplyGoneOwn(DeltaMaps? deltas, List<GoneEntry> gone)
     {
@@ -1030,6 +1038,9 @@ public static class DashboardExport
                 deltas.AppOwn[g.App] = deltas.AppOwn.GetValueOrDefault(g.App) - g.Alloc;
             if (g.Cat.Length > 0)
                 deltas.CatOwn[g.Cat] = deltas.CatOwn.GetValueOrDefault(g.Cat) - g.Alloc;
+            // 无归属的已删目录才进形态桶。有归属的那份已经算进 AppOwn，这里不重复。
+            if (g.App.Length == 0 && g.Form.Length > 0)
+                deltas.FormOwn[g.Form] = deltas.FormOwn.GetValueOrDefault(g.Form) - g.Alloc;
         }
     }
 
@@ -1106,15 +1117,19 @@ public static class DashboardExport
         // （0 主体 / 1 容器 / 2 杂项 / 3 未归类 / 4 零散），不是库里 form_ref 的值 ——
         // 库里是 1 app_cat / 2 none / 3 wide / 4 nonapp / 5 scatter，两套别混。
         sb.Append(",\"buckets\":[");
-        var bucketRows = new (int Form, AppView View)[]
+        // formKey 是库里那套形态字符串（none / wide / nonapp / scatter），Form 是页面下标。
+        // 两套编号别混：库里 1 app_cat / 2 none / 3 wide / 4 nonapp / 5 scatter，
+        // 页面是 0 主体 / 1 容器 / 2 杂项 / 3 未归类 / 4 零散。
+        var bucketRows = new (int Form, string FormKey, AppView View)[]
         {
-            (3, view.Unclassified), (1, view.Containers), (2, view.Misc), (4, view.Scatter),
+            (3, "none", view.Unclassified), (1, "wide", view.Containers),
+            (2, "nonapp", view.Misc), (4, "scatter", view.Scatter),
         };
         for (var i = 0; i < bucketRows.Length; i++)
         {
             if (i > 0) sb.Append(',');
-            var (form, bv) = bucketRows[i];
-            AppendBucketRow(sb, form, bv, TopCount("f:" + form));
+            var (form, formKey, bv) = bucketRows[i];
+            AppendBucketRow(sb, form, formKey, bv, deltas, TopCount("f:" + form));
         }
         sb.Append(']');
     }
@@ -1204,7 +1219,11 @@ public static class DashboardExport
         Dictionary<string, long> Own,
         Dictionary<string, long> Total,
         Dictionary<string, long> AppOwn,
-        Dictionary<string, long> CatOwn)
+        Dictionary<string, long> CatOwn,
+        // 按形态（none / wide / nonapp / scatter）聚合的自身变化。**只收没有归属的目录** ——
+        // 有归属的 form 恒为 app_cat，那一路走 AppOwn。四个无主桶行读的就是这一份，
+        // 不用库里存的 OwnDelta（那是拿同链上一份算的，换基线之后跟展开的子行不在同一区间）。
+        Dictionary<string, long> FormOwn)
     {
         public static DeltaMaps Build(IReadOnlyList<DirNode> tree, IReadOnlyDictionary<string, long> prevAlloc)
         {
@@ -1237,10 +1256,11 @@ public static class DashboardExport
                 childTotal[parent] = childTotal.GetValueOrDefault(parent) - kv.Value;
             }
 
-            // 第二遍：自身变化 = 子树变化 − 直接子目录变化之和；顺便按应用 / 类别聚合。
+            // 第二遍：自身变化 = 子树变化 − 直接子目录变化之和；顺便按应用 / 类别 / 形态聚合。
             var own = new Dictionary<string, long>(tree.Count, StringComparer.Ordinal);
             var appOwn = new Dictionary<string, long>(StringComparer.Ordinal);
             var catOwn = new Dictionary<string, long>(StringComparer.Ordinal);
+            var formOwn = new Dictionary<string, long>(StringComparer.Ordinal);
 
             foreach (var n in tree)
             {
@@ -1249,11 +1269,13 @@ public static class DashboardExport
 
                 if (n.AppId.Length > 0)
                     appOwn[n.AppId] = appOwn.GetValueOrDefault(n.AppId) + ownDelta;
+                else if (n.Form.Length > 0)
+                    formOwn[n.Form] = formOwn.GetValueOrDefault(n.Form) + ownDelta;
                 if (n.CategoryId.Length > 0)
                     catOwn[n.CategoryId] = catOwn.GetValueOrDefault(n.CategoryId) + ownDelta;
             }
 
-            return new DeltaMaps(own, total, appOwn, catOwn);
+            return new DeltaMaps(own, total, appOwn, catOwn, formOwn);
         }
     }
 
