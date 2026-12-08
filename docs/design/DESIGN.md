@@ -41,7 +41,7 @@
 `--fg-2`、`--meta`（三级信息，时间戳）、`--border-soft`（行分隔线）、`--accent-soft`、`--accent-hover` / `--accent-active`、`--accent-wash` / `--accent-wash-hi`（标题栏按钮的 hover / 选中底；卷切换器只有深色用它，浅色是实心 `--accent` + `--accent-on` 白字）、`--accent-ring`（选中 / 聚焦环的 `box-shadow` spread，半透明主色 —— **不要拿 `--accent-soft` 当阴影色**，深色下它是实色 `#1B2A38`，比页面渐变还暗，做环就是蓝边外套黑框）。
 
 ### C-extension（项目专属）
-- `--series-used` / `--series-alloc`：趋势图两条主趋势线（已用 / 可用）。第三条「预留存储」走右轴、用 `--warn`（琥珀，与「预留存储」卡的 warn 色同一个）。
+- `--series-used` / `--series-alloc`：趋势图两条主趋势线（已用 / 可用）。第三条「预留存储」走右轴、用 `--chart-5`（紫）。卡片上的数字走 `--fg-2`，与「NTFS 元数据」同一档。
 - `--series-hidden`：**已停用**（2026-12-07 趋势图去掉「隐藏」那条线 —— 它是余数，看不出是读不到的目录在动还是没量到的元数据在动）。变量留着给旧稿对照，新界面别用。
 - `--cat-sys` / `--cat-dev` / `--cat-media` / `--cat-net` / `--cat-game` / `--cat-other`：类别色。
 

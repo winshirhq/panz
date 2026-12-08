@@ -494,9 +494,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   #chart .ln-u{stroke:var(--accent)} #chart .ln-a{stroke:var(--series-alloc)}
   /* 隐藏占用那条线 2026-12-07 删了（用户要求）：它是「卷已用 − 目录树合计」的余数，
      混着读不到的目录和没量到的元数据，一条线看不出是哪种在动，反而比卡片更容易误读。
-     现在右轴只剩「预留」一条，用琥珀（--warn）—— 跟「预留存储」那张卡的 warn 色对得上，
-     原来那支紫（--chart-5）跟「隐藏」delete 后没剩下语义。 */
-  #chart .ln-r{stroke:var(--warn)}
+     现在右轴只剩「预留」一条，用 --chart-5 那支紫。
+     2026-12-08 一度改成 --warn（想跟「预留存储」卡的琥珀数字对应），当天又改回来：
+     那张卡的数字按用户要求改成了 --fg-2（压暗一档，见 .card .v.dim），
+     图上再用琥珀就成了「只有线是黄的、别处找不到同一个黄」。 */
+  #chart .ln-r{stroke:var(--chart-5)}
   /* 采样点的描边、空心点的填充都取 --surface。
      面板改半透明之后这里**不用**换成 --surface-solid：.trend-block 的底就是这个同一个
      alpha 的白，描边叠上去等于「卡片色 + 4.5% 白」，肉眼分辨不出；换成实色 #1C1F26
@@ -507,7 +509,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   #chart .dt-live{fill:var(--surface);stroke:var(--accent)}
   /* 实时点的 hover 热区：视觉半径才 4 px，鼠标瞄不准。透明但可命中，不参与绘制 */
   #chart .dt-hot{fill:transparent;pointer-events:all}
-  #chart .dt-r{fill:var(--warn);stroke:var(--surface)}
+  #chart .dt-r{fill:var(--chart-5);stroke:var(--surface)}
   #chart .gl{stroke:var(--border)}
   #chart .ax{fill:var(--muted)}
   *{box-sizing:border-box;margin:0;padding:0}
@@ -2583,7 +2585,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
             <div class="legend">
               <span><i class="dot bg-accent"></i>已用</span>
               <span><i class="dot bg-series-alloc"></i>可用</span>
-              <span id="lgReserved"><i class="dot bg-warn"></i>预留（右轴）</span>
+              <span id="lgReserved"><i class="dot bg-chart-5"></i>预留（右轴）</span>
             </div>
             <span class="tag" id="trendTag">—</span>
             <div class="seg" id="trendScope" role="radiogroup" aria-label="权限口径">
@@ -5000,7 +5002,9 @@ function __dwMain(bootSnap) {
       reservedCur >= 0 ? fmt(reservedCur) : '—',
       reservedNote,
       {
-        cls: 'warn',
+        // 数字用 dim（--fg-2），和「NTFS 元数据」同一档：两者都是「不在目录里、
+        // 但确实占着盘」的量，跟着目录树的白色走会把它们读成同一个层级。
+        cls: 'dim',
         help: 'reserved',
         delta: (reservedCur >= 0 && reservedPrev !== null) ? (reservedCur - reservedPrev) : null
       }
