@@ -5795,6 +5795,23 @@ function __dwMain(bootSnap) {
         all.push({ n: apps[i].n, d: d, b: Number(apps[i].b) || 0, i: i });
       }
     }
+
+    /* 四个无主桶（未归类 / 容器 / 杂项 / 零散目录）不在 apps 里 —— 它们是「按主体」
+       视图单出的四行。排名不能漏：卷根那堆散目录合起来常常比任何单一主体都大，
+       漏掉就成了「Top5 加起来对不上总数」，用户还得自己去别处翻。
+       goto 下标是负数，正好是那四行的 key（app:-3 / app:-2 / app:-1 / app:-4），
+       和 renderAppView 里那张 BUCKETS 表一一对应 —— 容器 form=1 用 -2、杂项 form=2
+       用 -1，不是按 form 直接取负，别顺手改成一个公式。 */
+    var BUCKET_GOTO = { 3: -3, 1: -2, 2: -1, 4: -4 };
+    (latest.buckets || []).forEach(function (bk) {
+      var bd = Number(bk.d) || 0;
+      if (!(positive ? bd > 0 : bd < 0)) { return }
+      var spec = BUCKET_TIPS[Number(bk.f)];
+      var gotoIdx = BUCKET_GOTO[Number(bk.f)];
+      if (!spec || !gotoIdx) { return }
+      all.push({ n: spec.label, d: bd, b: Number(bk.b) || 0, i: gotoIdx, tip: spec.tip });
+    });
+
     all.sort(function (a, b) { return positive ? b.d - a.d : a.d - b.d; });
 
     if (!all.length) {
@@ -5805,7 +5822,7 @@ function __dwMain(bootSnap) {
 
     var rows = all.slice(0, topN).map(function (x) {
       return '<tr class="diff-goto" data-goto-app="' + x.i + '">' +
-             '<td class="path" title="' + esc(x.n) + '（点击跳到按主体视图）">' + esc(x.n) + '</td>' +
+             '<td class="path" title="' + esc(x.tip ? x.tip : x.n + '（点击跳到按主体视图）') + '">' + esc(x.n) + '</td>' +
              '<td class="sz ' + (positive ? 'up' : 'down') + '">' + esc(signed(x.d)) + '</td>' +
              '<td class="sz note">' + esc(fmt(x.b)) + '</td>' +
              '</tr>';
