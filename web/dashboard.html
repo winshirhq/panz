@@ -11612,9 +11612,9 @@ function __dwMain(bootSnap) {
       closeDoneDialog();
       jumpToLatest(doneVol);
     });
-    doneMask.addEventListener('mousedown', function (e) {
-      if (e.target === doneMask) { closeDoneDialog(); }
-    });
+    /* 不绑遮罩点击关闭（2026-12-09 用户要求）：这个框问的是「要不要切到新快照」，
+       点空白处等于替用户选了「留在此页」—— 但用户没看见这个选择，事后也不知道
+       新数据为什么没上屏。只能走三个按钮或右上角 X。 */
   }
 
   btn.addEventListener('click', function () {
