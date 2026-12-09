@@ -1688,6 +1688,16 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
      sticky th 一起滚，放外面会被 scroll 容器切成两截。
      底色用 --neutral-soft 而不用 th 的 --surface-2：浅色下 --surface-2(#fafbfc) 跟白底几乎同色，带子会消失。 */
   .snap-menu tbody tr.grp{cursor:default}
+  /* 删除图标（2026-12-09）：放在时间列最前面，比新增一列省地方 —— 表格已经有 5 列，
+     再加一列会把「引擎·耗时」挤到换行。默认跟正文同色，悬停才变红，避免每行都挂个
+     红叉看着像报错。点它弹确认框，不直接删。 */
+  .snap-del{
+    appearance:none;border:0;background:transparent;padding:1px 3px;margin-right:5px;
+    color:var(--muted);cursor:pointer;border-radius:4px;vertical-align:-2px;
+    transition:color .12s,background .12s;
+  }
+  .snap-del:hover{color:var(--danger);background:var(--danger-soft)}
+  .snap-del svg{width:13px;height:13px;display:block}
   .snap-menu tbody tr.grp td{
     background:var(--neutral-soft);padding:6px 14px;
     font-size:12px;color:var(--muted);letter-spacing:.2px;
@@ -1859,6 +1869,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .rl-btn:focus-visible{outline:2px solid var(--accent); outline-offset:1px}
   .rl-btn.primary{color:#fff; background:var(--accent); border-color:transparent}
   .rl-btn.primary:hover{filter:brightness(1.08); background:var(--accent)}
+  /* 危险动作（删快照）：跟 primary 同一个形状，只换底色 —— 位置和大小不变，
+     用户的肌肉记忆还是「右边那颗是确认」。 */
+  .rl-btn.danger{color:#fff; background:var(--danger); border-color:transparent}
+  .rl-btn.danger:hover{filter:brightness(1.08); background:var(--danger)}
   /* 没有未保存改动时保存按钮暗着 —— 用 disabled 而不是隐藏，位置不能跳 */
   .rl-btn:disabled{opacity:.45; cursor:default; filter:none}
   .rl-btn.primary:disabled{background:var(--accent); filter:none}
@@ -3056,6 +3070,32 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   </div>
 </div>
 
+<!-- 删一份快照的确认。**不绑遮罩点击关闭** —— 删除不可逆，误点空白等于取消，
+     但用户以为已经删了。只能走取消 / X / 删除。
+     文案里那句「空间不会立刻还给磁盘」是实话：SQLite 删行只把页放进 free list，
+     库文件不会变小，要等后续扫描复用（或单独 VACUUM）。 -->
+<div class="modal-mask" id="snapDelMask" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="snapDelTitle">
+    <div class="modal-head">
+      <h2 id="snapDelTitle">删除快照</h2>
+      <button type="button" class="modal-x" id="snapDelClose" title="关闭" aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" aria-hidden="true">
+          <path d="M6 6l12 12M18 6L6 18"/>
+        </svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <p class="rb-lead" id="snapDelLead">删除这份快照？</p>
+      <p class="rb-sub" id="snapDelSub">删除后不能恢复。删掉的空间会被后续扫描复用，不会立刻还给磁盘。</p>
+      <div class="rl-actions">
+        <button type="button" class="rl-btn" id="snapDelCancel">取消</button>
+        <button type="button" class="rl-btn danger" id="snapDelOk">删除</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- 改上限时的二次确认。删历史不可逆，不能一改数字就静默删掉。
      盖在设置面板之上（z-index 90 > 80），所以点「取消」回得到设置面板。 -->
 <div class="modal-mask" id="limitMask" hidden>
@@ -3521,15 +3561,20 @@ window.__dwBoot = function (payload) {
   // 用户点了「查看最新快照」才跳过去（jumpToLatest 清空 snapId，落回最新）。
   // 切个盘、或者后台推一次数据就把正在看的东西换掉，是替用户做决定。
   //
-  // 唯一要清的情况：那份已经不在清单里了（被历史快照上限裁掉）。不清的话会渲染一份
-  // 下拉里根本找不到、库里也已经没有的快照 —— 看着像数据，其实无从核对。
-  if (keptId) {
+  // 唯一要清的情况：那份已经不在清单里了（被历史快照上限裁掉，或者用户手动删了）。
+  // 不清的话会渲染一份下拉里根本找不到、库里也已经没有的快照 —— 看着像数据，其实无从核对。
+  // 对比基线同理：基线被删之后不跟着清，页面会拿着一份不存在的 id 去算 diff。
+  if (keptId || keptCmp) {
     var snapsNow = payload.dash.snaps || [];
     var alive = false;
+    var cmpAlive = false;
     for (var si = 0; si < snapsNow.length; si++) {
-      if (Number(snapsNow[si].i) === keptId) { alive = true; break; }
+      var sid = Number(snapsNow[si].i);
+      if (sid === keptId) { alive = true; }
+      if (sid === keptCmp) { cmpAlive = true; }
     }
-    if (!alive) { keptId = 0; volState.snapId = 0; }
+    if (keptId && !alive) { keptId = 0; volState.snapId = 0; }
+    if (keptCmp && !cmpAlive) { keptCmp = 0; volState.cmpId = 0; }
   }
   var keptSnap = keptId ? __dwSnapDataGet(bootVol, keptId, keptCmp) : null;
 
@@ -9414,7 +9459,16 @@ function __dwMain(bootSnap) {
       var note = isLatestSnap(item.id) ? '最新' : (usable ? '' : '无数据文件');
 
       return '<tr data-idx="' + index + '"' + (usable ? '' : ' class="off"') + '>' +
-             '<td class="path">' + esc(item.time) +
+             '<td class="path">' +
+               // 删除图标放时间前面（2026-12-09）。stopPropagation 在事件委托里做 ——
+               // 这颗按钮嵌在「点行切快照」的 tr 里，不拦会顺手把快照切过去。
+               '<button type="button" class="snap-del" data-sdel="' + item.id + '"' +
+                 ' title="删除这份快照" aria-label="删除这份快照">' +
+                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"' +
+                 ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+                 '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>' +
+               '</button>' +
+               esc(item.time) +
                (note ? ' <span class="note">' + esc(note) + '</span>' : '') + '</td>' +
              '<td class="sz">' + esc(fmtVol(item.used)) + '</td>' +
              '<td class="sz">' + esc(fmtVol(item.avail)) + '</td>' +
@@ -9708,6 +9762,82 @@ function __dwMain(bootSnap) {
 
   // 一次性绑定快照下拉的交互：监听挂在持久的 snapBox 上做事件委托，
   // 这样 renderSnapshots() 每次重建内部按钮 / 菜单（切卷时也会）都不会丢失或重复监听。
+  /* 删除一份快照（2026-12-09）。入口在快照下拉的时间列前面。
+     先弹确认，不直接删 —— 删除不可逆，误点一次补不回来。
+     真正的删除在宿主里跑：写库 + 清缓存 + 重新注入，页面这边只等 __dwSnapDeleteResult。
+
+     id 挂在 window 上而不是闭包变量：确认框那三颗按钮用 __dwBindOnce 只绑一次，
+     每次 __dwMain 重建的函数不会被重新绑上，闭包里的 var 会停在旧值。 */
+  function openSnapDelete(id) {
+    var item = null;
+    for (var i = 0; i < snapItems.length; i++) {
+      if (Number(snapItems[i].id) === Number(id)) { item = snapItems[i]; break; }
+    }
+    if (!item) { return }
+
+    window.__dwSnapDelId = Number(id);
+
+    var lead = document.getElementById('snapDelLead');
+    var sub = document.getElementById('snapDelSub');
+    if (lead) { lead.textContent = '删除 ' + item.time + ' 这份快照？' }
+    if (sub) {
+      sub.textContent = '删除后不能恢复。删掉的空间会被后续扫描复用，不会立刻还给磁盘。'
+        + (isLatestSnap(item.id) ? '这是当前卷最新的一份，删完会回落到上一份。' : '');
+    }
+
+    var mask = document.getElementById('snapDelMask');
+    if (mask) { mask.hidden = false }
+
+    var okBtn = document.getElementById('snapDelOk');
+    if (okBtn) { okBtn.disabled = false; okBtn.textContent = '删除'; okBtn.focus() }
+  }
+
+  function closeSnapDelete() {
+    var mask = document.getElementById('snapDelMask');
+    if (mask) { mask.hidden = true }
+    window.__dwSnapDelId = 0;
+  }
+
+  function doSnapDelete() {
+    var id = window.__dwSnapDelId || 0;
+    if (!id) { return }
+
+    var okBtn = document.getElementById('snapDelOk');
+    if (okBtn) { okBtn.disabled = true; okBtn.textContent = '删除中…' }
+
+    if (!window.chrome || !window.chrome.webview || !window.chrome.webview.postMessage) {
+      if (okBtn) { okBtn.disabled = false; okBtn.textContent = '删除' }
+      if (window.__dwToast) { window.__dwToast('宿主未连接，删不了', 'err') }
+      return;
+    }
+
+    window.chrome.webview.postMessage({
+      action: 'snapshots', op: 'delete', id: id, vol: String(state.volume || ''),
+    });
+  }
+
+  /* 宿主删完（或拒绝）的回执。失败不关框：用户能看到错误，也能重试。 */
+  window.__dwSnapDeleteResult = function (r) {
+    var okBtn = document.getElementById('snapDelOk');
+    if (okBtn) { okBtn.disabled = false; okBtn.textContent = '删除' }
+
+    if (!r || !r.ok) {
+      if (window.__dwToast) {
+        window.__dwToast('删除失败：' + ((r && r.error) || '未知错误'), 'err');
+      }
+      return;
+    }
+
+    closeSnapDelete();
+    if (window.__dwToast) { window.__dwToast('已删除这份快照', 'ok') }
+  };
+
+  if (document.getElementById('snapDelMask')) {
+    __dwBindOnce(document.getElementById('snapDelClose'), 'snapDelClose', 'click', closeSnapDelete);
+    __dwBindOnce(document.getElementById('snapDelCancel'), 'snapDelCancel', 'click', closeSnapDelete);
+    __dwBindOnce(document.getElementById('snapDelOk'), 'snapDelOk', 'click', doSnapDelete);
+  }
+
   function bindSnapshotPicker() {
     var box = document.getElementById('snapBox');
     if (!box) { return; }
@@ -9747,6 +9877,16 @@ function __dwMain(bootSnap) {
       if (cmpResetEl && (target === cmpResetEl || cmpResetEl.contains(target))) {
         __dwApi.snapResetCompare();
         event.stopPropagation();
+        return;
+      }
+
+      /* 删除图标：必须排在「点行切快照」前面，否则点它会把快照也切过去。
+         这里只负责弹确认框，真正删在 doSnapDelete 里。 */
+      var delBtn = target.closest ? target.closest('[data-sdel]') : null;
+      if (delBtn) {
+        event.stopPropagation();
+        if (snapCloseMenus) { snapCloseMenus(); }
+        openSnapDelete(Number(delBtn.getAttribute('data-sdel')));
         return;
       }
 

@@ -4530,6 +4530,75 @@ internal static class Program
                 // 只有页面明确说「现在就删」才裁。默认不删 —— 少删一次可以补，多删一次补不回来。
                 var wantPrune = msg?["prune"]?.GetValue<bool>() ?? false;
 
+                if (op == "delete")
+                {
+                    /* 下拉里点某一份的删除图标。删完必须重新注入页面：被删的可能正是当前
+                       选中的那份，也可能是对比基线，页面那边的 snapId / cmpId 都指着它。
+
+                       **不做 VACUUM**：删掉的页进 free list，下次扫描写入时复用。
+                       596 MB 的库为一份快照（7–10 MB）重写一遍不划算 —— 要立刻还给磁盘
+                       得单独跑 Store.Vacuum()（Store.DeleteSnapshots 的注释里有这笔账）。 */
+                    var id = msg?["id"]?.GetValue<long>() ?? 0;
+                    var vol = msg?["vol"]?.GetValue<string>();
+                    var removed = 0;
+                    var err = string.Empty;
+
+                    try
+                    {
+                        var path = dbPath ?? DefaultDb();
+
+                        // 扫描 / 重建在跑时不许删：它们正在往同一个库写，被删的那份
+                        // 还可能是它们要读的 delta 基线。
+                        var busy = TaskLease.BusyWith(path);
+                        if (busy is not null)
+                        {
+                            err = $"{busy}还没结束，等它跑完再删";
+                        }
+                        else if (id <= 0)
+                        {
+                            err = "没有指定要删的快照";
+                        }
+                        else if (!File.Exists(path))
+                        {
+                            err = "数据库不存在";
+                        }
+                        else
+                        {
+                            using var store = Store.Open(path);
+                            removed = store.DeleteSnapshots([id]);
+                            if (removed > 0)
+                            {
+                                // 概述是文件、按快照 id 命名，库那边删了这里要跟着清。
+                                PruneSummaryOrphans(store);
+                                SnapCache.Clear();
+                                SnapPartCache.Clear();
+                                Panz.Core.Store.ViewCache.Clear();
+                                _lastBoot = null;
+                                ErrorLog.Note("lifecycle", $"snapshot-delete id={id} vol={vol}");
+                            }
+                            else
+                            {
+                                err = "这份快照已经不在了";
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        ErrorLog.Report("snapshot-delete", ex);
+                        err = ex.Message;
+                    }
+
+                    // 先回执再注入：页面收到 ok 会关确认框，然后才让新数据上屏。
+                    // 反过来会让弹窗压着刚刷出来的页面，用户以为没删掉。
+                    await host.ExecuteScriptAsync(
+                        $"window.__dwSnapDeleteResult({{\"ok\":{(removed > 0 ? "true" : "false")},"
+                        + $"\"id\":{id},\"error\":\"{JsonEscape(err)}\"}})");
+
+                    if (removed > 0)
+                        await InjectDashboardAsync(host, dbPath, vol, withVolumes: false);
+                    return;
+                }
+
                 if (op == "save")
                 {
                     var limit = msg?["limit"]?.GetValue<int>() ?? 0;

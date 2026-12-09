@@ -831,7 +831,49 @@ public sealed class Store : IDisposable
         if (ids.Count <= keep)
             return 0;
 
-        var doomed = ids.Take(ids.Count - keep).ToList();
+        return DeleteSnapshots(ids.Take(ids.Count - keep).ToList());
+    }
+
+    /// <summary>
+    /// 按 id 删快照。返回实际删掉的份数（不存在的 id 直接跳过）。
+    ///
+    /// 跟 <see cref="PruneSnapshots"/> 只差「删哪几份」：那边按「保留最新 N 份」算，
+    /// 这边由调用方点名。删除本体、delta 修复、归属 base 回收全部共用。
+    ///
+    /// 删的是**中间**那份时，同链里紧跟着它的下一份 delta 是对着已删数据算的，
+    /// 也要清掉 —— <see cref="NullChainHeadDelta"/> 只处理链头。
+    ///
+    /// **不做 VACUUM**：删掉的页进 free list，会被下一次扫描的写入复用。596 MB 的库
+    /// 为一份快照（约 7–10 MB）重写一遍不值得，要立刻还给磁盘得单独跑
+    /// <see cref="Vacuum"/>。
+    /// </summary>
+    public int DeleteSnapshots(IReadOnlyCollection<long> ids)
+    {
+        if (ids is null || ids.Count == 0)
+            return 0;
+
+        var wanted = ids.Distinct().ToList();
+
+        // 删除前先记下每条链断在哪：中间那份没了，后面那份的根 delta 就对不上任何人。
+        var doomed = new List<(long Id, string Root, string Mode)>(wanted.Count);
+        using (var query = _connection.CreateCommand())
+        {
+            var names = new string[wanted.Count];
+            for (var i = 0; i < wanted.Count; i++)
+            {
+                names[i] = "$p" + i;
+                query.Parameters.AddWithValue(names[i], wanted[i]);
+            }
+
+            query.CommandText =
+                $"SELECT id, root, mode FROM snapshots WHERE id IN ({string.Join(", ", names)})";
+            using var reader = query.ExecuteReader();
+            while (reader.Read())
+                doomed.Add((reader.GetInt64(0), reader.GetString(1), reader.GetString(2)));
+        }
+
+        if (doomed.Count == 0)
+            return 0;
 
         using var transaction = _connection.BeginTransaction();
 
@@ -848,7 +890,7 @@ public sealed class Store : IDisposable
             command.Transaction = transaction;
             command.CommandText = $"DELETE FROM {table} WHERE snapshot_id = $s";
             var p = command.Parameters.Add("$s", SqliteType.Integer);
-            foreach (var id in doomed)
+            foreach (var (id, _, _) in doomed)
             {
                 p.Value = id;
                 command.ExecuteNonQuery();
@@ -860,16 +902,31 @@ public sealed class Store : IDisposable
             del.Transaction = transaction;
             del.CommandText = "DELETE FROM snapshots WHERE id = $s";
             var p = del.Parameters.Add("$s", SqliteType.Integer);
-            foreach (var id in doomed)
+            foreach (var (id, _, _) in doomed)
             {
                 p.Value = id;
                 del.ExecuteNonQuery();
             }
         }
 
-        // 裁掉最老的 N 份之后，每条 (root, mode) 链的**头一份**就跟上一份失联了：
-        // 它那条 delta 是对着已删除的快照算的。留着的话快照列表会多出一行「有变化量、没有
-        // 对比对象」（库里 g 有值、ps 为空，tooltip 还写着「没有可比的上一份」）。
+        // 中间那份被删：同链里紧跟着它的下一份，delta 对的是已经不存在的快照，清掉。
+        // 删的是链头的情况由下面的 NullChainHeadDelta 兜。
+        foreach (var (id, root, mode) in doomed)
+        {
+            using var next = _connection.CreateCommand();
+            next.Transaction = transaction;
+            next.CommandText = """
+                SELECT id FROM snapshots
+                 WHERE status = 'done' AND root = $r AND mode = $m AND id > $i
+                 ORDER BY id LIMIT 1
+                """;
+            next.Parameters.AddWithValue("$r", root);
+            next.Parameters.AddWithValue("$m", mode);
+            next.Parameters.AddWithValue("$i", id);
+            if (next.ExecuteScalar() is long nextId)
+                NullRootDelta(transaction, nextId, root);
+        }
+
         NullChainHeadDelta(transaction);
 
         // 归属 base 是按「规则版本」共享的，可能还有别的快照在用 —— 只清没人引用的。
@@ -1015,29 +1072,42 @@ public sealed class Store : IDisposable
         }
 
         foreach (var (id, root) in heads)
-        {
-            long dirId;
-            using (var find = _connection.CreateCommand())
-            {
-                find.Transaction = transaction;
-                find.CommandText = "SELECT id FROM dirs WHERE path_hash = $h AND path = $p";
-                find.Parameters.AddWithValue("$h", PathHash(root));
-                find.Parameters.AddWithValue("$p", root);
-                var got = find.ExecuteScalar();
-                // 根路径在 dirs 里找不到（子目录扫描 + 尾斜杠那种脏路径）：本来就没得清
-                if (got is null or DBNull) continue;
-                dirId = (long)got;
-            }
+            NullRootDelta(transaction, id, root);
+    }
 
-            using var update = _connection.CreateCommand();
-            update.Transaction = transaction;
-            update.CommandText =
-                "UPDATE dir_metrics SET delta = NULL "
-                + "WHERE snapshot_id = $s AND dir_id = $d AND delta IS NOT NULL";
-            update.Parameters.AddWithValue("$s", id);
-            update.Parameters.AddWithValue("$d", dirId);
-            update.ExecuteNonQuery();
+    /// <summary>
+    /// 把一份快照的**根目录** delta 清成 NULL。
+    ///
+    /// 逐个点更新，不写带子查询的 UPDATE：`dirs.path` 从迁移 013 起没有索引，
+    /// `WHERE dir_id IN (SELECT ... WHERE d.path = (SELECT root ...))` 会对每一行
+    /// dir_metrics 全表扫一遍 dirs（2026-11-07 实测：快照上限 30→3 卡死三分多钟）。
+    ///
+    /// 根目录行不能靠 depth = 0 或 parent_id IS NULL 认：前者对子目录也成立，
+    /// 后者会匹配到一条带尾斜杠的脏路径。只能按 dirs.path = snapshots.root 相等来认。
+    /// </summary>
+    private void NullRootDelta(SqliteTransaction transaction, long snapshotId, string root)
+    {
+        long dirId;
+        using (var find = _connection.CreateCommand())
+        {
+            find.Transaction = transaction;
+            find.CommandText = "SELECT id FROM dirs WHERE path_hash = $h AND path = $p";
+            find.Parameters.AddWithValue("$h", PathHash(root));
+            find.Parameters.AddWithValue("$p", root);
+            var got = find.ExecuteScalar();
+            // 根路径在 dirs 里找不到（子目录扫描 + 尾斜杠那种脏路径）：本来就没得清
+            if (got is null or DBNull) return;
+            dirId = (long)got;
         }
+
+        using var update = _connection.CreateCommand();
+        update.Transaction = transaction;
+        update.CommandText =
+            "UPDATE dir_metrics SET delta = NULL "
+            + "WHERE snapshot_id = $s AND dir_id = $d AND delta IS NOT NULL";
+        update.Parameters.AddWithValue("$s", snapshotId);
+        update.Parameters.AddWithValue("$d", dirId);
+        update.ExecuteNonQuery();
     }
 
     /// <summary>
