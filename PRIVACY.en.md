@@ -8,32 +8,35 @@ Nothing else leaves the machine.
 
 ## What is stored on your computer
 
-All scan data lives in `%LOCALAPPDATA%\Winshir\Panz` and is never uploaded:
+Except for the model configuration, everything the program writes lives in `%LOCALAPPDATA%\Winshir\Panz` and is never uploaded:
 
 | Item | Contents |
 |---|---|
 | `panz.db` | Scan snapshots (directory paths, allocated size, file counts, timestamps), owner/category assignments, rule tables |
+| `summaries/` | Per-snapshot summaries, tied to the database |
 | `settings.json` | UI preferences, window state |
-| `logs/` | Error log, written only when something fails |
-| `evidence/` | Intermediate results left locally by AI evidence-gathering |
-| `WebView2/` | Cache directory of the embedded UI framework |
+| `logs/` | Run log, one file per day — startup, scan, categorisation, WebView and errors; capped at 8 MB per day, kept 30 days |
+| `evidence/` | System evidence collected after each scan — installed apps, shortcuts, uninstall entries — used for categorisation; 7-day cache |
+| `cache/` | On-disk cache of derived views (first-screen data, directory rows), rebuilt on demand — contains no user data |
+| `native/` | Unpacked native libraries (SQLite) |
+| `WebView2/` | Cache and cookies of the embedded UI framework |
 
-Backing up means closing the program and copying that one directory. Deleting it clears all history.
+Backing up means closing the program and copying that one directory. Deleting it clears all scan history and settings.
 
 One more file sits in the user profile: `%USERPROFILE%\.panz\model.json`, holding the model configuration — endpoint URL, model name and API key. It is deliberately kept outside `%LOCALAPPDATA%` so that it travels with the user and can be copied to another machine.
 
 **The API key is stored in plain text in that file**, readable only by the current user account. The UI never receives the key itself, only a "configured" flag — the interface runs HTML/JS, where a single `console.log` or crash snapshot could leak it, so the key is never passed to the page by design.
 
-The program itself is installed in `%LOCALAPPDATA%\Programs\Winshir\Panz`, and the uninstall entry is written to the current user's registry. Nothing else is written elsewhere on the system.
+The program itself is installed in `%LOCALAPPDATA%\Programs\Winshir\Panz`, with a Start menu shortcut and an uninstall entry in the current user's registry. Nothing else is written elsewhere on the system.
 
 ## What is not collected
 
 - No account, no sign-up, no login
 - No telemetry, no usage statistics, no crash reporting
-- Scanning reads file names, sizes and timestamps only — **never file contents**
+- Scanning reads file names, sizes and timestamps only — it does **not** open files to read their contents (the single exception is AI evidence gathering, described below: string fragments from program files, triggered by the user)
 - No documents, photos, videos, chat histories or browser history are read
 
-There is no code path that collects data, and local logs are never transmitted automatically.
+There is no code path that transmits data automatically. Local files are never sent anywhere on their own, logs included.
 
 ## When Panz goes online
 
