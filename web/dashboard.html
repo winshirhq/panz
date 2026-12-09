@@ -2936,9 +2936,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
       </button>
     </div>
     <div class="modal-body">
-      <p class="rb-lead" id="rbLead">历史数据需重新构建才会生效</p>
+      <p class="rb-lead" id="rbLead">历史快照需重新构建才会生效</p>
       <p class="rb-sub" id="rbSub">规则会立即写库，但已经扫过的快照里「哪个目录归哪个主体」还是旧结果。
-        选一种重建方式：</p>
+        重建会按新规则重算一遍，同时给未归类目录重跑一次推导，把建议的主体和类别补进待复核。</p>
       <div class="rb-opts" id="rbOpts" role="radiogroup" aria-label="重建方式">
         <div class="rb-opt" data-rb="latest" role="radio" aria-checked="true">
           <span class="rb-dot" aria-hidden="true"></span>
@@ -2958,7 +2958,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
           <span class="rb-dot" aria-hidden="true"></span>
           <span class="rb-text">
             <span class="rb-name">先不重建</span>
-            <span class="rb-desc">规则已保存，但要等下次扫描才会反映到界面上。</span>
+            <span class="rb-desc">规则已保存。归属要等下次扫描或重建才更新，这次也不会补推导建议。</span>
           </span>
         </div>
       </div>
@@ -14156,8 +14156,9 @@ function __dwMain(bootSnap) {
     rbMode = 'save';
     rbMask.dataset.mode = 'save';
     $('rbTitle').textContent = '保存规则';
-    $('rbLead').textContent = '历史数据需重新构建才会生效';
-    $('rbSub').textContent = '规则会立即写库，但已经扫过的快照里「哪个目录归哪个主体」还是旧结果。选一种重建方式：';
+    $('rbLead').textContent = '历史快照需重新构建才会生效';
+    $('rbSub').textContent = '规则会立即写库，但已经扫过的快照里「哪个目录归哪个主体」还是旧结果。'
+      + '重建会按新规则重算一遍，同时给未归类目录重跑一次推导，把建议的主体和类别补进待复核。';
     $('rbOk').textContent = '保存';
 
     $('rbLatestDesc').textContent = '只重算当前卷最新一份。更早的历史保持原样。';
