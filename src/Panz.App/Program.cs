@@ -164,15 +164,6 @@ internal static class Program
     /// <summary>启动参数 <c>--no-fingerprint</c>：只看规则表 + 推导，不查出厂指纹库。</summary>
     private static bool _noFingerprint;
 
-    /// <summary>
-    /// 本轮扫描是否已经因为「进入 build」发过「整理归属」状态。
-    ///
-    /// 用来消掉后面 AutoClassify 那次重复切换：两段的按钮文字都是「整理归属…」，
-    /// 副标题又在 sr-only 里看不见 —— 界面上完全一样，再发一次纯属多一次脚本调用。
-    /// 进程内降级扫描（没有 Helper）不会发 building，那时仍由 AutoClassify 兜住这个提示。
-    /// </summary>
-    private static bool _scanBuildStateSent;
-
     [STAThread]
     private static int Main(string[] args)
     {
@@ -5077,10 +5068,6 @@ internal static class Program
         using (var bootstrap = Store.Open(db))
             AppMapSeed.Initialize(bootstrap);
 
-        // 每轮扫描重新起算：上一轮是 Helper 路径留下 true 的话，
-        // 这一轮若降级成进程内扫描就不会再发「整理归属」提示了。
-        _scanBuildStateSent = false;
-
         /* 「已扫多久」的唯一基准。
            页面从这一刻开始从 0 计；Helper 把它写进 .task.owner，App 重开时照它恢复；
            轮询里的 30 秒校准也用它。以前三处各自起算：页面从发 scanning 算、轮询从
@@ -5277,9 +5264,10 @@ internal static class Program
         // **每次扫描都会走这一段**（不是只在首扫）：日常增量通常 pending 就有几条、
         // 一轮都没有够格的候选，几十毫秒就返回。
         //
-        // Helper 路径已经在进入 build 时发过「整理归属」了，这里不再发 —— 两段按钮文字一样，
-        // 副标题又是 sr-only，界面上看不出任何区别，白发一次（2026-11-15 用户指出）。
-        if (!quiet && !_scanBuildStateSent)
+        // Helper 路径在 build 阶段发的是「保存快照…」，跟这里不一样，所以必须发 ——
+        // 2026-11-15 曾因为两段文字都是「整理归属…」而跳过（界面上看不出区别），
+        // 2026-12-09 拆词后那个前提没了，再跳过用户就永远看不到「整理归属」这一段。
+        if (!quiet)
         {
             await host.ExecuteScriptAsync(
                 $"window.__dwScanState({{\"state\":\"autoclassify\",\"vol\":{JsonLiteral(vol)}}})");
@@ -5370,7 +5358,6 @@ internal static class Program
             beforeId = store.ReadLatestSnapshot().Id;
 
         var buildNotified = false;
-        _scanBuildStateSent = false;
 
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var nextElapsedAt = 30_000L;         // 每 30 秒把「已扫多久」推一次
@@ -5396,7 +5383,6 @@ internal static class Program
             if (!buildNotified && latest.id > beforeId && latest.status == "running")
             {
                 buildNotified = true;
-                _scanBuildStateSent = true;
                 await host.ExecuteScriptAsync("window.__dwScanState({\"state\":\"building\"})");
             }
 

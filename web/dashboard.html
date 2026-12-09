@@ -11391,10 +11391,12 @@ function __dwMain(bootSnap) {
     } else if (s.state === 'building') {
       // Helper 建了快照（status=running）= 枚举分配结束、正在算归属（Labeler + 待复核推导）。
       // 这段实测能到 20 多秒（D 盘那条 27.9 万文件的数据目录），以前全挂在「扫描中…」下面。
+      // 按钮叫「保存快照…」不叫「整理归属…」（2026-12-09）：这段 70% 的时间在写库，
+      // 不勾「扫描后整理归属」时推导整段跳过，再叫整理归属会让人以为开关没生效。
       btn.disabled = true;
       btn.dataset.busy = '1';
-      btn.textContent = '整理归属…';
-      say('扫描完成，正在计算目录归属与待复核…');
+      btn.textContent = '保存快照…';
+      say('扫描完成，正在保存快照…');
     } else if (s.state === 'autoclassify') {
       // 数据已经落库，正在决定「哪些候选不用问人」。首扫可能几秒（逐层剥），
       // 不说一声就成了「扫完卡住」。按钮保持 disabled —— 这期间点扫描会撞上写库。
