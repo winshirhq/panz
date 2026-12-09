@@ -23,7 +23,7 @@ Except for the model configuration, everything the program writes lives in `%LOC
 
 Backing up means closing the program and copying that one directory. Deleting it clears all scan history and settings.
 
-One more file sits in the user profile: `%USERPROFILE%\.panz\model.json`, holding the model configuration — endpoint URL, model name and API key. It is deliberately kept outside `%LOCALAPPDATA%` so that it travels with the user and can be copied to another machine.
+One more file sits in the user profile: `%USERPROFILE%\.panz\model.json`, holding the model configuration — endpoint URL, model name and API key.
 
 **The API key is stored in plain text in that file**, readable only by the current user account. The UI never receives the key itself, only a "configured" flag — the interface runs HTML/JS, where a single `console.log` or crash snapshot could leak it, so the key is never passed to the page by design.
 
@@ -75,8 +75,6 @@ Requests go **directly to the endpoint the user configured**, never through `pan
 **Neither feature** reads documents, photos, videos, chat histories or databases; modifies or deletes any file; or traverses the disk without limit (evidence gathering is capped per run).
 
 Both features show a disclosure dialog the first time they are used, listing what is and is not sent. Nothing is transmitted until the user agrees.
-
-**One thing the user should decide for themselves:** directory paths contain the user name (`C:\Users\<name>\…`), so they are included along with the top changed directories. Users who consider that sensitive can skip the AI features entirely — manual categorisation is fully supported.
 
 ## Server logs
 
