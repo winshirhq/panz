@@ -2944,7 +2944,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
           <span class="rb-dot" aria-hidden="true"></span>
           <span class="rb-text">
             <span class="rb-name">只重建最新一份 <span class="rb-rec">推荐</span></span>
-            <span class="rb-desc" id="rbLatestDesc">只重算当前卷最新那份。更早的历史保持原样。</span>
+            <span class="rb-desc" id="rbLatestDesc">只重算当前卷最新一份。更早的历史保持原样。</span>
           </span>
         </div>
         <div class="rb-opt" data-rb="all" role="radio" aria-checked="false">
@@ -2966,8 +2966,8 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
         <input type="checkbox" id="rbAuto">
         <span class="rb-text">
           <span class="rb-name">重建后自动判定</span>
-          <span class="rb-desc">按新归属再跑一遍自动判定：分数够、名称没有冲突的候选直接落成规则。
-            会写库，之后要改只能去规则表里改。</span>
+          <span class="rb-desc">对上面推导出的候选判定一遍：分数够、名称没有冲突的直接落成规则。
+            之后在规则页把来源筛选切到「自动」，能看到所有自动判定的规则。</span>
         </span>
       </label>
       <div class="rl-actions">
@@ -14196,7 +14196,8 @@ function __dwMain(bootSnap) {
     $('rbTitle').textContent = '重建 ' + vol + ' 盘';
     $('rbLead').textContent = '按当前规则重建归属';
     $('rbSub').textContent = '已经扫过的快照里存的是扫描当时算出来的归属。这里按现在这套规则重算一遍，'
-      + '不重扫、不新增快照。';
+      + '不重扫、不新增快照。同时会给未归类目录重跑一次推导，把建议的主体和类别补进待复核 —— '
+      + '扫描时没勾「扫描后整理归属」的，重建会补上这一步。';
     $('rbOk').textContent = '重建';
 
     $('rbLatestDesc').textContent = '只重算当前卷最新一份。更早的历史保持原样。';
