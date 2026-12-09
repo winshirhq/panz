@@ -6,6 +6,7 @@ using Microsoft.Win32;
 using Panz.Core.Evidence;
 using Panz.Core.Rules;
 using Panz.Core.Rules.Derive;
+using Panz.Core.Scan;
 
 namespace Panz.Core.Llm;
 
@@ -24,7 +25,9 @@ public sealed record ToolReply(bool Ok, string Json, int Bytes, int Ms, string? 
 ///
 /// 硬约束（改任何一条都要重新想清楚）：
 ///   · 路径必须过 <see cref="PathGuard"/>：待复核目录本身 / 子树 / 父目录一层
-///   · 全程只读：不写文件、不改注册表、不跟随 reparse point、不读文件内容
+///   · 全程只读：不写文件、不改注册表、不跟随 reparse point
+///   · 只有 <c>binary_grep</c> 读文件内容，读之前重新查一次云占位属性
+///     （枚举时的缓存值可能已经过期）—— 读占位文件等于请求云端数据，OneDrive 会把整个文件拉下来
 ///   · 预算：单轮 ≤ <see cref="MaxCallsPerRound"/> 次、整条复核 ≤ <see cref="MaxEvidenceCalls"/> 次，
 ///     单次返回 ≤ <see cref="MaxReplyBytes"/>；额度**不随返回体下发**（返回体只会在下一轮读到，
 ///     那时数字已经过期），只在每轮开头由 <c>ReviewPrompt.RoundHeader</c> 播报一次
@@ -412,6 +415,7 @@ public sealed class ReviewTools
         sb.Append("{\"path\":").Append(Q(path))
           .Append(",\"exeSeen\":").Append(meta.ExeSeen)
           .Append(",\"exeRead\":").Append(meta.ExeRead)
+          .Append(",\"cloudSkipped\":").Append(meta.CloudSkipped)
           .Append(",\"truncated\":").Append(meta.Truncated ? "true" : "false")
           .Append(",\"dominant\":{\"company\":").Append(Q(meta.DominantCompany))
           .Append(",\"product\":").Append(Q(meta.DominantProduct))
@@ -432,7 +436,10 @@ public sealed class ReviewTools
         }
 
         sb.Append("]}");
-        return (true, sb.ToString(), $"exe {meta.ExeSeen}/{meta.ExeRead}，dominant={meta.DominantProduct}");
+        var note = $"exe {meta.ExeSeen}/{meta.ExeRead}，dominant={meta.DominantProduct}";
+        if (meta.CloudSkipped > 0)
+            note += $"，{meta.CloudSkipped} 个云占位未读（读版本资源会触发下载）";
+        return (true, sb.ToString(), note);
     }
 
     /// <summary>④ 卸载项按关键词搜。**只有 component=false 能当「独立应用」的依据。**</summary>
@@ -648,11 +655,21 @@ public sealed class ReviewTools
         var hitPatterns = new HashSet<string>(StringComparer.Ordinal);
         var readTotal = 0L;
         var scanned = 0;
+        var cloudSkipped = 0;
 
         foreach (var f in files)
         {
             if (scanned >= MaxGrepFiles || hits.Count >= MaxGrepHits) break;
             if (readTotal >= MaxGrepTotalBytes) break;
+
+            // 云占位文件：本地只有元数据，读它就是向云端请求数据，OneDrive 会把整个文件拉下来。
+            // **这里必须逐文件判**：路径挡靠 CloudRoots，只认挂在 profile 下的 OneDrive /
+            // CrossDevice，而待复核目录未必在那儿（Dropbox Smart Sync 之类根本不挂）。
+            if (IsCloudFile(f))
+            {
+                cloudSkipped++;
+                continue;
+            }
 
             var buf = ReadHead(f, out var bytes);
             if (buf is null) continue;
@@ -684,6 +701,7 @@ public sealed class ReviewTools
         sb.Append("{\"path\":").Append(Q(path))
           .Append(",\"scanned\":").Append(scanned)
           .Append(",\"skipped\":").Append(skipped)
+          .Append(",\"cloudSkipped\":").Append(cloudSkipped)
           .Append(",\"files\":[");
 
         // 按文件分组：同一文件的命中放一起，模型才好判断「这个文件是什么」
@@ -719,10 +737,45 @@ public sealed class ReviewTools
         var note = hits.Count == 0
             ? $"扫了 {scanned} 个文件，{patterns.Count} 个关键词全无命中"
             : $"扫了 {scanned} 个文件，命中 {hits.Count} 条";
+        if (cloudSkipped > 0)
+            note += $"，{cloudSkipped} 个云占位文件未读（读内容会触发下载）";
         return (true, sb.ToString(), note);
     }
 
-    /// <summary>读文件头部。超大文件只读前 <see cref="MaxGrepFileBytes"/> —— 要找的东西都在前部。</summary>
+    /// <summary>
+    /// 这个文件是不是云占位符。判据在 <see cref="CloudRoots.IsPlaceholder"/>。
+    ///
+    /// 属性读不到时**当它是占位符**：少读一个文件只少一条线索，误读一个占位文件会把
+    /// 整个文件从云端拉下来（可能几百兆），代价不对等。
+    /// </summary>
+    private static bool IsCloudFile(FileInfo f)
+    {
+        try
+        {
+            return CloudRoots.IsPlaceholder(f.Attributes);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// 读文件头部。超大文件只读前 <see cref="MaxGrepFileBytes"/> —— 要找的东西都在前部。
+    ///
+    /// **读之前重新查一次属性**，且用 <see cref="File.GetAttributes(string)"/> 而不是
+    /// <see cref="FileInfo.Attributes"/>：后者在枚举那一刻就缓存了，用户中途点一下
+    /// 「释放空间」，文件就变回占位符，这时 Read 会把整个文件从云端拉下来。
+    /// GetAttributes 只查元数据，不碰数据流，是这一步唯一安全的做法。
+    ///
+    /// 试过的两条路都不通，别再走（2026-12-09 本机实测，1062 字节的 OneDrive 占位文件）：
+    ///   · <c>FILE_FLAG_OPEN_NO_RECALL</c>：那是旧式 Remote Storage（HSM）的标志，对 OneDrive /
+    ///     Dropbox 这种 Cloud Files API 实现无效。带它打开再 Read 照样读完整份，
+    ///     属性从 0x00400020 变成 0x00000020 —— 文件被 hydrate 了。
+    ///   · 先 CreateFile 拿到句柄、再用 GetFileInformationByHandleEx 查属性：
+    ///     **打开那一刻就已经下载完了**，句柄上读到的属性直接是 0x00000020，
+    ///     根本没有「先检查再决定」的余地。
+    /// </summary>
     private static byte[]? ReadHead(FileInfo f, out int bytes)
     {
         bytes = 0;
@@ -730,6 +783,9 @@ public sealed class ReviewTools
         {
             var take = (int)Math.Min(f.Length, MaxGrepFileBytes);
             if (take <= 0) return null;
+
+            if (CloudRoots.IsPlaceholder(File.GetAttributes(f.FullName)))
+                return null;
 
             using var fs = new FileStream(f.FullName, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite, 64 * 1024, FileOptions.SequentialScan);

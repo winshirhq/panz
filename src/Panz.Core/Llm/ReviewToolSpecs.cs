@@ -47,7 +47,7 @@ public static class ReviewToolSpecs
 
         new(ExeMeta, "exe 版本资源",
             "扫子树里的 exe 读版本资源（CompanyName / ProductName / FileDescription）。"
-            + "产品名明确的目录靠它定名。云同步目录会被跳过。",
+            + "产品名明确的目录靠它定名。云同步目录和云占位文件会被跳过（读了会把文件从云端拉下来）。",
             """{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}"""),
 
         new(UninstallLookup, "查卸载项",
@@ -72,6 +72,7 @@ public static class ReviewToolSpecs
             + "返回命中前后的片段。用来看编译路径、版权串、依赖 DLL 名。"
             + "版本资源为空、没有卸载项和快捷方式时，这是最后一条线索。"
             + "**只扫这一层不递归** —— 要看深层先 list_dir 进去，再对那个子目录调它。"
+            + "云占位文件（内容还在云端）不读，跳过的个数在返回里是 cloudSkipped。"
             + "结果只是线索：同一个词可能是编译路径（强证据），也可能只是依赖名（弱），"
             + "强弱要你看片段结构自己判断，别看到某个词就下结论。",
             """{"type":"object","properties":{"path":{"type":"string"},"patterns":{"type":"array","items":{"type":"string"},"description":"1-8 个关键词，字面量不是正则，不区分大小写。最具体的放前面（quark-desktop-app 比 quark 强）"}},"required":["path","patterns"]}"""),

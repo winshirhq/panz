@@ -12,6 +12,14 @@ public sealed class ExeMetadata
     public int ExeSeen { get; set; }
     public int ExeRead { get; set; }
     public int Skipped { get; set; }
+
+    /// <summary>
+    /// 因为文件本身是云占位符而没读版本资源的 exe 个数。
+    ///
+    /// 单独计数，不并进 <see cref="ExeRead"/>：这两个「没读到」的原因完全不同 ——
+    /// 读失败是权限或损坏，而这里是我们**主动不读**，因为一读就会把文件从云端拉下来。
+    /// </summary>
+    public int CloudSkipped { get; set; }
     public bool Truncated { get; set; }
     public IReadOnlyList<ExeGroup> Groups { get; set; } = [];
     public string DominantCompany { get; set; } = string.Empty;
@@ -218,6 +226,17 @@ public static class ExeScanner
                     continue;
 
                 result.ExeSeen++;
+
+                // **文件级**的云占位判断。目录级的 IsCloudPath 只认 OneDrive / CrossDevice
+                // 这几条路径，Dropbox Smart Sync、坚果云之类挂在别处的云盘整条路径都不命中，
+                // 但它们的占位符同样带 OFFLINE / RECALL_ON_DATA_ACCESS —— 读版本资源就是
+                // 请求数据，整个 exe 会被拉下来。属性挡和路径挡是两层，缺一层就漏。
+                if (CloudRoots.IsPlaceholder(item.Attributes))
+                {
+                    result.CloudSkipped++;
+                    continue;
+                }
+
                 if (result.ExeRead >= maxExe)
                 {
                     result.Truncated = true;
