@@ -57,7 +57,8 @@ public static class BuildStep
         string? evidenceDir = null,
         int minKB = 0,
         DateTimeOffset? startedAt = null,
-        bool derive = true)
+        bool derive = true,
+        Action<string>? onPhase = null)
     {
         // DirRec 列表（CLI 从 TSV 读）转成 path → 去重占用，交给字典重载。
         IReadOnlyDictionary<string, long>? previousAlloc = null;
@@ -70,7 +71,7 @@ public static class BuildStep
         }
 
         return Run(store, dirs, map, previousAlloc, mode, engine, concurrency, engineRev, evidence, scanSec,
-            evidenceDir, minKB: minKB, startedAt: startedAt, derive: derive);
+            evidenceDir, minKB: minKB, startedAt: startedAt, derive: derive, onPhase: onPhase);
     }
 
     /// <summary>
@@ -94,7 +95,8 @@ public static class BuildStep
         int vssCount = -1,
         int minKB = 0,
         DateTimeOffset? startedAt = null,
-        bool derive = true)
+        bool derive = true,
+        Action<string>? onPhase = null)
     {
         ArgumentNullException.ThrowIfNull(dirs);
         ArgumentNullException.ThrowIfNull(map);
@@ -287,6 +289,11 @@ public static class BuildStep
         string? evidenceNote = null;
         if (label.Pending.Count > 0)
         {
+            // 进入推导段。只有勾了「扫描后整理归属」才会真的推导 —— 不勾时这一段只写清单，
+            // 几百毫秒，没有「整理」可言，所以不报。调用方（Helper）据此写 .task.phase，
+            // 页面把按钮从「保存快照…」切成「整理归属…」（2026-12-09）。
+            if (derive) onPhase?.Invoke("derive");
+
             // derive = false：扫描弹窗里没勾「扫描后整理归属」。只写待复核清单，不推导 ——
             // 候选四列留空，之后可以走重建补（重建走同一个 PendingBuilder，会重跑推导）。
             // 证据也一并跳过：采了没有消费者，白花 200 多毫秒（大目录推导那几十秒本来就在这里省）。

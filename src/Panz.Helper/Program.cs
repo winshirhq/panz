@@ -90,6 +90,26 @@ internal static class Program
             return 4;
         }
 
+        /* build 进入推导段时写这个文件，主程序轮询到就把按钮从「保存快照…」切成「整理归属…」。
+           不写的话，勾了整理归属的用户看到的是推导那十几秒挂在「保存快照…」下面，
+           而真正落规则那 0–2 ms 才闪一下「整理归属…」（2026-12-09）。
+
+           FileMode.Open 不是 Create：数据文件由中 IL 主程序创建，Helper 只打开已存在文件写入、
+           绝不新建（ADR-003 §2.1）。主程序每次扫描开始都会删旧 + 建空，所以读到的永远是本次的。 */
+        var phaseFile = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(dbPath)) ?? ".", ".task.phase");
+        Action<string> onPhase = phase =>
+        {
+            try
+            {
+                using var fs = new FileStream(phaseFile, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
+                fs.SetLength(0);
+                var bytes = System.Text.Encoding.UTF8.GetBytes(phase);
+                fs.Write(bytes, 0, bytes.Length);
+                fs.Flush();
+            }
+            catch { /* 只是界面信号，写不了不影响扫描 */ }
+        };
+
         // 扫描 / 重建互斥（2026-11-19）：App 被关掉后 _scanInFlight 就没了，上一个 Helper
         // 还可能在这一边扫；重开应用又点一次扫描，两个 Helper 各写一份一样的快照。
         // 出口码 7 = 撞车，专门让主程序把「撞车」和「真崩了」分开。
@@ -213,7 +233,7 @@ internal static class Program
                 evidenceDir: Panz.Core.Evidence.EvidenceFiles.DefaultDirectory,
                 scanSec: (int)Math.Round(tScan / 1000.0),
                 vssUsed: shadow.Used, vssMax: shadow.Max, vssCount: shadow.Count,
-                minKB: minKb, startedAt: scanStartedAt, derive: !noDerive);
+                minKB: minKb, startedAt: scanStartedAt, derive: !noDerive, onPhase: onPhase);
 
             // 汇总一行：主程序那边也有 timing 行，两边加起来就是「点按钮到看见新数字」的全账。
             // 进程启动（AOT 加载到 Main）在这一行之外 —— 拿主程序的「helper launch 返回 → 完成」减去这里即可。

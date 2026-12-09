@@ -5075,6 +5075,20 @@ internal static class Program
            （2026-11-19 用户报的）。 */
         var scanStartedAt = DateTime.Now;
 
+        /* 推导阶段标记：Helper 的 build 进推导段时往里写 "derive"，轮询读到就把按钮从
+           「保存快照…」切成「整理归属…」（2026-12-09）。
+
+           **每次扫描开始无条件删旧 + 建空**：上一次扫描留下的 derive 对这一次不成立 ——
+           这次可能没勾「扫描后整理归属」，Helper 根本不会写，不删就会错误显示「整理归属…」。
+           文件由中 IL 主程序创建，Helper 只打开已存在文件写入（ADR-003 §2.1）。 */
+        var phaseFile = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(db)) ?? ".", ".task.phase");
+        try
+        {
+            File.Delete(phaseFile);
+            File.WriteAllText(phaseFile, string.Empty, new System.Text.UTF8Encoding(false));
+        }
+        catch { /* 只是界面信号，建不了不影响扫描 */ }
+
         await host.ExecuteScriptAsync(
             $"window.__dwScanState({{\"state\":\"scanning\",\"root\":\"{JsonEscape(scanRoot)}\"}})");
 
@@ -5164,6 +5178,11 @@ internal static class Program
             ErrorLog.Report("scan", ex);
             await host.ExecuteScriptAsync(
                 $"window.__dwScanState({{\"state\":\"error\",\"error\":\"{JsonEscape(ex.Message)}\"}})");
+        }
+        finally
+        {
+            // 成功 / 失败 / 取消都删：留着只会在下次扫描前被删掉，不如现在清干净。
+            try { File.Delete(phaseFile); } catch { }
         }
     }
 
@@ -5358,6 +5377,8 @@ internal static class Program
             beforeId = store.ReadLatestSnapshot().Id;
 
         var buildNotified = false;
+        var deriveNotified = false;
+        var phaseFile = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(db)) ?? ".", ".task.phase");
 
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var nextElapsedAt = 30_000L;         // 每 30 秒把「已扫多久」推一次
@@ -5384,6 +5405,32 @@ internal static class Program
             {
                 buildNotified = true;
                 await host.ExecuteScriptAsync("window.__dwScanState({\"state\":\"building\"})");
+            }
+
+            /* build 内部进入推导段：Helper 把 "derive" 写进 .task.phase，这里轮询到就切状态。
+               只认 "derive" —— 不勾「扫描后整理归属」时 Helper 根本不写这个文件，页面停在
+               「保存快照…」直到完成，正是要的语义（2026-12-09）。
+
+               读失败不重试兜底：文件由 App 在扫描开始前建好，Helper 只写内容；读不到说明
+               写还没发生或正好被截断，下一轮 400 ms 后再读即可。 */
+            if (!deriveNotified && buildNotified)
+            {
+                try
+                {
+                    // FileShare.ReadWrite 不是默认的 Read：Helper 那边正开着写句柄，
+                    // 这里独占读会把它下一次写挡掉（那一瞬间状态就丢了）。
+                    string phase;
+                    using (var fs = new FileStream(phaseFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                    using (var sr = new StreamReader(fs))
+                        phase = sr.ReadToEnd().Trim();
+
+                    if (phase == "derive")
+                    {
+                        deriveNotified = true;
+                        await host.ExecuteScriptAsync("window.__dwScanState({\"state\":\"derive\"})");
+                    }
+                }
+                catch { /* 还没写 / 被占用，下一轮再读 */ }
             }
 
             if (latest.id > beforeId && (latest.status is "failed" or "cancelled"))

@@ -11397,6 +11397,14 @@ function __dwMain(bootSnap) {
       btn.dataset.busy = '1';
       btn.textContent = '保存快照…';
       say('扫描完成，正在保存快照…');
+    } else if (s.state === 'derive') {
+      // build 内部的推导段：Helper 把 "derive" 写进 .task.phase，宿主轮询到才发这个状态。
+      // 不勾「扫描后整理归属」时 Helper 根本不写，页面停在「保存快照…」直到完成。
+      // 按钮跟下面的 autoclassify 用同一个词，两段连续，中间不会闪回「保存快照…」。
+      btn.disabled = true;
+      btn.dataset.busy = '1';
+      btn.textContent = '整理归属…';
+      say('扫描完成，正在给未归类目录推导建议…');
     } else if (s.state === 'autoclassify') {
       // 数据已经落库，正在决定「哪些候选不用问人」。首扫可能几秒（逐层剥），
       // 不说一声就成了「扫完卡住」。按钮保持 disabled —— 这期间点扫描会撞上写库。
