@@ -2208,6 +2208,28 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     background:var(--scrim);
   }
   .modal-mask[hidden]{display:none}
+  /* 删除 / 重建期间的忙碌蒙层（2026-12-09）：盖住**整个窗口**（含标题栏），
+     底下什么都点不到 —— 写库的时候让用户以为还能操作，只会点出第二个请求。
+     只有宿主回执才撤，没有超时兜底：真卡住说明链路坏了，露出来比假装还在转有用。 */
+  .busy-mask{
+    position:fixed; inset:0; z-index:200;
+    display:flex; align-items:center; justify-content:center;
+    background:var(--scrim);
+  }
+  .busy-mask[hidden]{display:none}
+  .busy-box{
+    display:flex; align-items:center; gap:11px;
+    padding:14px 20px; border-radius:11px;
+    background:var(--surface-solid); border:.5px solid var(--border);
+    box-shadow:0 12px 40px rgba(0,0,0,.35);
+    font-size:12.5px; color:var(--fg);
+  }
+  .busy-spin{
+    width:15px; height:15px; flex:0 0 auto; border-radius:50%;
+    border:2px solid var(--border); border-top-color:var(--accent);
+    animation:busy-spin .8s linear infinite;
+  }
+  @keyframes busy-spin{to{transform:rotate(360deg)}}
   /* 改上限的确认框要压住设置面板，不然点不到 */
   #limitMask{z-index:90}
   .modal{
@@ -3093,6 +3115,14 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
         <button type="button" class="rl-btn danger" id="snapDelOk">删除</button>
       </div>
     </div>
+  </div>
+</div>
+
+<!-- 删除 / 重建期间的忙碌蒙层。放在所有弹窗之后、z-index 最高，盖住整个窗口。 -->
+<div class="busy-mask" id="busyMask" hidden>
+  <div class="busy-box">
+    <span class="busy-spin" aria-hidden="true"></span>
+    <span id="busyText">正在处理…</span>
   </div>
 </div>
 
@@ -9805,19 +9835,41 @@ function __dwMain(bootSnap) {
     var okBtn = document.getElementById('snapDelOk');
     if (okBtn) { okBtn.disabled = true; okBtn.textContent = '删除中…' }
 
-    if (!window.chrome || !window.chrome.webview || !window.chrome.webview.postMessage) {
+    /* 用 window.__dwVol 而不是 state.volume：state 定义在另一个 <script> 块的闭包里
+       （11877 行），这里读它是 ReferenceError —— 2026-12-09 就是这么卡在「删除中…」
+       一直不动的：消息根本没发出去，宿主日志里一行都没有。 */
+    try {
+      if (!window.chrome || !window.chrome.webview || !window.chrome.webview.postMessage) {
+        throw new Error('宿主未连接');
+      }
+      window.chrome.webview.postMessage({
+        action: 'snapshots', op: 'delete', id: id, vol: String(window.__dwVol || ''),
+      });
+      showBusy('正在删除快照…');
+    } catch (e) {
       if (okBtn) { okBtn.disabled = false; okBtn.textContent = '删除' }
-      if (window.__dwToast) { window.__dwToast('宿主未连接，删不了', 'err') }
-      return;
+      if (window.__dwToast) { window.__dwToast('删除失败：' + e.message, 'err') }
     }
+  }
 
-    window.chrome.webview.postMessage({
-      action: 'snapshots', op: 'delete', id: id, vol: String(state.volume || ''),
-    });
+  /* 删除 / 重建这类会写库的操作期间盖住整个窗口：底下所有按钮都点不到，
+     也不给「看起来还能操作」的错觉。只有回执到了才撤。 */
+  function showBusy(text) {
+    var mask = document.getElementById('busyMask');
+    var label = document.getElementById('busyText');
+    if (label && text) { label.textContent = text }
+    if (mask) { mask.hidden = false }
+  }
+
+  function hideBusy() {
+    var mask = document.getElementById('busyMask');
+    if (mask) { mask.hidden = true }
   }
 
   /* 宿主删完（或拒绝）的回执。失败不关框：用户能看到错误，也能重试。 */
   window.__dwSnapDeleteResult = function (r) {
+    hideBusy();
+
     var okBtn = document.getElementById('snapDelOk');
     if (okBtn) { okBtn.disabled = false; okBtn.textContent = '删除' }
 
