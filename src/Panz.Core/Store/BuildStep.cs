@@ -56,7 +56,8 @@ public static class BuildStep
         int scanSec = 0,
         string? evidenceDir = null,
         int minKB = 0,
-        DateTimeOffset? startedAt = null)
+        DateTimeOffset? startedAt = null,
+        bool derive = true)
     {
         // DirRec 列表（CLI 从 TSV 读）转成 path → 去重占用，交给字典重载。
         IReadOnlyDictionary<string, long>? previousAlloc = null;
@@ -69,7 +70,7 @@ public static class BuildStep
         }
 
         return Run(store, dirs, map, previousAlloc, mode, engine, concurrency, engineRev, evidence, scanSec,
-            evidenceDir, minKB: minKB, startedAt: startedAt);
+            evidenceDir, minKB: minKB, startedAt: startedAt, derive: derive);
     }
 
     /// <summary>
@@ -92,7 +93,8 @@ public static class BuildStep
         long vssMax = -1,
         int vssCount = -1,
         int minKB = 0,
-        DateTimeOffset? startedAt = null)
+        DateTimeOffset? startedAt = null,
+        bool derive = true)
     {
         ArgumentNullException.ThrowIfNull(dirs);
         ArgumentNullException.ThrowIfNull(map);
@@ -285,10 +287,14 @@ public static class BuildStep
         string? evidenceNote = null;
         if (label.Pending.Count > 0)
         {
+            // derive = false：扫描弹窗里没勾「扫描后整理归属」。只写待复核清单，不推导 ——
+            // 候选四列留空，之后可以走重建补（重建走同一个 PendingBuilder，会重跑推导）。
+            // 证据也一并跳过：采了没有消费者，白花 200 多毫秒（大目录推导那几十秒本来就在这里省）。
+            //
             // 证据采集的触发点必须在 labeling **之后** —— 只有拿到 pending 数量才知道要不要
             // 跳过 7 天缓存重采。PS 版是先落 pending.json、derive 再读它决定，同一条语义；
             // 挪到 BuildStep 之前就只能读缓存，「pending 非空就重采」等于没生效。
-            if (evidence is null && evidenceDir is not null)
+            if (derive && evidence is null && evidenceDir is not null)
             {
                 try
                 {
@@ -305,7 +311,7 @@ public static class BuildStep
             // 树只取本次快照：dirs 是只追加的字典表，已卸载目录行还在，全表 JOIN 会把
             // 它们当成现存子目录（PF (x86)\MSI 的 MSI Center 就是这么把「壳」判定挡掉的）。
             var (pendingRows, derived) = PendingBuilder.Build(
-                label.Pending, map, evidence, dirTree: store.ReadDirTree(snapshotId));
+                label.Pending, map, derive ? evidence : null, dirTree: store.ReadDirTree(snapshotId));
             deriveCandidates = derived;
             store.UpsertPending(pendingRows);
         }

@@ -3010,6 +3010,17 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
           </span>
         </div>
       </div>
+      <!-- 「扫描后整理归属」（2026-12-09）：必须放在**扫描前**这个弹窗里。
+           推导跑在 Helper 的 build 阶段，等「扫描完成」框弹出来时它已经跑完了，
+           那时候再让用户取消没有意义。 -->
+      <label class="rb-check" for="scDerive">
+        <input type="checkbox" id="scDerive" checked>
+        <span class="rb-text">
+          <span class="rb-name">扫描后整理归属</span>
+          <span class="rb-desc">勾选后：给未归类目录推导出建议的主体和类别，分数够、名称没冲突的直接落成规则。
+            不勾选：未归类的目录只进待复核，建议留空 —— 扫描更快，之后可以去规则页手动设置和重建。</span>
+        </span>
+      </label>
       <div class="rl-actions">
         <button type="button" class="rl-btn" id="scCancel">取消</button>
         <button type="button" class="rl-btn primary" id="scOk">开始扫描</button>
@@ -11522,7 +11533,11 @@ function __dwMain(bootSnap) {
          · 其中多少是推断（不是事实，可以去看 / 改）
          · 还剩多少要人确认 */
     var autoText = '';
-    if (s.auto) {
+    if (s.derive === false) {
+      /* 没勾「扫描后整理归属」。必须说一句 —— 否则待复核里一条建议都没有，
+         用户会以为推导坏了。 */
+      autoText = '这次没有整理归属：未归类的目录只进了待复核，建议留空。';
+    } else if (s.auto) {
       var a = s.auto;
       var parts = [];
       if (a.written > 0) {
@@ -11636,6 +11651,11 @@ function __dwMain(bootSnap) {
     document.getElementById('scTitle').textContent = '扫描 ' + scanTarget + ' 盘';
 
     setScanChoice('elevated');
+
+    // 每次都回到「勾选」：默认行为就是扫完顺手整理，不能靠上次的选择替这次做决定。
+    var dv = document.getElementById('scDerive');
+    if (dv) { dv.checked = true; }
+
     scanMask.hidden = false;
   }
 
@@ -11650,10 +11670,14 @@ function __dwMain(bootSnap) {
     document.getElementById('scCancel').addEventListener('click', closeScanDialog);
     document.getElementById('scOk').addEventListener('click', function () {
       closeScanDialog();
+      /* derive = 扫描后要不要推导归属。不勾的话宿主会给 Helper 加 --no-derive，
+         build 只写待复核清单，候选四列留空（省掉大目录那几十秒）。 */
+      var dv = document.getElementById('scDerive');
       window.chrome.webview.postMessage({
         action: 'scan',
         root: scanTarget + ':\\',
         elevate: scanChoice === 'elevated',
+        derive: !dv || dv.checked,
       });
     });
     scanMask.addEventListener('mousedown', function (e) {

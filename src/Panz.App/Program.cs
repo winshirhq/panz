@@ -4421,7 +4421,10 @@ internal static class Program
                 // 页面上已经问过「管理员 / 普通」了。没带这个字段的调用（脚本、冒烟）
                 // 按提权走，跟改造前一致。
                 var elevate = msg?["elevate"]?.GetValue<bool>() ?? true;
-                await RunScanAsync(host, dbPath, root, elevate);
+                // 「扫描后整理归属」勾没勾。没带这个字段的调用按勾选走 —— 老页面 / 脚本
+                // 拿到的是改造前的行为（扫完就推导）。
+                var derive = msg?["derive"]?.GetValue<bool>() ?? true;
+                await RunScanAsync(host, dbPath, root, elevate, derive);
             }
             else if (action == "snapshot")
             {
@@ -4819,7 +4822,13 @@ internal static class Program
     /// 一次完整扫描 + build。优先走提权 Helper（ADR-003：点扫描弹一次 UAC），
     /// Helper 不可用 / UAC 被拒时降级到本进程普通权限扫描（mode=normal）。
     /// </summary>
-    private static async Task RunScanAsync(WebViewHost host, string? dbPath, string? root, bool elevate = true)
+    /// <param name="derive">
+    /// 扫描完成后要不要推导归属（扫描弹窗的「扫描后整理归属」）。false = 只写待复核清单，
+    /// 候选四列留空。两条路径（提权 Helper / 进程内降级）都要遵守 —— 只关一条，
+    /// 用户在 UAC 上点了「否」之后会拿到一份「还是推导过」的数据。
+    /// </param>
+    private static async Task RunScanAsync(WebViewHost host, string? dbPath, string? root,
+        bool elevate = true, bool derive = true)
     {
         var db = dbPath ?? AppPaths.Db;
         var scanRoot = string.IsNullOrWhiteSpace(root) ? "C:\\" : root;
@@ -4855,7 +4864,7 @@ internal static class Program
                 return;
             }
 
-            await RunScanCoreAsync(host, db, scanRoot, elevate);
+            await RunScanCoreAsync(host, db, scanRoot, elevate, derive);
         }
         finally
         {
@@ -5060,7 +5069,8 @@ internal static class Program
         catch (Exception ex) { ErrorLog.Report("summary-prune", ex); }
     }
 
-    private static async Task RunScanCoreAsync(WebViewHost host, string db, string scanRoot, bool elevate)
+    private static async Task RunScanCoreAsync(WebViewHost host, string db, string scanRoot, bool elevate,
+        bool derive = true)
     {
         // 规则已落库（migration 005）：内置大类在库里就够了，规则本身由复核/推导累积。
         EnsureDbExists(db);
@@ -5109,6 +5119,10 @@ internal static class Program
                 if (_noFingerprint)
                     arguments += " --no-fingerprint";
 
+                // 只写待复核、不推导。省的是 build 里的 pending/derive（大目录几十秒）。
+                if (!derive)
+                    arguments += " --no-derive";
+
                 ErrorLog.Note("scan", $"helper args: {arguments}");
 
                 // UAC 等待 + 进程创建：ShellExecuteEx 是阻塞调用，用户在弹窗上停留多久都算在这里。
@@ -5137,7 +5151,7 @@ internal static class Program
                     // 否则「扫描完成」框后面紧跟的 boot 会带出一份刚被删的历史。
                     PruneToSetting(db);
                     if (ok)
-                        await NotifyScanDoneAsync(host, db, scanRoot, unreadable: 0);
+                        await NotifyScanDoneAsync(host, db, scanRoot, unreadable: 0, derive: derive);
                     return;
                 }
                 if (launch == HelperLauncher.LaunchResult.Cancelled)
@@ -5154,9 +5168,9 @@ internal static class Program
                 // 只有 Failed（Helper 缺失 / 启动失败这类）才降级；Cancelled 已经在上面 return 了。
             }
 
-            var unreadable = await RunScanInProcessAsync(host, db, scanRoot);
+            var unreadable = await RunScanInProcessAsync(host, db, scanRoot, derive);
             PruneToSetting(db);
-            await NotifyScanDoneAsync(host, db, scanRoot, unreadable);
+            await NotifyScanDoneAsync(host, db, scanRoot, unreadable, derive: derive);
         }
         catch (Exception ex)
         {
@@ -5172,11 +5186,15 @@ internal static class Program
     ///
     /// 两条扫描路径（提权 Helper / 进程内降级）都走这里，收尾逻辑只有一个版本。
     /// </summary>
-    private static async Task NotifyScanDoneAsync(WebViewHost host, string db, string scanRoot, int unreadable)
+    private static async Task NotifyScanDoneAsync(WebViewHost host, string db, string scanRoot, int unreadable,
+        bool derive = true)
     {
         // 自动归类必须在 ReloadDashboardAsync **之前**：重载会把归属和待复核直接推到页面上，
         // 先归类再重载，用户看到的就是归类后的结果，不用自己再刷一次。
-        var auto = await RunAutoClassifyAsync(host, db, scanRoot);
+        //
+        // derive = false 时整段跳过：没推导就没有候选，跑了也是 no-candidate；更关键的是
+        // 它还会写「安装区根」这类固化规则 —— 用户刚说过不要自动整理，那就一条都别写。
+        var auto = derive ? await RunAutoClassifyAsync(host, db, scanRoot) : null;
 
         // 归类结束到这里是一个独立的阶段：重算面板 + 构建首屏（实测 1.8 秒，全量 dirs 另算）。
         // 以前这一段没有状态，界面上的「整理归属…」会一直挂到 done —— 归类 0 ms 一轮时，
@@ -5190,6 +5208,8 @@ internal static class Program
 
         var sb = new StringBuilder("{\"state\":\"done\",\"prompt\":true");
         sb.Append(",\"vol\":").Append(JsonLiteral(vol));
+        // 没勾「扫描后整理归属」：页面要据此说清「待复核里为什么一条建议都没有」。
+        if (!derive) sb.Append(",\"derive\":false");
         if (stamp.Length > 0) sb.Append(",\"stamp\":").Append(JsonLiteral(stamp));
         if (dirs > 0) sb.Append(",\"dirs\":").Append(dirs);
         if (unreadable > 0) sb.Append(",\"unreadable\":").Append(unreadable);
@@ -5465,7 +5485,8 @@ internal static class Program
     }
 
     /// <summary>降级路径：本进程普通权限扫描 + build（mode=normal）。返回「打不开句柄的文件数」。</summary>
-    private static async Task<int> RunScanInProcessAsync(WebViewHost host, string db, string scanRoot)
+    private static async Task<int> RunScanInProcessAsync(WebViewHost host, string db, string scanRoot,
+        bool derive = true)
     {
         // 1) 扫描：NtQueryScanner 内部已经 Task.Run 跑阻塞枚举，这里整段再包一层 Task.Run，
         //    避免 await foreach 的续体落到 UI 线程（WebView2 STA 亲和）。
@@ -5518,7 +5539,7 @@ internal static class Program
             return BuildStep.Run(store, dirs, mapLoaded, previousAlloc, mode: "normal", engine: "ntquery",
                 evidenceDir: Panz.Core.Evidence.EvidenceFiles.DefaultDirectory,
                 scanSec: (int)Math.Round(scanWatch.Elapsed.TotalSeconds),
-                minKB: SettingsStore.ScanMinSizeKB, startedAt: scanStartedAt);
+                minKB: SettingsStore.ScanMinSizeKB, startedAt: scanStartedAt, derive: derive);
         });
 
         // 3) 界面刷新不在这里做：屏幕要不要切到新快照由用户在「扫描完成」框里定，

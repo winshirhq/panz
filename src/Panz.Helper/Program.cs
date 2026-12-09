@@ -11,13 +11,16 @@ namespace Panz.Helper;
 ///
 /// 命令行协议（ADR-003：数据面走 SQLite 单写者 + watermark 增量读，不走命名管道）：
 ///   <c>Panz.Helper.exe --scan &lt;root&gt; --db &lt;dbpath&gt; [--min-kb N] [--no-fingerprint]
-///                     [--started-at "yyyy-MM-dd HH:mm:ss"]</c>
+///                     [--started-at "yyyy-MM-dd HH:mm:ss"] [--no-derive]</c>
 ///
 /// <c>--started-at</c> = 主程序点下扫描的时刻，写进 <c>.task.owner</c> 给「已扫多久」用。
 /// 不传就按自己拿到锁的时间算 —— 那已经晚了一个 UAC，App 重开后数字会少几秒。
 ///
-/// 流程：查提权 → 查 cancel.flag → 扫描（MFT 优先，打不开卷退回 NtQuery）→ build 写库（唯一写者，纯 INSERT）
-///   → 退出。主程序靠 watermark 轮询 <c>snapshots.status</c>（running → done）拿进度。
+/// <c>--no-derive</c> = 只写待复核、不推导（扫描弹窗里「扫描后整理归属」没勾）。
+///
+/// 流程：查提权 → 查 cancel.flag → 扫描（提权 + NTFS 走 MFT，其余走 NtQuery；卷打不开直接报错，
+/// 不回退）→ build 写库（唯一写者，纯 INSERT）→ 退出。主程序靠 watermark 轮询
+/// <c>snapshots.status</c>（running → done）拿进度。
 ///
 /// 数据文件（db / cancel.flag）由中 IL 主程序创建，helper 只打开已存在文件写入、**绝不新建**
 /// （ADR-003 §2.1 完整性标签规则）。cancel.flag 是主程序取消扫描的带外信号。
@@ -38,6 +41,10 @@ internal static class Program
         // 与主程序一致：主程序带了这个开关，归属就必须按「无指纹」算，
         // 否则 App 显示一套、helper 写进去另一套。
         var noFingerprint = args.Contains("--no-fingerprint", StringComparer.OrdinalIgnoreCase);
+
+        // 扫描弹窗里「扫描后整理归属」没勾时主程序带这个：只写待复核清单，不推导。
+        // 省的是 derive 那一段（大目录几十秒），归属计算和写库照旧。
+        var noDerive = args.Contains("--no-derive", StringComparer.OrdinalIgnoreCase);
 
         // 采集门槛由主程序下发（设置项）。没给就按 1 MB —— 老版本主程序不会传这个参数。
         var minKb = 1024;
@@ -206,7 +213,7 @@ internal static class Program
                 evidenceDir: Panz.Core.Evidence.EvidenceFiles.DefaultDirectory,
                 scanSec: (int)Math.Round(tScan / 1000.0),
                 vssUsed: shadow.Used, vssMax: shadow.Max, vssCount: shadow.Count,
-                minKB: minKb, startedAt: scanStartedAt);
+                minKB: minKb, startedAt: scanStartedAt, derive: !noDerive);
 
             // 汇总一行：主程序那边也有 timing 行，两边加起来就是「点按钮到看见新数字」的全账。
             // 进程启动（AOT 加载到 Main）在这一行之外 —— 拿主程序的「helper launch 返回 → 完成」减去这里即可。
