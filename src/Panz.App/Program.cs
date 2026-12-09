@@ -4564,12 +4564,24 @@ internal static class Program
                         }
                         else
                         {
-                            using var store = Store.Open(path);
-                            removed = store.DeleteSnapshots([id]);
+                            /* 删除是同步 SQLite 写：一份快照 1.5–2 秒（dir_metrics 11 万行 +
+                               dir_attr + hardlinks），实测 `stall host-ui 1828 ms`。
+                               放线程池：留在消息处理线程上会冻住 WebView 的合成器，
+                               busyMask 那个转圈动画也会停 —— 用户看到的是静止的圈，以为卡死了。 */
+                            removed = await Task.Run(() =>
+                            {
+                                using var store = Store.Open(path);
+                                var n = store.DeleteSnapshots([id]);
+                                if (n > 0)
+                                {
+                                    // 概述是文件、按快照 id 命名，库那边删了这里要跟着清。
+                                    PruneSummaryOrphans(store);
+                                }
+                                return n;
+                            });
+
                             if (removed > 0)
                             {
-                                // 概述是文件、按快照 id 命名，库那边删了这里要跟着清。
-                                PruneSummaryOrphans(store);
                                 SnapCache.Clear();
                                 SnapPartCache.Clear();
                                 Panz.Core.Store.ViewCache.Clear();
