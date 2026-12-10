@@ -55,6 +55,19 @@ public sealed class FingerprintDb
     /// <summary>嵌入资源名（见 Panz.Core.csproj 的 EmbeddedResource LogicalName）。</summary>
     public const string ResourceName = "rules/fingerprints.json";
 
+    /// <summary>
+    /// 条目**键的格式版本**。只有 <see cref="PathCanon.For"/> / <see cref="BucketOf"/> /
+    /// <see cref="HasWildcard"/> 的判定变了才升 —— 那会让库里的每个键指向另一条路径，
+    /// 旧库在新程序上会整条整条匹配不上。
+    ///
+    /// 加条目、删条目、改分类、加段落（如 <c>dataDirs</c>）都**不升**：
+    /// 那是内容变了，<see cref="Signature"/> 能看出来，键还是原来那个键。
+    ///
+    /// 升这个数字是一次**破坏性发布**：还没升级的客户端会拒用新库。所以它应该很少发生，
+    /// 且升之前先想清楚「老库还能不能读」（当前策略：能读，见 <see cref="Parse"/> 的校验）。
+    /// </summary>
+    public const int CurrentEntryVersion = 1;
+
     /// <summary>单个桶的通配条目上限。超了加载报错，不截断 —— 截断会让行为随文件顺序变。</summary>
     public const int MaxWildcardsPerBucket = 400;
 
@@ -88,7 +101,8 @@ public sealed class FingerprintDb
         IReadOnlyList<string> dataDirWarnings,
         string systemDrive,
         string source,
-        string pkg)
+        string pkg,
+        int entryVersion)
     {
         _exact = exact;
         _wildcardByBucket = wildcardByBucket;
@@ -99,6 +113,7 @@ public sealed class FingerprintDb
         _systemDrive = systemDrive;
         Source = source;
         Pkg = pkg;
+        EntryVersion = entryVersion;
         Signature = ComputeSignature(all);
     }
 
@@ -162,6 +177,9 @@ public sealed class FingerprintDb
 
     /// <summary>内容版本（JSON 的 <c>pkg</c> 字段）。没写就是 <c>unknown</c>。</summary>
     public string Pkg { get; }
+
+    /// <summary>这份库声明的条目键格式版本（JSON 的 <c>v</c>）。缺声明为 0。</summary>
+    public int EntryVersion { get; }
 
     /// <summary>系统盘符（单个大写字母）。<c>vol=sys</c> 的条目只在这个盘生效。</summary>
     public string SystemDrive => _systemDrive;
@@ -285,6 +303,29 @@ public sealed class FingerprintDb
                 ? pkgElement.GetString() ?? "unknown"
                 : "unknown";
 
+            // 条目键格式版本：**太新的拒用，太旧的照读**。
+            //
+            // 太新 = 程序不认识那套键规则。读进去的后果是「一条都命不中」或者撞键，
+            // 比直接拒用更难查，所以拒。
+            // 太旧不拒，因为键对不上只是少命中 —— 那条路径会退到后面的证据层和推导层，
+            // 不会把 A 应用的数据判给 B。反过来「一律拒用」的代价是：库的格式一旦落后于程序，
+            // 用户就彻底没有规则可用，而它本来还能用。
+            var entryVersion = root.TryGetProperty("v", out var vElement) && vElement.ValueKind == JsonValueKind.Number
+                && vElement.TryGetInt32(out var declared) ? declared : 0;
+
+            if (entryVersion > CurrentEntryVersion)
+                throw new FingerprintLoadException(
+                    $"指纹库条目版本 {entryVersion} 高于程序支持的 {CurrentEntryVersion}（{source}）："
+                    + "这份库用的键规则本程序不认识，需要更新客户端");
+
+            if (entryVersion == 0)
+                Core.Diagnostics.ErrorLog.Note("fingerprint",
+                    $"指纹库没有声明条目版本 v，按当前版本 {CurrentEntryVersion} 读取（{source}）");
+            else if (entryVersion < CurrentEntryVersion)
+                Core.Diagnostics.ErrorLog.Note("fingerprint",
+                    $"指纹库条目版本 {entryVersion} 低于程序的 {CurrentEntryVersion}（{source}）："
+                    + "键规则可能不一致，部分条目会匹配不上（不报错，只是少命中）");
+
             if (!root.TryGetProperty("entries", out var entriesElement) || entriesElement.ValueKind != JsonValueKind.Array)
                 throw new FingerprintLoadException($"指纹库缺少 entries 数组（{source}）");
 
@@ -354,7 +395,7 @@ public sealed class FingerprintDb
 
             var traits = ReadTraits(root);
             return new FingerprintDb(exact, wildcard, all, traits, dataDirs, dataDirWarnings,
-                NormalizeDrive(systemDrive), source, pkg);
+                NormalizeDrive(systemDrive), source, pkg, entryVersion);
         }
     }
 
