@@ -56,7 +56,7 @@ export PANZ_DATA_DIR="$TEMP/panz-test"
 为什么会定这么死：相对路径按**当前目录**解析，从仓库根跑就等于把库和日志写进源码目录。2026-11-21 在 `client\` 下真建出过 `--data-dir\verify-prompt`——值被拼成了 `--data-dir/verify-prompt`，一个空库在那儿躺了六天没人发现（`.gitignore` 还替它挡着）。同类事故 2026-11-15 也有一次，冒烟把 `--data-dir` 当成了截图目录，往仓库根写了 26 张图。
 
 优先级：`--data-dir` > `PANZ_DATA_DIR` > `%LOCALAPPDATA%\Winshir\Panz`。
-覆盖 `panz.db` / `logs` / `evidence` / `summaries` / `native` / `cache` / `rules` / `WebView2` / `settings.json` / `review_prompt.md` / `summary_prompt.md`。路径唯一出口是 `Panz.Core.AppPaths`，代码里不许再拼 `Path.Combine(LocalApplicationData, "Panz", ...)`。
+覆盖 `panz.db` / `logs` / `evidence` / `summaries` / `native` / `cache` / `rules` / `WebView2` / `settings.json` / `client.json` / `review_prompt.md` / `summary_prompt.md`。路径唯一出口是 `Panz.Core.AppPaths`，代码里不许再拼 `Path.Combine(LocalApplicationData, "Panz", ...)`。
 
 这不是洁癖：2026-11-01 用 `--db` 指向库副本跑 `store prune`，它按副本的快照列表清孤儿概述，而概述目录是写死的全局路径——正式库里当天生成的概述被当成孤儿删了。
 

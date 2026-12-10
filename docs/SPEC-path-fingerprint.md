@@ -494,8 +494,10 @@ program files (x86)\ccbcomponents
 显式传路径（`panzcli --file`）仍按原口径抛异常 —— 那是点名要的。
 
 两个文件（`fingerprints.json` / `rule-tables.json`）都放 `rules\` 子目录，不散在数据根：
-数据根已经有 `settings.json` / `review_prompt.md` / `summary_prompt.md`，再平铺会被当成同一类东西。
-换 `--data-dir` 时它跟着换，测试不会读到正式目录那份。
+它们是**一整份可替换的东西** —— 一个目录对应一个规则包，删掉目录就回到内置基线。
+平铺在根上的 `settings.json` / `client.json` / `review_prompt.md` / `summary_prompt.md` 都是单份单例，
+替换语义是「改这个文件」，不是「换一整套」。
+换 `--data-dir` 时它们跟着换，测试不会读到正式目录那份。
 
 **明文。** 理由：本地库跟已有的规则表风险完全一样（都是明文路径），而能看懂、能手改、能排障是这个项目一直坚持的（规则表可手改、概述存文件不存库）。哈希留给传输环节。
 

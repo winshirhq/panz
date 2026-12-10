@@ -241,6 +241,11 @@ internal static class Program
         // 先清掉过期的，再开始写。删不掉的文件（被占用）留着，下次启动再来。
         ErrorLog.Prune();
 
+        // 记一份「本机客户端在哪、什么版本」。免安装版没有注册表项，外部工具（CLI / 脚本）
+        // 只能靠这个文件找到 exe；安装版也一致走这条，省得两套判断。
+        // 自动化（--smoke / --eval / --self-test）照写无害：同一个 exe，内容一样时不会重写。
+        ClientInfo.Write();
+
         var selfTest = args.Contains("--self-test", StringComparer.OrdinalIgnoreCase);
         _hitScan = args.Contains("--hit-scan", StringComparer.OrdinalIgnoreCase);
         var dbPath = OptionValue(args, "--db");
