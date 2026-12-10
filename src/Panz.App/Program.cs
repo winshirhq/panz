@@ -4419,7 +4419,12 @@ internal static class Program
                 var elevate = msg?["elevate"]?.GetValue<bool>() ?? true;
                 // 「扫描后整理归属」勾没勾。没带这个字段的调用按勾选走 —— 老页面 / 脚本
                 // 拿到的是改造前的行为（扫完就推导）。
-                var derive = msg?["derive"]?.GetValue<bool>() ?? true;
+                var deriveRaw = msg?["derive"]?.GetValue<bool>();
+                var derive = deriveRaw ?? true;
+                // 只在字段真带了的时候记进 settings.json：脚本 / 冒烟调 scan 不带它，
+                // 按 true 走，若也写回去就会把用户手动取消的勾选又改回勾选。
+                if (deriveRaw is bool dv)
+                    SettingsStore.SetScanDerive(dv);
                 await RunScanAsync(host, dbPath, root, elevate, derive);
             }
             else if (action == "snapshot")
@@ -5768,6 +5773,10 @@ internal static class Program
                    .Replace("\"__DW_THEME_MODE__\"", JsonText.Quote(SettingsStore.ThemeMode))
                    // 已看过的引导 id（JSON 数组）。导航前注入，首帧就知道该不该弹。
                    .Replace("\"__DW_HINTS_SEEN__\"", BuildHintsJson())
+                   // 扫描弹窗里「扫描后整理归属」上次的勾选态（裸 true/false，页面直接赋给
+                   // checkbox）。导航前替换：弹窗第一次打开时就得是上次的态，后补会让用户
+                   // 看到勾选闪一下再跳。
+                   .Replace("\"__DW_SCAN_DERIVE__\"", JsonText.Bool(SettingsStore.ScanDerive))
                    // 「关于」里的版本号。页面拿不到程序集版本，只能宿主喂。
                    .Replace("\"__DW_APP_VERSION__\"", JsonText.Quote(UpdateChecker.CurrentVersion));
     }

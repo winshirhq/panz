@@ -10,7 +10,8 @@ namespace Panz.App.Platform;
 /// { "theme": "dark",
 ///   "startPage": "overview",
 ///   "window": { "enabled": false, "x": 0, "y": 0, "w": 0, "h": 0, "max": false },
-///   "snapshotLimit": 0 }
+///   "snapshotLimit": 0,
+///   "scanDerive": true, "scanMinSizeKB": 1 }
 /// </code>
 ///
 /// <c>snapshotLimit</c>：全库最多保留多少份历史快照，<b>0 = 不限</b>（默认）。
@@ -231,6 +232,31 @@ internal static class SettingsStore
         Save();
     }
 
+    // ---------------- 扫描后整理归属 ----------------
+
+    /// <summary>
+    /// 扫描弹窗里「扫描后整理归属」上次勾没勾。<c>true</c> = 扫完推导 + 自动判定（默认）。
+    ///
+    /// 这一位只决定**弹窗打开时的初始态**，扫描本身仍按当次勾选走 —— 用户在弹窗里改了
+    /// 就直接用改的。记住它是因为：常用「不勾」的人（盘上大目录多、每次推导几十秒）
+    /// 原来每次都得先取消一次勾选，而那个勾选又在弹窗最下面，容易忽略。
+    ///
+    /// 不勾的后果不只是省时间：自动归类整段跳过，不会往规则表里写「安装区根」这类
+    /// 固化规则 —— 所以这是个会影响结果的开关，值得记住，也值得在弹窗里说清（已说清）。
+    /// </summary>
+    private static bool _scanDerive = true;
+
+    public static bool ScanDerive { get { Load(); return _scanDerive; } }
+
+    public static void SetScanDerive(bool on)
+    {
+        Load();
+        if (_scanDerive == on)
+            return;
+        _scanDerive = on;
+        Save();
+    }
+
     // ---------------- 区块折叠 ----------------
 
     /// <summary>已知的区块键。页面 <c>section.sec[data-sec]</c> 的值就是这套。</summary>
@@ -334,6 +360,12 @@ internal static class SettingsStore
             }
             _scanMinSizeKB = Math.Clamp(Int(root, "scanMinSizeKB") is var kb && kb > 0 ? kb : DefaultScanMinSizeKB, 1, 1024);
 
+            // 缺字段按「勾选」处理：老配置文件里没有这一位，默认行为就是推导。
+            // 不能写成 Bool() 那套「读不到就当 false」—— 那会让老用户升级后静默变成
+            // 「不整理归属」，待复核里一条建议都没有。
+            if (root["scanDerive"] is JsonValue dv && dv.TryGetValue<bool>(out var derive))
+                _scanDerive = derive;
+
             if (root["window"] is JsonObject win)
             {
                 _windowEnabled = Bool(win, "enabled");
@@ -372,6 +404,7 @@ internal static class SettingsStore
             + "}"
             + ",\"snapshotLimit\":" + JsonText.Int(_snapshotLimit)
             + ",\"scanMinSizeKB\":" + JsonText.Int(_scanMinSizeKB)
+            + ",\"scanDerive\":" + JsonText.Bool(_scanDerive)
             + ",\"hintsSeen\":[";
         for (var i = 0; i < _hintsSeen.Count; i++)
         {
