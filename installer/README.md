@@ -68,6 +68,8 @@ Inno 的卸载器**不是向导**（`wpUninstallWelcome` 这类页面 ID 根本�
 
 删不掉一般是 WebView2 的子进程还占着 `Panz\WebView2`，此时会弹一条提示让用户手动删。
 
+**删数据时连同空的发布者层一起清。** 数据根是「发布者\产品」两层，只删 `Panz` 会在 `%LOCALAPPDATA%` 里留一个空的 `Winshir`。`RemoveDir(ExtractFileDir(DataDir))` 只在目录为空时成功，将来 Winshir 出了第二个产品，这里自动什么都不做。
+
 ## ChineseSimplified.isl
 
 Inno Setup 6.5 之前的官方安装包**不带简体中文**（自带的那批语言里没有 zh）。这里放的是官方仓库的语言文件：

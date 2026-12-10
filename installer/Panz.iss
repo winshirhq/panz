@@ -297,5 +297,11 @@ begin
   if not DelTree(DataDir, True, True, True) then
     MsgBox(FmtMessage(CustomMessage('DeleteDataFailed'), [DataDir]), mbError, MB_OK)
   else
+  begin
     RemoveDir(DataDir);   // 同上：别在 LocalAppData 里留一个空的数据根
+    // 数据根是「发布者\产品」两层，产品目录走掉后发布者那层就空了。
+    // RemoveDir 只在空目录时成功 —— 将来 Winshir 出了第二个产品，这里自动什么都不做，
+    // 不会把别人的数据一起端掉。
+    RemoveDir(ExtractFileDir(DataDir));
+  end;
 end;
