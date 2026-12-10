@@ -11864,9 +11864,16 @@ function __dwMain(bootSnap) {
 
     setScanChoice('elevated');
 
-    // 每次都回到「勾选」：默认行为就是扫完顺手整理，不能靠上次的选择替这次做决定。
+    /* 勾选态跟着 settings.json 走：宿主导航前注入到 __dwScanDeriveInit，
+       本会话里点过一次扫描就以那次的选择为准（__dwScanDerive，见下方 scOk）。
+       以前这里写死 checked = true，把注入值整个盖掉 —— 上次取消过勾选的人
+       每次打开弹窗还是勾着，2026-12-10 用户报的就是这个。 */
     var dv = document.getElementById('scDerive');
-    if (dv) { dv.checked = true; }
+    if (dv) {
+      dv.checked = (typeof window.__dwScanDerive === 'boolean')
+        ? window.__dwScanDerive
+        : window.__dwScanDeriveInit !== false;
+    }
 
     scanMask.hidden = false;
   }
@@ -11875,9 +11882,10 @@ function __dwMain(bootSnap) {
 
   if (scanMask) {
     /* 「扫描后整理归属」的初始勾选态来自 settings.json（宿主预注入）。
-       这一段每个文档只跑一次，直接赋值即可 —— 别包进重绘路径，否则会跟用户的手动勾选打架。 */
+       这一段每个文档只跑一次：归一化成一个页面内的当前态，后续打开弹窗都读它。 */
+    window.__dwScanDerive = window.__dwScanDeriveInit !== false;
     var scDeriveInit = document.getElementById('scDerive');
-    if (scDeriveInit) { scDeriveInit.checked = window.__dwScanDeriveInit !== false }
+    if (scDeriveInit) { scDeriveInit.checked = window.__dwScanDerive }
 
     document.getElementById('scOpts').addEventListener('click', function (e) {
       var hit = e.target.closest ? e.target.closest('.rb-opt') : null;
@@ -11890,11 +11898,15 @@ function __dwMain(bootSnap) {
       /* derive = 扫描后要不要推导归属。不勾的话宿主会给 Helper 加 --no-derive，
          build 只写待复核清单，候选四列留空（省掉大目录那几十秒）。 */
       var dv = document.getElementById('scDerive');
+      var derive = !dv || dv.checked;
+      /* 本会话内的当前态：再打开弹窗时按这次的选择显示，不必等下次启动读配置。
+         只有真点了扫描才写 —— 改了又取消，不该把上次记住的态改掉。 */
+      window.__dwScanDerive = derive;
       window.chrome.webview.postMessage({
         action: 'scan',
         root: scanTarget + ':\\',
         elevate: scanChoice === 'elevated',
-        derive: !dv || dv.checked,
+        derive: derive,
       });
     });
     scanMask.addEventListener('mousedown', function (e) {
