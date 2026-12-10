@@ -1,6 +1,5 @@
 using System.Reflection;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 
 namespace Panz.Core.Rules.Derive;
 
@@ -57,15 +56,6 @@ public static class RuleTables
 
     /// <summary>别名键 → appmap 里已存在的应用名。键是 <see cref="NameKey.Normalize"/> 的输出。</summary>
     public static IReadOnlyDictionary<string, string> Aliases => Value.Aliases;
-
-    /// <summary>
-    /// 数据目录画像：归一化后的目录名 → (应用, 类别, 子目录名正则)。
-    ///
-    /// 为什么单独一张表：聊天软件的数据目录（`xwechat_files` / `Tencent Files`）可以建在
-    /// 任意盘、任意父目录下，路径指纹覆盖不到；而它们动辄几十 G、几十万文件，
-    /// 靠 exe 探测去判要扫几十秒。名字 + 子树形态是唯一低成本的判据。
-    /// </summary>
-    public static IReadOnlyDictionary<string, DataDirProfile> DataDirs => Value.DataDirs;
 
     /// <summary>应用名关键词 → 类别。顺序即优先级。</summary>
     public static IReadOnlyList<(string Name, string[] Keys)> AppCategoryGroups => Value.Groups;
@@ -145,51 +135,6 @@ public static class RuleTables
         var groups = new List<(string Name, string[] Keys)>();
         var warnings = new List<string>();
 
-        var dataDirs = new Dictionary<string, DataDirProfile>(StringComparer.Ordinal);
-        if (root.TryGetProperty("dataDirs", out var dataDirElement) && dataDirElement.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var item in dataDirElement.EnumerateArray())
-            {
-                var rawName = item.TryGetProperty("name", out var n) ? n.GetString() ?? string.Empty : string.Empty;
-                var app = item.TryGetProperty("app", out var a) ? a.GetString() ?? string.Empty : string.Empty;
-                var category = item.TryGetProperty("category", out var c) ? c.GetString() ?? string.Empty : string.Empty;
-
-                var name = NameKey.Normalize(rawName);
-                if (name.Length == 0 || app.Length == 0)
-                    continue;
-
-                var kids = new List<Regex>();
-                if (item.TryGetProperty("kids", out var kidElement) && kidElement.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var pattern in kidElement.EnumerateArray())
-                    {
-                        if (pattern.ValueKind != JsonValueKind.String)
-                            continue;
-
-                        var text = pattern.GetString();
-                        if (string.IsNullOrEmpty(text))
-                            continue;
-
-                        try
-                        {
-                            kids.Add(new Regex(text, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
-                        }
-                        catch (ArgumentException)
-                        {
-                            // 正则写错只该让这一条失效，不能让整张表挂掉
-                            warnings.Add($"数据目录「{rawName}」的子目录正则「{text}」解析失败，这条规则只看名字");
-                        }
-                    }
-                }
-
-                if (!AppMapSeed.IsBuiltinCategory(category))
-                    warnings.Add($"数据目录「{rawName}」的类别「{category}」不在内置类别里，会落到「{AppMap.CategoryOther}」");
-
-                // 同名多条时后者覆盖前者：JSON 是有序的，写的人靠顺序表达优先级
-                dataDirs[name] = new DataDirProfile(app, category, kids);
-            }
-        }
-
         if (root.TryGetProperty("appCategoryRules", out var groupElement) && groupElement.ValueKind == JsonValueKind.Array)
         {
             foreach (var group in groupElement.EnumerateArray())
@@ -215,26 +160,21 @@ public static class RuleTables
             }
         }
 
-        // 三张表的规模各写一条：排查「为什么 xx 判不出来」时第一眼就该看到表有没有加载上。
+        // 两张表的规模各写一条：排查「为什么 xx 判不出来」时第一眼就该看到表有没有加载上。
         // 来源和版本一起写 —— 换了外部规则表后发现「行为没变」，先看这行就知道读的是哪一份。
-        // 曾经有一版 dataDirs 段解析写在 groups 之后但忘了 return，表恒空，且没有任何迹象。
+        // 数据目录画像不在这里：它已经挪进指纹库（<c>Fingerprints.Shared.DataDirs</c>），
+        // 那张库自己打一条「数据目录 N 条」。
         Panz.Core.Diagnostics.ErrorLog.Note("rule-tables",
-            $"别名 {aliases.Count} / 类别组 {groups.Count} / 数据目录 {dataDirs.Count}"
+            $"别名 {aliases.Count} / 类别组 {groups.Count}"
             + $" | 来源 {source} | 版本 {pkg}"
             + (warnings.Count > 0 ? $" | 警告 {warnings.Count}：{string.Join("；", warnings)}" : string.Empty));
 
-        return new Data(aliases, groups, dataDirs, warnings, source, pkg);
+        return new Data(aliases, groups, warnings, source, pkg);
     }
     private sealed record Data(
         Dictionary<string, string> Aliases,
         List<(string Name, string[] Keys)> Groups,
-        Dictionary<string, DataDirProfile> DataDirs,
         List<string> Warnings,
         string Source,
         string Pkg);
 }
-
-/// <summary>
-/// 一条数据目录画像。<see cref="Kids"/> 为空 = 名字本身够专有，不用看子目录。
-/// </summary>
-public sealed record DataDirProfile(string App, string Category, IReadOnlyList<Regex> Kids);

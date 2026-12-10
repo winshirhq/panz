@@ -1,6 +1,6 @@
 {
  "pkg": "2026-12-10",
- "v": 1,
+ "v": 2,
  "source": "seed",
  "entries": [
   {
@@ -3748,6 +3748,68 @@
    "s": 96
   }
  ],
+ "dataDirs": [
+ {
+  "name": "xwechat_files",
+  "app": "微信",
+  "category": "社交与通讯",
+  "kids": [
+   "^wxid_",
+   "^all_users$",
+   "^global$"
+  ]
+ },
+ {
+  "name": "wechatfiles",
+  "app": "微信",
+  "category": "社交与通讯",
+  "kids": [
+   "^wxid_",
+   "^all_users$"
+  ]
+ },
+ {
+  "name": "wechat files",
+  "app": "微信",
+  "category": "社交与通讯",
+  "kids": [
+   "^wxid_",
+   "^all_users$"
+  ]
+ },
+ {
+  "name": "tencentfiles",
+  "app": "QQ",
+  "category": "社交与通讯",
+  "kids": [
+   "^\\d{5,12}$"
+  ]
+ },
+ {
+  "name": "tencent files",
+  "app": "QQ",
+  "category": "社交与通讯",
+  "kids": [
+   "^\\d{5,12}$"
+  ]
+ },
+ {
+  "name": "qqfiles",
+  "app": "QQ",
+  "category": "社交与通讯",
+  "kids": [
+   "^\\d{5,12}$"
+  ]
+ },
+ {
+  "name": "qq files",
+  "app": "QQ",
+  "category": "社交与通讯",
+  "kids": [
+   "^\\d{5,12}$"
+  ]
+ }
+],
  "traits": {
   "installAreas": [
    "program files",

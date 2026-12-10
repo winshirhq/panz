@@ -42,7 +42,7 @@
 | `AppX/文件夹名` | **92** | app | `WindowsApps\<包名>_<版本>_<架构>__<发布者哈希>`，包名可解析 | `RuleAppx.TryResolve` |
 | `卸载项/跨区精确` | **92** | app | 抹掉安装区前缀后相对位置完全相同（全安装区，跨盘也算） | `RuleUninstall.TryResolve` |
 | `卸载项/跨区` | **92** | app | 同上，发生在 P2 递归到子目录时 | `ProductProbe.CrossAreaProduct` |
-| `数据目录/子树特征` | **92** | app | 目录名在 `rule-tables.json` 的 `dataDirs` 里，且子目录名命中该条目的正则 | `RuleDataDir.TryResolve` |
+| `数据目录/子树特征` | **92** | app | 目录名在 `fingerprints.json` 的 `dataDirs` 段里，且子目录名命中该条目的正则（2026-12-10 从 `rule-tables.json` 挪入指纹库） | `RuleDataDir.TryResolve` |
 | `卸载项/祖先` | **90** | app | 本目录在某条 InstallLocation **之下**，且名字对得上 | `RuleUninstall.TryResolve` |
 | `AppX/包目录` | **90** | app | `Packages\<包名>_<发布者哈希>` | `RuleAppx.TryResolve` |
 | `卸载项/祖先+快捷方式名` | **76** | app | 祖先命中但名字对不上，目录里有快捷方式兜底 | `RuleUninstall.TryResolve` |

@@ -1,51 +1,6 @@
 {
     "pkg":  "2026-12-10",
-    "note":  "客户端独立维护：别名表与应用名关键词表。2026-11-03 起不再从 PS 版 lib\\Dw.Categories.ps1 导出 —— 那边冻结成对账基准，这边自行演进（词表要与客户端的规则层一起改）。",
-    "dataDirsNote":  "数据目录表：聊天软件这类可以装到任意盘、任意位置的纯数据目录，路径指纹覆盖不到，只能靠「目录名 + 子树特征」。name 是 NameKey.Normalize 之后的键 —— 小写、去噪声符号、下划线保留、**连续空白压成一个空格但不去掉**（`Tencent Files` → `tencent files`），所以带空格的目录名两种写法都列一条；kids 是子目录名的正则，至少命中一个才算数；kids 为空表示名字本身够专有。只有命中才判 app，没命中的原样留给后面几层。",
-    "dataDirs":  [
-                     {
-                         "name":  "xwechat_files",
-                         "app":  "微信",
-                         "category":  "社交与通讯",
-                         "kids":  [ "^wxid_", "^all_users$", "^global$" ]
-                     },
-                     {
-                         "name":  "wechatfiles",
-                         "app":  "微信",
-                         "category":  "社交与通讯",
-                         "kids":  [ "^wxid_", "^all_users$" ]
-                     },
-                     {
-                         "name":  "wechat files",
-                         "app":  "微信",
-                         "category":  "社交与通讯",
-                         "kids":  [ "^wxid_", "^all_users$" ]
-                     },
-                     {
-                         "name":  "tencentfiles",
-                         "app":  "QQ",
-                         "category":  "社交与通讯",
-                         "kids":  [ "^\\d{5,12}$" ]
-                     },
-                     {
-                         "name":  "tencent files",
-                         "app":  "QQ",
-                         "category":  "社交与通讯",
-                         "kids":  [ "^\\d{5,12}$" ]
-                     },
-                     {
-                         "name":  "qqfiles",
-                         "app":  "QQ",
-                         "category":  "社交与通讯",
-                         "kids":  [ "^\\d{5,12}$" ]
-                     },
-                     {
-                         "name":  "qq files",
-                         "app":  "QQ",
-                         "category":  "社交与通讯",
-                         "kids":  [ "^\\d{5,12}$" ]
-                     }
-                 ],
+    "note":  "客户端独立维护：别名表与应用名关键词表。2026-11-03 起不再从 PS 版 lib\\Dw.Categories.ps1 导出 —— 那边冻结成对账基准，这边自行演进（词表要与客户端的规则层一起改）；数据目录画像 dataDirs 2026-12-10 起挪到 fingerprints.json，这张表只管别名和类别关键词。",
     "aliases":  {
                     "geforce experience":  "NVIDIA 驱动与 App",
                     "msi center":  "MSI Center",

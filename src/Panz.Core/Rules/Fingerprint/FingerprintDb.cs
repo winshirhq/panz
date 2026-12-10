@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Panz.Core.Rules.Derive;
 
 namespace Panz.Core.Rules.Fingerprint;
@@ -75,12 +76,16 @@ public sealed class FingerprintDb
     private readonly Dictionary<string, List<FingerprintEntry>> _wildcardByBucket;
     private readonly IReadOnlyList<FingerprintEntry> _all;
     private readonly string _systemDrive;
+    private readonly Dictionary<string, DataDirProfile> _dataDirs;
+    private readonly IReadOnlyList<string> _dataDirWarnings;
 
     private FingerprintDb(
         Dictionary<string, FingerprintEntry> exact,
         Dictionary<string, List<FingerprintEntry>> wildcardByBucket,
         IReadOnlyList<FingerprintEntry> all,
         FingerprintTraits traits,
+        Dictionary<string, DataDirProfile> dataDirs,
+        IReadOnlyList<string> dataDirWarnings,
         string systemDrive,
         string source,
         string pkg)
@@ -88,6 +93,8 @@ public sealed class FingerprintDb
         _exact = exact;
         _wildcardByBucket = wildcardByBucket;
         _all = all;
+        _dataDirs = dataDirs;
+        _dataDirWarnings = dataDirWarnings;
         Traits = traits;
         _systemDrive = systemDrive;
         Source = source;
@@ -140,6 +147,15 @@ public sealed class FingerprintDb
 
     /// <summary>全部条目（dump / 自检用，不参与匹配）。</summary>
     public IReadOnlyList<FingerprintEntry> Entries => _all;
+
+    /// <summary>
+    /// 数据目录画像：归一化目录名 → 应用 / 类别 / 子目录正则。
+    /// 匹配输入是「末段目录名 + 直接子目录名」，不是整条路径 —— 见 <see cref="DataDirProfile"/>。
+    /// </summary>
+    public IReadOnlyDictionary<string, DataDirProfile> DataDirs => _dataDirs;
+
+    /// <summary>数据目录段加载时的问题（类别不在内置表里 / 正则写错）。跟 <see cref="Entries"/> 的警告分开放。</summary>
+    public IReadOnlyList<string> DataDirWarnings => _dataDirWarnings;
 
     /// <summary>这份库从哪来的（日志 / CLI 用）：<c>embedded</c> 或文件路径。</summary>
     public string Source { get; }
@@ -330,9 +346,99 @@ public sealed class FingerprintDb
                 list.Sort(static (a, b) => b.Key.Length.CompareTo(a.Key.Length));
             }
 
+            var dataDirs = ReadDataDirs(root, out var dataDirWarnings);
+
+            Core.Diagnostics.ErrorLog.Note("fingerprint",
+                $"数据目录 {dataDirs.Count} 条（{source}）"
+                + (dataDirWarnings.Count > 0 ? $" | 警告 {dataDirWarnings.Count}：{string.Join("；", dataDirWarnings)}" : string.Empty));
+
             var traits = ReadTraits(root);
-            return new FingerprintDb(exact, wildcard, all, traits, NormalizeDrive(systemDrive), source, pkg);
+            return new FingerprintDb(exact, wildcard, all, traits, dataDirs, dataDirWarnings,
+                NormalizeDrive(systemDrive), source, pkg);
         }
+    }
+
+    /// <summary>
+    /// 单条子目录正则的长度上限。这个段可能来自外部规则文件，
+    /// 长度不设限等于把正则引擎的输入长度交给写文件的人。
+    /// </summary>
+    public const int MaxKidPatternLength = 200;
+
+    /// <summary>
+    /// 子目录正则的匹配超时。规则库可以由外部文件替换，一条回溯爆炸的正则
+    /// （<c>(a+)+$</c> 这种）能让扫描卡死几十秒且没有任何报错 —— 超时按「这条不命中」处理。
+    /// </summary>
+    public static readonly TimeSpan KidRegexTimeout = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// 读 <c>dataDirs</c> 段：归一化目录名 → 应用 / 类别 / 子目录正则。
+    ///
+    /// **缺失不算错误**（外部替换的库可能只有路径条目），但要进警告 ——
+    /// 这一段没了，聊天软件目录会掉进 exe 探测，一次全盘扫描多几十秒，而且不会报任何错。
+    /// 静默退化比缺失更难发现，所以这里宁可吵。
+    /// </summary>
+    private static Dictionary<string, DataDirProfile> ReadDataDirs(JsonElement root, out IReadOnlyList<string> warnings)
+    {
+        var list = new List<string>();
+        warnings = list;
+
+        var dataDirs = new Dictionary<string, DataDirProfile>(StringComparer.Ordinal);
+
+        if (!root.TryGetProperty("dataDirs", out var element) || element.ValueKind != JsonValueKind.Array)
+        {
+            list.Add("指纹库没有 dataDirs 段：聊天软件的数据目录不会按「名字 + 子树特征」识别，"
+                   + "会退到 exe 探测（大目录一次扫描多几十秒）");
+            return dataDirs;
+        }
+
+        foreach (var item in element.EnumerateArray())
+        {
+            var rawName = item.TryGetProperty("name", out var n) ? n.GetString() ?? string.Empty : string.Empty;
+            var app = item.TryGetProperty("app", out var a) ? a.GetString() ?? string.Empty : string.Empty;
+            var category = item.TryGetProperty("category", out var c) ? c.GetString() ?? string.Empty : string.Empty;
+
+            var name = NameKey.Normalize(rawName);
+            if (name.Length == 0 || app.Length == 0)
+                continue;
+
+            var kids = new List<Regex>();
+            if (item.TryGetProperty("kids", out var kidElement) && kidElement.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var pattern in kidElement.EnumerateArray())
+                {
+                    if (pattern.ValueKind != JsonValueKind.String)
+                        continue;
+
+                    var text = pattern.GetString();
+                    if (string.IsNullOrEmpty(text))
+                        continue;
+
+                    if (text.Length > MaxKidPatternLength)
+                    {
+                        list.Add($"数据目录「{rawName}」的子目录正则超长（{text.Length} > {MaxKidPatternLength}），已跳过");
+                        continue;
+                    }
+
+                    try
+                    {
+                        kids.Add(new Regex(text, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, KidRegexTimeout));
+                    }
+                    catch (ArgumentException)
+                    {
+                        // 正则写错只该让这一条失效，不能让整张表挂掉
+                        list.Add($"数据目录「{rawName}」的子目录正则「{text}」解析失败，这条规则只看名字");
+                    }
+                }
+            }
+
+            if (!AppMapSeed.IsBuiltinCategory(category))
+                list.Add($"数据目录「{rawName}」的类别「{category}」不在内置类别里，会落到「{AppMap.CategoryOther}」");
+
+            // 同名多条时后者覆盖前者：JSON 是有序的，写的人靠顺序表达优先级
+            dataDirs[name] = new DataDirProfile(app, category, kids);
+        }
+
+        return dataDirs;
     }
 
     /// <summary>

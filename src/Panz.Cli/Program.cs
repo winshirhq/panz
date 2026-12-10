@@ -224,6 +224,10 @@ internal static class Program
         Console.WriteLine($"pkg     = {db.Pkg}");
         Console.WriteLine($"drive   = {Environment.GetEnvironmentVariable("SystemDrive") ?? "C:"}");
         Console.WriteLine($"entries = {db.Entries.Count}（精确 {db.ExactCount} / 通配 {db.WildcardCount}）");
+        Console.WriteLine($"dataDirs= {db.DataDirs.Count}");
+
+        foreach (var warning in db.DataDirWarnings)
+            Console.WriteLine($"warning = {warning}");
 
         return sub switch
         {
@@ -1829,6 +1833,10 @@ internal static class Program
         // 类别组名跟内置类别对不上时，这一组关键词全部退化成「其他」——
         // 打出来，别让人靠猜为什么某个应用判不出类别。
         foreach (var warning in RuleTables.Warnings)
+            Console.WriteLine($"warning = {warning}");
+
+        // 数据目录画像的警告在指纹库那边（它已经挪过去了）：类别写错 / 正则写错 / 整段缺失
+        foreach (var warning in Fingerprints.Shared.DataDirWarnings)
             Console.WriteLine($"warning = {warning}");
 
         var appMapPath = OptionValue(args, "--appmap");

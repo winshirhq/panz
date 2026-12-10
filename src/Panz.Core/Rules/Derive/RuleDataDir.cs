@@ -1,3 +1,6 @@
+using System.Text.RegularExpressions;
+using Panz.Core.Rules.Fingerprint;
+
 namespace Panz.Core.Rules.Derive;
 
 /// <summary>
@@ -8,7 +11,7 @@ namespace Panz.Core.Rules.Derive;
 /// 而它们走 exe 探测要扫几十万文件 —— 实测 D 盘一次扫描 30 秒里有 23.7 秒花在这上面。
 ///
 /// 判据只有两条，都来自已经在内存里的数据，**零 IO**：
-///   1. 目录名（归一化后）在 <see cref="RuleTables.DataDirs"/> 里
+///   1. 目录名（归一化后）在 <see cref="FingerprintDb.DataDirs"/> 里（数据根 <c>rules\</c> 可覆盖）
 ///   2. 子目录名至少命中该表里给它列的一个正则（`wxid_*` / 纯数字 QQ 号 / …）
 ///
 /// 两条都过才判 app，整棵归该应用。**没过的原样放行**，交给后面几层 —— 这一点很关键：
@@ -38,7 +41,7 @@ internal static class RuleDataDir
         if (leaf.Length == 0)
             return null;
 
-        if (!RuleTables.DataDirs.TryGetValue(NameKey.Normalize(leaf), out var profile))
+        if (!Fingerprints.Shared.DataDirs.TryGetValue(NameKey.Normalize(leaf), out var profile))
             return null;
 
         // 名字进了表才记这一条：定位「为什么没判出来」时，先看子目录到底拿到了什么。
@@ -69,7 +72,21 @@ internal static class RuleDataDir
 
                 foreach (var pattern in profile.Kids)
                 {
-                    if (pattern.IsMatch(kidName))
+                    bool hit;
+                    try
+                    {
+                        hit = pattern.IsMatch(kidName);
+                    }
+                    catch (RegexMatchTimeoutException)
+                    {
+                        // 规则库可以被外部文件替换，回溯爆炸的正则不能拖住整次扫描。
+                        // 超时按「这条不命中」处理：一条超时两秒，几百个目录就是分钟级。
+                        Panz.Core.Diagnostics.ErrorLog.Note("derive-datadir",
+                            $"子目录正则匹配超时，已跳过：{pattern}");
+                        continue;
+                    }
+
+                    if (hit)
                     {
                         hitKid = kidName;
                         break;
