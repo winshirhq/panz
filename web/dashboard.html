@@ -3045,14 +3045,14 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
           <span class="rb-dot" aria-hidden="true"></span>
           <span class="rb-text">
             <span class="rb-name">管理员权限 <span class="rb-rec">推荐</span></span>
-            <span class="rb-desc">能读到的目录比普通权限多，扫得也快得多 —— 提权后直接读 NTFS 的文件索引表，不逐个目录翻，能在一分钟内完成扫描。会弹一次 UAC，需要你点「是」。</span>
+            <span class="rb-desc">能读到的目录比普通权限多，扫得也快得多 —— 提权后直接读 NTFS 的文件索引表，几秒钟扫完普通权限需要几分钟的盘。会弹一次 UAC，需要你点「是」。</span>
           </span>
         </div>
         <div class="rb-opt" data-sc="normal" role="radio" aria-checked="false">
           <span class="rb-dot" aria-hidden="true"></span>
           <span class="rb-text">
             <span class="rb-name">普通权限</span>
-            <span class="rb-desc">不弹 UAC，直接开扫。很多系统目录读不到，那部分会算进「隐藏的目录 / 大小」；扫描是逐目录枚举，比管理员权限慢 —— SSD&nbsp;盘几十秒，HDD&nbsp;甚至要几分钟。</span>
+            <span class="rb-desc">不弹 UAC，直接开扫。很多系统目录读不到，那部分会算进「隐藏的目录 / 大小」；扫描是逐目录枚举，比管理员权限慢。</span>
           </span>
         </div>
       </div>
@@ -3283,7 +3283,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
       <h3>一、先扫一次</h3>
       <p>点右上角的「扫描」按钮（按钮上写着当前盘符）。第一次会问用哪种权限，选完再点「开始扫描」。</p>
       <ul>
-        <li><b>管理员权限</b>：能读到的目录比普通权限多，扫得也快 —— 提权后直接读 NTFS 的文件索引表，不逐个目录翻，<span style="white-space:nowrap">一分钟内就扫完</span>。会弹一次 UAC，需要你点「是」。推荐这个。</li>
+        <li><b>管理员权限</b>：能读到的目录比普通权限多，扫得也快 —— 提权后直接读 NTFS 的文件索引表，<span style="white-space:nowrap">几秒钟扫完普通权限需要几分钟的盘</span>。会弹一次 UAC，需要你点「是」。推荐这个。</li>
         <li><b>普通权限</b>：不弹窗，直接开扫，但很多系统目录读不到，那部分会算进「隐藏的目录 / 大小」。扫描是逐目录枚举，<span style="white-space:nowrap">比管理员权限慢</span> —— SSD&nbsp;盘几十秒，HDD&nbsp;甚至要几分钟。</li>
       </ul>
       <p>两种权限扫出来的快照不能直接对比，所以尽量固定用一种。</p>
