@@ -82,7 +82,8 @@ public sealed class FingerprintDb
         IReadOnlyList<FingerprintEntry> all,
         FingerprintTraits traits,
         string systemDrive,
-        string source)
+        string source,
+        string pkg)
     {
         _exact = exact;
         _wildcardByBucket = wildcardByBucket;
@@ -90,6 +91,7 @@ public sealed class FingerprintDb
         Traits = traits;
         _systemDrive = systemDrive;
         Source = source;
+        Pkg = pkg;
         Signature = ComputeSignature(all);
     }
 
@@ -142,6 +144,9 @@ public sealed class FingerprintDb
     /// <summary>这份库从哪来的（日志 / CLI 用）：<c>embedded</c> 或文件路径。</summary>
     public string Source { get; }
 
+    /// <summary>内容版本（JSON 的 <c>pkg</c> 字段）。没写就是 <c>unknown</c>。</summary>
+    public string Pkg { get; }
+
     /// <summary>系统盘符（单个大写字母）。<c>vol=sys</c> 的条目只在这个盘生效。</summary>
     public string SystemDrive => _systemDrive;
 
@@ -164,6 +169,32 @@ public sealed class FingerprintDb
     }
 
     /// <summary>
+    /// 生产加载：先看数据根下的 <see cref="AppPaths.FingerprintsFile"/>，**解析失败回落内置**。
+    ///
+    /// 和 <see cref="Load"/> 只差一条：外部文件坏了不抛。这个文件是给运维手工替换的，
+    /// 一份写坏的库不该让客户端起不来；但日志要留一条，否则「换了没生效」根本查不出来。
+    /// 显式传路径（<c>--file</c>）仍走 <see cref="Load"/> —— 那是点名要的，坏了就该报。
+    /// </summary>
+    public static FingerprintDb LoadDefault(string? systemDrive = null)
+    {
+        var path = AppPaths.FingerprintsFile;
+        if (File.Exists(path))
+        {
+            try
+            {
+                return Load(path, systemDrive);
+            }
+            catch (Exception ex) when (ex is FingerprintLoadException or IOException or UnauthorizedAccessException)
+            {
+                Core.Diagnostics.ErrorLog.Note("fingerprint",
+                    $"外部指纹库不可用，回落内置（{path}）：{ex.Message}");
+            }
+        }
+
+        return Load(null, systemDrive);
+    }
+
+    /// <summary>
     /// 只读 <c>traits</c> 段，**不建条目索引**。
     ///
     /// 用途：<c>--no-fingerprint</c> 关掉的是「出厂条目」的匹配，
@@ -175,6 +206,26 @@ public sealed class FingerprintDb
     {
         using var doc = JsonDocument.Parse(ReadText(overridePath));
         return ReadTraits(doc.RootElement);
+    }
+
+    /// <summary>生产加载：外部文件优先，解析失败回落内置。口径同 <see cref="LoadDefault"/>。</summary>
+    public static FingerprintTraits LoadTraitsDefault()
+    {
+        var path = AppPaths.FingerprintsFile;
+        if (File.Exists(path))
+        {
+            try
+            {
+                return LoadTraits(path);
+            }
+            catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+            {
+                Core.Diagnostics.ErrorLog.Note("fingerprint",
+                    $"外部指纹库的 traits 段不可用，回落内置（{path}）：{ex.Message}");
+            }
+        }
+
+        return LoadTraits();
     }
 
     /// <summary>外部覆盖文件优先，否则读嵌入资源。两条路的口径必须一致。</summary>
@@ -213,6 +264,10 @@ public sealed class FingerprintDb
         using (doc)
         {
             var root = doc.RootElement;
+
+            var pkg = root.TryGetProperty("pkg", out var pkgElement) && pkgElement.ValueKind == JsonValueKind.String
+                ? pkgElement.GetString() ?? "unknown"
+                : "unknown";
 
             if (!root.TryGetProperty("entries", out var entriesElement) || entriesElement.ValueKind != JsonValueKind.Array)
                 throw new FingerprintLoadException($"指纹库缺少 entries 数组（{source}）");
@@ -276,7 +331,7 @@ public sealed class FingerprintDb
             }
 
             var traits = ReadTraits(root);
-            return new FingerprintDb(exact, wildcard, all, traits, NormalizeDrive(systemDrive), source);
+            return new FingerprintDb(exact, wildcard, all, traits, NormalizeDrive(systemDrive), source, pkg);
         }
     }
 

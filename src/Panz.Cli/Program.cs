@@ -211,7 +211,8 @@ internal static class Program
         FingerprintDb db;
         try
         {
-            db = FingerprintDb.Load(file);
+            // 不传 --file 时走生产口径：数据根下的 rules\fingerprints.json 优先，坏了解析回落内置。
+            db = string.IsNullOrWhiteSpace(file) ? FingerprintDb.LoadDefault() : FingerprintDb.Load(file);
         }
         catch (FingerprintLoadException ex)
         {
@@ -220,6 +221,7 @@ internal static class Program
         }
 
         Console.WriteLine($"source  = {db.Source}");
+        Console.WriteLine($"pkg     = {db.Pkg}");
         Console.WriteLine($"drive   = {Environment.GetEnvironmentVariable("SystemDrive") ?? "C:"}");
         Console.WriteLine($"entries = {db.Entries.Count}（精确 {db.ExactCount} / 通配 {db.WildcardCount}）");
 
@@ -697,7 +699,8 @@ internal static class Program
               namekey --from-file <names.txt>        目录名归一化（别名 / 关键词查表）
               fingerprint dump | lookup <path> | check | coverage
                                           指纹库：统计 / 查一条路径 / 自检 / 覆盖率
-                                          可用 --file <json> 指定外部库
+                                          不传 --file 时优先读数据根 rules\fingerprints.json（坏了回落内置），
+                                          传 --file 才按显式路径加载（坏了报错）
 
             AI
               review spec | prompt                   工具定义 / 系统提示词
@@ -1820,7 +1823,8 @@ internal static class Program
 
         var pending = PendingDocument.Load(Path.GetFullPath(pendingPath));
         Console.WriteLine($"pending = {pending.Count}  ({Path.GetFullPath(pendingPath)})");
-        Console.WriteLine($"tables  = aliases {RuleTables.AliasCount} / category groups {RuleTables.GroupCount}");
+        Console.WriteLine($"tables  = aliases {RuleTables.AliasCount} / category groups {RuleTables.GroupCount}"
+                          + $"  [来源 {RuleTables.Source} / 版本 {RuleTables.Pkg}]");
 
         // 类别组名跟内置类别对不上时，这一组关键词全部退化成「其他」——
         // 打出来，别让人靠猜为什么某个应用判不出类别。

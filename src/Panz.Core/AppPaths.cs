@@ -155,6 +155,24 @@ public static class AppPaths
 
     public static string SettingsFile => Path.Combine(Root, "settings.json");
 
+    /// <summary>
+    /// 外部规则目录。放 <c>rule-tables.json</c> / <c>fingerprints.json</c>，
+    /// 存在即优先于程序集里的内置版本。
+    ///
+    /// 为什么放在数据根而不是安装目录：安装目录归安装包管，升级会覆盖、卸载会删除。
+    /// 规则是**数据**，它的生命周期跟库走 —— 换 <c>--data-dir</c> 时它也跟着换，
+    /// 测试才不会读到正式目录那份。
+    ///
+    /// 目录可以不存在（绝大多数用户不存在），读的时候按文件判断。
+    /// </summary>
+    public static string RulesDir => Path.Combine(Root, "rules");
+
+    /// <summary>外部类别关键词表 / 别名表。缺失或解析失败时回落内置资源。</summary>
+    public static string RuleTablesFile => Path.Combine(RulesDir, "rule-tables.json");
+
+    /// <summary>外部指纹库。缺失或解析失败时回落内置资源。</summary>
+    public static string FingerprintsFile => Path.Combine(RulesDir, "fingerprints.json");
+
     /// <summary>复核提示词覆盖文件（整份替换内置的）。</summary>
     public static string ReviewPromptFile => Path.Combine(Root, "review_prompt.md");
 

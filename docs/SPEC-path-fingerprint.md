@@ -486,9 +486,16 @@ program files (x86)\ccbcomponents
 |---|---|---|---|---|
 | 出厂基线 | 嵌入程序集 `rules/fingerprints.json` | 发版 | 低 | ✅ |
 | ~~本机提炼~~ | ~~`%LOCALAPPDATA%\Winshir\Panz\fingerprints.local.json`~~ | — | — | ❌ 不做（§10.2） |
-| 服务端下发 | `%LOCALAPPDATA%\Winshir\Panz\fingerprints.json` | 同步流程 | **高** | 只留位置，不实现 |
+| 外部覆盖 | `%LOCALAPPDATA%\Winshir\Panz\rules\fingerprints.json` | 手工 | **高** | ✅ 已实现 |
 
 外部文件存在就覆盖嵌入基线 —— 跟 `summary_prompt.md` 的覆盖机制一致（已有先例）。
+区别只有一条：**外部文件解析失败回落内置**，不抛。这个文件可能被手工改坏，一份坏库不该让客户端起不来；
+日志里留一条 `fingerprint 外部指纹库不可用，回落内置（路径）：原因`，否则「换了没生效」查不出来。
+显式传路径（`panzcli --file`）仍按原口径抛异常 —— 那是点名要的。
+
+两个文件（`fingerprints.json` / `rule-tables.json`）都放 `rules\` 子目录，不散在数据根：
+数据根已经有 `settings.json` / `review_prompt.md` / `summary_prompt.md`，再平铺会被当成同一类东西。
+换 `--data-dir` 时它跟着换，测试不会读到正式目录那份。
 
 **明文。** 理由：本地库跟已有的规则表风险完全一样（都是明文路径），而能看懂、能手改、能排障是这个项目一直坚持的（规则表可手改、概述存文件不存库）。哈希留给传输环节。
 
@@ -599,7 +606,7 @@ program files (x86)\ccbcomponents
 | AC-4 | ~~指纹判 `app` 但卸载项说属于另一个产品 → 以卸载项为准~~ **不适用**：同上 |
 | AC-5 | 指纹命中后 `appmap_rules` 行数不变（不固化） |
 | AC-6 | 用户加一条精确规则覆盖某条指纹 → 精确规则生效 |
-| AC-7 | 指纹库文件损坏 → 报错 + 退回只用规则表，扫描继续 |
+| AC-7 | 外部指纹库文件损坏 → 记日志 + 回落内置基线，扫描继续；显式 `--file` 指定时仍报错退出 |
 | AC-8 | 全盘扫描指纹匹配耗时增量 ≤ 50 ms |
 | AC-9 | 更新指纹库文件后**不需要任何数据库迁移**，重启即生效 |
 | AC-10 | `C:\Users\me\Documents` **不命中** `users\<user>`（占位符不跨段）。用 `*` 时会命中，3178 个目录被判 wide |

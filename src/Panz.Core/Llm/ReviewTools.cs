@@ -136,7 +136,9 @@ public sealed class ReviewTools
 
         try
         {
-            foreach (var e in Rules.Fingerprint.FingerprintDb.Load().Entries)
+            // 用共享实例，不另起一份：取证的「这个应用属于哪个类别」必须跟归属用的是同一张表，
+            // 否则模型看到 app→类别 和目录上的归属对不上，会照着错的建议改。
+            foreach (var e in Rules.Fingerprint.Fingerprints.Shared.Entries)
             {
                 if (e.Form == "app" && e.App.Length > 0 && e.Category.Length > 0)
                     map.TryAdd(e.App, e.Category);

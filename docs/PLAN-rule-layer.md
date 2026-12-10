@@ -214,7 +214,10 @@
          + 从代码迁来的兜底条目（windows\*、programdata\microsoft\*、微软产品精确覆盖）
 ```
 
-生成期做一次，产出 `rules/fingerprints.json`，嵌入程序集。**运行期不区分来源**（不加 `from` 字段）。
+生成期做一次，产出 `rules/fingerprints.json`，嵌入程序集。**条目本身不带来源标记**（不加 `from` 字段）——
+库从哪加载由加载器决定，不是条目自己说的：`%LOCALAPPDATA%\Winshir\Panz\rules\fingerprints.json` 存在就用它，
+否则用嵌入那份，外部那份解析失败再回落嵌入并记日志。实际选中的来源打日志、`panzcli fingerprint` 与
+`panzcli derive` 都打出来，JSON 里只留一个内容版本 `pkg`（换库时改它，否则「换了没生效」只能靠猜）。
 
 ---
 
