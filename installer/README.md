@@ -63,6 +63,9 @@ Inno 的卸载器**不是向导**（`wpUninstallWelcome` 这类页面 ID 根本�
 
 静默卸载（`/VERYSILENT`）不建窗体，一律按「保留数据」处理。无人值守时不能替用户做破坏性决定。
 
+**「保留数据」不代表一点都不删。**
+选择保留时，卸载器只清掉五个能由客户端重建的目录：`cache/`（派生视图缓存）、`evidence/`（卸载项 / AppX / 快捷方式，本身就有 7 天 TTL）、`logs/`、`native/`（解出来的 SQLite）、`WebView2/`。`panz.db`、`summaries/`、`rules/`、`settings.json` 一个不动——重装后历史、规则、界面偏好都还在。清掉的那五个目录下次启动自动重建，代价只有首屏重算一次。删不掉的（WebView2 子进程还没退）只写进卸载日志，不弹错误框：它们本来就会重建。
+
 删不掉一般是 WebView2 的子进程还占着 `Panz\WebView2`，此时会弹一条提示让用户手动删。
 
 ## ChineseSimplified.isl

@@ -100,7 +100,7 @@ Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags
 en.UninstallDataCaption=Remove Panz
 en.UninstallDataIntro=Program files will be removed. What about your scan data?
 en.UninstallKeep=Keep the data (recommended)
-en.UninstallKeepHint=History, snapshots and rules stay. Reinstalling picks them up.
+en.UninstallKeepHint=History, snapshots and rules stay. Cache, logs and temp files are removed.
 en.UninstallDelete=Delete the data
 en.UninstallDeleteHint=The folder shown above is removed permanently. This cannot be undone.
 en.UninstallGo=Uninstall
@@ -110,7 +110,7 @@ en.DeleteDataFailed=Could not remove the folder - some files are probably still 
 zh.UninstallDataCaption=卸载 Panz
 zh.UninstallDataIntro=程序文件会被移除，扫描数据要怎么处理？
 zh.UninstallKeep=保留数据（推荐）
-zh.UninstallKeepHint=历史、快照、规则都留着，重装后能用。
+zh.UninstallKeepHint=历史、快照、规则留着；缓存、日志、临时文件清掉。
 zh.UninstallDelete=删除数据
 zh.UninstallDeleteHint=上面那个目录会被永久删除，不可恢复。
 zh.UninstallGo=卸载
@@ -231,6 +231,50 @@ begin
   end;
 end;
 
+// 保留数据时也要清掉的子目录。五个都由客户端下次启动重建：
+//   cache     派生视图缓存，重算一份首屏（约 1 秒）
+//   evidence  卸载项 / AppX / 快捷方式缓存，本身就有 7 天 TTL
+//   logs      app-yyyyMMdd.log，ErrorLog 只留 30 天
+//   native    解出来的 e_sqlite3.dll，每次启动解一份
+//   WebView2  Chromium 用户数据；界面偏好存在 settings.json，删了不丢主题
+// 名字必须和 Panz.Core/AppPaths.cs 里的目录名逐字一致。
+function RegenDirName(Index: Integer): String;
+begin
+  case Index of
+    0: Result := 'cache';
+    1: Result := 'evidence';
+    2: Result := 'logs';
+    3: Result := 'native';
+    4: Result := 'WebView2';
+  else
+    Result := '';
+  end;
+end;
+
+procedure PurgeRegenerable(DataDir: String);
+var
+  I: Integer;
+  Sub: String;
+begin
+  for I := 0 to 4 do
+  begin
+    Sub := AddBackslash(DataDir) + RegenDirName(I);
+    if DirExists(Sub) then
+    begin
+      // 删不掉（WebView2 的子进程可能还没退）就留着：这几个目录都会重建，
+      // 残留几个文件不影响数据，没必要为一个缓存目录弹错误框。
+      if DelTree(Sub, True, True, True) then
+      begin
+        // DelTree 只保证内容删掉，空目录本身未必跟着走，补一刀
+        RemoveDir(Sub);
+        Log('purged ' + Sub);
+      end
+      else
+        Log('could not purge ' + Sub);
+    end;
+  end;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   DataDir: String;
@@ -238,14 +282,20 @@ begin
   if CurUninstallStep <> usPostUninstall then
     Exit;
 
-  if not DeleteDataChosen then
-    Exit;
-
   DataDir := ExpandConstant('{localappdata}\Winshir\Panz');
   if not DirExists(DataDir) then
     Exit;
 
+  // 不删数据不等于一点都不删：库、概述、规则、设置留下，能重建的缓存清掉。
+  if not DeleteDataChosen then
+  begin
+    PurgeRegenerable(DataDir);
+    Exit;
+  end;
+
   // 删不掉通常是 WebView2 的子进程还占着 Panz\WebView2
   if not DelTree(DataDir, True, True, True) then
-    MsgBox(FmtMessage(CustomMessage('DeleteDataFailed'), [DataDir]), mbError, MB_OK);
+    MsgBox(FmtMessage(CustomMessage('DeleteDataFailed'), [DataDir]), mbError, MB_OK)
+  else
+    RemoveDir(DataDir);   // 同上：别在 LocalAppData 里留一个空的数据根
 end;

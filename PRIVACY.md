@@ -86,6 +86,13 @@ User-Agent: Panz-UpdateCheck
 
 控制面板卸载，或者直接删 `%LOCALAPPDATA%\Winshir\Panz`。不装服务，不写计划任务。
 
+卸载时会问数据怎么处理：
+
+- **保留数据**（默认）：`panz.db`、`summaries/`、`rules/`、`settings.json` 留着，重装后历史、规则、界面偏好都还在。只清掉能重建的 `cache/`、`evidence/`、`logs/`、`native/`、`WebView2/`，下次启动自动重建。
+- **删除数据**：整个 `%LOCALAPPDATA%\Winshir\Panz` 一起删。
+
+静默卸载（`/VERYSILENT`）不弹窗，按保留数据处理。
+
 `%USERPROFILE%\.panz\model.json` 不会被卸载程序删除——里面有你的 API Key，卸载程序不该替你做主。要清就自己删这个文件。
 
 ## 变更

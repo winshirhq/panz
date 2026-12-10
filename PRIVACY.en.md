@@ -86,6 +86,13 @@ The client sends no identifiers. Log entries are not correlated across requests 
 
 Uninstall from the Windows control panel, or delete `%LOCALAPPDATA%\Winshir\Panz`. No services are installed and no scheduled tasks are created.
 
+The uninstaller asks what to do with the data:
+
+- **Keep the data** (default): `panz.db`, `summaries/`, `rules/` and `settings.json` stay, so history, rules and preferences survive a reinstall. Only the five directories the client rebuilds on its own are removed: `cache/`, `evidence/`, `logs/`, `native/` and `WebView2/`.
+- **Delete the data**: the whole `%LOCALAPPDATA%\Winshir\Panz` folder is removed.
+
+Silent uninstall (`/VERYSILENT`) shows no prompt and keeps the data.
+
 `%USERPROFILE%\.panz\model.json` is **not** removed by the uninstaller — it contains the user's API key, and an uninstaller should not make that decision on the user's behalf. Delete the file manually to remove it.
 
 ## Changes
