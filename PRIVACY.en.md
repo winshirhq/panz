@@ -15,6 +15,7 @@ Except for the model configuration, everything the program writes lives in `%LOC
 | `panz.db` | Scan snapshots (directory paths, allocated size, file counts, timestamps), owner/category assignments, rule tables |
 | `summaries/` | Per-snapshot summaries, tied to the database |
 | `settings.json` | UI preferences, window state |
+| `client.json` | The client's own location and version — exe path, version, write timestamp. Written at startup, skipped when both path and version are unchanged. The portable build has no registry entry, so external tools rely on this file to find the program |
 | `logs/` | Run log, one file per day — startup, scan, categorisation, WebView and errors; capped at 8 MB per day, kept 30 days |
 | `evidence/` | System evidence collected after each scan — installed apps, shortcuts, uninstall entries — used for categorisation; 7-day cache |
 | `cache/` | On-disk cache of derived views (first-screen data, directory rows), rebuilt on demand — contains no user data |
