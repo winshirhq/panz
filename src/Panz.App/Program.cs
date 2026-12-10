@@ -4594,6 +4594,13 @@ internal static class Program
                             {
                                 SnapCache.Clear();
                                 SnapPartCache.Clear();
+                                /* 整份清，不按卷挑。键里已经带了快照 id 和该卷的快照指纹，
+                                   理论上删 C 的一份只该让 C 的缓存失效；但缓存是一个平铺目录
+                                   （文件名 = 前缀 + id + 键哈希），没有按卷的索引，要挑出
+                                   「属于 C 的」得把每个文件头读一遍解析。
+                                   代价是别的卷下次进首屏重算一次（本机 0.6–1 s）。删快照不是
+                                   高频操作，这个账划得来；反过来说，留着不清会把「上一份基线」
+                                   这类跟着删变化的东西一直挂在缓存里。 */
                                 Panz.Core.Store.ViewCache.Clear();
                                 _lastBoot = null;
                                 ErrorLog.Note("lifecycle", $"snapshot-delete id={id} vol={vol}");

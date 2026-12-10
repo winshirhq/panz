@@ -222,7 +222,7 @@ internal static class Program
 
         Console.WriteLine($"source  = {db.Source}");
         Console.WriteLine($"pkg     = {db.Pkg}");
-        Console.WriteLine($"entryV  = {db.EntryVersion}（程序支持 {FingerprintDb.CurrentEntryVersion}）");
+        Console.WriteLine($"entryV  = {db.EntryVersion}（程序支持 {FingerprintDb.SupportedEntryVersion}）");
         Console.WriteLine($"drive   = {Environment.GetEnvironmentVariable("SystemDrive") ?? "C:"}");
         Console.WriteLine($"entries = {db.Entries.Count}（精确 {db.ExactCount} / 通配 {db.WildcardCount}）");
         Console.WriteLine($"dataDirs= {db.DataDirs.Count}");

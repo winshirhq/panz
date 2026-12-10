@@ -56,7 +56,7 @@ public sealed class FingerprintDb
     public const string ResourceName = "rules/fingerprints.json";
 
     /// <summary>
-    /// 条目**键的格式版本**。只有 <see cref="PathCanon.For"/> / <see cref="BucketOf"/> /
+    /// 条目**键的格式版本** —— 程序这边能读的上限。只有 <see cref="PathCanon.For"/> / <see cref="BucketOf"/> /
     /// <see cref="HasWildcard"/> 的判定变了才升 —— 那会让库里的每个键指向另一条路径，
     /// 旧库在新程序上会整条整条匹配不上。
     ///
@@ -65,8 +65,11 @@ public sealed class FingerprintDb
     ///
     /// 升这个数字是一次**破坏性发布**：还没升级的客户端会拒用新库。所以它应该很少发生，
     /// 且升之前先想清楚「老库还能不能读」（当前策略：能读，见 <see cref="Parse"/> 的校验）。
+    ///
+    /// 名字里 Supported 是重点：它讲的是**程序支持到哪个版本**，不是「库当前这条的版本」
+    /// （那是 <see cref="EntryVersion"/>）。以前叫 CurrentEntryVersion，读起来像后者。
     /// </summary>
-    public const int CurrentEntryVersion = 1;
+    public const int SupportedEntryVersion = 1;
 
     /// <summary>单个桶的通配条目上限。超了加载报错，不截断 —— 截断会让行为随文件顺序变。</summary>
     public const int MaxWildcardsPerBucket = 400;
@@ -313,17 +316,17 @@ public sealed class FingerprintDb
             var entryVersion = root.TryGetProperty("v", out var vElement) && vElement.ValueKind == JsonValueKind.Number
                 && vElement.TryGetInt32(out var declared) ? declared : 0;
 
-            if (entryVersion > CurrentEntryVersion)
+            if (entryVersion > SupportedEntryVersion)
                 throw new FingerprintLoadException(
-                    $"指纹库条目版本 {entryVersion} 高于程序支持的 {CurrentEntryVersion}（{source}）："
+                    $"指纹库条目版本 {entryVersion} 高于程序支持的 {SupportedEntryVersion}（{source}）："
                     + "这份库用的键规则本程序不认识，需要更新客户端");
 
             if (entryVersion == 0)
                 Core.Diagnostics.ErrorLog.Note("fingerprint",
-                    $"指纹库没有声明条目版本 v，按当前版本 {CurrentEntryVersion} 读取（{source}）");
-            else if (entryVersion < CurrentEntryVersion)
+                    $"指纹库没有声明条目版本 v，按程序支持的 {SupportedEntryVersion} 读取（{source}）");
+            else if (entryVersion < SupportedEntryVersion)
                 Core.Diagnostics.ErrorLog.Note("fingerprint",
-                    $"指纹库条目版本 {entryVersion} 低于程序的 {CurrentEntryVersion}（{source}）："
+                    $"指纹库条目版本 {entryVersion} 低于程序支持的 {SupportedEntryVersion}（{source}）："
                     + "键规则可能不一致，部分条目会匹配不上（不报错，只是少命中）");
 
             if (!root.TryGetProperty("entries", out var entriesElement) || entriesElement.ValueKind != JsonValueKind.Array)

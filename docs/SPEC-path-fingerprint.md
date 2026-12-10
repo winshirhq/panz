@@ -107,7 +107,7 @@
 | `c` | 类别，`f=app` 时必填且必须在类别表里 | 其余形态必须空 |
 | `n` | 依据（来自哪条规则、什么证据） | 规则表的依据列和排障用 |
 | `s` | 置信度，来自推导该条时的 `Confidence` | 0–100 |
-| `v` | 条目**键**的格式版本。只在键的生成规则（`PathCanon.For` / `BucketOf` / `HasWildcard`）变了才升；加条目、改分类、加段落（如 `dataDirs`）都**不升** | 程序 `CurrentEntryVersion` 与之比较，见 §9 |
+| `v` | 条目**键**的格式版本。只在键的生成规则（`PathCanon.For` / `BucketOf` / `HasWildcard`）变了才升；加条目、改分类、加段落（如 `dataDirs`）都**不升** | 程序 `SupportedEntryVersion`（能读的上限）与之比较，见 §9 |
 
 **`k` 里可以含 `*`**（段级通配），见 §3.3。
 
