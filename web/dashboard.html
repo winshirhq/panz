@@ -17,12 +17,15 @@ window.__dwSectionsInit = "__DW_SECTIONS__";
    看过就追加 id、落 settings.json —— localStorage 在 NavigateToString 下不跨导航。 */
 window.__dwHintsSeen = "__DW_HINTS_SEEN__";
 
-/* 扫描弹窗「扫描后整理归属」上次的勾选态（宿主预注入裸 true/false，来自 settings.json）。
+/* 扫描弹窗「扫描后整理归属」上次的勾选态（宿主预注入，来自 settings.json）。
    不注入的话每次打开弹窗都回到 HTML 里的默认勾选，常用「不勾」的人每次都要再点一次。
-   宿主没替换时（浏览器直接打开）这串还是占位文本 —— 只有明确的 'false' 才算不勾，
-   其余一律当勾选，跟改造前的行为一致。 */
+
+   **两种形态都要认**：宿主把整段（含引号）替换成裸的布尔 `false` / `true`，
+   没被替换时（浏览器直接打开）这里还是占位字符串。只判 `'false'` 的话布尔 `false`
+   会落到 else 分支变回 true —— 2026-12-10 就是这么错的（写盘对了、界面照样勾着）。 */
 window.__dwScanDeriveInit = "__DW_SCAN_DERIVE__";
-window.__dwScanDeriveInit = (window.__dwScanDeriveInit === 'false' ? false : true);
+window.__dwScanDeriveInit = !(window.__dwScanDeriveInit === false
+  || window.__dwScanDeriveInit === 'false');
 
 /* 启动页同理（宿主预注入 "overview" 或盘符 "C"/"D"…）：**第一帧之前**就得定下来，
    否则会先把总览画出来、数据到了再跳进卷页。
