@@ -12,6 +12,7 @@
 | 单个功能点的回归 | 同一段 `--eval`，或临时写个脚本 | ~5 s |
 | **改推导规则（`Rules/Derive`）** | `dotnet run --project tools/Panz.DeriveCases` | 3 s ~ 1 min |
 | **准备交付** | `Panz.exe --smoke <目录>` 整套 | ~40 s |
+| **对账门禁** | `Panz.exe --smoke` 里的 `reconDom`（三视图 DOM 求和 + 四卡之和），红了改退出码 | 含在上面 |
 
 推导回归跑的是真实机器：库里的真实目录树与类别表、真实证据索引、真实 exe 版本资源扫描；**用户规则和出厂指纹条目默认都不参与**（见下）。夹具 `tools/Panz.DeriveCases/cases.local.json` 是本机绝对路径，**不进版本库**；换台机器抄 `cases.example.json`，只填 `path`，用 `--emit` 导出一份当前结果，再人工改掉明显不对的行 —— 那些行才是待修的规则。
 
@@ -117,6 +118,7 @@ dist\Panz-<版本>-x64-setup.exe    ← dist/ 已 gitignore
 改完就 `git commit`。开发时常有多个会话并行改，未提交的改动最容易被 `reset --hard` / `checkout` 连带清掉——2026-11-01 回滚卡顿改动时，整个下午的工作是靠「每批都提交过」才重放回来的。
 
 - 一个任务一个提交，别把「修 bug + 加功能 + 改文案」混成一条
+- **push 之前必须跑一遍 `--smoke`，看到 `RESULT: SMOKE_OK` 才算过**（2026-12-14 用户定）。里面有对账门禁 `reconDom`，红了会写 `RESULT: FAIL` 并让退出码变 1，**不许把 SKIP 当 PASS** —— SKIP 要在报告里写清为什么（数据不全 / 行数超渲染上限）。理由：冒烟是唯一覆盖页面渲染的回归，本地不跑就等于没验
 - **提交前先编译**：`dotnet build src\Panz.App\Panz.App.csproj -c Release`；环境变量残缺的 shell 里改成 `cmd //c "tools\envfix.bat" build src\Panz.App\Panz.App.csproj -c Release`。不提交编译不过的版本
 - **要消 CA1416 警告，别动 TFM**：四个程序集各自在 `Properties\PlatformSupport.cs` 里用 `[assembly: SupportedOSPlatform("windows10.0.17763.0")]` 声明平台（理由是 TFM 保持 `net10.0`，见 ADR-001「版本锚定」）。把 TFM 改成 `net10.0-windows` 会把 WinRT 投影拉进来；`NoWarn` 则连真信号一起关掉
 - 标题写做了什么，正文写为什么，分点，一条一句
