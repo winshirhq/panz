@@ -554,7 +554,11 @@ internal static class Program
 
             if (!ok)
             {
+                // 受限环境（CI / agent 沙箱）里这是常态，不是产品 bug。不自动降级沙箱 ——
+                // 关掉渲染进程沙箱是对安全边界的让步，不能由程序自己决定；
+                // 把完整命令打出来，人 / agent 复制就能重跑。
                 _exitCode = 1;
+                PrintSandboxHint();
                 WriteSelfTest(selfTest, "FAIL: navigation failed");
                 return;
             }
@@ -1062,6 +1066,34 @@ internal static class Program
         Log($"stats1  = {await StatsAsync(host)}  (等首屏 {wait.ElapsedMilliseconds} ms ready={gotReady})");
     }
 
+
+    /// <summary>
+    /// 导航失败时打一条能直接复制的解法。
+    ///
+    /// 受限环境（CI / agent 沙箱）里，Chromium 的渲染进程沙箱和宿主的作业对象冲突：
+    /// 进程照常起来、`paint erase` 正常、`input window ok` 正常，**只有页面不渲染** ——
+    /// 窗口一片深色、导航直接失败。很容易被误判成「启动慢」或「新 exe 卡死」（我误判过两次）。
+    ///
+    /// **不自动带 `--no-sandbox` 重跑**：关掉渲染进程沙箱是对安全边界的让步，不该由程序
+    /// 自己决定（2026-12-14 用户定）。这里只把完整命令打出来，复制就能重跑。
+    /// </summary>
+    private static void PrintSandboxHint()
+    {
+        var exe = Environment.ProcessPath ?? "Panz.exe";
+        var cmd = string.Join(' ', Environment.GetCommandLineArgs().Skip(1).Select(
+            a => a.Length == 0 || a.Contains(' ') || a.Contains('\t') ? "\"" + a + "\"" : a));
+
+        Console.WriteLine();
+        Console.WriteLine("[sandbox] 导航失败：渲染进程没起来，页面不会渲染。");
+        Console.WriteLine("[sandbox] 受限环境（CI / agent 沙箱）里这是常态。带上这个变量重跑：");
+        Console.WriteLine();
+        Console.WriteLine($"  WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=\"--no-sandbox\" \"{exe}\" {cmd}");
+        Console.WriteLine();
+        Console.WriteLine("[sandbox] 判据：带上之后 --self-test 应输出 OK: title=PANZ_SELFTEST_OK。");
+        Console.WriteLine("[sandbox] 它只用于界面验证，不进发布脚本、不改默认启动。");
+        Console.WriteLine();
+        ErrorLog.Note("sandbox-hint", "navigation failed; printed --no-sandbox hint");
+    }
 
     /// <summary>
     /// 对账门禁：三个视图第一层的 `data-bytes` 求和必须相等，四张卡之和必须等于「已用」。
