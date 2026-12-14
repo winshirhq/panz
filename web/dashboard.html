@@ -4961,7 +4961,8 @@ function __dwMain(bootSnap) {
 
   function cardHtml(item, small) {
     var noteClass = item.bad ? ' class="n bad"' : (item.warn ? ' class="n warn"' : ' class="n"');
-    return '<div class="card' + (small ? ' sm' : '') + (item.help ? ' has-help' : '') + '">' +
+    return '<div class="card' + (small ? ' sm' : '') + (item.help ? ' has-help' : '') + '"' +
+           (typeof item.b === 'number' ? ' data-bytes="' + item.b + '"' : '') + '>' +
            (item.help
              // 右上角那颗「?」：点了弹 CARD_HELP 里对应的那段口径说明。给 aria-label 不给
              // title —— 悬停再弹一层「说明」是多余的，按钮本身已经说明了自己是说明。
@@ -5102,6 +5103,9 @@ function __dwMain(bootSnap) {
         // 但确实占着盘」的量，跟着目录树的白色走会把它们读成同一个层级。
         cls: 'dim',
         help: 'reserved',
+        // 原始字节给对账门禁读（冒烟 reconDom）：显示是 fmt 过的字符串，求和会带
+        // 十 MB 级取整误差，判据只能读这个属性。没采到（-1）就不输出，别当 0。
+        b: reservedCur >= 0 ? reservedCur : null,
         delta: (reservedCur >= 0 && reservedPrev !== null) ? (reservedCur - reservedPrev) : null
       }
     ));
@@ -5139,7 +5143,7 @@ function __dwMain(bootSnap) {
         '隐藏的目录 / 大小',
         (denied === null ? '' : denied + ' / ') + fmt(hiddenCur),
         '本次扫描没有统计到的目录和文件大小',
-        { cls: 'warn', help: 'hidden', delta: hiddenDelta }
+        { cls: 'warn', help: 'hidden', delta: hiddenDelta, b: hiddenCur }
       ));
     }
 
@@ -5181,7 +5185,8 @@ function __dwMain(bootSnap) {
           '含硬链接 ' + fmt(treeUniq + treeLink) + '（本地实际 ' + fmt(treeUniq) + '）',
           {
             help: 'tree',
-            delta: recon ? recon.treeDelta : null
+            delta: recon ? recon.treeDelta : null,
+            b: treeUniq
           }));
       }
 
@@ -5204,7 +5209,7 @@ function __dwMain(bootSnap) {
         // 说明行说「这是什么」（2026-12-07 用户改）；只有量不到时才换成提示 ——
         // 0 B 配上一句定义，看着像「文件系统占了 0」，得说清是这份没量。
         metaVal > 0 ? '文件系统自己使用的「内部数据」' : '这份快照没量到（重扫一次就有）',
-        { cls: 'dim', help: 'meta', delta: metaDelta }));
+        { cls: 'dim', help: 'meta', delta: metaDelta, b: metaVal }));
 
       // 预留存储 / 隐藏的目录·大小（各自带变化徽标）
       if (recon) { cards = cards.concat(recon.cards); }
@@ -8095,7 +8100,7 @@ function __dwMain(bootSnap) {
         '<div class="tree-row' + ((node.gone || deadAgg) ? ' gone' : '') + tailCls +
           (rowRuleSt ? ' rule-edit' : '') +
           '" data-row="' + rowId + '" data-path="' + esc(node.path) + '" data-depth="' + depth +
-          '" style="padding-left:' + indent + 'px">' +
+          '" data-bytes="' + uniqAllocOf(node) + '" style="padding-left:' + indent + 'px">' +
           '<span class="tw' + (hasChildren ? '' : ' leaf') + '" data-toggle="1">' + caret + '</span>' +
           '<span class="tl">' +
             '<span class="tnm' + formCls + '"' +
@@ -9686,7 +9691,10 @@ function __dwMain(bootSnap) {
 
       txt.innerHTML =
         '<b>' + esc(item.time) + '</b>' +
-        '<u>已用 ' + esc(fmtVol(item.used)) + '</u>' +
+        // data-bytes：四段闭合的对账判据要比「已用」的原始字节，不是显示串。
+        // 老快照没有卷容量时不给这个属性（判据据此 SKIP，别拿 0 当真）。
+        '<u' + (typeof item.used === 'number' && item.used > 0 ? ' data-bytes="' + item.used + '"' : '') +
+          '>已用 ' + esc(fmtVol(item.used)) + '</u>' +
         '<u>可用 ' + esc(fmtVol(item.avail)) + '</u>' +
         baseCellHtml(item, live) +
         '<i>' + (isLatestSnap(item.id) ? '最新' : '历史') + '</i>';

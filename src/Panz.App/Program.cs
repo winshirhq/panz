@@ -776,6 +776,7 @@ internal static class Program
         private readonly List<(string Name, long Ms)> _phases = new();
         private readonly System.Diagnostics.Stopwatch _phase = new();
         private int _skips;
+        private int _fails;
 
         public SmokeCtx(WebViewHost host, string db, string root, string outDir)
         {
@@ -799,6 +800,17 @@ internal static class Program
         {
             _skips++;
             Log($"{what} = SKIP ({why})");
+        }
+
+        /// <summary>
+        /// 判据不成立。与其它段的「打印出来给人看」不同，这一条**要改退出码**：
+        /// 对账是发布门禁（`reconcile-gate.md` §5），红了就必须挡住交付，
+        /// 不能靠人读 report.txt 才发现。SKIP 不进这里。
+        /// </summary>
+        public void Fail(string what, string why)
+        {
+            _fails++;
+            Log($"{what} = FAIL  {why}");
         }
 
         public Task<string?> Js(string script) => Host.ExecuteScriptAsync(script);
@@ -932,6 +944,9 @@ internal static class Program
         public async Task RunAsync()
         {
             await Phase("首屏", SmokeFirstScreen);
+            // 紧接首屏：页面已注入最新快照，四卡与三视图都有数据。
+            // 放这里能在任何交互改动之前先验一遍渲染，后面的段再切视图也不会掩盖它。
+            await Phase("对账", SmokeReconDom);
             await Phase("快照上限", SmokeSnapshotLimit);
             await Phase("总览底部", SmokeOverviewFooter);
             await Phase("一致性", SmokeConsistency);
@@ -960,8 +975,10 @@ internal static class Program
             await Phase("切卷压力", SmokeSwitchStress);
             await Phase("返回导航", SmokeBackNav);
 
-            _exitCode = 0;
-            Log("RESULT: SMOKE_OK");
+            _exitCode = _fails == 0 ? 0 : 1;
+            Log(_fails == 0
+                ? "RESULT: SMOKE_OK"
+                : $"RESULT: FAIL ({_fails} 项判据不成立，见上方 FAIL 行)");
         }
 
         /// <summary>
@@ -1045,6 +1062,73 @@ internal static class Program
         Log($"stats1  = {await StatsAsync(host)}  (等首屏 {wait.ElapsedMilliseconds} ms ready={gotReady})");
     }
 
+
+    /// <summary>
+    /// 对账门禁：三个视图第一层的 `data-bytes` 求和必须相等，四张卡之和必须等于「已用」。
+    ///
+    /// **只读 `data-bytes`，不读显示文本。** 行上显示的是 `toFixed(2) + ' GB'`，
+    /// 最小刻度 10.7 MB；93 行累加实测差 8.5~14.3 MB，读文本的判据一上线就是假红。
+    /// 来由与边界（MAX_ROWS / 老快照缺摘要）见 `.workbuddy/requirements/2026-12-14-reconcile-gate.md`。
+    ///
+    /// 这条判据会改退出码（`Fail`），不是「打印给人看」那一类：它是发布门禁。
+    /// </summary>
+    private static async Task SmokeReconDom(SmokeCtx c)
+    {
+        var host = c.Host;
+        var js = """
+            (function(){
+              function topSum(){
+                var rows=document.querySelectorAll('#exploreBox .tree-row'),n=0,sum=0,bad=0;
+                for(var i=0;i<rows.length;i++){
+                  if(rows[i].getAttribute('data-depth')!=='0')continue;
+                  n++;
+                  var v=rows[i].getAttribute('data-bytes');
+                  if(v===null){bad++;continue;}
+                  sum+=Number(v);
+                }
+                return {n:n,sum:sum,bad:bad};
+              }
+              var o={},keys=['apps','cats','tree'];
+              for(var k=0;k<keys.length;k++){
+                var btn=document.querySelector('#modeTabs button[data-mode="'+keys[k]+'"]');
+                if(!btn){o[keys[k]]={n:-1,sum:-1,bad:-1};continue;}
+                btn.click();
+                o[keys[k]]=topSum();
+              }
+              var back=document.querySelector('#modeTabs button[data-mode="apps"]');
+              if(back)back.click();
+              var cards=document.querySelectorAll('#cards .card'),cn=0,cs=0;
+              for(var i=0;i<cards.length;i++){
+                var cv=cards[i].getAttribute('data-bytes');
+                if(cv===null)continue;
+                cn++;cs+=Number(cv);
+              }
+              var u=document.querySelector('#snapTxt u[data-bytes]');
+              var used=u?Number(u.getAttribute('data-bytes')):-1;
+              var a=o.apps,cc=o.cats,t=o.tree;
+              var det='apps='+a.n+'/'+a.sum+' cats='+cc.n+'/'+cc.sum
+                    +' tree='+t.n+'/'+t.sum+' cards='+cn+'/'+cs+' used='+used;
+              if(a.n<=0||cc.n<=0||t.n!==1) return 'SKIP|第一层没渲染出来 '+det;
+              if(a.n>800||cc.n>800) return 'SKIP|行数超渲染上限 '+det;
+              if(a.bad||cc.bad||t.bad) return 'FAIL|有行缺 data-bytes '+det;
+              if(a.sum!==cc.sum||a.sum!==t.sum) return 'FAIL|三视图求和不相等 '+det;
+              if(cn!==4) return 'FAIL|四卡数量不对 '+det;
+              if(used>0&&cs!==used) return 'FAIL|四卡之和≠已用 '+det;
+              return 'OK|'+det;
+            })()
+            """;
+
+        var raw = (await host.ExecuteScriptAsync(js) ?? string.Empty).Trim().Trim('"');
+        // 退出视图切换后把滚动/模式恢复成默认，后面的段按「按主体」走
+        if (raw.StartsWith("FAIL|", StringComparison.Ordinal))
+            c.Fail("reconDom", raw[5..]);
+        else if (raw.StartsWith("SKIP|", StringComparison.Ordinal))
+            c.Skip("reconDom", raw[5..]);
+        else if (raw.StartsWith("OK|", StringComparison.Ordinal))
+            c.Log($"reconDom = OK  {raw[3..]}");
+        else
+            c.Fail("reconDom", $"返回值无法判读：{raw}");
+    }
 
     /// <summary>
     /// 设置面板：历史快照上限三态（立即删 / 下次删 / 不限）

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Reflection;
+using System.Text.Json;
 using Panz.Core;
 using Panz.Core.Rules;
 using Panz.Core.Rules.Derive;
@@ -94,6 +95,7 @@ internal static class Program
             "import-ndjson" => ImportNdjson(args),
             "build" => Build(args),
             "view" => View(args),
+            "verify" => Verify(args),
             "reclassify" => ReclassifyCmd(args),
             "autoclassify" => AutoClassifyCmd(args),
             "delta-backfill" => DeltaBackfillCmd(args),
@@ -682,6 +684,8 @@ internal static class Program
               import-ndjson --from <file> --db <panz.db> [--create]
                                                                   从 ndjson 导入
               view --db <panz.db> [--snapshot <id>] [--json]      三视图聚合 + 对账恒等式
+              verify --db <panz.db> [--snapshot <id> | --all]    对账复算（卷级四段 / 主体 / 类别），
+                                                                  DIFF 时退出码 1，数据不全 SKIP 不判失败
                                                                   --json 出前端那份（不给 --snapshot 是 1）
               store self-test | dump | dump-attribution | dump-pending | prune
                     --db <panz.db>                                库自检 / 看内容（都要 --db）
@@ -2592,9 +2596,15 @@ internal static class Program
         // cats 里只有有类别的目录；没类别的那部分（三个桶）要补回来才等于整盘。
         var catSelfSum = view.Cats.Sum(c => c.SelfAlloc) + bucketSelf;
         Console.WriteLine("# 恒等式");
-        Console.WriteLine($"  Σ apps.alloc(+四桶) = {appAllocSum / gb:F2} GB  vs 总占用 {view.TotalAlloc / gb:F2} GB  ({(appAllocSum == view.TotalAlloc ? "OK" : "DIFF")})");
-        Console.WriteLine($"  Σ apps.self_alloc = {appSelfSum / gb:F2} GB  vs Σ cats.self_alloc(+无主 {bucketSelf / gb:F2} GB) {catSelfSum / gb:F2} GB  ({(appSelfSum == catSelfSum ? "OK" : "DIFF")})");
-        Console.WriteLine($"  Σ cats.self_alloc(+无主) = {catSelfSum / gb:F2} GB  vs 总占用 {view.TotalAlloc / gb:F2} GB  ({(catSelfSum == view.TotalAlloc ? "OK" : "DIFF")})");
+        var e2 = appAllocSum == view.TotalAlloc;
+        var e3 = appSelfSum == catSelfSum;
+        var e4 = catSelfSum == view.TotalAlloc;
+        Console.WriteLine($"  Σ apps.alloc(+四桶) = {appAllocSum / gb:F2} GB  vs 总占用 {view.TotalAlloc / gb:F2} GB  ({(e2 ? "OK" : "DIFF")})");
+        Console.WriteLine($"  Σ apps.self_alloc = {appSelfSum / gb:F2} GB  vs Σ cats.self_alloc(+无主 {bucketSelf / gb:F2} GB) {catSelfSum / gb:F2} GB  ({(e3 ? "OK" : "DIFF")})");
+        Console.WriteLine($"  Σ cats.self_alloc(+无主) = {catSelfSum / gb:F2} GB  vs 总占用 {view.TotalAlloc / gb:F2} GB  ({(e4 ? "OK" : "DIFF")})");
+        // 退出码要跟着恒等式走：冒烟和脚本靠它判，打印 DIFF 却返回 0 等于没有判据
+        // （对账门禁 §6 要求「补退出码」就是这么来的）。
+        var identityOk = e2 && e3 && e4;
         Console.WriteLine($"  四桶：未归类 {view.Unclassified.Alloc / gb:F2} GB / 容器 {view.Containers.Alloc / gb:F2} GB / 杂项 {view.Misc.Alloc / gb:F2} GB / 零散 {view.Scatter.Alloc / gb:F2} GB");
         Console.WriteLine();
 
@@ -2607,7 +2617,136 @@ internal static class Program
         foreach (var c in view.Cats)
             Console.WriteLine($"{c.SelfAlloc / gb,8:F2} GB  {c.Cat,-16}  files {c.OwnFiles}  cloud {c.OwnCloud / gb:F2} GB");
 
-        return 0;
+        return identityOk ? 0 : 1;
+    }
+
+    /// <summary>
+    /// 对账复算（门禁的**定位工具**，不是门禁本身）。
+    ///
+    /// 冒烟的 `reconDom` 红了，靠它分辨是数据错还是渲染错。它自己验不了渲染：
+    /// 页面漏画一行，这里照样全 OK —— 所以别拿它的通过当交付依据。
+    /// 三条等式与 `.workbuddy/requirements/2026-12-14-reconcile-gate.md` §3 一一对应。
+    /// </summary>
+    private static int Verify(string[] args)
+    {
+        var dbPath = OptionValue(args, "--db");
+        if (dbPath is null)
+        {
+            Console.Error.WriteLine("usage: panzcli verify --db <panz.db> [--snapshot <id> | --all]");
+            return 1;
+        }
+
+        using var store = Store.Open(Path.GetFullPath(dbPath));
+
+        var ids = new List<long>();
+        if (args.Any(static a => a == "--all"))
+        {
+            foreach (var s in store.ListDoneSnapshots())
+                ids.Add(s.Id);
+        }
+        else if (long.TryParse(OptionValue(args, "--snapshot"), out var one))
+        {
+            ids.Add(one);
+        }
+        else
+        {
+            var all = store.ListDoneSnapshots();
+            if (all.Count == 0)
+            {
+                Console.Error.WriteLine("库里没有 done 快照");
+                return 1;
+            }
+            ids.Add(all[^1].Id);
+        }
+
+        var ok = 0;
+        var fail = 0;
+        var skip = 0;
+        foreach (var id in ids)
+        {
+            var r = VerifyOne(store, id, ids.Count > 1);
+            if (r == 0) ok++;
+            else if (r == 1) fail++;
+            else skip++;
+        }
+
+        Console.WriteLine($"verify: checked={ids.Count} ok={ok} fail={fail} skip={skip}");
+        return fail == 0 ? 0 : 1;
+    }
+
+    /// <summary>0 = OK / 1 = DIFF / 2 = SKIP（数据不全：不冒充通过，也不冒充失败）。</summary>
+    private static int VerifyOne(Store store, long snapshotId, bool tagged)
+    {
+        var tag = tagged ? $"snap {snapshotId}  " : "";
+        var totals = store.ReadTotalsJson(snapshotId);
+        if (totals is null)
+        {
+            Console.WriteLine($"{tag}SKIP  没有 totals_json");
+            return 2;
+        }
+
+        var view = ViewBuilder.Build(store, snapshotId);
+        var used = JsonLong(totals, "used", -1);
+        var dirAllocRaw = JsonLong(totals, "dirAlloc", -1);
+        var dirAlloc = dirAllocRaw > 0 ? dirAllocRaw : view.TotalAlloc;
+        var meta = JsonLong(totals, "metaBytes", -1);
+        var reserved = JsonLong(totals, "reserved", -1);
+        if (used <= 0 || dirAlloc <= 0)
+        {
+            Console.WriteLine($"{tag}SKIP  used={used} dirAlloc={dirAlloc}");
+            return 2;
+        }
+
+        // hidden 走唯一出口（DashboardExport.Hidden），不在这里另写一份算式 ——
+        // 另写就等于把口径分叉第二次（元数据被算两遍那次就是这么来的）。
+        var hidden = DashboardExport.Hidden(totals, used, dirAlloc);
+        var sum = dirAlloc + (meta > 0 ? meta : 0) + (reserved > 0 ? reserved : 0) + hidden;
+
+        // E1 拆成两条才有检错能力，缺一条就是恒真：
+        //   ① totals 里的 dirAlloc == 根行 alloc。两条独立路径（扫描时累加 vs 落库的根行），
+        //      实测改掉 dirAlloc 1 MiB，这条立刻不等。
+        //   ② used − dirAlloc − meta − reserved ≥ 0。Hidden() 把负数 clamp 成 0，
+        //      只比等式永远成立；负的原始差才说明四段加起来超过了已用（口径重复算）。
+        var rawHidden = used - dirAlloc - (meta > 0 ? meta : 0) - (reserved > 0 ? reserved : 0);
+        var e1Tree = dirAllocRaw > 0 ? dirAllocRaw == view.TotalAlloc : true;   // 老快照没这个字段就跳过这半条
+        var e1NonNeg = rawHidden >= 0;
+        var e1Sum = sum == used;
+
+        var bucketAlloc = view.Unclassified.Alloc + view.Containers.Alloc + view.Misc.Alloc + view.Scatter.Alloc;
+        var bucketSelf = view.Unclassified.SelfAlloc + view.Containers.SelfAlloc
+                       + view.Misc.SelfAlloc + view.Scatter.SelfAlloc;
+        var appAllocSum = view.Apps.Sum(a => a.Alloc) + bucketAlloc;
+        var appSelfSum = view.Apps.Sum(a => a.SelfAlloc) + bucketSelf;
+        var catSelfSum = view.Cats.Sum(c => c.SelfAlloc) + bucketSelf;
+
+        var e1 = e1Tree && e1NonNeg && e1Sum;
+        var e2 = appAllocSum == view.TotalAlloc;
+        var e3 = appSelfSum == catSelfSum && catSelfSum == view.TotalAlloc;
+
+        Console.WriteLine($"{tag}E1 卷级四段 = {(e1 ? "OK  " : "DIFF")}  used={used} dirAlloc={dirAlloc} "
+            + $"meta={meta} reserved={reserved} hidden={hidden} sum={sum} diff={sum - used} "
+            + $"根行={view.TotalAlloc} rawHidden={rawHidden}");
+        Console.WriteLine($"{tag}E2 主体合计 = {(e2 ? "OK  " : "DIFF")}  Σapp={appAllocSum} "
+            + $"总占用={view.TotalAlloc} diff={appAllocSum - view.TotalAlloc} apps={view.Apps.Count}");
+        Console.WriteLine($"{tag}E3 类别合计 = {(e3 ? "OK  " : "DIFF")}  Σapp.self={appSelfSum} "
+            + $"Σcat.self={catSelfSum} 总占用={view.TotalAlloc} cats={view.Cats.Count}");
+
+        return e1 && e2 && e3 ? 0 : 1;
+    }
+
+    private static long JsonLong(string json, string key, long missing)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.TryGetProperty(key, out var el) && el.ValueKind == JsonValueKind.Number)
+                return el.GetInt64();
+        }
+        catch
+        {
+            // 坏 totals 当缺字段处理，走 SKIP，不在这里崩
+        }
+        return missing;
     }
 
     /// <summary>

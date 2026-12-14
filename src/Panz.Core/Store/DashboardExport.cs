@@ -1470,7 +1470,10 @@ public static class DashboardExport
     /// 两个数都拿不到（没有目录树）→ 返回 <c>-1</c>，页面画成空点而不是 0：
     /// 「不知道」和「隐藏占用是 0」是两件事。
     /// </summary>
-    private static long Hidden(string? totals, long used, long treeAlloc)
+    /// <para><b>公开的原因</b>：`panzcli verify` 要用同一个出口算 E1（卷级四段闭合）。
+    /// 判据在 CLI 里另写一份算式就等于把 hidden 的口径分叉第二次（分叉过一次，
+    /// 元数据被算了两遍），所以这里是唯一实现，CLI 直接调。</para>
+    public static long Hidden(string? totals, long used, long treeAlloc)
     {
         if (used <= 0) return -1;
 
