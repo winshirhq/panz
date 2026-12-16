@@ -35,7 +35,9 @@
 换机器或仓库重 clone 后要按下面的命令重新生成：
 
 ```bash
-tools/envfix.bat publish src/Panz.Cli/Panz.Cli.csproj -c Release -r win-x64 \
+# 注（2026-12-16）：CLI 已迁至私有仓库 Panz.Pro，公开仓库不再包含该工程；
+# 下面是当时的发布口径，路径用 <panzcli 项目> 代指。
+tools/envfix.bat publish <panzcli 项目> -c Release -r win-x64 \
   -p:StripSymbols=true -o benchmark/scan-baseline/17bd159-20261115
 ```
 

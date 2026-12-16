@@ -2380,6 +2380,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     padding:1px 5px; font-size:11px; color:var(--fg-2); overflow-wrap:anywhere;
   }
   .set-ai-foot .rl-btn{flex:0 0 auto}
+  /* 高级组件：三个按钮一排（下载 / 激活 / 取消激活），提示单独一行 */
+  .adv-actions{display:flex; gap:8px; margin-top:10px; flex-wrap:wrap}
+  #advHint{margin-top:8px}
+  #advHint.ok{color:var(--fg-2)}
+  #advHint.err{color:var(--muted)}
 
   /* ---------- 关于 ---------- */
   /* 内容比设置面板窄，套 520 会显得空。 */
@@ -3256,6 +3261,29 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
           </div>
           <button type="button" class="rl-btn" id="mfTest">测试连接</button>
         </div>
+      </div>
+
+      <!-- 高级组件（Pro CLI / panzcli.exe）。检测、下载、更新、激活、到期日都由宿主做；
+           页面每次打开设置问一次（action:'advanced', op:'state'），结果由宿主回 __dwAdvanced。
+           数据根写死显示在说明里，不随界面变。 -->
+      <div class="set-row block" id="advBlock">
+        <div class="set-text">
+          <div class="set-name">高级组件</div>
+          <div class="set-desc" id="advDesc">正在检查…</div>
+        </div>
+        <div class="set-grid">
+          <label class="set-field">
+            <span>激活码</span>
+            <input class="rl-input" id="advCode" spellcheck="false" autocomplete="off"
+                   placeholder="P2612-001-20271216-3fa9c1e2" />
+          </label>
+        </div>
+        <div class="adv-actions">
+          <button type="button" class="rl-btn" id="advUpdate" hidden>下载</button>
+          <button type="button" class="rl-btn" id="advActivate">激活</button>
+          <button type="button" class="rl-btn" id="advDeactivate" hidden>取消激活</button>
+        </div>
+        <div class="set-hint" id="advHint"></div>
       </div>
     </div>
   </div>
@@ -11012,6 +11040,8 @@ function __dwMain(bootSnap) {
       post({ action: 'snapshots', op: 'count' });
       post({ action: 'scanlimit', op: 'get' });
       if (window.__dwModelGet) { window.__dwModelGet() }
+      // 高级组件：本地状态（宿主先推一次）+ pro.json 更新检查（宿主再推一次 __dwAdvanced）
+      post({ action: 'advanced', op: 'state' });
     }
   }
 
@@ -11320,6 +11350,99 @@ function __dwMain(bootSnap) {
       aboutCheck.textContent = '检查中…';
       setHint('正在查询…', '');
       post({ action: 'update-check' });
+    });
+  }
+
+  /* ---------- 高级组件 ----------
+     宿主负责：检测 <数据根>\cli\panzcli.exe 及 FileVersion、读公开 pro.json 判断有没有新版、
+     下载（sha256 校验后原子替换）、调 panzcli activate / deactivate / status --json。
+     页面只发 op，渲染宿主推回来的 __dwAdvanced；失败原因原样显示在提示行。 */
+  var advDesc = document.getElementById('advDesc');
+  var advHint = document.getElementById('advHint');
+  var advCode = document.getElementById('advCode');
+  var advUpdate = document.getElementById('advUpdate');
+  var advActivate = document.getElementById('advActivate');
+  var advDeactivate = document.getElementById('advDeactivate');
+
+  function advShowMessage(msg) {
+    if (!advHint) { return }
+    if (!msg || !msg.text) { advHint.textContent = ''; advHint.className = 'set-hint'; return }
+    advHint.textContent = msg.text;
+    advHint.className = 'set-hint ' + (msg.kind === 'ok' ? 'ok' : 'err');
+  }
+
+  window.__dwAdvanced = function (s) {
+    if (!s) { return }
+    var installed = !!s.installed;
+    var ver = s.version || '';
+    var desc = installed ? ('已安装 panzcli ' + ver) : '未安装（点「下载」获取）';
+    if (installed && s.updateAvailable && s.latest) { desc += '，有新版本 ' + s.latest }
+    if (s.clientTooOld && s.minClient) {
+      desc += '；当前客户端 ' + s.clientVersion + ' 低于所需的最低版本 ' + s.minClient;
+    }
+    if (s.license && s.license.expiresAt) {
+      desc += '；已激活，到期日 ' + s.license.expiresAt + (s.license.expired ? '（已到期）' : '');
+    } else if (installed) {
+      desc += '；未激活（试用档）';
+    }
+    if (s.rules) {
+      desc += '；规则库 ' + (s.rules.source === 'external' ? '外部' : '内置') + ' v' + s.rules.v;
+    }
+    if (advDesc) { advDesc.textContent = desc }
+
+    if (advUpdate) {
+      advUpdate.disabled = false;
+      if (s.updateAvailable) {
+        advUpdate.hidden = false;
+        advUpdate.textContent = installed ? '更新' : '下载';
+      } else if (!installed) {
+        advUpdate.hidden = false;
+        advUpdate.textContent = '下载';
+      } else {
+        advUpdate.hidden = true;
+      }
+    }
+    if (advActivate) { advActivate.disabled = !installed }
+    if (advDeactivate) {
+      var hasLicense = !!(s.license && s.license.expiresAt);
+      advDeactivate.hidden = !hasLicense;
+      advDeactivate.disabled = !hasLicense;
+    }
+    if (s.message) { advShowMessage(s.message) }
+  };
+
+  function advPost(op, extra) {
+    var msg = extra || {};
+    msg.action = 'advanced';
+    msg.op = op;
+    post(msg);
+  }
+
+  function advBusy(text) {
+    if (advHint) { advHint.textContent = text; advHint.className = 'set-hint' }
+    if (advUpdate) { advUpdate.disabled = true }
+    if (advActivate) { advActivate.disabled = true }
+    if (advDeactivate) { advDeactivate.disabled = true }
+  }
+
+  if (advUpdate) {
+    advUpdate.addEventListener('click', function () {
+      advBusy('正在下载并校验…');
+      advPost('update');
+    });
+  }
+  if (advActivate) {
+    advActivate.addEventListener('click', function () {
+      var code = advCode ? String(advCode.value || '').trim() : '';
+      if (!code) { advShowMessage({ text: '请先填激活码', kind: 'err' }); return }
+      advBusy('正在联网激活…');
+      advPost('activate', { code: code });
+    });
+  }
+  if (advDeactivate) {
+    advDeactivate.addEventListener('click', function () {
+      advBusy('正在取消激活…');
+      advPost('deactivate');
     });
   }
 

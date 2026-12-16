@@ -37,7 +37,7 @@
 |---|---|---:|---|
 | 1 | **大小/占用双口径 + 硬链接归集解释层** | 16.0 | 能说出「这 40 GB 里，有 13.6 GB 是同一个文件被数了两遍」 |
 | 2 | **多卷（卷切换器置于首屏顶部）** | 14.4 | 全部视图随卷切换，**规则按卷隔离**（A 卷规则不套到 B 卷） |
-| 3 | **对账门禁**（原「A-B 对账」，2026-12-14 降级为门禁） | 13.8 | 防「沉默逻辑错误」：编译通过、跑得动、数字错。**不进 UI**：落成 `--smoke` 的 `reconDom`（三视图 DOM 求和相等 + 四卡之和 = 已用），红了改退出码；`panzcli verify` 只作失败时的定位工具。见 §5.2 |
+| 3 | **对账门禁**（原「A-B 对账」，2026-12-14 降级为门禁） | 13.8 | 防「沉默逻辑错误」：编译通过、跑得动、数字错。**不进 UI**：落成 `--smoke` 的 `reconDom`（三视图 DOM 求和相等 + 四卡之和 = 已用），红了改退出码；数据层复算工具只作失败时的定位工具。见 §5.2 |
 | 4 | **桌面骨架 + 单卷全量扫描 + 卷总览** | 13.6 | 卷头数字与资源管理器一致 |
 | 5 | **流式边扫边出**（递增 + 实时 Top 榜 + 可取消） | 11.1 | 提权 + NTFS 走 MFT：F 盘 14.6 万目录 / 144.6 万文件 = **11–13 s**（2026-12-09 实测）；**普通权限走 NtQuery 仍是近 6 分钟**（同盘 355 s）。两种都要有递增数字，不许盯空白进度条 |
 | 6 | **快照只追加 + 环比对比**（Top 增长/缩减） | 10.7 | 历史不可再生，永不改写 |
@@ -120,12 +120,11 @@
 | 存储 | **SQLite**（Microsoft.Data.Sqlite + SQLitePCLRaw） | — | 不做 EF Core（反射重，与 AOT 冲突） |
 | 图标 | **Lucide**（ISC 许可） | — | 24×24 网格 / stroke-width 1.5 / currentColor / 只允许 16·20·24 三档 / 离线内联不引 CDN / 全项目不混第二套 |
 
-### 4.1 三个进程
+### 4.1 两个进程
 
 ```
 Panz.exe          asInvoker             Win32 窗口 + WebView2 + 存储只读 + LLM 调用
 Panz.Helper.exe   requireAdministrator  NtQuery 枚举 + 口径推导 + 存储唯一写者
-Panz.Cli.exe      asInvoker             迁移 / A-B 对账 / 基准（无 UI）
 ```
 
 ### 4.2 采集层接口（流式，双实现长期共存）
@@ -194,7 +193,7 @@ public interface IFileSystemScanner
 
 **边界**：根行数 > `MAX_ROWS`（800）、或快照缺摘要（`latest.apps` / `latest.cats` 为空）时判 `SKIP` 并写原因，**不判 FAIL**——假红一次，判据就没人信了。
 
-**失败时定位**：`panzcli verify --db <panz.db> [--snapshot <id> | --all]` 在数据层复算三条：
+**失败时定位**：在数据层复算三条（卷级四段 / 主体 / 类别），把数据错和渲染错分开：
 
 - **E1 卷级四段**：`totals.dirAlloc == 根行 alloc` **且** `used − dirAlloc − meta − reserved ≥ 0`。`hidden` 由 `DashboardExport.Hidden()` 唯一定义（它把负数 clamp 成 0），**别在别处重算**。只比 `used == 四段之和` 是恒真等式，没有检错能力——2026-12-14 实测改掉 `dirAlloc` 1 MiB 仍然 OK，所以必须加「两条独立路径相等」这半条
 - **E2 主体合计**：`Σ apps.alloc + 四桶 == TotalAlloc`
@@ -210,13 +209,12 @@ public interface IFileSystemScanner
 
 | 入口 | 命令 / 消息 | 用途 |
 |---|---|---|
-| CLI（headless） | `Panz.Cli.exe reconcile --root C:\ --scope sample\|full [--dirs N]` | 计划任务 / 手工 / CI |
 | App（JS 桥） | `reconcile.run { snapshotId, scope }` → `reconcile.progress` / `reconcile.done` / `reconcile.cancel` | UI 触发 |
 | 状态栏 | 宿主启动时推 `reconcile.last` 事件（读 `reconciliation_runs` 最新一行） | 显示「上次对账 …」 |
 
 **字段名是 `scope` 不是 `mode`** —— `snapshots.mode` 在本项目里已经是**权限级别**（`normal` / `elevated`），对账再叫 `mode` 会撞名。设计侧原稿里的 `mode（全量/抽样）` 一律改 `scope`。
 
-**两种模式都跑在 `Panz.Cli.exe` 子进程，不在 UI 进程。** 理由：全量对账要逐文件 `CreateFile`，HDD 上会到几十分钟；**抽样也一样** —— 抽到 `node_modules` 这类目录时单个目录就几万文件，秒级变分钟级。子进程 + SQLite watermark 增量读进度，复用 Helper 已有的数据面模式，不新增机制。
+**两种模式都跑在独立子进程，不在 UI 进程。** 理由：全量对账要逐文件 `CreateFile`，HDD 上会到几十分钟；**抽样也一样** —— 抽到 `node_modules` 这类目录时单个目录就几万文件，秒级变分钟级。子进程 + SQLite watermark 增量读进度，复用 Helper 已有的数据面模式，不新增机制。
 
 #### 5.2.2 对账的三个坑（**参考实现规格，当前未实现**；实现前必须处理，否则会误报 bug）
 
@@ -525,9 +523,8 @@ elevationDelta: {
 #    前置：装 .NET 10 SDK + VS 2022「使用 C++ 的桌面开发」工作负载（6-8GB）
 
 # 2 迁移对账（不变量 5）
-Panz.Cli migrate --from data\vol_C\snapshots.ndjson
-Panz.Cli export-ndjson --snapshot <id> --out exported.ndjson
-# 断言：exported.ndjson 与源 ndjson 逐目录六字段比对一致（tools\cmp_snapshots.js）
+#    迁移 / 导出由内部迁移工具完成（不进本仓库）；旧库数据由 `migrate` / `import-ndjson` 路径迁入
+# 断言：导出的 ndjson 与源 ndjson 逐目录六字段比对一致（tools\cmp_snapshots.js）
 
 # 3 核心成功流
 #    启动 Panz.exe → 点扫描 → 弹 UAC → 点「是」

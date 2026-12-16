@@ -53,3 +53,9 @@
 1. GitHub Actions 跑通 NativeAOT 构建（.NET 10 + WebView2Aot + SQLite）
 2. 首发一个版本，作为"已按待签形态发布"的证据
 3. 提交 SignPath 申请
+
+## 后续变更
+
+- 2026-12-16：`Panz.Cli` 迁入私有仓库 `Panz.Pro`（`panzcli.exe`），不再随公开仓库发布；
+  其余项目（`Panz.Core` / `Panz.App` / `Panz.Helper`）与 `web/` 仍全量开源、Apache-2.0。
+  本决策中「全量开源」的范围据此调整。

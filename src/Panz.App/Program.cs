@@ -4940,6 +4940,13 @@ internal static class Program
                 Win32Native.ShellExecuteW(IntPtr.Zero, "open", UpdateChecker.LastDownloadUrl,
                     null, null, Win32Native.SW_SHOWNORMAL);
             }
+            else if (action == "advanced")
+            {
+                // 设置 →「高级组件」：检测 / 下载更新 / 激活 / 取消激活。
+                // 下载校验写数据根、调 panzcli 子进程都在 AdvancedComponents 里；
+                // 这里只转交，结果由它推 window.__dwAdvanced。
+                await AdvancedComponents.HandleAsync(host, msg!);
+            }
             else if (action == "window")
             {
                 // 自绘标题栏：拖拽 / 最小化 / 最大化 / 关闭都从这里走。

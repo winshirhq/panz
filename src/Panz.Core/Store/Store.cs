@@ -1119,6 +1119,9 @@ public sealed class Store : IDisposable
         long Id, string StartedAt, string Mode, long DirAlloc, long? Delta, string? Totals,
         string Engine);
 
+    /// <summary>一条增长行（CLI <c>growth</c>）：目录路径、增量、当前占用、文件数。</summary>
+    public sealed record GrowthRow(long DirId, string Path, long Delta, long Alloc, int Files);
+
     /// <summary>
     /// 该卷全部 done 快照的列表行（含卷容量缺失的老快照 —— 列表要显示它们，
     /// 只是那一列画成「—」）。
@@ -2733,6 +2736,43 @@ public sealed class Store : IDisposable
     /// （2026-11-10 实测 #29：321 ms → 226 ms，其中 dir_id 排序 295 ms）。
     /// 只给「不需要字典序」的调用方用（视图聚合只按父索引回填，顺序无所谓，只要父先于子）。
     /// </param>
+    /// <summary>
+    /// 一份快照里增长最大的目录（<c>dir_metrics.delta</c> &gt; 0，降序）—— 给 CLI <c>growth</c> 用。
+    ///
+    /// 在 SQL 里聚合、只返回 top N 行，不是把整份 <c>dir_metrics</c> 拉出来再排。
+    /// <c>delta</c> 是同 root/mode 上一份的差（不变量 6）；没有可比基线时返回空。
+    /// </summary>
+    public IReadOnlyList<GrowthRow> ReadTopGrowth(long snapshotId, int limit)
+    {
+        if (limit <= 0) return [];
+
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            SELECT m.dir_id, d.path, m.delta, m.alloc, m.file_count
+              FROM dir_metrics m
+              JOIN dirs d ON d.id = m.dir_id
+             WHERE m.snapshot_id = $snap AND m.delta IS NOT NULL AND m.delta > 0
+               AND d.parent_id IS NOT NULL
+             ORDER BY m.delta DESC, d.path
+             LIMIT $limit;
+            """;
+        command.Parameters.AddWithValue("$snap", snapshotId);
+        command.Parameters.AddWithValue("$limit", limit);
+
+        var result = new List<GrowthRow>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            result.Add(new GrowthRow(
+                reader.GetInt64(0),
+                reader.GetString(1),
+                reader.GetInt64(2),
+                reader.GetInt64(3),
+                reader.GetInt32(4)));
+        }
+        return result;
+    }
+
     public IReadOnlyList<SnapshotDirRow> ReadSnapshotDirs(long snapshotId, bool orderById = false)
     {
         var (appNames, catNames, formNames) = ReadAttrDict();
