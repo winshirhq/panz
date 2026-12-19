@@ -1119,8 +1119,8 @@ public sealed class Store : IDisposable
         long Id, string StartedAt, string Mode, long DirAlloc, long? Delta, string? Totals,
         string Engine);
 
-    /// <summary>一条增长行（CLI <c>growth</c>）：目录路径、增量、当前占用、文件数。</summary>
-    public sealed record GrowthRow(long DirId, string Path, long Delta, long Alloc, int Files);
+    /// <summary>一条增长行（CLI <c>growth</c>）：目录路径、增量、当前占用、文件数，以及基线占用（对比任意两份时给）。</summary>
+    public sealed record GrowthRow(long DirId, string Path, long Delta, long Alloc, int Files, long AllocFrom = 0);
 
     /// <summary>
     /// 该卷全部 done 快照的列表行（含卷容量缺失的老快照 —— 列表要显示它们，
@@ -1717,6 +1717,63 @@ public sealed class Store : IDisposable
         command.CommandText = "DELETE FROM pending_items WHERE path = $p";
         command.Parameters.AddWithValue("$p", NormalizePendingKey(path));
         return command.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// 批量写回待复核结论（<c>pending_items</c> 自己的 <c>form/app/cat/note</c> 四列）——
+    /// <c>panzcli pending apply</c> 默认模式的落点（不写规则表、不动归属、保留待复核行）。
+    ///
+    /// <para>
+    /// 清掉旧候选的四个判据列（<c>confidence</c> / <c>cand_pattern</c> / <c>cat_inferred</c> /
+    /// <c>name_review</c>）：不清的话旧置信度还在，<c>AutoClassify</c> 下次自动归档会按旧分数
+    /// 把这条重新当候选落成规则 —— 人填的结论会绕道变成规则。
+    /// </para>
+    /// <para>
+    /// 一个事务，按归一化主键（<see cref="NormalizePendingKey"/>）<c>WHERE path</c> 点更新；
+    /// 任一路径 0 行（已不在待复核里）→ 回滚整批并返回 <c>-1</c>，调用方按 <c>NOT_PENDING</c> 报。
+    /// </para>
+    /// </summary>
+    /// <returns>更新行数；有任一路径不在 <c>pending_items</c> 时整批回滚并返回 -1。</returns>
+    public int UpdatePendingConclusions(
+        IReadOnlyList<(string Path, string Form, string? App, string? Cat, string? Note)> rows)
+    {
+        if (rows.Count == 0)
+            return 0;
+
+        using var transaction = _connection.BeginTransaction();
+        using var command = _connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            UPDATE pending_items
+               SET form = $f, app = $a, cat = $c, note = $n,
+                   confidence = 0, cand_pattern = '', cat_inferred = 0, name_review = 0
+             WHERE path = $p;
+            """;
+        var pKey = command.Parameters.Add("$p", SqliteType.Text);
+        var pForm = command.Parameters.Add("$f", SqliteType.Text);
+        var pApp = command.Parameters.Add("$a", SqliteType.Text);
+        var pCat = command.Parameters.Add("$c", SqliteType.Text);
+        var pNote = command.Parameters.Add("$n", SqliteType.Text);
+
+        var updated = 0;
+        foreach (var row in rows)
+        {
+            pKey.Value = NormalizePendingKey(row.Path);
+            pForm.Value = row.Form;
+            pApp.Value = (object?)row.App ?? DBNull.Value;
+            pCat.Value = (object?)row.Cat ?? DBNull.Value;
+            pNote.Value = (object?)row.Note ?? DBNull.Value;
+            var n = command.ExecuteNonQuery();
+            if (n != 1)
+            {
+                transaction.Rollback();
+                return -1;
+            }
+            updated += n;
+        }
+
+        transaction.Commit();
+        return updated;
     }
 
     /// <summary>
@@ -2769,6 +2826,52 @@ public sealed class Store : IDisposable
                 reader.GetInt64(2),
                 reader.GetInt64(3),
                 reader.GetInt32(4)));
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// 任意两份快照之间的增长 top N（<c>growth --from/--to</c>）：按 <c>dir_id</c> 对齐两份的
+    /// <c>dir_metrics.alloc</c>（库里存的是去重后值）；<c>to</c> 里有、<c>from</c> 里没有的目录按 0；
+    /// <c>delta = to.alloc − from.alloc &gt; 0</c>；排除卷根（<c>dirs.parent_id IS NULL</c>）；
+    /// delta 降序、路径升序；<c>alloc</c> 取 to、<c>files</c> 取 to 的 file_count。
+    /// 只列正增长（已删除目录不算，只在 from 里的行没有 to 行）。
+    /// SQL 里聚合排序只取 top N，不拉全表到内存。
+    /// </summary>
+    public IReadOnlyList<GrowthRow> ReadGrowthBetween(long fromId, long toId, int limit)
+    {
+        if (limit <= 0) return [];
+
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            SELECT t.dir_id, d.path,
+                   t.alloc - COALESCE(f.alloc, 0) AS delta,
+                   t.alloc, t.file_count,
+                   COALESCE(f.alloc, 0) AS alloc_from
+              FROM dir_metrics t
+              JOIN dirs d ON d.id = t.dir_id
+              LEFT JOIN dir_metrics f ON f.snapshot_id = $from AND f.dir_id = t.dir_id
+             WHERE t.snapshot_id = $to
+               AND d.parent_id IS NOT NULL
+               AND t.alloc - COALESCE(f.alloc, 0) > 0
+             ORDER BY delta DESC, d.path
+             LIMIT $limit;
+            """;
+        command.Parameters.AddWithValue("$from", fromId);
+        command.Parameters.AddWithValue("$to", toId);
+        command.Parameters.AddWithValue("$limit", limit);
+
+        var result = new List<GrowthRow>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            result.Add(new GrowthRow(
+                reader.GetInt64(0),
+                reader.GetString(1),
+                reader.GetInt64(2),
+                reader.GetInt64(3),
+                reader.GetInt32(4),
+                reader.GetInt64(5)));
         }
         return result;
     }

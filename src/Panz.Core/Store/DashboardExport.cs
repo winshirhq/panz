@@ -55,8 +55,111 @@ public sealed class SnapshotPart
     public required IReadOnlyDictionary<string, int> TopCounts { get; init; }
 }
 
+/// <summary>
+/// 卷级概览（<c>panzcli overview</c> 的单一出口）：一份快照的容量 / 四卡 / 四段闭合。
+///
+/// 字段口径全复用 <see cref="DashboardExport.BuildPart"/> + <see cref="DashboardExport.Hidden"/> + <c>Num</c>：
+///   · <c>Volume.Used</c> / <c>Total</c> / <c>Avail</c> / <c>Reserved</c> / <c>StorageReserve</c> /
+///     <c>MetaBytes</c> / <c>ScanSec</c> 来自快照 <c>totals_json</c>（-1 = 没采到）；
+///   · <c>Volume.Tree</c> = 目录树去重合计（<see cref="SnapshotView.TotalAlloc"/>），<c>LinkTotal</c> = 硬链接合计；
+///   · <c>Hidden</c> = <see cref="DashboardExport.Hidden"/>（used − 目录树 − 预留(>0) − 元数据(>0)）；
+///   · <c>ClosureOk</c>：hidden / reserved / metaBytes 都已知（&gt;= 0）时按
+///     <c>used == tree + reserved(&gt;0 才计) + hidden + metaBytes(&gt;0 才计)</c> 给 true/false；任一未知为 null。
+///   · <c>Avail</c> 是卷可用空间，已扣预留 —— 调用方不要再减。
+/// </summary>
+public sealed record SnapshotOverview(
+    long Id, string Root, string StartedAt, string Stamp, string Mode, string Engine,
+    long Total, long Used, long Avail, long Reserved, long StorageReserve, long MetaBytes,
+    long Hidden, long Tree, long LinkTotal, long Files, long Dirs, long ScanSec, long Cluster,
+    bool? ClosureOk);
+
 public static class DashboardExport
 {
+    /// <summary>卷级概览：口径同 <see cref="BuildPart"/> / <see cref="Hidden"/>，不另算一遍。</summary>
+    public static SnapshotOverview Overview(Store store, long snapshotId)
+    {
+        var part = BuildPart(store, snapshotId);
+        var view = part.View;
+        var totals = part.Totals;
+        var used = part.Used;
+        var total = Num(totals, "total");
+        var avail = Num(totals, "avail");
+        var reserved = Num(totals, "reserved", -1);
+        var storageReserve = Num(totals, "storageReserve", -1);
+        var metaBytes = Num(totals, "metaBytes", -1);
+        var tree = view.TotalAlloc;
+        var hidden = Hidden(totals, used, tree);
+
+        bool? closureOk = hidden >= 0 && reserved >= 0 && metaBytes >= 0
+            ? used == tree + (reserved > 0 ? reserved : 0) + hidden + (metaBytes > 0 ? metaBytes : 0)
+            : null;
+
+        var root = store.RootOf(snapshotId);
+        if (root.Length == 0)
+            root = view.Root;
+        var startedAt = store.StartedAtOf(snapshotId) ?? string.Empty;
+        var row = store.ListSnapshotRows(root).FirstOrDefault(r => r.Id == snapshotId);
+        var mode = row is { Mode.Length: > 0 } ? row.Mode : "normal";
+        var engine = row?.Engine ?? string.Empty;
+
+        return new SnapshotOverview(
+            Id: snapshotId,
+            Root: root,
+            StartedAt: startedAt,
+            Stamp: StampOf(startedAt),
+            Mode: mode,
+            Engine: engine,
+            Total: total,
+            Used: used,
+            Avail: avail,
+            Reserved: reserved,
+            StorageReserve: storageReserve,
+            MetaBytes: metaBytes,
+            Hidden: hidden,
+            Tree: tree,
+            LinkTotal: view.TotalLink,
+            Files: view.TotalFiles,
+            Dirs: view.Tree.Count,
+            ScanSec: Num(totals, "scanSec"),
+            Cluster: ClusterOf(store, snapshotId),
+            ClosureOk: closureOk);
+    }
+
+    /// <summary>
+    /// 概览的紧凑单行 JSON（字段顺序固定）：
+    /// <c>{"snapshot":{...},"volume":{...},"cards":{...},"closureOk":true|false|null}</c>。
+    /// </summary>
+    public static string OverviewJson(SnapshotOverview o)
+    {
+        var sb = new StringBuilder(512);
+        sb.Append("{\"snapshot\":{\"id\":").Append(o.Id)
+          .Append(",\"root\":").Append(J(o.Root))
+          .Append(",\"startedAt\":").Append(J(o.StartedAt))
+          .Append(",\"stamp\":").Append(J(o.Stamp))
+          .Append(",\"mode\":").Append(J(o.Mode))
+          .Append(",\"engine\":").Append(J(o.Engine))
+          .Append("},\"volume\":{\"total\":").Append(o.Total)
+          .Append(",\"used\":").Append(o.Used)
+          .Append(",\"avail\":").Append(o.Avail)
+          .Append(",\"reserved\":").Append(o.Reserved)
+          .Append(",\"storageReserve\":").Append(o.StorageReserve)
+          .Append(",\"metaBytes\":").Append(o.MetaBytes)
+          .Append(",\"hidden\":").Append(o.Hidden)
+          .Append(",\"tree\":").Append(o.Tree)
+          .Append(",\"linkTotal\":").Append(o.LinkTotal)
+          .Append(",\"files\":").Append(o.Files)
+          .Append(",\"dirs\":").Append(o.Dirs)
+          .Append(",\"scanSec\":").Append(o.ScanSec)
+          .Append(",\"cluster\":").Append(o.Cluster)
+          .Append("},\"cards\":{\"tree\":").Append(o.Tree)
+          .Append(",\"reserved\":").Append(o.Reserved)
+          .Append(",\"hidden\":").Append(o.Hidden)
+          .Append(",\"meta\":").Append(o.MetaBytes)
+          .Append("},\"closureOk\":")
+          .Append(o.ClosureOk is null ? "null" : o.ClosureOk.Value ? "true" : "false")
+          .Append('}');
+        return sb.ToString();
+    }
 
     /// <summary>
     /// 首屏缓存的 key。**只在这里算** —— 宿主两处都要用它（启动短路、切快照补建），
