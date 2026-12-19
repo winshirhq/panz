@@ -15,7 +15,8 @@ namespace Panz.App.Platform;
 /// 边界（需求 2026-12-16-pro-cli §2）：
 ///   · 安装位置 <c>&lt;数据根&gt;\cli\panzcli.exe</c>，**不写 PATH、不提权**（本进程 asInvoker，
 ///     下载写数据根也是用户目录，不需要 UAC）；
-///   · 更新流程：读公开 <c>pro.json</c> → 下载 <c>url</c> → sha256 校验 → 原子替换；
+///   · 更新流程：读公开 <c>https://panz.winshir.com/pro.json</c> → 下载 <c>url</c>（只允许
+///     <c>https://panz.winshir.com/</c>）→ sha256 校验 → 原子替换；
 ///     校验不过、下载失败、写失败都**不动现有文件**（走 <see cref="FileReplace.Write"/>）；
 ///   · 激活 / 取消激活 / 状态都调 <c>panzcli</c> 子进程（联网在 CLI 里做，失败原因原样给页面），
 ///     传输参数用 <c>--data-dir &lt;本客户端的数据根&gt;</c>，保证两边读写同一份 <c>cli.json</c> / 规则库；
@@ -29,8 +30,11 @@ internal static class AdvancedComponents
 {
     private const string Tag = "advanced";
 
-    /// <summary>CLI 更新清单（公开静态托管）。</summary>
-    private const string ProJsonUrl = "https://panzapi.winshir.com/pro.json";
+    /// <summary>CLI 更新清单（公开官网静态站 <c>https://panz.winshir.com</c>；2026-12-19 迁到静态站）。</summary>
+    private const string ProJsonUrl = "https://panz.winshir.com/pro.json";
+
+    /// <summary>清单与下载地址唯一允许的主机（需求 2026-12-19 §7-5：pro.json 的 url 也只允许 panz.winshir.com）。</summary>
+    private const string StaticHost = "panz.winshir.com";
 
     /// <summary>单个可执行文件的下载上限。</summary>
     private const int MaxDownloadBytes = 128 * 1024 * 1024;
@@ -434,14 +438,14 @@ internal static class AdvancedComponents
         }
     }
 
-    /// <summary>与 <see cref="UpdateChecker"/> 同一份白名单：只允许自己的域名与 GitHub。</summary>
+    /// <summary>下载地址只允许 <c>https://panz.winshir.com/</c>（pro.json 的 url 口径，2026-12-19 §7-5）：
+    /// 只认 https、默认端口、无 userinfo；其它域名即使写在 pro.json 里也拒绝。</summary>
     private static bool IsTrustedUrl(string url)
         => Uri.TryCreate(url, UriKind.Absolute, out var uri)
            && uri.Scheme == Uri.UriSchemeHttps
-           && (uri.Host.Equals("winshir.com", StringComparison.OrdinalIgnoreCase)
-               || uri.Host.EndsWith(".winshir.com", StringComparison.OrdinalIgnoreCase)
-               || uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
-               || uri.Host.Equals("objects.githubusercontent.com", StringComparison.OrdinalIgnoreCase));
+           && uri.Host.Equals(StaticHost, StringComparison.OrdinalIgnoreCase)
+           && uri.IsDefaultPort
+           && string.IsNullOrEmpty(uri.UserInfo);
 
     // ---------------- 子进程 ----------------
 
