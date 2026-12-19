@@ -345,8 +345,10 @@ public static class ViewBuilder
     /// 把视图序列化成 JSON，供前端 WebView2 消费。
     /// 手动拼（不用 System.Text.Json 反射序列化）：App 是 NativeAOT，反射序列化会被裁掉；
     /// 手拼也对齐了 Store/ totalsJson 的既有做法。非 ASCII（中文路径）原样输出，不转义。
+    /// <paramref name="includeTree"/> = false 时省略 <c>tree</c>（全量目录树，几十 MB）——
+    /// 只问应用 / 类别 / 四桶的调用方（panzcli <c>view --json --no-tree</c>）不该被整棵树撑爆。
     /// </summary>
-    public static string ToJson(SnapshotView view)
+    public static string ToJson(SnapshotView view, bool includeTree = true)
     {
         var sb = new StringBuilder(1 << 20);
         sb.Append("{\"root\":").Append(J(view.Root));
@@ -393,25 +395,29 @@ public static class ViewBuilder
         }
         sb.Append(']');
 
-        sb.Append(",\"tree\":[");
-        for (var i = 0; i < view.Tree.Count; i++)
+        if (includeTree)
         {
-            if (i > 0) sb.Append(',');
-            var n = view.Tree[i];
-            sb.Append("{\"path\":").Append(J(n.Path));
-            sb.Append(",\"parent\":").Append(J(n.ParentPath));
-            sb.Append(",\"alloc\":").Append(n.Alloc);
-            sb.Append(",\"link\":").Append(n.Link);
-            sb.Append(",\"selfAlloc\":").Append(n.SelfAlloc);
-            sb.Append(",\"files\":").Append(n.FileCount);
-            sb.Append(",\"cloud\":").Append(n.CloudCount);
-            sb.Append(",\"delta\":").Append(n.Delta);
-            sb.Append(",\"childDirs\":").Append(n.ChildDirs);
-            sb.Append(",\"app\":").Append(J(n.AppId));
-            sb.Append(",\"cat\":").Append(J(n.CategoryId));
-            sb.Append('}');
+            sb.Append(",\"tree\":[");
+            for (var i = 0; i < view.Tree.Count; i++)
+            {
+                if (i > 0) sb.Append(',');
+                var n = view.Tree[i];
+                sb.Append("{\"path\":").Append(J(n.Path));
+                sb.Append(",\"parent\":").Append(J(n.ParentPath));
+                sb.Append(",\"alloc\":").Append(n.Alloc);
+                sb.Append(",\"link\":").Append(n.Link);
+                sb.Append(",\"selfAlloc\":").Append(n.SelfAlloc);
+                sb.Append(",\"files\":").Append(n.FileCount);
+                sb.Append(",\"cloud\":").Append(n.CloudCount);
+                sb.Append(",\"delta\":").Append(n.Delta);
+                sb.Append(",\"childDirs\":").Append(n.ChildDirs);
+                sb.Append(",\"app\":").Append(J(n.AppId));
+                sb.Append(",\"cat\":").Append(J(n.CategoryId));
+                sb.Append('}');
+            }
+            sb.Append(']');
         }
-        sb.Append("]}");
+        sb.Append('}');
 
         return sb.ToString();
     }
