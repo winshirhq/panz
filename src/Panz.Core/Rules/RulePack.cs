@@ -65,8 +65,8 @@ public sealed record RulePackManifest(
 /// 规则包装载能力：清单解析、下载、sha256 校验、原子替换
 /// <c>&lt;数据根&gt;\rules\rule-tables.json</c> 与 <c>fingerprints.json</c>。
 ///
-/// **授权判断不在这里**：本类不读激活码、不验签、不含任何密钥。一期由闭源
-/// <c>panzcli rules update</c> 在外层做「本地验签 → 服务端清单 / 到期 / 激活登记」
+/// **授权判断不在这里**：本类不读激活码、不含任何密钥、不持设备标识。一期由闭源
+/// <c>panzcli rules update</c> 在外层做「本地规范化 → 服务端清单 / 到期 / 激活登记 / 设备校验」
 /// 判断后再调用这里；二期由客户端外层做同一件事。规则包不加密（见 ADR/需求 §3）。
 /// </summary>
 public static class RulePack

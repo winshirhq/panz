@@ -20,7 +20,8 @@ namespace Panz.App.Platform;
 ///     校验不过、下载失败、写失败都**不动现有文件**（走 <see cref="FileReplace.Write"/>）；
 ///   · 激活 / 取消激活 / 状态都调 <c>panzcli</c> 子进程（联网在 CLI 里做，失败原因原样给页面），
 ///     传输参数用 <c>--data-dir &lt;本客户端的数据根&gt;</c>，保证两边读写同一份 <c>cli.json</c> / 规则库；
-///   · 这里**不复制** CLI 的验签 / 授权逻辑，也不持有密钥。
+///     激活码原样交给 CLI：规范化、认码、到期、设备绑定都在 CLI / 服务端做（短码无本地签名）；
+///   · 这里**不复制** CLI 的激活码规范化 / 授权逻辑，不持有任何密钥，也不持有设备标识。
 ///
 /// ⚠️ 这一类里的 await **不要**加 <c>ConfigureAwait(false)</c>：续体一旦掉到线程池，
 /// 随后的 <c>host.ExecuteScriptAsync</c> 会抛 <c>COMException 0x802A000C</c>
