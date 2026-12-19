@@ -16,7 +16,7 @@ namespace Panz.App.Platform;
 ///   · 安装位置 <c>&lt;数据根&gt;\cli\panzcli.exe</c>，**不写 PATH、不提权**（本进程 asInvoker，
 ///     下载写数据根也是用户目录，不需要 UAC）；
 ///   · 更新流程：读公开 <c>https://panz.winshir.com/pro.json</c> → 下载 <c>url</c>（只允许
-///     <c>https://panz.winshir.com/</c>）→ sha256 校验 → 原子替换；
+///     <c>https://panz.winshir.com/</c> 或 <c>https://download.winshir.com/</c>）→ sha256 校验 → 原子替换；
 ///     校验不过、下载失败、写失败都**不动现有文件**（走 <see cref="FileReplace.Write"/>）；
 ///   · 激活 / 取消激活 / 状态都调 <c>panzcli</c> 子进程（联网在 CLI 里做，失败原因原样给页面），
 ///     传输参数用 <c>--data-dir &lt;本客户端的数据根&gt;</c>，保证两边读写同一份 <c>cli.json</c> / 规则库；
@@ -30,11 +30,13 @@ internal static class AdvancedComponents
 {
     private const string Tag = "advanced";
 
-    /// <summary>CLI 更新清单（公开官网静态站 <c>https://panz.winshir.com</c>；2026-12-19 迁到静态站）。</summary>
+    /// <summary>CLI 更新清单（公开官网静态站 <c>https://panz.winshir.com</c>；2026-12-19 迁到静态站，不在 CDN）。</summary>
     private const string ProJsonUrl = "https://panz.winshir.com/pro.json";
 
-    /// <summary>清单与下载地址唯一允许的主机（需求 2026-12-19 §7-5：pro.json 的 url 也只允许 panz.winshir.com）。</summary>
+    /// <summary>pro.json 的 <c>url</c> 与 exe 下载允许的两个主机：静态站 <c>panz.winshir.com</c>、
+    /// OSS+CDN <c>download.winshir.com</c>（需求 2026-12-19-download-cdn；不做子域通配）。</summary>
     private const string StaticHost = "panz.winshir.com";
+    private const string DownloadHost = "download.winshir.com";
 
     /// <summary>单个可执行文件的下载上限。</summary>
     private const int MaxDownloadBytes = 128 * 1024 * 1024;
@@ -438,12 +440,14 @@ internal static class AdvancedComponents
         }
     }
 
-    /// <summary>下载地址只允许 <c>https://panz.winshir.com/</c>（pro.json 的 url 口径，2026-12-19 §7-5）：
-    /// 只认 https、默认端口、无 userinfo；其它域名即使写在 pro.json 里也拒绝。</summary>
+    /// <summary>下载地址只允许 <c>https://panz.winshir.com/</c> 或 <c>https://download.winshir.com/</c>
+    /// （pro.json 的 url 口径，2026-12-19-download-cdn）：只认 https、默认端口、无 userinfo；
+    /// 其它域名（含任意子域）即使写在 pro.json 里也拒绝。</summary>
     private static bool IsTrustedUrl(string url)
         => Uri.TryCreate(url, UriKind.Absolute, out var uri)
            && uri.Scheme == Uri.UriSchemeHttps
-           && uri.Host.Equals(StaticHost, StringComparison.OrdinalIgnoreCase)
+           && (uri.Host.Equals(StaticHost, StringComparison.OrdinalIgnoreCase)
+               || uri.Host.Equals(DownloadHost, StringComparison.OrdinalIgnoreCase))
            && uri.IsDefaultPort
            && string.IsNullOrEmpty(uri.UserInfo);
 
