@@ -340,8 +340,8 @@ public static class ExeScanner
     /// 目录名与产品名有没有重叠（互相包含）。
     ///
     /// 与 <see cref="IsStrongEvidence"/> 一起放在这里，是为了**只有一个出处**：
-    /// `panzcli exescan` 的判决回放也调它们。2026-11-04 就因为 CLI 里抄了一份旧判据
-    /// （还带着「非 Microsoft」那句），放开闸门之后回放出来的结论是错的。
+    /// 扫描与排查调用都走它们（2026-11-04 曾因另一份旧判据带着「非 Microsoft」那句，
+    /// 放开闸门之后的结论是错的）。
     /// </summary>
     public static bool NameOverlap(string leafKey, string productKey)
         => leafKey.Length > 0 && productKey.Length > 0

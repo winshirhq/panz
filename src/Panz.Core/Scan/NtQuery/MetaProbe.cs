@@ -17,7 +17,7 @@ namespace Panz.Core.Scan.NtQuery;
 ///
 /// 口径：给的是**逻辑大小**，MFT 引擎给的是分配量（簇对齐）。本机 C 盘两者差 1,536 B
 /// （<c>$AttrDef</c> 2,560 → 4,096），对 1 GB 量级的卡可忽略。跨引擎逐字节对账不靠这个数，
-/// 靠 <c>panzcli mft --audit</c>。
+/// 靠对 MFT 元数据逐项审计。
 /// </summary>
 internal static class MetaProbe
 {

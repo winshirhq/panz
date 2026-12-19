@@ -100,13 +100,12 @@ public sealed class AppMap
     public int NonAppCount => _nonAppExact.Count + _nonAppPatterns.Count;
 
     /// <summary>
-    /// 从 JSON 文件载入。**只给离线工具用（panzcli 的 map / label 对账）** ——
+    /// 从 JSON 文件载入。**只给离线对账 / 夹具工具用** ——
     /// 运行时（App / Helper / 扫描）一律走 <see cref="Load(Store.Store, string)"/>，
     /// 规则住在库里，没有任何启动路径会读 JSON。
     ///
     /// <paramref name="fingerprints"/> 默认 null = 不带指纹（对账要的是规则表本身）。
-    /// 只有 <c>panzcli build</c> 会传 <see cref="Fingerprint.Fingerprints.Shared"/> ——
-    /// 它模拟的是生产口径，不带指纹就和 App 里扫出来的不是一回事。
+    /// 传 <see cref="Fingerprint.Fingerprints.Shared"/> 可模拟生产口径（不带指纹就和 App 里扫出来的不是一回事）。
     /// </summary>
     public static AppMap Load(string jsonPath, Fingerprint.FingerprintDb? fingerprints = null)
     {

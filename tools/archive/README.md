@@ -3,20 +3,21 @@
 2026-11-03 起，客户端与 PS 版（`../diskwatch`）**完全独立维护**：日常构建、发布、测试、扫描都不再碰 PS 仓库。
 这里放的是当时依赖 PS 仓库、但仍有历史用途的工具，已从日常流程里摘出去。
 
-日常流程只用 `tools/` 下这几个：`publish_all.bat`、`envfix.bat`、`scan_c_elevated.bat`、`scan_c_worker.bat`、
+日常流程只用 `tools/` 下这几个：`publish_all.bat`、`envfix.bat`、
 `cmp_snapshots.js`、`fake_llm.py`、`make_icon.py` —— 它们都不依赖 PS 仓库。
+（原 `scan_c_worker.bat` / `scan_c_elevated.bat` 两个开发脚本已删。）
 
 ## 这里的三个
 
 ### `ps_baseline.ps1`
 
-在原位置（`tools/`）时，`scan_c_worker.bat` 会在 C# 扫描之后接着跑它，产出 `benchmark/scan-C-ps.txt`，
-和 `benchmark/scan-C-csharp.txt` 做 A/B 对比。**那段调用已删除**。
+历史上在原位置（`tools/`）时，`scan_c_worker.bat` 会在 C# 扫描之后接着跑它，产出 `benchmark/scan-C-ps.txt`，
+和 `benchmark/scan-C-csharp.txt` 做 A/B 对比。**那段调用已删除**（`scan_c_worker.bat` 与旧 `scan` 命令均已删）。
 
 依赖：`../diskwatch/lib/Dw.Scan2.ps1`（需要用管理员权限跑）。
 
-要恢复对比能力：把脚本拷回 `tools/`（此时要把 `$repoRoot` 改回只往上推一级），
-或在 `scan_c_worker.bat` 里直接调 `tools\archive\ps_baseline.ps1` —— 脚本内的相对路径已经按新位置改好。
+要恢复对比能力：把脚本拷回 `tools/`（此时要把 `$repoRoot` 改回只往上推一级），再自行调用
+`tools\archive\ps_baseline.ps1`（脚本内的相对路径已经按新位置改好）。
 
 ### `make_derive_fixture.py` / `make_r4_fixture.py`
 

@@ -12,7 +12,7 @@ namespace Panz.Core.Store;
 /// **它不改推导算法**。候选还是 <see cref="Rules.Derive.Deriver"/> 那一套（指纹 → 卸载项 →
 /// AppX → exe → …），这里只决定「哪些候选不用问人」。
 ///
-/// 为什么在 Core 而不是 App：CLI（<c>panzcli autoclassify</c>）和未来的后台任务要能复用，
+/// 为什么在 Core 而不是 App：命令行工具和未来的后台任务要能复用，
 /// 而且它跟 <see cref="Reclassify"/> 一样属于「改归属」这件事，不该依赖任何 UI。
 ///
 /// 三档门槛**现在统一是 90**（2026-11-26 用户定），但三个常量分开留着 —— 它们是三个不同的
@@ -393,7 +393,7 @@ public static class AutoClassify
     /// 非系统盘（`users` 跟着系统盘走，指纹里首段也是 `sys`）。
     /// </summary>
     /// <param name="usersRootOverride">
-    /// 只给 `panzcli autoclassify --users-root` 用（造几个假用户目录就能验这条路径，不必真建
+    /// 只给离线调用传 `--users-root` 用（造几个假用户目录就能验这条路径，不必真建
     /// Windows 账户）。默认 null = 取当前用户目录的父级。
     /// </param>
     private static int SeedOtherUserHomes(

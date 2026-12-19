@@ -63,7 +63,8 @@ internal static class AdvancedComponents
         /// <summary>已过期（到期判定唯一口径 <c>today &gt; 到期日</c>，北京时间；到期日当天仍有效，次日 0 点起过期）。
         /// 过期后查询回试用档、规则更新停止；本地许可仍保留（仍可取消激活 / 填新码重新激活）。</summary>
         public bool LicenseExpired;
-        /// <summary><c>panzcli status --json</c> 的 trial：未激活 / 本地许可无效 / 已过期都为 true。</summary>
+        /// <summary><c>panzcli status --json</c> 的 trial：未激活 / 本地许可无效 / 已过期都为 true。
+        /// </summary>
         public bool Trial = true;
         public string RulesSource = "builtin";
         public int RulesV = 1;
@@ -289,7 +290,8 @@ internal static class AdvancedComponents
     }
 
     /// <summary>调 <c>panzcli status --json</c>，把许可 / 规则库状态并进 State。失败只记日志，保持默认。
-    /// 只读 <c>license.expiresAt</c> / <c>license.expired</c> / <c>trial</c> / <c>rules</c>（字段解析不变）。</summary>
+    /// 只读 <c>license.expiresAt</c> / <c>license.expired</c> / <c>trial</c> / <c>rules</c>（字段解析不变）。
+    /// </summary>
     private static async Task ApplyCliStatusAsync(State s)
     {
         var (exit, stdout, stderr) = await RunCliAsync(["status", "--json"]);
