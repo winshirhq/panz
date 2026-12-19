@@ -342,15 +342,16 @@ public static class ViewBuilder
     };
 
     /// <summary>
-    /// 把视图序列化成 JSON，供前端 WebView2 消费。
+    /// 把视图序列化成 JSON（panzcli <c>view --json</c> / 面板数据层用）。
     /// 手动拼（不用 System.Text.Json 反射序列化）：App 是 NativeAOT，反射序列化会被裁掉；
     /// 手拼也对齐了 Store/ totalsJson 的既有做法。非 ASCII（中文路径）原样输出，不转义。
-    /// <paramref name="includeTree"/> = false 时省略 <c>tree</c>（全量目录树，几十 MB）——
-    /// 只问应用 / 类别 / 四桶的调用方（panzcli <c>view --json --no-tree</c>）不该被整棵树撑爆。
+    ///
+    /// <c>tree</c> 只输出卷根的直接子目录（depth=1，不含卷根自身）：alloc 倒序、同 alloc 按 path 升序、
+    /// **不限条数**。更深层目录用 panzcli <c>tree</c> 按路径一层层展开（不再整棵目录树塞进这里）。
     /// </summary>
-    public static string ToJson(SnapshotView view, bool includeTree = true)
+    public static string ToJson(SnapshotView view)
     {
-        var sb = new StringBuilder(1 << 20);
+        var sb = new StringBuilder(1 << 16);
         sb.Append("{\"root\":").Append(J(view.Root));
         sb.Append(",\"totalAlloc\":").Append(view.TotalAlloc);
         sb.Append(",\"totalFiles\":").Append(view.TotalFiles);
@@ -395,31 +396,82 @@ public static class ViewBuilder
         }
         sb.Append(']');
 
-        if (includeTree)
+        sb.Append(",\"tree\":[");
+        var top = TopLevelDirs(view);
+        for (var i = 0; i < top.Count; i++)
         {
-            sb.Append(",\"tree\":[");
-            for (var i = 0; i < view.Tree.Count; i++)
-            {
-                if (i > 0) sb.Append(',');
-                var n = view.Tree[i];
-                sb.Append("{\"path\":").Append(J(n.Path));
-                sb.Append(",\"parent\":").Append(J(n.ParentPath));
-                sb.Append(",\"alloc\":").Append(n.Alloc);
-                sb.Append(",\"link\":").Append(n.Link);
-                sb.Append(",\"selfAlloc\":").Append(n.SelfAlloc);
-                sb.Append(",\"files\":").Append(n.FileCount);
-                sb.Append(",\"cloud\":").Append(n.CloudCount);
-                sb.Append(",\"delta\":").Append(n.Delta);
-                sb.Append(",\"childDirs\":").Append(n.ChildDirs);
-                sb.Append(",\"app\":").Append(J(n.AppId));
-                sb.Append(",\"cat\":").Append(J(n.CategoryId));
-                sb.Append('}');
-            }
-            sb.Append(']');
+            if (i > 0) sb.Append(',');
+            AppendTreeRow(sb, top[i]);
         }
+        sb.Append(']');
         sb.Append('}');
 
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// 卷根的直接子目录（depth=1，不含卷根自身）：<c>alloc</c> 倒序、同 alloc 按 <c>path</c> 升序、不限条数。
+    /// <c>view --json</c> 的 <c>tree[]</c> 与 panzcli <c>tree</c> 的顶层默认输出共用这一口径。
+    /// </summary>
+    public static IReadOnlyList<DirNode> TopLevelDirs(SnapshotView view)
+    {
+        var list = new List<DirNode>();
+        foreach (var node in view.Tree)
+        {
+            if (string.Equals(node.ParentPath, view.Root, StringComparison.OrdinalIgnoreCase))
+                list.Add(node);
+        }
+        list.Sort(static (a, b) =>
+        {
+            var c = b.Alloc.CompareTo(a.Alloc);
+            return c != 0 ? c : string.CompareOrdinal(a.Path, b.Path);
+        });
+        return list;
+    }
+
+    /// <summary>
+    /// 一条目录树行的 JSON（<c>view --json</c> 的 <c>tree[]</c> 与 panzcli <c>tree</c> 的 <c>items</c>/<c>children</c>
+    /// 共用同一形状）：<c>path/parent/alloc/link/selfAlloc/files/cloud/delta/childDirs/app/cat/denied/selfDenied</c>；
+    /// 路径按当前用户主目录折叠成 <c>~</c>（同其它 CLI 输出）。
+    /// </summary>
+    public static void AppendTreeRow(StringBuilder sb, DirNode n)
+    {
+        sb.Append("{\"path\":").Append(J(FoldHome(n.Path)));
+        sb.Append(",\"parent\":").Append(J(FoldHome(n.ParentPath)));
+        sb.Append(",\"alloc\":").Append(n.Alloc);
+        sb.Append(",\"link\":").Append(n.Link);
+        sb.Append(",\"selfAlloc\":").Append(n.SelfAlloc);
+        sb.Append(",\"files\":").Append(n.FileCount);
+        sb.Append(",\"cloud\":").Append(n.CloudCount);
+        sb.Append(",\"delta\":").Append(n.Delta);
+        sb.Append(",\"childDirs\":").Append(n.ChildDirs);
+        sb.Append(",\"app\":").Append(J(n.AppId));
+        sb.Append(",\"cat\":").Append(J(n.CategoryId));
+        sb.Append(",\"denied\":").Append(n.Denied ? "true" : "false");
+        sb.Append(",\"selfDenied\":").Append(n.SelfDenied ? "true" : "false");
+        sb.Append('}');
+    }
+
+    /// <summary>单条目录树行的 JSON 字符串（同 <see cref="AppendTreeRow"/>）。</summary>
+    public static string TreeRowJson(DirNode n)
+    {
+        var sb = new StringBuilder(256);
+        AppendTreeRow(sb, n);
+        return sb.ToString();
+    }
+
+    /// <summary>家目录前缀折叠成 <c>~</c>（口径同 CLI 的路径显示折叠；只影响显示）。</summary>
+    private static string FoldHome(string path)
+    {
+        if (string.IsNullOrEmpty(path)) return path;
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (string.IsNullOrEmpty(home)) return path;
+        var h = home.TrimEnd('\\', '/');
+        if (path.Length < h.Length) return path;
+        if (!path.StartsWith(h, StringComparison.OrdinalIgnoreCase)) return path;
+        if (path.Length == h.Length) return "~";
+        var next = path[h.Length];
+        return next is '\\' or '/' ? "~" + path[h.Length..] : path;
     }
 
     /// <summary>JSON 字符串转义（只转义必需字符，非 ASCII 原样）。返回带引号的字面量。</summary>

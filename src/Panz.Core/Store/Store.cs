@@ -2928,6 +2928,172 @@ public sealed class Store : IDisposable
     }
 
 
+    /// <summary>
+    /// 按快照 + 路径取单个目录节点（panzcli <c>tree</c> 用；口径同 <see cref="ViewBuilder"/> 的 <see cref="DirNode"/>：
+    /// 去重 alloc / 自身 / delta / 归属 / 形态 / denied / selfDenied）。路径大小写不敏感；
+    /// 卷根写 <c>C:\</c> 或 <c>C:</c> 都行。目录不在该快照里返回 null。
+    ///
+    /// 定位走 <c>dirs.path_hash</c>（大小写不敏感哈希，索引命中）+ <c>COLLATE NOCASE</c> 校验 ——
+    /// 不用 <c>d.path = $p</c> 全表扫 dirs（实测几十万行 2.6 s）。
+    /// </summary>
+    public DirNode? ReadTreeDir(long snapshotId, string path)
+    {
+        var p = TreeLookupPath(path);
+        if (p.Length == 0) return null;
+
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            SELECT d.id, d.parent_id, COALESCE(p.path, ''), d.path,
+                   m.alloc, m.link, m.self_alloc, m.file_count, m.cloud_count, m.delta,
+                   m.own_link, m.own_files, m.own_cloud, m.own_delta,
+                   m.size, m.denied, m.self_denied,
+                   (SELECT COUNT(*) FROM dirs c
+                      JOIN dir_metrics cm ON cm.dir_id = c.id AND cm.snapshot_id = $snap
+                     WHERE c.parent_id = d.id)
+              FROM dirs d
+              JOIN dir_metrics m ON m.dir_id = d.id AND m.snapshot_id = $snap
+              LEFT JOIN dirs p ON p.id = d.parent_id
+             WHERE d.path_hash = $h AND d.path COLLATE NOCASE = $p
+             LIMIT 1;
+            """;
+        command.Parameters.AddWithValue("$snap", snapshotId);
+        command.Parameters.AddWithValue("$h", PathHash(p));
+        command.Parameters.AddWithValue("$p", p);
+        var rows = ReadDirNodeRows(snapshotId, command);
+        return rows.Count > 0 ? rows[0] : null;
+    }
+
+    /// <summary>
+    /// 某个目录在该快照里的直接子目录（一层，不递归）：<c>alloc</c> 倒序、同 alloc 按 <c>path</c> 升序；
+    /// 返回（全部直接子目录数, 前 <paramref name="limit"/> 条）。<paramref name="limit"/> &lt;= 0 只算总数。
+    /// 行形状同 <see cref="ReadSnapshotDirs"/> 的 <see cref="DirNode"/>（childDirs 是每行自己的子目录数）。
+    /// </summary>
+    public (int Total, IReadOnlyList<DirNode> Children) ReadTreeChildren(long snapshotId, string parentPath, int limit)
+    {
+        var p = TreeLookupPath(parentPath);
+        if (p.Length == 0) return (0, []);
+        var hash = PathHash(p);
+
+        int total;
+        using (var count = _connection.CreateCommand())
+        {
+            count.CommandText = """
+                SELECT COUNT(*)
+                  FROM dirs p
+                  JOIN dirs d ON d.parent_id = p.id
+                  JOIN dir_metrics m ON m.dir_id = d.id AND m.snapshot_id = $snap
+                 WHERE p.path_hash = $h AND p.path COLLATE NOCASE = $p;
+                """;
+            count.Parameters.AddWithValue("$snap", snapshotId);
+            count.Parameters.AddWithValue("$h", hash);
+            count.Parameters.AddWithValue("$p", p);
+            total = Convert.ToInt32(count.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        if (total == 0 || limit <= 0) return (total, []);
+
+        using var command = _connection.CreateCommand();
+        command.CommandText = """
+            SELECT d.id, d.parent_id, p.path, d.path,
+                   m.alloc, m.link, m.self_alloc, m.file_count, m.cloud_count, m.delta,
+                   m.own_link, m.own_files, m.own_cloud, m.own_delta,
+                   m.size, m.denied, m.self_denied,
+                   (SELECT COUNT(*) FROM dirs c
+                      JOIN dir_metrics cm ON cm.dir_id = c.id AND cm.snapshot_id = $snap
+                     WHERE c.parent_id = d.id)
+              FROM dirs p
+              JOIN dirs d ON d.parent_id = p.id
+              JOIN dir_metrics m ON m.dir_id = d.id AND m.snapshot_id = $snap
+             WHERE p.path_hash = $h AND p.path COLLATE NOCASE = $p
+             ORDER BY m.alloc DESC, d.path
+             LIMIT $limit;
+            """;
+        command.Parameters.AddWithValue("$snap", snapshotId);
+        command.Parameters.AddWithValue("$h", hash);
+        command.Parameters.AddWithValue("$p", p);
+        command.Parameters.AddWithValue("$limit", limit);
+        return (total, ReadDirNodeRows(snapshotId, command));
+    }
+
+    /// <summary>
+    /// <see cref="ReadTreeDir"/> / <see cref="ReadTreeChildren"/> 的共用查询：
+    /// SELECT 列固定为 0 d.id、1 d.parent_id、2 父路径、3 d.path、4 alloc、5 link、6 self_alloc、
+    /// 7 file_count、8 cloud_count、9 delta、10 own_link、11 own_files、12 own_cloud、13 own_delta、
+    /// 14 size、15 denied、16 self_denied、17 child_dirs。
+    /// </summary>
+    private List<DirNode> ReadDirNodeRows(long snapshotId, SqliteCommand command)
+    {
+        var raw = new List<(long DirId, string ParentPath, string Path, long Alloc, long Link, long SelfAlloc,
+            int FileCount, long CloudCount, long? Delta, long OwnLink, int OwnFiles, long OwnCloud, long? OwnDelta,
+            long Size, bool Denied, bool SelfDenied, int ChildDirs)>();
+        using (var reader = command.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                raw.Add((
+                    reader.GetInt64(0),
+                    reader.GetString(2),
+                    reader.GetString(3),
+                    reader.GetInt64(4),
+                    reader.GetInt64(5),
+                    reader.GetInt64(6),
+                    reader.GetInt32(7),
+                    reader.IsDBNull(8) ? 0 : reader.GetInt64(8),
+                    reader.IsDBNull(9) ? null : reader.GetInt64(9),
+                    reader.IsDBNull(10) ? 0 : reader.GetInt64(10),
+                    reader.IsDBNull(11) ? 0 : reader.GetInt32(11),
+                    reader.IsDBNull(12) ? 0 : reader.GetInt64(12),
+                    reader.IsDBNull(13) ? null : reader.GetInt64(13),
+                    reader.IsDBNull(14) ? 0 : reader.GetInt64(14),
+                    !reader.IsDBNull(15) && reader.GetInt64(15) != 0,
+                    !reader.IsDBNull(16) && reader.GetInt64(16) != 0,
+                    reader.IsDBNull(17) ? 0 : reader.GetInt32(17)));
+            }
+        }
+
+        if (raw.Count == 0) return [];
+
+        var (appNames, catNames, formNames) = ReadAttrDict();
+        var attrRefs = ReadAttrRefs(snapshotId, raw.Select(r => r.DirId).ToList());
+        var result = new List<DirNode>(raw.Count);
+        foreach (var r in raw)
+        {
+            attrRefs.TryGetValue(r.DirId, out var attr);
+            result.Add(new DirNode(
+                r.Path,
+                r.ParentPath,
+                r.Alloc,
+                r.Link,
+                r.SelfAlloc,
+                r.FileCount,
+                r.CloudCount,
+                r.Delta ?? 0,
+                r.ChildDirs,
+                attr.App > 0 ? appNames.GetValueOrDefault(attr.App, string.Empty) : string.Empty,
+                attr.Cat > 0 ? catNames.GetValueOrDefault(attr.Cat, string.Empty) : string.Empty,
+                r.Size,
+                r.Denied,
+                r.OwnLink,
+                r.OwnFiles,
+                r.OwnCloud,
+                r.OwnDelta ?? 0,
+                attr.Form > 0 ? formNames.GetValueOrDefault(attr.Form, string.Empty) : string.Empty,
+                r.SelfDenied));
+        }
+        return result;
+    }
+
+    /// <summary>tree 查询的路径规范化：正斜杠折反斜杠、折叠重复反斜杠、去尾斜杠（卷根保留 <c>C:\</c>）。</summary>
+    private static string TreeLookupPath(string path)
+    {
+        var s = (path ?? string.Empty).Trim().Replace('/', '\\');
+        while (s.Contains(@"\\", StringComparison.Ordinal))
+            s = s.Replace(@"\\", @"\", StringComparison.Ordinal);
+        if (s.Length == 2 && s[1] == ':') return s + "\\";
+        if (s.Length > 3 && s.EndsWith('\\')) s = s.TrimEnd('\\');
+        return s;
+    }
+
     /// <summary>归属字典的三张名字表（应用 / 类别 / 形态）。总共 136 行，一次读完常驻。</summary>
     private (Dictionary<long, string> Apps, Dictionary<long, string> Cats, Dictionary<long, string> Forms) ReadAttrDict()
     {
