@@ -11381,7 +11381,9 @@ function __dwMain(bootSnap) {
       desc += '；当前客户端 ' + s.clientVersion + ' 低于所需的最低版本 ' + s.minClient;
     }
     if (s.license && s.license.expiresAt) {
-      desc += '；已激活，到期日 ' + s.license.expiresAt + (s.license.expired ? '（已到期）' : '');
+      desc += s.license.expired
+        ? ('；已过期（到期日 ' + s.license.expiresAt + '），查询回到试用档、规则更新已停止')
+        : ('；已激活，到期日 ' + s.license.expiresAt);
     } else if (installed) {
       desc += '；未激活（试用档）';
     }

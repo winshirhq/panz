@@ -21,6 +21,9 @@ namespace Panz.App.Platform;
 ///   · 激活 / 取消激活 / 状态都调 <c>panzcli</c> 子进程（联网在 CLI 里做，失败原因原样给页面），
 ///     传输参数用 <c>--data-dir &lt;本客户端的数据根&gt;</c>，保证两边读写同一份 <c>cli.json</c> / 规则库；
 ///     激活码原样交给 CLI：规范化、认码、到期、设备绑定都在 CLI / 服务端做（短码无本地签名）；
+///   · 到期口径：<c>today &gt; 到期日</c>（北京时间）才算过期，到期日当天仍有效；过期后
+///     <c>status --json</c> 的 <c>license.expired=true</c> 且 <c>trial=true</c>（查询回试用档、规则更新停止），
+///     界面显示「已过期」；判定与限幅全在 CLI；
 ///   · 这里**不复制** CLI 的激活码规范化 / 授权逻辑，不持有任何密钥，也不持有设备标识。
 ///
 /// ⚠️ 这一类里的 await **不要**加 <c>ConfigureAwait(false)</c>：续体一旦掉到线程池，
@@ -57,7 +60,10 @@ internal static class AdvancedComponents
         public bool ClientTooOld;
         public string ClientVersion = UpdateChecker.CurrentVersion;
         public string? LicenseExpiresAt;
+        /// <summary>已过期（到期判定唯一口径 <c>today &gt; 到期日</c>，北京时间；到期日当天仍有效，次日 0 点起过期）。
+        /// 过期后查询回试用档、规则更新停止；本地许可仍保留（仍可取消激活 / 填新码重新激活）。</summary>
         public bool LicenseExpired;
+        /// <summary><c>panzcli status --json</c> 的 trial：未激活 / 本地许可无效 / 已过期都为 true。</summary>
         public bool Trial = true;
         public string RulesSource = "builtin";
         public int RulesV = 1;
@@ -282,7 +288,8 @@ internal static class AdvancedComponents
         }
     }
 
-    /// <summary>调 <c>panzcli status --json</c>，把许可 / 规则库状态并进 State。失败只记日志，保持默认。</summary>
+    /// <summary>调 <c>panzcli status --json</c>，把许可 / 规则库状态并进 State。失败只记日志，保持默认。
+    /// 只读 <c>license.expiresAt</c> / <c>license.expired</c> / <c>trial</c> / <c>rules</c>（字段解析不变）。</summary>
     private static async Task ApplyCliStatusAsync(State s)
     {
         var (exit, stdout, stderr) = await RunCliAsync(["status", "--json"]);
