@@ -16,6 +16,8 @@ namespace Panz.Core.Rules.Derive;
 /// 外部那份是给「不改程序也能换词表」用的：机器上多了一批应用、临时要跳过某个误判，
 /// 改文件比重新发版快。外部文件解析失败**回落内置**（记一条警告），不抛 ——
 /// 规则是用户可以动的文件，一份写坏的表不该让客户端起不来。
+/// 外部 <c>pkg</c> 严格旧于内置 → **忽略外部**（回落内置，文件保留，记一条日志）：
+/// 订阅到期后停更的旧规则不该压住客户端升级带来的新内置规则，见 <see cref="RulePkg"/>。
 /// 内置资源缺失或损坏仍然抛异常：那是发布事故，静默用空表会让所有应用判不出类别。
 /// </summary>
 public static class RuleTables
@@ -79,14 +81,27 @@ public static class RuleTables
 
     private static Data Load()
     {
-        // 外部优先。解析失败回落内置：这个文件是给运维手工改的，
+        // 内置那份先解析：它的 pkg 是判「外部还算不算数」的基准，同时也是外部缺失 / 坏掉的回落目标。
+        var builtin = Parse(ReadEmbedded(), "embedded");
+
+        // 外部优先（外部 pkg 严格旧于内置时忽略，见 RulePkg）：这个文件是给运维手工改的，
         // 一份写坏的 JSON 不该让客户端起不来，但也不能静默 —— 记一条警告。
         var path = AppPaths.RuleTablesFile;
         if (File.Exists(path))
         {
             try
             {
-                return Parse(File.ReadAllText(path), path);
+                var external = Parse(File.ReadAllText(path), path);
+                if (RulePkg.IsOlder(external.Pkg, builtin.Pkg))
+                {
+                    Panz.Core.Diagnostics.ErrorLog.Note("rule-tables",
+                        $"外部规则表 pkg {external.Pkg} 旧于内置 {builtin.Pkg}，已忽略（用内置，文件保留）：{path}");
+                }
+                else
+                {
+                    Note(external);
+                    return external;
+                }
             }
             catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
             {
@@ -95,6 +110,12 @@ public static class RuleTables
             }
         }
 
+        Note(builtin);
+        return builtin;
+    }
+
+    private static string ReadEmbedded()
+    {
         var asm = Assembly.GetExecutingAssembly();
         using var stream = asm.GetManifestResourceStream(ResourceName)
             ?? throw new InvalidOperationException(
@@ -102,7 +123,21 @@ public static class RuleTables
                 string.Join(", ", asm.GetManifestResourceNames()));
 
         using var reader = new StreamReader(stream);
-        return Parse(reader.ReadToEnd(), "embedded");
+        return reader.ReadToEnd();
+    }
+
+    /// <summary>
+    /// 实际生效的那份表打一条规模日志：排查「为什么 xx 判不出来」时第一眼就该看到表有没有加载上。
+    /// 来源和版本一起写 —— 换了外部规则表后发现「行为没变」，先看这行就知道读的是哪一份。
+    /// </summary>
+    private static void Note(Data d)
+    {
+        // 数据目录画像不在这里：它已经挪进指纹库（<c>Fingerprints.Shared.DataDirs</c>），
+        // 那张库自己打一条「数据目录 N 条」。
+        Panz.Core.Diagnostics.ErrorLog.Note("rule-tables",
+            $"别名 {d.Aliases.Count} / 类别组 {d.Groups.Count}"
+            + $" | 来源 {d.Source} | 版本 {d.Pkg}"
+            + (d.Warnings.Count > 0 ? $" | 警告 {d.Warnings.Count}：{string.Join("；", d.Warnings)}" : string.Empty));
     }
 
     /// <summary>
@@ -159,15 +194,6 @@ public static class RuleTables
                 groups.Add((name, keys.ToArray()));
             }
         }
-
-        // 两张表的规模各写一条：排查「为什么 xx 判不出来」时第一眼就该看到表有没有加载上。
-        // 来源和版本一起写 —— 换了外部规则表后发现「行为没变」，先看这行就知道读的是哪一份。
-        // 数据目录画像不在这里：它已经挪进指纹库（<c>Fingerprints.Shared.DataDirs</c>），
-        // 那张库自己打一条「数据目录 N 条」。
-        Panz.Core.Diagnostics.ErrorLog.Note("rule-tables",
-            $"别名 {aliases.Count} / 类别组 {groups.Count}"
-            + $" | 来源 {source} | 版本 {pkg}"
-            + (warnings.Count > 0 ? $" | 警告 {warnings.Count}：{string.Join("；", warnings)}" : string.Empty));
 
         return new Data(aliases, groups, warnings, source, pkg);
     }

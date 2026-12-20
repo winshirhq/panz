@@ -206,7 +206,8 @@ public sealed class FingerprintDb
     }
 
     /// <summary>
-    /// 生产加载：先看数据根下的 <see cref="AppPaths.FingerprintsFile"/>，**解析失败回落内置**。
+    /// 生产加载：先看数据根下的 <see cref="AppPaths.FingerprintsFile"/>，**解析失败回落内置**；
+    /// 外部 <c>pkg</c> 严格旧于内置 → 忽略外部、回落内置（文件保留，日志记一行，见 <see cref="RulePkg"/>）。
     ///
     /// 和 <see cref="Load"/> 只差一条：外部文件坏了不抛。这个文件是给运维手工替换的，
     /// 一份写坏的库不该让客户端起不来；但日志要留一条，否则「换了没生效」根本查不出来。
@@ -219,9 +220,19 @@ public sealed class FingerprintDb
         {
             try
             {
-                return Load(path, systemDrive);
+                var externalText = File.ReadAllText(path);
+                var embeddedText = ReadText(null);
+                var externalPkg = PeekPkg(externalText);
+                var builtinPkg = PeekPkg(embeddedText);
+                if (RulePkg.IsOlder(externalPkg, builtinPkg))
+                {
+                    Core.Diagnostics.ErrorLog.Note("fingerprint",
+                        $"外部指纹库 pkg {externalPkg} 旧于内置 {builtinPkg}，已忽略（用内置，文件保留）：{path}");
+                    return Parse(embeddedText, "embedded", systemDrive);
+                }
+                return Parse(externalText, path, systemDrive);
             }
-            catch (Exception ex) when (ex is FingerprintLoadException or IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is FingerprintLoadException or JsonException or IOException or UnauthorizedAccessException)
             {
                 Core.Diagnostics.ErrorLog.Note("fingerprint",
                     $"外部指纹库不可用，回落内置（{path}）：{ex.Message}");
@@ -245,7 +256,10 @@ public sealed class FingerprintDb
         return ReadTraits(doc.RootElement);
     }
 
-    /// <summary>生产加载：外部文件优先，解析失败回落内置。口径同 <see cref="LoadDefault"/>。</summary>
+    /// <summary>
+    /// 生产加载：外部文件优先（外部 <c>pkg</c> 旧于内置则忽略，口径同 <see cref="LoadDefault"/>），
+    /// 解析失败回落内置。
+    /// </summary>
     public static FingerprintTraits LoadTraitsDefault()
     {
         var path = AppPaths.FingerprintsFile;
@@ -253,7 +267,20 @@ public sealed class FingerprintDb
         {
             try
             {
-                return LoadTraits(path);
+                var externalText = File.ReadAllText(path);
+                var builtinText = ReadText(null);
+                var externalPkg = PeekPkg(externalText);
+                var builtinPkg = PeekPkg(builtinText);
+                if (RulePkg.IsOlder(externalPkg, builtinPkg))
+                {
+                    Core.Diagnostics.ErrorLog.Note("fingerprint",
+                        $"外部指纹库 pkg {externalPkg} 旧于内置 {builtinPkg}，已忽略（用内置，文件保留）：{path}");
+                }
+                else
+                {
+                    using var doc = JsonDocument.Parse(externalText);
+                    return ReadTraits(doc.RootElement);
+                }
             }
             catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
             {
@@ -264,6 +291,18 @@ public sealed class FingerprintDb
 
         return LoadTraits();
     }
+
+    /// <summary>只取 <c>pkg</c>（不全量建索引）：比较外部与内置谁新用，见 <see cref="RulePkg"/>。</summary>
+    private static string PeekPkg(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        return ReadPkg(doc.RootElement);
+    }
+
+    private static string ReadPkg(JsonElement root)
+        => root.TryGetProperty("pkg", out var pkgElement) && pkgElement.ValueKind == JsonValueKind.String
+            ? pkgElement.GetString() ?? "unknown"
+            : "unknown";
 
     /// <summary>外部覆盖文件优先，否则读嵌入资源。两条路的口径必须一致。</summary>
     private static string ReadText(string? overridePath)
@@ -302,9 +341,7 @@ public sealed class FingerprintDb
         {
             var root = doc.RootElement;
 
-            var pkg = root.TryGetProperty("pkg", out var pkgElement) && pkgElement.ValueKind == JsonValueKind.String
-                ? pkgElement.GetString() ?? "unknown"
-                : "unknown";
+            var pkg = ReadPkg(root);
 
             // 条目键格式版本：**太新的拒用，太旧的照读**。
             //
