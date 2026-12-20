@@ -488,14 +488,14 @@ program files (x86)\ccbcomponents
 | ~~本机提炼~~ | ~~`%LOCALAPPDATA%\Winshir\Panz\fingerprints.local.json`~~ | — | — | ❌ 不做（§10.2） |
 | 外部覆盖 | `%LOCALAPPDATA%\Winshir\Panz\rules\fingerprints.json` | 手工 | **高** | ✅ 已实现 |
 
-外部文件存在就覆盖嵌入基线 —— 跟 `summary_prompt.md` 的覆盖机制一致（已有先例）；例外是外部 `pkg` 严格旧于内置时忽略外部（2026-12-20 起，见下文）。
+外部文件存在就覆盖嵌入基线；例外是外部 `pkg` 严格旧于内置时忽略外部（2026-12-20 起，见下文）。
 区别只有一条：**外部文件解析失败回落内置**，不抛。这个文件可能被手工改坏，一份坏库不该让客户端起不来；
 日志里留一条 `fingerprint 外部指纹库不可用，回落内置（路径）：原因`，否则「换了没生效」查不出来。
 显式传路径（`panzcli --file`）仍按原口径抛异常 —— 那是点名要的。
 
 两个文件（`fingerprints.json` / `rule-tables.json`）都放 `rules\` 子目录，不散在数据根：
 它们是**一整份可替换的东西** —— 一个目录对应一个规则包，删掉目录就回到内置基线。
-平铺在根上的 `settings.json` / `client.json` / `review_prompt.md` / `summary_prompt.md` 都是单份单例，
+平铺在根上的 `settings.json` / `client.json` 都是单份单例，
 替换语义是「改这个文件」，不是「换一整套」。
 换 `--data-dir` 时它们跟着换，测试不会读到正式目录那份。
 

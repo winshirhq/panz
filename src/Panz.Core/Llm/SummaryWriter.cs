@@ -39,13 +39,12 @@ public static class SummaryWriter
         if (!config.IsReady)
             return new SummaryResult(false, "模型未配置（设置 → 模型配置）", string.Empty, 0, 0);
 
-        // 提示词有两处：内置的（程序集里的 Prompts/summary_prompt.md）和本地覆盖的
-        // （数据目录下那份）。System() 返回空串只可能是两处都没有 —— 正常情况下内置
-        // 那份不会缺，所以这条报错实际指向的是「打包漏了资源」。
+        // 提示词只有内置一处（程序集里的 Prompts/summary_prompt.md）。
+        // 返回空串只可能是资源没打进来 —— 正常情况下不会缺，所以这条报错指向「打包漏了资源」。
         var systemPrompt = SummaryPrompt.System();
         if (systemPrompt.Length == 0)
             return new SummaryResult(false,
-                $"没有概述提示词：内置模板缺失，本地那份也不存在或是空的（{SummaryPrompt.OverridePath}）",
+                "没有概述提示词：内置提示词资源缺失（打包漏了资源）",
                 string.Empty, 0, 0);
 
         var client = new LlmClient(config);

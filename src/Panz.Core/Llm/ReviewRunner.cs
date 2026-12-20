@@ -61,12 +61,12 @@ public static class ReviewRunner
         if (!config.IsReady)
             return ReviewOutcome.Fail(item.Path, "模型未配置（设置 → 模型配置）");
 
-        // 空系统提示词 = 内置资源没打进来，且数据目录下也没有覆盖文件。没有判据的取证只会乱下结论，
+        // 空系统提示词 = 内置资源没打进来。没有判据的取证只会乱下结论，
         // 直接报错比发一次空提示词便宜。
         var system = ReviewPrompt.System(tools.Categories);
         if (system.Length == 0)
             return ReviewOutcome.Fail(item.Path,
-                "没有复核提示词：内置资源缺失，数据目录下也没有 review_prompt.md");
+                "没有复核提示词：内置提示词资源缺失（打包漏了资源）");
 
         var client = new LlmClient(config);
         var messages = new List<string>(8)

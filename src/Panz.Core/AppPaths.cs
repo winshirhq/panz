@@ -173,9 +173,6 @@ public static class AppPaths
     /// <summary>外部指纹库。缺失或解析失败时回落内置资源。</summary>
     public static string FingerprintsFile => Path.Combine(RulesDir, "fingerprints.json");
 
-    /// <summary>复核提示词覆盖文件（整份替换内置的）。</summary>
-    public static string ReviewPromptFile => Path.Combine(Root, "review_prompt.md");
-
     /// <summary>
     /// 本机客户端的「我在哪、什么版本」。由客户端启动时写，给外部工具（CLI / 脚本）读。
     ///
@@ -185,7 +182,4 @@ public static class AppPaths
     /// 免安装版没有注册表项，这是唯一能告诉外部工具「exe 在哪」的渠道。
     /// </summary>
     public static string ClientInfoFile => Path.Combine(Root, "client.json");
-
-    /// <summary>概述写作约定覆盖文件。</summary>
-    public static string SummaryPromptFile => Path.Combine(Root, "summary_prompt.md");
 }
