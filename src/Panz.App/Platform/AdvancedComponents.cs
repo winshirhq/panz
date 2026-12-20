@@ -19,7 +19,7 @@ namespace Panz.App.Platform;
 ///     <c>https://panz.winshir.com/</c> 或 <c>https://download.winshir.com/</c>）→ sha256 校验 → 原子替换；
 ///     校验不过、下载失败、写失败都**不动现有文件**（走 <see cref="FileReplace.Write"/>）；
 ///   · 激活 / 取消激活 / 状态都调 <c>panzcli</c> 子进程（联网在 CLI 里做，失败原因原样给页面），
-///     传输参数用 <c>--data-dir &lt;本客户端的数据根&gt;</c>，保证两边读写同一份 <c>cli.json</c> / 规则库；
+///     传输参数用 <c>--data-dir &lt;本客户端的数据根&gt;</c>，保证两边读写同一份 <c>LICENSE</c> / 规则库；
 ///     激活码原样交给 CLI：规范化、认码、到期、设备绑定都在 CLI / 服务端做（短码无本地签名）；
 ///   · 到期口径：<c>today &gt; 到期日</c>（北京时间）才算过期，到期日当天仍有效；过期后
 ///     <c>status --json</c> 的 <c>license.expired=true</c> 且 <c>trial=true</c>（查询回试用档、规则更新停止），
