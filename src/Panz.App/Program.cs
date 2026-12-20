@@ -3469,7 +3469,8 @@ internal static class Program
 
     private static async Task RunAiReviewAsync(WebViewHost host, string? dbPath, string path)
     {
-        var cfg = Panz.Core.Llm.ModelConfig.Load();
+        // 双档统一解析：custom 走 model.json（带 model），trial 走 settings.json 的 ai.trialKey + /ai/relay（不带 model）。
+        var ai = Panz.Core.Llm.AiConfig.Load();
         var target = path;
 
         try
@@ -3555,7 +3556,7 @@ internal static class Program
             var pump = PumpAsync();
 
             var outcome = await Panz.Core.Llm.ReviewRunner.RunAsync(
-                tools, item, cfg, CancellationToken.None,
+                tools, item, ai, CancellationToken.None,
                 line => ErrorLog.Note("ai-review", $"{item.Path} {line}"),
                 ev => queue.Writer.TryWrite(AiEventJson(ev)));
             watch.Stop();
@@ -3592,7 +3593,8 @@ internal static class Program
 
             var payload = new System.Text.StringBuilder(512);
             payload.Append("{\"ok\":true,\"path\":").Append(JsonLiteral(path))
-                   .Append(",\"model\":").Append(JsonLiteral(cfg.Model))
+                   // 免费试用档没有模型名（请求不带 model）：回传时标成档位，别露出空串。
+                   .Append(",\"model\":").Append(JsonLiteral(ai.IsTrial ? "免费试用" : ai.Custom.Model))
                    .Append(",\"text\":").Append(JsonLiteral(Clip(outcome.FinalText, 400)));
 
             if (outcome.HasDecision)
@@ -3777,10 +3779,10 @@ internal static class Program
                 return;
             }
 
-            var cfg = Panz.Core.Llm.ModelConfig.Load();
-            if (!cfg.IsReady)
+            var ai = Panz.Core.Llm.AiConfig.Load();
+            if (!ai.IsReady)
             {
-                await FailAsync("模型未配置：设置 → 模型配置，填接口地址 / 模型 / API Key");
+                await FailAsync("模型未配置：设置 → 模型配置（自定义填接口地址 / 模型 / API Key，或免费试用填授权码）");
                 return;
             }
 
@@ -3814,7 +3816,7 @@ internal static class Program
             var pump = PumpAsync();
             var watch = System.Diagnostics.Stopwatch.StartNew();
 
-            var result = await Panz.Core.Llm.SummaryWriter.RunAsync(digest, cfg, CancellationToken.None,
+            var result = await Panz.Core.Llm.SummaryWriter.RunAsync(digest, ai, CancellationToken.None,
                 d => queue.Writer.TryWrite(AiEventJson(new Panz.Core.Llm.ReviewEvent(d.Kind, d.Text))));
 
             queue.Writer.TryComplete();
@@ -3836,7 +3838,7 @@ internal static class Program
             // 对基线的字符串比较对不上，概述天天挂在「基线不一致」的警告上。
             var interval = Panz.Core.Store.SummaryDigest.IntervalOf(digest);
             var payload = Panz.Core.Store.SummaryStore.Payload(
-                result.Markdown, cfg.Model, DateTimeOffset.Now, interval.FromT, interval.ToT);
+                result.Markdown, ai.IsTrial ? "免费试用" : ai.Custom.Model, DateTimeOffset.Now, interval.FromT, interval.ToT);
             Panz.Core.Store.SummaryStore.Save(volume,
                 Panz.Core.Store.SummaryStore.NameOf(id, usedBaseline), payload);
 
@@ -4818,24 +4820,55 @@ internal static class Program
             }
             else if (action == "model")
             {
-                // 模型的配置。Key 落 %USERPROFILE%\.panz\model.json，**明文永不回传页面** ——
-                // 页面只拿到 hasKey，够它把输入框提示改成「已配置（留空表示不改）」。
+                // 模型配置双档（2026-12-20）：
+                //   · custom：%USERPROFILE%\.panz\model.json（baseUrl / model / apiKey），请求带 model；
+                //   · trial ：<数据根>\settings.json 的 ai.mode + ai.trialKey，接口地址写死 /ai/relay、不带 model。
+                // 页面永远拿不到密钥 / 授权码明文，只拿到 hasKey / hasTrialKey；局部保存（只切档 / 只写授权码）不能清掉另一档。
                 var op = msg?["op"]?.GetValue<string>() ?? "get";
-                var cfg = Panz.Core.Llm.ModelConfig.Load();
 
                 if (op == "save")
                 {
-                    cfg.BaseUrl = (msg?["baseUrl"]?.GetValue<string>() ?? string.Empty).Trim();
-                    cfg.Model = (msg?["model"]?.GetValue<string>() ?? string.Empty).Trim();
-                    var key = msg?["apiKey"]?.GetValue<string>() ?? string.Empty;
-                    // 空值 = 用户没改这一栏。Save 内部也做了保护，这里显式挡一层更清楚
-                    if (key.Length > 0) cfg.ApiKey = key;
-                    cfg.Save();
-                    T($"  └ 模型配置已保存：{cfg.Describe()}");
+                    if (msg?["mode"] is JsonValue mv && mv.TryGetValue<string>(out var modeIn))
+                        SettingsStore.SetAiMode(modeIn);
+
+                    if (msg?["trialKey"] is JsonValue tv && tv.TryGetValue<string>(out var trialIn)
+                        && !string.IsNullOrWhiteSpace(trialIn))
+                        SettingsStore.SetAiTrialKey(trialIn);   // 空值 = 留空不改
+
+                    var hasBase = msg?.ContainsKey("baseUrl") == true;
+                    var hasModel = msg?.ContainsKey("model") == true;
+                    var hasKey = msg?.ContainsKey("apiKey") == true;
+                    if (hasBase || hasModel || hasKey)
+                    {
+                        var cfg = Panz.Core.Llm.ModelConfig.Load();
+                        if (hasBase && msg!["baseUrl"] is JsonValue bv && bv.TryGetValue<string>(out var baseUrl))
+                            cfg.BaseUrl = baseUrl.Trim();
+                        if (hasModel && msg!["model"] is JsonValue mo && mo.TryGetValue<string>(out var modelName))
+                            cfg.Model = modelName.Trim();
+                        if (hasKey && msg!["apiKey"] is JsonValue kv && kv.TryGetValue<string>(out var apiKey)
+                            && apiKey.Length > 0)
+                            cfg.ApiKey = apiKey;   // 空值 = 留空不改（Save 内部也有一层保护）
+                        cfg.Save();
+                        T($"  └ 模型配置已保存：mode={SettingsStore.AiMode} {cfg.Describe()}");
+                    }
                 }
                 else if (op == "test")
                 {
-                    var client = new Panz.Core.Llm.LlmClient(cfg);
+                    // 测试连接只服务自定义档：免费试用档没有测试连接（服务端也没有探活短路）。
+                    if (Panz.Core.Llm.AiConfig.ReadSettings().Mode == Panz.Core.Llm.AiConfig.ModeTrial)
+                    {
+                        await host.ExecuteScriptAsync(
+                            "window.__dwModelTest({\"ok\":false,\"message\":"
+                            + JsonLiteral("当前是免费试用档：无需测试连接，填好授权码保存即可。") + "})");
+                        return;
+                    }
+
+                    var custom = Panz.Core.Llm.ModelConfig.Load();
+                    var client = new Panz.Core.Llm.LlmClient(new Panz.Core.Llm.AiConfig
+                    {
+                        Mode = Panz.Core.Llm.AiConfig.ModeCustom,
+                        Custom = custom,
+                    });
                     var (ok, message) = await client.PingAsync(CancellationToken.None);
                     ErrorLog.Note("model", $"test {(ok ? "ok" : "fail")}: {message}");
                     await host.ExecuteScriptAsync(
@@ -4844,13 +4877,21 @@ internal static class Program
                     return;
                 }
 
+                var customCfg = Panz.Core.Llm.ModelConfig.Load();
+                // 读侧统一走 Core 的 AiConfig.ReadSettings（与 panzcli 同一份解析）；写侧只在 SettingsStore。
+                var (modeNow, trialKeyNow) = Panz.Core.Llm.AiConfig.ReadSettings();
+                var hasTrialKey = trialKeyNow.Length > 0;
+                var ready = modeNow == Panz.Core.Llm.AiConfig.ModeTrial
+                    ? hasTrialKey
+                    : customCfg.IsReady;
                 await host.ExecuteScriptAsync(
-                    $"window.__dwModel({{\"baseUrl\":{JsonLiteral(cfg.BaseUrl)},"
-                    + $"\"model\":{JsonLiteral(cfg.Model)},"
-                    + $"\"hasKey\":{(cfg.HasApiKey ? "true" : "false")},"
-                    + $"\"ready\":{(cfg.IsReady ? "true" : "false")},"
+                    $"window.__dwModel({{\"mode\":{JsonLiteral(modeNow)},"
+                    + $"\"baseUrl\":{JsonLiteral(customCfg.BaseUrl)},"
+                    + $"\"model\":{JsonLiteral(customCfg.Model)},"
+                    + $"\"hasKey\":{(customCfg.HasApiKey ? "true" : "false")},"
+                    + $"\"hasTrialKey\":{(hasTrialKey ? "true" : "false")},"
+                    + $"\"ready\":{(ready ? "true" : "false")},"
                     // 取证额度一起发下去：设置面板那句说明要写真实数字。
-                    // 页面写死过一次「最多 8 次」，常量改成 3/12 之后就一直是过期文案。
                     + $"\"budget\":{{\"round\":{Panz.Core.Llm.ReviewTools.MaxCallsPerRound},"
                     + $"\"total\":{Panz.Core.Llm.ReviewTools.MaxEvidenceCalls}}}}})");
             }
@@ -4942,9 +4983,8 @@ internal static class Program
             }
             else if (action == "advanced")
             {
-                // 设置 →「高级组件」：检测 / 下载更新 / 激活 / 取消激活。
-                // 下载校验写数据根、调 panzcli 子进程都在 AdvancedComponents 里；
-                // 这里只转交，结果由它推 window.__dwAdvanced。
+                // 标题栏「高级」页：组件安装/更新（手动检查）、激活 / 取消激活、规则库升级、官网页（系统浏览器）。
+                // 下载校验写数据根、调 panzcli 子进程都在 AdvancedComponents 里；结果由它推 window.__dwAdvanced。
                 await AdvancedComponents.HandleAsync(host, msg!);
             }
             else if (action == "window")

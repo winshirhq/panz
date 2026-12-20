@@ -2366,7 +2366,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .set-num .rl-input{width:82px; text-align:right; font-variant-numeric:tabular-nums}
   .set-num-unit{font-size:12px; color:var(--muted)}
   .set-desc{margin-top:3px; font-size:12px; color:var(--muted); line-height:1.65}
-  /* 模型配置那一块：三行输入竖排。display:block 覆盖 set-row 的横排 ——
+  /* 模型配置那一块：自定义档三栏竖排、免费试用档一行授权码 + 获取。display:block 覆盖 set-row 的横排 ——
      三个输入框横着摆在这一栏里挤成一团，竖排才好填。 */
   .set-row.block{display:block}
   .set-row.block .set-text{display:block}
@@ -2380,11 +2380,39 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     padding:1px 5px; font-size:11px; color:var(--fg-2); overflow-wrap:anywhere;
   }
   .set-ai-foot .rl-btn{flex:0 0 auto}
-  /* 高级组件：三个按钮一排（下载 / 激活 / 取消激活），提示单独一行 */
-  .adv-actions{display:flex; gap:8px; margin-top:10px; flex-wrap:wrap}
-  #advHint{margin-top:8px}
-  #advHint.ok{color:var(--fg-2)}
-  #advHint.err{color:var(--muted)}
+  /* ---------- 高级页（弹层）+ 模型配置双档（2026-12-20） ---------- */
+  #advancedMask .modal{width:min(580px, calc(100vw - 48px))}
+  .adv-card{background:var(--surface-2); border:0.5px solid var(--border); border-radius:10px; padding:12px 14px 13px; margin-top:12px}
+  .adv-card:first-of-type{margin-top:8px}
+  .adv-head{display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px}
+  .adv-head .set-name{font-size:13px}
+  .adv-sub{font-family:ui-monospace, Consolas, monospace; font-weight:400; font-size:11px; color:var(--muted); margin-left:5px}
+  .adv-pill{margin-left:auto; display:inline-flex; align-items:center; height:20px; padding:0 8px; border-radius:999px; font-size:11px; font-weight:600; white-space:nowrap; border:0.5px solid transparent}
+  .adv-pill.neutral{background:var(--neutral-soft); color:var(--neutral); border-color:var(--border)}
+  .adv-pill.ok{background:var(--success-soft); color:var(--success)}
+  .adv-pill.warn{background:var(--warn-soft); color:var(--warn)}
+  .adv-pill.accent{background:var(--accent-soft); color:var(--accent)}
+  .adv-status{font-size:12.5px; color:var(--fg-2); line-height:1.7}
+  .adv-status b{color:var(--fg); font-weight:600}
+  .adv-status code,.adv-help code{background:var(--btn-soft); border:0.5px solid var(--border); border-radius:4px; padding:1px 5px; font-size:11px; color:var(--fg-2); font-family:ui-monospace, Consolas, monospace; overflow-wrap:anywhere}
+  .adv-warn{margin-top:6px; padding:5px 8px; border-radius:6px; background:var(--warn-soft); color:var(--warn); font-size:11.5px; line-height:1.65}
+  .adv-actions{display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; align-items:center}
+  .adv-hint{margin-top:8px; font-size:11.5px; line-height:1.65; color:var(--muted)}
+  .adv-hint:empty{display:none}
+  .adv-hint.ok{color:var(--success)}
+  .adv-hint.err{color:var(--danger)}
+  .adv-path{display:block; margin-top:8px; font-size:11.5px; line-height:1.7}
+  .adv-help{margin:2px 0 0 18px; padding:0; font-size:11.5px; line-height:1.75; color:var(--muted)}
+  .adv-help li{margin-top:4px}
+  .adv-help b{color:var(--fg-2); font-weight:600}
+  .mf-head{display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:3px; flex-wrap:wrap}
+  .mf-head .set-name{grid-column:auto; grid-row:auto}
+  #modelModeSeg .seg-item[aria-checked="true"]{background:var(--accent-soft); color:var(--accent); font-weight:600}
+  .mf-row{display:flex; gap:8px; align-items:center}
+  .mf-row .rl-input{flex:1 1 auto; min-width:0; width:auto; padding:5px 9px}
+  .mf-row .rl-btn{flex:0 0 auto}
+  .mf-cfg{font-style:normal; font-size:11px; font-weight:600; color:var(--accent); background:var(--accent-soft); border-radius:4px; padding:1px 6px; margin-left:6px}
+  .mf-note{display:block; margin-top:8px; font-size:11.5px; line-height:1.65}
 
   /* ---------- 关于 ---------- */
   /* 内容比设置面板窄，套 520 会显得空。 */
@@ -2557,7 +2585,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 <body>
 
 <!-- 自绘标题栏。窗口没有系统标题栏，这一条就是它：
-     左起品牌 → 菜单（规则 / 设置 / 帮助 / 关于）→ 可拖空白 → 最小化/最大化/关闭。
+     左起品牌 → 菜单（规则 / 设置 / 高级 / 帮助 / 关于）→ 可拖空白 → 最小化/最大化/关闭。
      按钮全部 postMessage 到宿主，拖拽也走消息（见页面底部脚本）。 -->
 <div class="titlebar" id="titlebar">
   <div class="tb-brand" title="Panz">
@@ -2571,6 +2599,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     <button type="button" class="tb-item" id="menuRules" role="menuitem">规则<span
               class="tb-badge" id="tbPending" hidden></span></button>
     <button type="button" class="tb-item" id="menuSettings" role="menuitem">设置</button>
+    <button type="button" class="tb-item" id="menuAdvanced" role="menuitem">高级</button>
     <button type="button" class="tb-item" id="menuHelp" role="menuitem">帮助</button>
     <button type="button" class="tb-item" id="menuAbout" role="menuitem">关于</button>
   </nav>
@@ -3229,62 +3258,150 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
         </div>
       </div>
 
-      <!-- 模型配置：Key 存在 %USERPROFILE%\.panz\model.json，不进 settings.json（那是「跟机器走」的配置，
-           Key 是「跟人走」的）。页面永远拿不到明文 Key，只拿得到「有没有配」。
-           区块名从「AI 复核」改成「模型配置」（2026-11-15）：这里只管接口地址 / 模型 / Key，
-           复核本身是待复核页的动作，名字挂在设置里容易让人以为点这里就跑复核。 -->
-      <div class="set-row block">
+      <!-- 模型配置（2026-12-20 双档）：
+           自定义 → %USERPROFILE%\.panz\model.json（接口地址 / 模型 / API Key），请求带 model；
+           免费试用 → <数据根>\settings.json 的 ai.mode / ai.trialKey，走 Panz 免费通道（/ai/relay，不带 model），
+           只有授权码输入 + 「获取」，没有测试连接。页面永远拿不到任何密钥 / 授权码明文。 -->
+      <div class="set-row block" id="modelBlock">
         <div class="set-text">
-          <div class="set-name">模型配置</div>
+          <div class="mf-head">
+            <div class="set-name">模型配置</div>
+            <div class="seg" id="modelModeSeg" role="radiogroup" aria-label="模型配置档位" tabindex="0">
+              <div class="seg-item" data-mode="custom" role="radio" aria-checked="true">自定义</div>
+              <div class="seg-item" data-mode="trial" role="radio" aria-checked="false">免费试用</div>
+            </div>
+          </div>
           <div class="set-desc" id="modelDesc" hidden>未配置。填接口地址、模型名和 API Key，待复核页就能让模型取证给建议。</div>
         </div>
-        <div class="set-grid">
-          <label class="set-field">
-            <span>接口地址</span>
-            <input class="rl-input" id="mfBase" spellcheck="false" autocomplete="off"
-                   placeholder="https://api.deepseek.com/v1" />
-          </label>
-          <label class="set-field">
-            <span>模型</span>
-            <input class="rl-input" id="mfModel" spellcheck="false" autocomplete="off"
-                   placeholder="deepseek-chat" />
-          </label>
-          <label class="set-field">
-            <span>API Key</span>
-            <input class="rl-input" id="mfKey" type="password" spellcheck="false" autocomplete="off"
-                   placeholder="sk-…" />
-          </label>
-        </div>
-        <div class="set-ai-foot">
-          <div class="set-hint">
-            Key 存在 <code>%USERPROFILE%\.panz\model.json</code>，不会上传到别处。
+
+        <!-- 自定义档：三输入 + 测试连接（与原有相同） -->
+        <div id="mfPanelCustom">
+          <div class="set-grid">
+            <label class="set-field">
+              <span>接口地址</span>
+              <input class="rl-input" id="mfBase" spellcheck="false" autocomplete="off"
+                     placeholder="https://api.deepseek.com/v1" />
+            </label>
+            <label class="set-field">
+              <span>模型</span>
+              <input class="rl-input" id="mfModel" spellcheck="false" autocomplete="off"
+                     placeholder="deepseek-chat" />
+            </label>
+            <label class="set-field">
+              <span>API Key</span>
+              <input class="rl-input" id="mfKey" type="password" spellcheck="false" autocomplete="off"
+                     placeholder="sk-…" />
+            </label>
           </div>
-          <button type="button" class="rl-btn" id="mfTest">测试连接</button>
+          <div class="set-ai-foot">
+            <div class="set-hint">
+              Key 存在 <code>%USERPROFILE%\.panz\model.json</code>，不会上传到别处；已配置时留空表示不改。
+            </div>
+            <button type="button" class="rl-btn" id="mfTest">测试连接</button>
+          </div>
+          <div class="adv-hint" id="mfCustomHint"></div>
+        </div>
+
+        <!-- 免费试用档：只有授权码 + 获取（没有测试连接；不显示接口地址 / 模型；保存自动） -->
+        <div id="mfPanelTrial" hidden>
+          <div class="set-field" style="margin-top:12px">
+            <span>授权码 <em class="mf-cfg" id="mfTrialCfg" hidden>已配置（留空表示不改）</em></span>
+            <div class="mf-row">
+              <input class="rl-input" id="mfTrialKey" type="password" spellcheck="false" autocomplete="off"
+                     placeholder="pz_live_…" aria-label="免费试用授权码" />
+              <button type="button" class="rl-btn" id="mfGet">获取</button>
+            </div>
+          </div>
+          <div class="set-hint mf-note">走 Panz 免费通道，无需填地址和模型，保存自动生效。点「获取」会用系统默认浏览器打开官网免费 AI 试用页（<code>https://panz.winshir.com/free</code>）—— 页面含小程序二维码，微信扫码领免费 AI 额度 → 在小程序「接入」页复制授权码（<code>pz_live_…</code>）→ 粘贴到这里（留空表示不改）。</div>
+          <div class="set-hint mf-note">授权码只写不读回：页面只显示「已配置 / 未配置」。与 <code>ai.mode</code> 一起存在 <code>&lt;数据根&gt;\settings.json</code> 的 <code>ai.trialKey</code>；自定义配置仍在 <code>%USERPROFILE%\.panz\model.json</code>，切档不互删。</div>
+          <div class="adv-hint" id="mfTrialHint"></div>
         </div>
       </div>
 
-      <!-- 高级组件（Pro CLI / panzcli.exe）。检测、下载、更新、激活、到期日都由宿主做；
-           页面每次打开设置问一次（action:'advanced', op:'state'），结果由宿主回 __dwAdvanced。
-           数据根写死显示在说明里，不随界面变。 -->
-      <div class="set-row block" id="advBlock">
-        <div class="set-text">
-          <div class="set-name">高级组件</div>
-          <div class="set-desc" id="advDesc">正在检查…</div>
+      <div class="set-hint" style="display:block; margin-top:10px">高级组件、激活与规则库已移到标题栏 <b>「高级」</b>；模型的复核 / 概述调用按当前档位走：自定义用你填的服务，免费试用走 Panz 免费通道。</div>
+    </div>
+  </div>
+</div>
+
+<!-- 高级页（2026-12-20）：点标题栏「高级」弹居中弹层；打开只推本地状态（不自动联网检查）。
+     宿主 op：state / check / update / activate / deactivate / rules-upgrade / open(pro|free 枚举)。
+     页面拿不到密钥 / 激活码明文；外链只发枚举，宿主用系统默认浏览器打开。 -->
+<div class="modal-mask" id="advancedMask" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="advTitle">
+    <div class="modal-head">
+      <h2 id="advTitle">高级</h2>
+      <button type="button" class="modal-x" id="advClose" title="关闭" aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" aria-hidden="true">
+          <path d="M6 6l12 12M18 6L6 18"/>
+        </svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="set-hint adv-path" style="margin-top:2px">高级组件、激活与规则库由 <code>panzcli</code> 提供；数据根与客户端共用：<code>%LOCALAPPDATA%\Winshir\Panz</code>。</div>
+
+      <!-- 组件 -->
+      <section class="adv-card" aria-label="组件">
+        <div class="adv-head">
+          <div class="set-name">组件<span class="adv-sub">panzcli.exe</span></div>
+          <span class="adv-pill neutral" id="advCompPill">未安装</span>
         </div>
-        <div class="set-grid">
-          <label class="set-field">
-            <span>激活码</span>
-            <input class="rl-input" id="advCode" spellcheck="false" autocomplete="off"
-                   placeholder="P-7K3M-9Q2X-4TRD-8VWN" />
-          </label>
-        </div>
+        <div class="adv-status" id="advCompStatus">正在读取本地状态…</div>
+        <div class="adv-warn" id="advCompWarn" hidden></div>
         <div class="adv-actions">
-          <button type="button" class="rl-btn" id="advUpdate" hidden>下载</button>
+          <button type="button" class="rl-btn" id="advUpdate">检查更新</button>
+        </div>
+        <div class="adv-hint" id="advCompHint"></div>
+        <div class="set-hint adv-path">数据根 <code>%LOCALAPPDATA%\Winshir\Panz</code> · 可执行文件 <code>&lt;数据根&gt;\cli\panzcli.exe</code> · 不写 PATH、不需要管理员权限（不弹 UAC）。</div>
+      </section>
+
+      <!-- 激活 -->
+      <section class="adv-card" aria-label="激活">
+        <div class="adv-head">
+          <div class="set-name">激活</div>
+          <span class="adv-pill neutral" id="advLicPill">未激活</span>
+        </div>
+        <div class="adv-status" id="advLicStatus">正在读取本地状态…</div>
+        <div class="set-field" style="margin-top:12px">
+          <span>激活码</span>
+          <div class="mf-row">
+            <input class="rl-input" id="advCode" spellcheck="false" autocomplete="off"
+                   placeholder="P-7K3M-9Q2X-4TRD-8VWN" aria-label="激活码" />
+            <button type="button" class="rl-btn" id="advGet">免费获取</button>
+          </div>
+        </div>
+        <div class="set-hint adv-path">点「免费获取」会用系统默认浏览器打开 <code>https://panz.winshir.com/pro</code> —— 网页里有高级版说明与小程序的二维码，微信扫码免费领激活码。</div>
+        <div class="adv-actions">
           <button type="button" class="rl-btn" id="advActivate">激活</button>
           <button type="button" class="rl-btn" id="advDeactivate" hidden>取消激活</button>
         </div>
-        <div class="set-hint" id="advHint"></div>
-      </div>
+        <div class="adv-hint" id="advLicHint"></div>
+      </section>
+
+      <!-- 规则库 -->
+      <section class="adv-card" aria-label="规则库">
+        <div class="adv-head">
+          <div class="set-name">规则库</div>
+        </div>
+        <div class="adv-status">当前规则库：<code id="advRulesPkg">—</code></div>
+        <div class="adv-actions">
+          <button type="button" class="rl-btn" id="advRulesUpgrade">升级规则库</button>
+          <button type="button" class="rl-btn" id="advRulesGo">去规则页</button>
+        </div>
+        <div class="adv-hint" id="advRulesHint"></div>
+        <div class="set-hint adv-path">「升级规则库」调用 <code>panzcli rules update</code>，需要有效且未过期的激活码；成功后提示到「规则」页点「重建」，分类才会按新规则刷新。</div>
+      </section>
+
+      <!-- 帮助 / 说明 -->
+      <section class="adv-card" aria-label="帮助与说明">
+        <div class="adv-head"><div class="set-name">帮助与说明</div></div>
+        <ul class="adv-help">
+          <li><b>免费激活码怎么领</b>：打开官网 <code>https://panz.winshir.com/pro</code>（或点上方「免费获取」），微信扫码进 Panz 小程序免费领激活码，回来粘贴并点「激活」。</li>
+          <li><b>免费 AI 额度怎么领</b>：打开官网 <code>https://panz.winshir.com/free</code>（或设置 → 模型配置 → 免费试用点「获取」），微信扫码进 Panz 小程序签到 / 看广告领额度，在「接入」页复制授权码，填到 设置 → 模型配置 → 免费试用。</li>
+          <li><b>到期口径</b>：到期日当天仍有效，次日 0 点（北京时间）起过期；过期后查询回到试用档、规则库更新停止，本地许可仍保留，可重新激活或取消激活。</li>
+          <li><b>规则库升级后</b>：到「规则」页点一次「重建」，分类才会按新规则刷新。</li>
+        </ul>
+      </section>
     </div>
   </div>
 </div>
@@ -10567,7 +10684,7 @@ function __dwMain(bootSnap) {
     if (!snapId || !vol) { return }
     if (!window.__dwModelReady) {
       // 这里在 __dwMain 的闭包里，没有规则页那个 toast()，直接走全局的
-      window.__dwToast('还没配模型：设置 → 模型配置，填接口地址 / 模型 / API Key', 'err');
+      window.__dwToast('还没配模型：设置 → 模型配置（自定义填接口地址 / 模型 / API Key，或免费试用填授权码）', 'err');
       return;
     }
 
@@ -10960,6 +11077,9 @@ function __dwMain(bootSnap) {
   var setClose = document.getElementById('setClose');
   var seg = document.getElementById('themeSeg');
   var menuSettings = document.getElementById('menuSettings');
+  var menuAdvanced = document.getElementById('menuAdvanced');
+  var advMask = document.getElementById('advancedMask');
+  var advClose = document.getElementById('advClose');
 
   function currentMode() { return (T && T.getMode) ? T.getMode() : 'dark' }
   function isDark() { return (T && T.getEffective) ? T.getEffective() === 'dark' : true }
@@ -11014,8 +11134,12 @@ function __dwMain(bootSnap) {
      getComputedStyle(body).backgroundColor 读出来是 rgba(0,0,0,0)，混完是近黑的
      #060810 —— 浅色下就成了窗口四周一圈黑边（2026-11-22 修）。 */
   function scrimParams() {
-    if (!mask || mask.hidden) { return null }
-    var fg = (getComputedStyle(mask).backgroundColor || '').match(/[\d.]+/g);
+    // 设置面板 / 高级弹层共用同一种遮罩；哪个开着就按哪个报给宿主（窗口边框混色用）。
+    var openMask = (mask && !mask.hidden) ? mask
+      : (advMask && !advMask.hidden) ? advMask
+      : null;
+    if (!openMask) { return null }
+    var fg = (getComputedStyle(openMask).backgroundColor || '').match(/[\d.]+/g);
     if (!fg || fg.length < 3) { return null }
     var a = fg.length > 3 ? parseFloat(fg[3]) : 1;
     if (!(a > 0 && a <= 1)) { return null }
@@ -11032,6 +11156,7 @@ function __dwMain(bootSnap) {
 
   function openSettings(open) {
     if (!mask) { return }
+    if (open && advMask && !advMask.hidden) { advMask.hidden = true; }
     mask.hidden = !open;
     syncScrim();
     // 打开时问一次「当前几份 / 上限多少」—— 面板里那行说明要显示真实数字
@@ -11040,8 +11165,6 @@ function __dwMain(bootSnap) {
       post({ action: 'snapshots', op: 'count' });
       post({ action: 'scanlimit', op: 'get' });
       if (window.__dwModelGet) { window.__dwModelGet() }
-      // 高级组件：本地状态（宿主先推一次）+ pro.json 更新检查（宿主再推一次 __dwAdvanced）
-      post({ action: 'advanced', op: 'state' });
     }
   }
 
@@ -11160,9 +11283,10 @@ function __dwMain(bootSnap) {
     });
   }
 
-  /* ---------- AI 复核的模型配置 ----------
-     Key 存 %USERPROFILE%\.panz\model.json，宿主只回「有没有配」，明文永远不回传页面。
-     输入框留空 = 不改（页面根本拿不到原值，用户改模型名时不该把 Key 一起清掉）。 */
+  /* ---------- 模型配置双档（2026-12-20） ----------
+     自定义：%USERPROFILE%\.panz\model.json 三项 + 测试连接（明文 Key 只写不读回）；
+     免费试用：<数据根>\settings.json 的 ai.mode / ai.trialKey，只有授权码 + 获取，没有测试连接（保存自动）。
+     页面只拿到 hasKey / hasTrialKey，任何密钥 / 授权码明文永不回传。 */
   // 这一段所在的外壳 IIFE 里**没有 $ 这个快捷函数**（那是规则页那个 IIFE 的）。
   // 用 $ 会抛 ReferenceError，把它之后的整段（菜单按钮绑定、窗口状态）一起带死。
   var mfBase = document.getElementById('mfBase');
@@ -11170,9 +11294,48 @@ function __dwMain(bootSnap) {
   var mfKey = document.getElementById('mfKey');
   var mfTest = document.getElementById('mfTest');
   var modelDesc = document.getElementById('modelDesc');
+  var modelModeSeg = document.getElementById('modelModeSeg');
+  var mfPanelCustom = document.getElementById('mfPanelCustom');
+  var mfPanelTrial = document.getElementById('mfPanelTrial');
+  var mfTrialKey = document.getElementById('mfTrialKey');
+  var mfTrialCfg = document.getElementById('mfTrialCfg');
+  var mfGet = document.getElementById('mfGet');
+  var mfCustomHint = document.getElementById('mfCustomHint');
+  var mfTrialHint = document.getElementById('mfTrialHint');
 
-  // 规则页要用它决定「AI 复核」按钮能不能点
+  // 规则页要用它决定「AI 复核」按钮能不能点（按当前档是否就绪）
   window.__dwModelReady = false;
+  var mfMode = 'custom';
+  var mfPending = '';   // '' | 'trial' | 'mode'
+
+  function mfShowHint(el, text, cls) {
+    if (!el) { return }
+    el.textContent = text || '';
+    el.className = 'adv-hint' + (cls ? ' ' + cls : '');
+  }
+
+  function paintModelDesc() {
+    if (!modelDesc) { return }
+    if (window.__dwModelReady) { modelDesc.textContent = ''; modelDesc.hidden = true; return }
+    modelDesc.textContent = mfMode === 'trial'
+      ? '未配置。点「获取」看步骤，把小程序「接入」页的授权码粘贴到这里（保存自动生效）。'
+      : '未配置。填接口地址、模型名和 API Key，待复核页就能让模型取证给建议。';
+    modelDesc.hidden = false;
+  }
+
+  function setModelModeUi(mode) {
+    mfMode = mode === 'trial' ? 'trial' : 'custom';
+    if (mfPanelCustom) { mfPanelCustom.hidden = mfMode !== 'custom' }
+    if (mfPanelTrial) { mfPanelTrial.hidden = mfMode !== 'trial' }
+    if (modelModeSeg) {
+      var items = modelModeSeg.querySelectorAll('.seg-item[data-mode]');
+      for (var i = 0; i < items.length; i++) {
+        items[i].setAttribute('aria-checked',
+          items[i].getAttribute('data-mode') === mfMode ? 'true' : 'false');
+      }
+    }
+    paintModelDesc();
+  }
 
   window.__dwModel = function (info) {
     if (!info) { return }
@@ -11184,25 +11347,26 @@ function __dwMain(bootSnap) {
       mfKey.value = '';
       mfKey.placeholder = info.hasKey ? '已配置（留空表示不改）' : 'sk-…';
     }
+    if (mfTrialKey) { mfTrialKey.value = ''; }
+    if (mfTrialCfg) { mfTrialCfg.hidden = !info.hasTrialKey; }
 
     window.__dwModelReady = !!info.ready;
-    if (modelDesc) {
-      // 已配置时不再摆那句「当前：model @ baseUrl + 取证额度」—— 输入框里就写着地址和模型，
-      // 额度是对模型的约束、不是用户的配置项（2026-11-15 用户要求删）。
-      // modelDesc 还兼着「未配置 / 正在测试 / 连接结果」三处提示，所以元素本身留着，空了就藏。
-      modelDesc.textContent = info.ready
-        ? ''
-        : '未配置。填接口地址、模型名和 API Key，待复核页就能让模型取证给建议。';
-      modelDesc.hidden = !modelDesc.textContent;
+    setModelModeUi(info.mode || 'custom');
+
+    if (mfPending === 'trial') {
+      mfPending = '';
+      mfShowHint(mfTrialHint, info.hasTrialKey ? '已保存：授权码已配置（留空表示不改）。' : '', 'ok');
+    } else if (mfPending === 'mode') {
+      mfPending = '';
     }
   };
 
   window.__dwModelTest = function (r) {
-    if (!modelDesc) { return }
-    modelDesc.textContent = (r && r.ok)
+    // 测试连接只服务自定义档；结果显示在自定义面板的提示行。
+    var ok = !!(r && r.ok);
+    mfShowHint(mfCustomHint, ok
       ? ('连接正常：' + (r.message || ''))
-      : ('连接失败：' + ((r && r.message) || '未知错误'));
-    modelDesc.hidden = false;
+      : ('连接失败：' + ((r && r.message) || '未知错误')), ok ? 'ok' : 'err');
   };
 
   function saveModel() {
@@ -11224,8 +11388,66 @@ function __dwMain(bootSnap) {
 
   if (mfTest) {
     mfTest.addEventListener('click', function () {
-      if (modelDesc) { modelDesc.textContent = '正在测试…' }
+      mfShowHint(mfCustomHint, '正在测试…', '');
       post({ action: 'model', op: 'test' });
+    });
+  }
+
+  // 切档：只发 mode，宿主不动自定义 model.json / 授权码；返回的 __dwModel 会重画两档输入
+  if (modelModeSeg) {
+    modelModeSeg.addEventListener('click', function (e) {
+      var item = e.target && e.target.closest ? e.target.closest('.seg-item[data-mode]') : null;
+      if (!item) { return }
+      var mode = item.getAttribute('data-mode');
+      if (!mode || mode === mfMode) { return }
+      mfShowHint(mfCustomHint, '', '');
+      mfShowHint(mfTrialHint, '', '');
+      mfPending = 'mode';
+      post({ action: 'model', op: 'save', mode: mode });
+    });
+    modelModeSeg.addEventListener('keydown', function (e) {
+      var k = e.key || '';
+      var isPrev = k === 'ArrowLeft' || k === 'ArrowUp';
+      var isNext = k === 'ArrowRight' || k === 'ArrowDown';
+      var isPick = k === ' ' || k === 'Enter' || k === 'Spacebar';
+      if (!isPrev && !isNext && !isPick) { return }
+      var items = modelModeSeg.querySelectorAll('.seg-item[data-mode]');
+      if (!items.length) { return }
+      e.preventDefault();
+      var cur = mfMode === 'trial' ? 1 : 0;
+      if (isPick) { items[cur].click(); return }
+      items[(cur + (isNext ? 1 : -1) + items.length) % items.length].click();
+    });
+  }
+
+  // 免费试用：授权码 change（失焦 / 回车）即保存；留空表示不改；前缀 pz_live_ 在页面先拦一道
+  if (mfTrialKey) {
+    var saveTrial = function () {
+      if (mfPending === 'trial') { return }
+      var raw = mfTrialKey.value.trim();
+      if (!raw) {
+        mfTrialKey.value = '';
+        mfShowHint(mfTrialHint, '留空表示不改已保存的授权码。', '');
+        return;
+      }
+      if (raw.indexOf('pz_live_') !== 0) {
+        mfShowHint(mfTrialHint, '授权码应以 pz_live_ 开头，请到小程序「接入」页复制。', 'err');
+        return;
+      }
+      mfPending = 'trial';
+      mfShowHint(mfTrialHint, '正在保存…', '');
+      post({ action: 'model', op: 'save', trialKey: raw });
+    };
+    mfTrialKey.addEventListener('change', saveTrial);
+    mfTrialKey.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { saveTrial(); }
+    });
+  }
+
+  // 获取：宿主用系统默认浏览器打开官网 AI 免费试用页（只发枚举，不传 URL）
+  if (mfGet) {
+    mfGet.addEventListener('click', function () {
+      post({ action: 'advanced', op: 'open', target: 'free' });
     });
   }
 
@@ -11353,65 +11575,46 @@ function __dwMain(bootSnap) {
     });
   }
 
-  /* ---------- 高级组件 ----------
-     宿主负责：检测 <数据根>\cli\panzcli.exe 及 FileVersion、读公开 pro.json 判断有没有新版、
-     下载（sha256 校验后原子替换）、调 panzcli activate / deactivate / status --json。
-     页面只发 op，渲染宿主推回来的 __dwAdvanced；失败原因原样显示在提示行。 */
-  var advDesc = document.getElementById('advDesc');
-  var advHint = document.getElementById('advHint');
+  /* ---------- 高级页（2026-12-20） ----------
+     点标题栏「高级」弹居中弹层；打开只发 op=state（宿主只推本地状态，不自动联网检查）。
+     宿主 op：state / check（只读清单） / update（安装/更新） / activate / deactivate /
+              rules-upgrade / open（只认 pro|free 枚举）。
+     页面拿不到密钥 / 激活码明文；外链只发枚举，宿主用系统默认浏览器打开。 */
+  var advState = null;
   var advCode = document.getElementById('advCode');
   var advUpdate = document.getElementById('advUpdate');
   var advActivate = document.getElementById('advActivate');
   var advDeactivate = document.getElementById('advDeactivate');
+  var advGet = document.getElementById('advGet');
+  var advCompPill = document.getElementById('advCompPill');
+  var advCompStatus = document.getElementById('advCompStatus');
+  var advCompWarn = document.getElementById('advCompWarn');
+  var advCompHint = document.getElementById('advCompHint');
+  var advLicPill = document.getElementById('advLicPill');
+  var advLicStatus = document.getElementById('advLicStatus');
+  var advLicHint = document.getElementById('advLicHint');
+  var advRulesPkg = document.getElementById('advRulesPkg');
+  var advRulesUpgrade = document.getElementById('advRulesUpgrade');
+  var advRulesGo = document.getElementById('advRulesGo');
+  var advRulesHint = document.getElementById('advRulesHint');
 
-  function advShowMessage(msg) {
-    if (!advHint) { return }
-    if (!msg || !msg.text) { advHint.textContent = ''; advHint.className = 'set-hint'; return }
-    advHint.textContent = msg.text;
-    advHint.className = 'set-hint ' + (msg.kind === 'ok' ? 'ok' : 'err');
+  function advShowHint(el, text, cls) {
+    if (!el) { return }
+    el.textContent = text || '';
+    el.className = 'adv-hint' + (cls ? ' ' + cls : '');
   }
 
-  window.__dwAdvanced = function (s) {
-    if (!s) { return }
-    var installed = !!s.installed;
-    var ver = s.version || '';
-    var desc = installed ? ('已安装 panzcli ' + ver) : '未安装（点「下载」获取）';
-    if (installed && s.updateAvailable && s.latest) { desc += '，有新版本 ' + s.latest }
-    if (s.clientTooOld && s.minClient) {
-      desc += '；当前客户端 ' + s.clientVersion + ' 低于所需的最低版本 ' + s.minClient;
-    }
-    if (s.license && s.license.expiresAt) {
-      desc += s.license.expired
-        ? ('；已过期（到期日 ' + s.license.expiresAt + '），查询回到试用档、规则更新已停止')
-        : ('；已激活，到期日 ' + s.license.expiresAt);
-    } else if (installed) {
-      desc += '；未激活（试用档）';
-    }
-    if (s.rules) {
-      desc += '；规则库 ' + (s.rules.source === 'external' ? '外部' : '内置') + ' v' + s.rules.v;
-    }
-    if (advDesc) { advDesc.textContent = desc }
+  function clearAdvHints() {
+    advShowHint(advCompHint, '', '');
+    advShowHint(advLicHint, '', '');
+    advShowHint(advRulesHint, '', '');
+  }
 
-    if (advUpdate) {
-      advUpdate.disabled = false;
-      if (s.updateAvailable) {
-        advUpdate.hidden = false;
-        advUpdate.textContent = installed ? '更新' : '下载';
-      } else if (!installed) {
-        advUpdate.hidden = false;
-        advUpdate.textContent = '下载';
-      } else {
-        advUpdate.hidden = true;
-      }
-    }
-    if (advActivate) { advActivate.disabled = !installed }
-    if (advDeactivate) {
-      var hasLicense = !!(s.license && s.license.expiresAt);
-      advDeactivate.hidden = !hasLicense;
-      advDeactivate.disabled = !hasLicense;
-    }
-    if (s.message) { advShowMessage(s.message) }
-  };
+  function advSetPill(el, cls, text) {
+    if (!el) { return }
+    el.className = 'adv-pill ' + cls;
+    el.textContent = text;
+  }
 
   function advPost(op, extra) {
     var msg = extra || {};
@@ -11420,31 +11623,179 @@ function __dwMain(bootSnap) {
     post(msg);
   }
 
-  function advBusy(text) {
-    if (advHint) { advHint.textContent = text; advHint.className = 'set-hint' }
+  function advBusy(area, text) {
     if (advUpdate) { advUpdate.disabled = true }
     if (advActivate) { advActivate.disabled = true }
     if (advDeactivate) { advDeactivate.disabled = true }
+    if (advRulesUpgrade) { advRulesUpgrade.disabled = true }
+    if (advGet) { advGet.disabled = true }
+    var map = { comp: advCompHint, lic: advLicHint, rules: advRulesHint };
+    var el = map[area] || advCompHint;
+    if (el) { advShowHint(el, text, ''); }
   }
+
+  window.__dwAdvanced = function (s) {
+    if (!s) { return }
+    advState = s;
+    var installed = !!s.installed;
+    var ver = s.version || '';
+    var latest = s.latest || '';
+    var updateAvailable = !!s.updateAvailable && !!latest;
+    var checked = !!latest;   // 只有点过「检查更新」/「更新」宿主才带 latest
+    var clientTooLow = !!s.clientTooLow;
+
+    // ---- 组件 ----
+    if (!installed) {
+      advSetPill(advCompPill, 'neutral', '未安装');
+      if (advCompStatus) {
+        advCompStatus.textContent = '未安装 —— 点「安装」下载高级组件。打开「高级」页不会自动联网检查。';
+      }
+    } else if (updateAvailable) {
+      advSetPill(advCompPill, 'accent', '有新版');
+      if (advCompStatus) {
+        advCompStatus.innerHTML = '已安装 <b>panzcli v' + ver + '</b> · 发现新版本 <b>v' + latest + '</b>。';
+      }
+    } else if (checked) {
+      advSetPill(advCompPill, 'ok', '已安装');
+      if (advCompStatus) {
+        advCompStatus.innerHTML = '已安装 <b>panzcli v' + ver + '</b> · 已是最新。';
+      }
+    } else {
+      advSetPill(advCompPill, 'ok', '已安装');
+      if (advCompStatus) {
+        advCompStatus.innerHTML = '已安装 <b>panzcli v' + ver + '</b>。尚未检查更新（打开页面不自动联网）。';
+      }
+    }
+    if (advCompWarn) {
+      if (clientTooLow && s.minClient) {
+        advCompWarn.hidden = false;
+        advCompWarn.textContent = '当前客户端 ' + (s.clientVersion || '') + ' 低于所需的最低版本 '
+          + s.minClient + ' —— 请先更新客户端。';
+      } else {
+        advCompWarn.hidden = true;
+        advCompWarn.textContent = '';
+      }
+    }
+    if (advUpdate) {
+      advUpdate.disabled = clientTooLow;
+      if (!installed) { advUpdate.textContent = '安装'; }
+      else if (updateAvailable) { advUpdate.textContent = '更新'; }
+      else { advUpdate.textContent = '检查更新'; }
+    }
+
+    // ---- 激活 ----
+    var hasLicense = !!(s.license && s.license.expiresAt);
+    var expired = !!(hasLicense && s.license.expired);
+    if (!installed) {
+      advSetPill(advLicPill, 'neutral', '未激活');
+      if (advLicStatus) { advLicStatus.textContent = '未安装高级组件 —— 安装后这里显示激活状态。'; }
+    } else if (!hasLicense) {
+      advSetPill(advLicPill, 'neutral', '未激活');
+      if (advLicStatus) {
+        advLicStatus.textContent = '未激活（试用档）—— 查询可用；规则库更新与高级功能需要激活后使用。';
+      }
+    } else if (expired) {
+      advSetPill(advLicPill, 'warn', '已过期');
+      if (advLicStatus) {
+        advLicStatus.innerHTML = '已过期 · 到期日 <b>' + s.license.expiresAt
+          + '</b> —— 查询回到试用档，规则库更新已停止；本地许可仍保留，可重新激活或取消激活。';
+      }
+    } else {
+      advSetPill(advLicPill, 'ok', '已激活');
+      if (advLicStatus) {
+        advLicStatus.innerHTML = '已激活 · 到期日 <b>' + s.license.expiresAt
+          + '</b>（到期日当天仍有效，次日 0 点（北京时间）起过期）。';
+      }
+    }
+    if (advActivate) { advActivate.disabled = !installed; }
+    if (advDeactivate) {
+      advDeactivate.hidden = !hasLicense;
+      advDeactivate.disabled = !hasLicense;
+    }
+    if (advGet) { advGet.disabled = false; }
+
+    // ---- 规则库（只显示当前 pkg） ----
+    var pkg = (s.rules && s.rules.pkg) ? s.rules.pkg : '—';
+    if (advRulesPkg) { advRulesPkg.textContent = pkg; }
+    if (advRulesUpgrade) { advRulesUpgrade.disabled = false; }
+    if (advRulesGo) { advRulesGo.disabled = false; }
+
+    // ---- 提示（按宿主 message.area 落到对应卡片） ----
+    clearAdvHints();
+    if (s.message && s.message.text) {
+      var kind = s.message.kind === 'ok' ? 'ok' : 'err';
+      var map = { comp: advCompHint, lic: advLicHint, rules: advRulesHint };
+      advShowHint(map[s.message.area] || advCompHint, s.message.text, kind);
+    }
+  };
 
   if (advUpdate) {
     advUpdate.addEventListener('click', function () {
-      advBusy('正在下载并校验…');
-      advPost('update');
+      if (!advState || advUpdate.disabled) { return; }
+      // 未安装 → 安装（update）；已安装且有新版 → 更新（update）；否则「检查更新」只读清单（check，不下载）
+      var installed = !!(advState && advState.installed);
+      var updateAvailable = !!(advState && advState.updateAvailable && advState.latest);
+      if (!installed || updateAvailable) {
+        advBusy('comp', '正在下载并校验…');
+        advPost('update');
+      } else {
+        advBusy('comp', '正在读取更新清单…');
+        advPost('check');
+      }
     });
   }
   if (advActivate) {
     advActivate.addEventListener('click', function () {
       var code = advCode ? String(advCode.value || '').trim() : '';
-      if (!code) { advShowMessage({ text: '请先填激活码', kind: 'err' }); return }
-      advBusy('正在联网激活…');
+      if (!code) { advShowHint(advLicHint, '请先填激活码。', 'err'); return }
+      advBusy('lic', '正在联网激活…');
       advPost('activate', { code: code });
     });
   }
   if (advDeactivate) {
     advDeactivate.addEventListener('click', function () {
-      advBusy('正在取消激活…');
+      advBusy('lic', '正在取消激活…');
       advPost('deactivate');
+    });
+  }
+  if (advGet) {
+    advGet.addEventListener('click', function () { advPost('open', { target: 'pro' }); });
+  }
+  if (advRulesUpgrade) {
+    advRulesUpgrade.addEventListener('click', function () {
+      advBusy('rules', '正在升级规则库…');
+      advPost('rules-upgrade');
+    });
+  }
+  if (advRulesGo) {
+    advRulesGo.addEventListener('click', function () {
+      openAdvanced(false);
+      if (window.__dwOpenRules) { window.__dwOpenRules(); }
+    });
+  }
+
+  function openAdvanced(on) {
+    if (!advMask) { return }
+    if (on && mask && !mask.hidden) { openSettings(false); }
+    advMask.hidden = !on;
+    syncScrim();
+    if (on) {
+      // 先清掉上一次的本地状态，等宿主回 o=state 再允许点按钮（避免拿旧态误触发下载）
+      advState = null;
+      if (advUpdate) { advUpdate.disabled = true; }
+      clearAdvHints();
+      advPost('state');
+      if (advClose) { advClose.focus() }
+    }
+  }
+
+  if (menuAdvanced) {
+    menuAdvanced.addEventListener('click', function () { openAdvanced(true) });
+  }
+  if (advClose) { advClose.addEventListener('click', function () { openAdvanced(false) }) }
+  if (advMask) {
+    advMask.addEventListener('mousedown', function (e) {
+      if (e.target === advMask) { openAdvanced(false) }
     });
   }
 
@@ -11577,7 +11928,9 @@ function __dwMain(bootSnap) {
   window.__dwWinState(false);
 
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && mask && !mask.hidden) { openSettings(false); }
+    if (e.key !== 'Escape') { return }
+    if (mask && !mask.hidden) { openSettings(false); }
+    if (advMask && !advMask.hidden) { openAdvanced(false); }
   });
 
   /* 自动档下系统配色一变，窗口边框色也要跟着刷（<head> 里的监听器会回调这个） */
@@ -13158,7 +13511,7 @@ function __dwMain(bootSnap) {
       var aiBtn = p.aiBusy
         ? '<button type="button" class="rl-mini" disabled>取证中…</button>'
         : '<button type="button" class="rl-mini" data-pai="' + p.id + '"'
-          + (window.__dwModelReady ? ' title="让模型自己取证，给形态 / 主体名 / 分类的建议"' : ' title="先在设置里配置模型"')
+          + (window.__dwModelReady ? ' title="让模型自己取证，给形态 / 主体名 / 分类的建议"' : ' title="先在设置 → 模型配置里选择自定义或免费试用并配置"')
           + '>取证</button>';
 
       var acts;
@@ -13415,7 +13768,7 @@ function __dwMain(bootSnap) {
   function runAiReview(p) {
     if (!p || p.aiBusy) { return }
     if (!window.__dwModelReady) {
-      toast('还没配模型：设置 → 模型配置，填接口地址 / 模型 / API Key', 'err');
+      toast('还没配模型：设置 → 模型配置（自定义填接口地址 / 模型 / API Key，或免费试用填授权码）', 'err');
       return;
     }
     // 首次用这个功能先过一遍隐私说明。取证会读文件名、exe 版本资源、甚至二进制里的
@@ -13629,7 +13982,7 @@ function __dwMain(bootSnap) {
       : (r.pattern
         ? '<button type="button" class="rl-mini" disabled title="通配规则不是真实目录，没有东西可以取证">取证</button>'
         : '<button type="button" class="rl-mini" data-rai="' + r.id + '"'
-          + (window.__dwModelReady ? ' title="让模型自己取证，给形态 / 主体名 / 分类的建议"' : ' title="先在设置里配置模型"')
+          + (window.__dwModelReady ? ' title="让模型自己取证，给形态 / 主体名 / 分类的建议"' : ' title="先在设置 → 模型配置里选择自定义或免费试用并配置"')
           + '>取证</button>');
 
     // 三态跟待复核那一栏完全一致（2026-11-06 用户要求）：

@@ -32,12 +32,14 @@ public static class SummaryWriter
 
     public static async Task<SummaryResult> RunAsync(
         string digestJson,
-        ModelConfig config,
+        AiConfig config,
         CancellationToken ct,
         Action<StreamDelta>? onDelta = null)
     {
         if (!config.IsReady)
-            return new SummaryResult(false, "模型未配置（设置 → 模型配置）", string.Empty, 0, 0);
+            return new SummaryResult(false,
+                "模型未配置：设置 → 模型配置（自定义填接口地址 / 模型 / API Key，或免费试用填授权码）",
+                string.Empty, 0, 0);
 
         // 提示词只有内置一处（程序集里的 Prompts/summary_prompt.md）。
         // 返回空串只可能是资源没打进来 —— 正常情况下不会缺，所以这条报错指向「打包漏了资源」。

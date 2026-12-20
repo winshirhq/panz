@@ -54,13 +54,14 @@ public static class ReviewRunner
     public static async Task<ReviewOutcome> RunAsync(
         ReviewTools tools,
         PendingRow item,
-        ModelConfig config,
+        AiConfig config,
         CancellationToken ct,
         Action<string>? log = null,
         Action<ReviewEvent>? onEvent = null)
     {
         if (!config.IsReady)
-            return ReviewOutcome.Fail(item.Path, "模型未配置（设置 → 模型配置）");
+            return ReviewOutcome.Fail(item.Path,
+                "模型未配置：设置 → 模型配置（自定义填接口地址 / 模型 / API Key，或免费试用填授权码）");
 
         // 空系统提示词 = 内置资源没打进来。没有判据的取证只会乱下结论，
         // 直接报错比发一次空提示词便宜。

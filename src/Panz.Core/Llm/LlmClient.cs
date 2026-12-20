@@ -42,7 +42,10 @@ public sealed record ChatReply(
 }
 
 /// <summary>
-/// OpenAI 兼容的对话客户端。<c>POST {baseUrl}/v1/chat/completions</c>。
+/// 对话客户端。按 <see cref="AiConfig"/> 的当前档分流：
+///   · 自定义档：<c>POST {baseUrl}/v1/chat/completions</c>，请求体带 <c>model</c>（用户自己的 OpenAI 兼容服务）；
+///   · 免费试用档：<c>POST https://panzapi.winshir.com/ai/relay</c>（<see cref="AiConfig.TrialEndpoint"/>），
+///     请求体**不带 <c>model</c>**，<c>Authorization: Bearer &lt;授权码&gt;</c>。
 ///
 /// 只做一件事：发消息 + 声明工具，把回复拆成「文本」和「要调用的工具」。循环在外面
 /// （<see cref="ReviewRunner"/>），因为「什么时候停」属于复核策略，不属于传输层。
@@ -52,6 +55,9 @@ public sealed record ChatReply(
 /// </summary>
 public sealed class LlmClient
 {
+    private const string NotConfiguredError =
+        "模型未配置：设置 → 模型配置（自定义填接口地址 / 模型 / API Key，或免费试用填授权码）";
+
     private static readonly HttpClient Http = new(new SocketsHttpHandler
     {
         // 复核是低频操作，连接池开小一点，避免占着不放
@@ -62,9 +68,25 @@ public sealed class LlmClient
         Timeout = TimeSpan.FromSeconds(90),
     };
 
-    private readonly ModelConfig _config;
+    private readonly AiConfig _config;
+    private readonly HttpClient _http;
 
-    public LlmClient(ModelConfig config) => _config = config;
+    public LlmClient(AiConfig config) : this(config, null)
+    {
+    }
+
+    /// <summary>测试可注入独立 <see cref="HttpClient"/>（缺省走进程内共享连接池）。</summary>
+    public LlmClient(AiConfig config, HttpClient? http)
+    {
+        _config = config;
+        _http = http ?? Http;
+    }
+
+    private string RequestUrl() => _config.IsTrial
+        ? AiConfig.TrialEndpoint
+        : _config.Custom.ChatCompletionsUrl();
+
+    private string ApiKey => _config.IsTrial ? _config.TrialKey : _config.Custom.ApiKey;
 
     /// <summary>
     /// 发一轮对话。<paramref name="messages"/> 是**已经序列化好的消息对象**数组
@@ -77,9 +99,9 @@ public sealed class LlmClient
         CancellationToken ct)
     {
         if (!_config.IsReady)
-            return ChatReply.Fail("模型未配置：设置里填接口地址、模型名和 API Key");
+            return ChatReply.Fail(NotConfiguredError);
 
-        var url = _config.ChatCompletionsUrl();
+        var url = RequestUrl();
         if (url.Length == 0)
             return ChatReply.Fail("接口地址为空");
 
@@ -91,7 +113,7 @@ public sealed class LlmClient
         string text;
         try
         {
-            response = await Http.SendAsync(request, ct).ConfigureAwait(false);
+            response = await _http.SendAsync(request, ct).ConfigureAwait(false);
             text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -128,9 +150,9 @@ public sealed class LlmClient
         bool disableThinking = false)
     {
         if (!_config.IsReady)
-            return ChatReply.Fail("模型未配置：设置里填接口地址、模型名和 API Key");
+            return ChatReply.Fail(NotConfiguredError);
 
-        var url = _config.ChatCompletionsUrl();
+        var url = RequestUrl();
         if (url.Length == 0)
             return ChatReply.Fail("接口地址为空");
 
@@ -154,7 +176,7 @@ public sealed class LlmClient
             try
             {
                 using var request = MakeRequest(url, body);
-                response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
+                response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
                     .ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -206,8 +228,11 @@ public sealed class LlmClient
         bool thinkingOff = false)
     {
         var body = new StringBuilder(8192);
-        body.Append("{\"model\":").Append(Quote(_config.Model))
-            .Append(",\"messages\":[").Append(string.Join(",", messages)).Append(']');
+        body.Append('{');
+        // 免费试用档走 /ai/relay：请求体**不带 model**（服务端固定上游模型）。自定义档保持原样带 model。
+        if (!_config.IsTrial)
+            body.Append("\"model\":").Append(Quote(_config.Custom.Model)).Append(',');
+        body.Append("\"messages\":[").Append(string.Join(",", messages)).Append(']');
 
         if (withTools)
             body.Append(",\"tools\":").Append(ReviewToolSpecs.ToOpenAiToolsJson())
@@ -249,7 +274,7 @@ public sealed class LlmClient
         {
             Content = new StringContent(body, Encoding.UTF8, "application/json"),
         };
-        request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + _config.ApiKey);
+        request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + ApiKey);
         return request;
     }
 
@@ -434,10 +459,14 @@ public sealed class LlmClient
     }
 
     /// <summary>
-    /// 冒烟用的最小请求：一条 user 消息，不要工具。用来验「地址 + key + 模型名」三件套配没配对。
+    /// 冒烟用的最小请求：一条 user 消息，不要工具。只服务**自定义档**（验「地址 + key + 模型名」三件套）；
+    /// 免费试用档没有测试连接（服务端也没有探活短路），直接返回提示、不发请求。
     /// </summary>
     public async Task<(bool Ok, string Message)> PingAsync(CancellationToken ct)
     {
+        if (_config.IsTrial)
+            return (false, "免费试用档没有测试连接：填好授权码保存即可");
+
         var reply = await ChatAsync([Message("user", "ping")], withTools: false, maxTokens: 8, ct)
             .ConfigureAwait(false);
 
@@ -515,11 +544,11 @@ public sealed class LlmClient
         }
     }
 
-    private static string DescribeHttpFailure(HttpStatusCode status, string text)
+    private string DescribeHttpFailure(HttpStatusCode status, string text)
     {
         var hint = (int)status switch
         {
-            401 => "密钥无效或已过期",
+            401 => _config.IsTrial ? "授权码无效或已过期" : "密钥无效或已过期",
             403 => "密钥没有该模型的权限",
             404 => "地址不对（多半是少填或多填了 /v1），或者模型名不存在",
             429 => "限流 / 余额不足",

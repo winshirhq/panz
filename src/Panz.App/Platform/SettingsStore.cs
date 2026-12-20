@@ -11,8 +11,14 @@ namespace Panz.App.Platform;
 ///   "startPage": "overview",
 ///   "window": { "enabled": false, "x": 0, "y": 0, "w": 0, "h": 0, "max": false },
 ///   "snapshotLimit": 0,
-///   "scanDerive": true, "scanMinSizeKB": 1 }
+///   "scanDerive": true, "scanMinSizeKB": 1,
+///   "ai": { "mode": "custom", "trialKey": "" } }
 /// </code>
+///
+/// <c>ai</c> 段（2026-12-20）：模型配置双档 —— <c>mode</c> 为 <c>custom</c> / <c>trial</c>（缺省 / 非法按 custom），
+/// <c>trialKey</c> 是免费试用授权码（<c>pz_live_…</c>，只写不读回页面）。自定义档的三项仍存
+/// <c>%USERPROFILE%\.panz\model.json</c>（<see cref="Panz.Core.Llm.ModelConfig"/>），不进这个文件。
+/// 读侧由 <see cref="Panz.Core.Llm.AiConfig.ReadSettings"/> 共用，写侧只在这里（Save 全量重写时带上 ai 段）。
 ///
 /// <c>snapshotLimit</c>：全库最多保留多少份历史快照，<b>0 = 不限</b>（默认）。
 /// 一份全盘快照约 1 MB，扫一次加一份 —— 天天扫又不清的话一年就是几百 MB，
@@ -48,6 +54,11 @@ internal static class SettingsStore
     private static int _snapshotLimit;
 
     private static int _scanMinSizeKB = DefaultScanMinSizeKB;
+
+    // ---------- AI 模型配置双档（settings.json 的 ai 段） ----------
+    // mode: custom / trial（缺省 / 非法按 custom）；trialKey: 免费试用授权码（只写不读回页面）。
+    private static string _aiMode = Panz.Core.Llm.AiConfig.ModeCustom;
+    private static string _aiTrialKey = string.Empty;
 
     /// <summary>
     /// 主界面哪些区块是折叠的（<c>data-sec</c> 那些键：trend / overview / summary / diff / explore）。
@@ -257,6 +268,40 @@ internal static class SettingsStore
         Save();
     }
 
+    // ---------------- AI 双档（ai.mode / ai.trialKey） ----------------
+
+    /// <summary>当前模型配置档：<c>custom</c>（自定义）或 <c>trial</c>（免费试用）。</summary>
+    public static string AiMode { get { Load(); return _aiMode; } }
+
+    /// <summary>免费试用授权码（明文只在宿主 / CLI 进程内流转，永不回传页面）。</summary>
+    public static string AiTrialKey { get { Load(); return _aiTrialKey; } }
+
+    public static bool HasAiTrialKey { get { Load(); return _aiTrialKey.Length > 0; } }
+
+    /// <summary>切档。只认 <c>custom</c> / <c>trial</c>；非法值忽略（读侧另有非法回落 custom）。</summary>
+    public static void SetAiMode(string? mode)
+    {
+        Load();
+        var m = (mode ?? string.Empty).Trim();
+        if (m is not (Panz.Core.Llm.AiConfig.ModeCustom or Panz.Core.Llm.AiConfig.ModeTrial))
+            return;
+        if (_aiMode == m)
+            return;
+        _aiMode = m;
+        Save();
+    }
+
+    /// <summary>写免费试用授权码。空值 = 留空不改（沿用现有 Key 保护口径），不在这里清空已存授权码。</summary>
+    public static void SetAiTrialKey(string? key)
+    {
+        Load();
+        var k = (key ?? string.Empty).Trim();
+        if (k.Length == 0 || _aiTrialKey == k)
+            return;
+        _aiTrialKey = k;
+        Save();
+    }
+
     // ---------------- 区块折叠 ----------------
 
     /// <summary>已知的区块键。页面 <c>section.sec[data-sec]</c> 的值就是这套。</summary>
@@ -381,6 +426,18 @@ internal static class SettingsStore
                 _x = _y = _w = _h = 0;
                 _maximized = false;
             }
+
+            // ai 段：缺省 / 非法 mode 一律回落 custom；trialKey 只读字符串。
+            _aiMode = Panz.Core.Llm.AiConfig.ModeCustom;
+            _aiTrialKey = string.Empty;
+            if (root["ai"] is JsonObject ai)
+            {
+                if (ai["mode"] is JsonValue mv && mv.TryGetValue<string>(out var mode)
+                    && mode == Panz.Core.Llm.AiConfig.ModeTrial)
+                    _aiMode = Panz.Core.Llm.AiConfig.ModeTrial;
+                if (ai["trialKey"] is JsonValue kv && kv.TryGetValue<string>(out var key))
+                    _aiTrialKey = key.Trim();
+            }
         }
         catch (Exception ex)
         {
@@ -418,7 +475,10 @@ internal static class SettingsStore
             if (i > 0) text += ",";
             text += JsonText.Quote(_collapsedSections[i]);
         }
-        text += "]}";
+        text += "]";
+        // ai 段必须在 Save 里一起写：这里是全量重写，漏掉就等于「改一次主题把授权码丢了」。
+        text += ",\"ai\":{\"mode\":" + JsonText.Quote(_aiMode)
+              + ",\"trialKey\":" + JsonText.Quote(_aiTrialKey) + "}}";
 
         try
         {
