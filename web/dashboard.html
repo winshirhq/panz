@@ -13378,11 +13378,6 @@ function __dwMain(bootSnap) {
       aiTail = null;
       aiEl('ai-round', '── 第 ' + t + ' 轮 ──');
       aiStatus.textContent = '第 ' + t + ' 轮进行中…';
-    } else if (k === 'final') {
-      // 轮次 / 额度用完之后补问的那一轮：只给「给结论 / 说清为什么给不了」两个出口
-      aiTail = null;
-      aiEl('ai-round', '── 收尾轮：要结论 ──');
-      aiStatus.textContent = '额度已用完，正在要结论…';
     } else if (k === 'tool') {
       aiTail = null;
       aiEl('ai-tool', '→ ' + t);
@@ -13493,7 +13488,7 @@ function __dwMain(bootSnap) {
 
     // 模型没下结论（证据不足 / 额度用完）—— 把它查到的东西摆出来，别当成失败
     if (!r.form) {
-      // 收尾轮会写一段「查了什么、为什么定不了」，落到这条的备注里。
+      // 模型没下结论时会把「查了什么、为什么定不了」写进正文（UndecidedNote），落到这条的备注里。
       // **不置 st** —— 没有形态的待复核行存不下去（ApplyBatch 会以「还没选形态」打回整批），
       // 所以这只是展示：刷新后回到库里原本的备注，这段说明留在 review_calls 审计里。
       if (r.note && p.note !== r.note) { p.note = r.note; p.st = 'edit' }

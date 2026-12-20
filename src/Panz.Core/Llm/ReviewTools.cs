@@ -95,9 +95,8 @@ public sealed class ReviewTools
     private List<UninstallRow>? _uninstall;
     private int _evidenceCalls;
     private int _roundCalls;
-    private bool _finalRound;
+    private bool _lastRound;
     private string? _decision;
-    private string? _undecidedNote;
 
     /// <summary>
     /// 主体名 → 类别。**decide 用它纠正类别冲突。**
@@ -120,7 +119,7 @@ public sealed class ReviewTools
         _evidenceDir = evidenceDir ?? EvidenceFiles.DefaultDirectory;
 
         // 类别是运行时数据 —— 用户在分类页增删，存的是库里的 categories 表。
-        // 提示词的类别清单和 decide.cat 的 enum 都得跟这张表走，不能跟种子表走。
+        // 用户消息末尾的类别清单和 decide 的 cat 校验都得跟这张表走，不能跟种子表走。
         var cats = store.ReadAppMapCategories();
         _categories = cats.Count > 0 ? cats : AppMapSeed.DefaultCategories;
 
@@ -156,7 +155,7 @@ public sealed class ReviewTools
         return map;
     }
 
-    /// <summary>当前库的大类表。提示词和工具声明都从这里取，别各读各的。</summary>
+    /// <summary>当前库的大类表。用户消息末尾的类别清单和 decide 的 cat 校验都从这里取，别各读各的。</summary>
     public IReadOnlyList<string> Categories => _categories;
 
     public PathGuard Guard => _guard;
@@ -179,29 +178,26 @@ public sealed class ReviewTools
     /// **每次请求模型之前必须调**：不调的话单轮上限就退化成整条上限，
     /// 第 4 次调用起全部被「这一轮用完」拒掉（自检里就是这么发现断言变成假绿的）。
     /// </summary>
-    public void BeginRound() => _roundCalls = 0;
-
-    /// <summary>
-    /// 进入收尾轮：只接受 <c>decide</c>，取证一律拒。
-    ///
-    /// 请求体那边也已经只发 decide 了（<see cref="ReviewToolSpecs.DecideOnly"/>），这里是第二道：
-    /// 模型有时会凭记忆去调一个这次没声明的工具，真放过去就等于「额度用完了还能查」。
-    /// </summary>
-    public void BeginFinalRound()
+    public void BeginRound()
     {
         _roundCalls = 0;
-        _finalRound = true;
+        _lastRound = false;
+    }
+
+    /// <summary>
+    /// 进入最后一轮（轮数到上限，或取证额度提前用完）：本轮取证一律本地拒绝，只接受 <c>decide</c>。
+    ///
+    /// 所有轮次的 <c>tools</c> 列表固定不变（不切换工具集），这里是第二道 ——
+    /// 模型有时会凭记忆硬调取证工具，真放过去就等于「最后一轮还能查」。
+    /// </summary>
+    public void BeginLastRound()
+    {
+        _roundCalls = 0;
+        _lastRound = true;
     }
 
     /// <summary><c>decide</c> 落的结论（合法 JSON），没下结论时为 null。</summary>
     public string? DecisionJson => _decision;
-
-    /// <summary>
-    /// 收尾轮里模型写的「为什么定不了」（<c>undecided.note</c>），没写就是 null。
-    ///
-    /// 这段话不参与判形态，只给人和审计看：它记着模型查过什么、卡在哪。
-    /// </summary>
-    public string? UndecidedNote => _undecidedNote;
 
     /// <summary>
     /// 执行一次工具调用。**任何异常都不往外抛** —— 抛出去模型就断了，只会瞎猜。
@@ -216,15 +212,14 @@ public sealed class ReviewTools
             return Record(seq, name ?? string.Empty, args, false, "工具名为空", watch);
 
         var isDecide = string.Equals(name, ReviewToolSpecs.Decide, StringComparison.Ordinal);
-        var isUndecided = string.Equals(name, ReviewToolSpecs.Undecided, StringComparison.Ordinal);
-        if (!isDecide && !isUndecided)
+        if (!isDecide)
         {
-            // 收尾轮：轮次 / 总额度都花完了，这一步只许给结论
-            if (_finalRound)
+            // 最后一轮：轮次 / 额度都用完了，本轮不可再调任何取证工具
+            if (_lastRound)
             {
                 return Record(seq, name, args, false,
-                    "收尾轮只接受 decide / undecided —— 轮次和取证额度都已用完，不能再查了。"
-                    + "证据够就调 decide；不够就调 undecided，把查过什么写进 note。", watch);
+                    "已是最后一轮（或取证额度已用完），本轮不可调用任何取证工具。"
+                    + "有结论就调 decide；定不了就直接说明为什么定不了。", watch);
             }
 
             // 总预算先判：耗尽就是耗尽，不能让模型以为「下一轮还有」
@@ -272,7 +267,6 @@ public sealed class ReviewTools
                     ReviewToolSpecs.ShortcutInfo => ShortcutInfoTool(root),
                     ReviewToolSpecs.BinaryGrep => BinaryGrep(root),
                     ReviewToolSpecs.Decide => Decide(root),
-                    ReviewToolSpecs.Undecided => UndecidedTool(root),
                     _ => Fail($"未知工具 {name}。可用：{string.Join(" / ", ReviewToolSpecs.All.Select(s => s.Name))}"),
                 };
 
@@ -981,16 +975,15 @@ public sealed class ReviewTools
             }
         }
 
-        if (cat.Length > 0 && !AppMapSeed.DefaultCategories.Contains(cat, StringComparer.Ordinal))
+        if (cat.Length > 0 && !_categories.Contains(cat, StringComparer.Ordinal))
         {
-            return Fail($"cat「{cat}」不在 {AppMapSeed.DefaultCategories.Length} 类里。可选：{string.Join(" / ", AppMapSeed.DefaultCategories)}");
+            return Fail($"cat「{cat}」不在当前库的 {_categories.Count} 个大类里。可选：{string.Join(" / ", _categories)}");
         }
 
         // 类别冲突：同一个主体在库里只能有一个类别，而模型不知道已有的那个。
         //
-        // 直接改而不打回重试 —— 收尾轮只有一次请求（ReviewRunner 的 FinalRound 不是循环），
-        // 打回就没有第二次机会，这条复核会以「轮数用完、没下结论」收场。冲突有唯一正确
-        // 答案（库里已有那个），让模型再猜一遍没有信息增量。
+        // 直接改而不打回重试 —— 一次复核落不了结论往往就这么结束了，打回等于这条复核白跑；
+        // 冲突有唯一正确答案（库里已有那个），让模型再猜一遍没有信息增量。
         // 代价是模型不知道自己被改了，所以写进 note，并在返回里给 cat_corrected_from。
         var correctedFrom = string.Empty;
         if (form == "app" && cat.Length > 0
@@ -1013,29 +1006,6 @@ public sealed class ReviewTools
 
         _decision = sb.ToString();
         return (true, _decision, $"form={form} app={app} cat={cat}");
-    }
-
-    /// <summary>
-    /// 收尾轮的「定不了」。不判形态，只收一段说明。
-    ///
-    /// 要求写清两件事（查了什么 / 为什么还不够）不是为了好看：下一个人打开这条待复核，
-    /// 唯一能继承的就是这段话。只写「证据不足」等于什么都没留下。
-    /// </summary>
-    private (bool Ok, string Json, string Note) UndecidedTool(JsonElement args)
-    {
-        // 只在收尾轮开：还有额度的时候说「定不了」是偷懒，先把能查的查完
-        if (!_finalRound)
-            return Fail("undecided 只在收尾轮可用。现在还有取证额度，先把手上的证据查完。");
-
-        if (_decision is not null)
-            return Fail("这一轮已经下过结论了，不能再改口说定不了。");
-
-        var note = OptString(args, "note").Trim();
-        if (note.Length < 8)
-            return Fail("note 必填：写清 ①查了哪些工具、各自看到什么 ②为什么这些证据还不够。");
-
-        _undecidedNote = note;
-        return (true, "{\"ok\":true,\"accepted\":true}", "已记录「定不了」及原因");
     }
 
     // ---------------- 支撑 ----------------

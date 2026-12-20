@@ -74,8 +74,7 @@ public sealed class LlmClient
         IReadOnlyList<string> messages,
         bool withTools,
         int maxTokens,
-        CancellationToken ct,
-        IReadOnlyList<string>? categories = null)
+        CancellationToken ct)
     {
         if (!_config.IsReady)
             return ChatReply.Fail("模型未配置：设置里填接口地址、模型名和 API Key");
@@ -84,7 +83,7 @@ public sealed class LlmClient
         if (url.Length == 0)
             return ChatReply.Fail("接口地址为空");
 
-        var body = BuildBody(messages, withTools, maxTokens, stream: false, includeUsage: false, categories);
+        var body = BuildBody(messages, withTools, maxTokens, stream: false, includeUsage: false);
 
         using var request = MakeRequest(url, body);
 
@@ -126,8 +125,6 @@ public sealed class LlmClient
         int maxTokens,
         Action<StreamDelta>? onDelta,
         CancellationToken ct,
-        IReadOnlyList<string>? categories = null,
-        IReadOnlyList<string>? onlyTools = null,
         bool disableThinking = false)
     {
         if (!_config.IsReady)
@@ -151,8 +148,7 @@ public sealed class LlmClient
 
         for (var attempt = 0; attempt < maxAttempts; attempt++)
         {
-            var body = BuildBody(messages, withTools, maxTokens, stream: true, includeUsage,
-                categories, onlyTools, thinkingOff);
+            var body = BuildBody(messages, withTools, maxTokens, stream: true, includeUsage, thinkingOff);
 
             HttpResponseMessage response;
             try
@@ -207,8 +203,6 @@ public sealed class LlmClient
 
     private string BuildBody(
         IReadOnlyList<string> messages, bool withTools, int maxTokens, bool stream, bool includeUsage,
-        IReadOnlyList<string>? categories = null,
-        IReadOnlyList<string>? onlyTools = null,
         bool thinkingOff = false)
     {
         var body = new StringBuilder(8192);
@@ -216,7 +210,7 @@ public sealed class LlmClient
             .Append(",\"messages\":[").Append(string.Join(",", messages)).Append(']');
 
         if (withTools)
-            body.Append(",\"tools\":").Append(ReviewToolSpecs.ToOpenAiToolsJson(categories, onlyTools))
+            body.Append(",\"tools\":").Append(ReviewToolSpecs.ToOpenAiToolsJson())
                 .Append(",\"tool_choice\":\"auto\"");
 
         // 关思考要显式发：deepseek 从 V4 起两个模型（flash / v4-pro）都能思考，默认开，

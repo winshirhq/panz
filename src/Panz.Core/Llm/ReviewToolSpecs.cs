@@ -12,8 +12,9 @@ public sealed record ReviewToolSpec(string Name, string Title, string Descriptio
 /// 八个工具的声明。**每个都对应 <c>ai_review_prompt.md</c>「取证」那一节的一条**，
 /// 不是拍脑袋加的：多一个工具就多一条外泄面和一次预算消耗。
 ///
-/// ⚠️ <see cref="Decide"/> 的 <c>ParametersJson</c> 里 <c>%CAT_ENUM%</c> 是**占位符**，
-/// 不能直接发给模型 —— 只有 <see cref="ToOpenAiToolsJson"/> 的输出是完整合法 JSON。
+/// 所有轮的 <c>tools</c> 列表都固定是这 8 个：不随轮次切换、也不随用户库里的类别表变化 ——
+/// 类别候选清单挂在用户消息末尾，<c>decide.cat</c> 是普通 string（不带 enum），
+/// 这样所有用户的请求前缀逐字节一致，跨用户共享上游缓存。
 /// </summary>
 public static class ReviewToolSpecs
 {
@@ -25,14 +26,6 @@ public static class ReviewToolSpecs
     public const string ShortcutInfo = "shortcut_info";
     public const string BinaryGrep = "binary_grep";
     public const string Decide = "decide";
-
-    /// <summary>
-    /// 收尾轮的第二种出口：明确「定不了」，并写清已经做了什么。
-    ///
-    /// 为什么要有它：不给这个出口，模型在最后一轮只剩两个选择 —— 硬凑一个 decide，
-    /// 或者回一段散文。前者会把错的结论填进草稿，后者一关窗口就没了。
-    /// </summary>
-    public const string Undecided = "undecided";
 
     public static readonly IReadOnlyList<ReviewToolSpec> All =
     [        new(PathFacts, "目录客观数据",
@@ -81,88 +74,29 @@ public static class ReviewToolSpecs
             "对这条待复核目录下结论。form 只有三种：app（主体，要 app + cat）/ wide（容器）/ nonapp（杂项，app 与 cat 都留空）。"
             + "主体不限于应用 —— 整棵归一个产品、一套驱动、一块系统设施都算。"
             + "拿不准就不要调它，把证据写进 note 留给人工。",
-            // cat 的 enum 从 AppMapSeed.DefaultCategories 注入。以前这里只写「只能从内置类别里选」，
-            // 名字得靠系统提示词记，填错要过一道闸门才被拒（白烧一次额度）。
-            // 类别增删只改种子表一处，这里和 ReviewPrompt.Expand 都跟着走。
+            // cat 只是普通 string（不带 enum）：候选清单在本次用户消息末尾，校验在运行时
+            // 拿当前库的类别表做（ReviewTools.Decide）。工具 JSON 不依赖任何库，跨用户逐字节一致。
             """
             {"type":"object","properties":{
               "form":{"type":"string","enum":["app","wide","nonapp"]},
               "app":{"type":"string","description":"主体名，仅 form=app"},
-              "cat":{"type":"string","enum":%CAT_ENUM%,"description":"大类名，从 enum 里选。仅 form=app 时填写"},
+              "cat":{"type":"string","description":"大类名，只能从本次用户消息末尾的类别清单里选；仅 form=app 时填写"},
               "note":{"type":"string","description":"判断依据：哪条证据支撑了这个结论"}},
              "required":["form","note"]}
             """),
     ];
 
     /// <summary>
-    /// 收尾轮的工具清单：给结论，或者明确说给不了（并写清楚为什么）。
-    ///
-    /// 轮次或取证额度用完之后，<see cref="ReviewRunner"/> 会再问一次 —— 这一问不需要
-    /// 再查东西，所以七个取证工具一个都不发。
-    /// </summary>
-    public static readonly IReadOnlyList<string> FinalRoundTools = [Decide, Undecided];
-
-    /// <summary>
-    /// <see cref="Undecided"/> 的声明。**不在 <see cref="All"/> 里** —— 它只属于收尾轮，
-    /// 放进全量清单等于允许模型在第 2 轮就放弃。
-    /// </summary>
-    public static readonly ReviewToolSpec UndecidedSpec = new(
-        Undecided, "定不了",
-        "确定无法下结论时用它，代替 decide。note 里必须写清两件事："
-        + "① 已经查了什么（哪个工具、看到了什么）；② 为什么这些证据还不够。"
-        + "这一条会原样进审计，人工复核时就靠它判断该补哪一步。",
-        """{"type":"object","properties":{"note":{"type":"string","description":"查过哪些工具、各自看到什么；还缺哪条关键证据"}},"required":["note"]}""");
-
-    /// <summary>
     /// 拼成 OpenAI 兼容的 <c>tools</c> 数组。CLI 的 <c>review spec</c> 和请求体共用这一份，
-    /// 免得两边各抄一遍、发版时对不上。
+    /// 免得两边各抄一遍、发版时对不上。**输出不依赖任何库 / 类别表**（固定 8 个工具）。
     /// </summary>
-    /// <summary>
-    /// <c>decide.cat</c> 的 enum 值。
-    ///
-    /// 类别是**运行时数据**：用户在分类页增删，存的是库里的 categories 表。
-    /// 所以这里必须接受外面传进来的那张表，不能读 <c>AppMapSeed.DefaultCategories</c> ——
-    /// 那只是首次建库的种子，用户加了新类别它不知道（新类别永远判不出来），
-    /// 删了类别它还留着（模型填一个库里没有的值，白烧一次额度再被闸门拒）。
-    /// </summary>
-    private static string CatEnumJson(IReadOnlyList<string> categories)
-        => "[" + string.Join(',', categories
-            .Select(c => "\"" + Evidence.EvidenceFiles.Escape(c) + "\"")) + "]";
-
-    /// <param name="categories">
-    /// 当前库里的大类表。传空则退回种子表（CLI 在没有库的情况下看结构用）。
-    /// </param>
-    /// <param name="onlyNames">
-    /// 只发这几个工具。收尾轮传 <see cref="FinalRoundTools"/>：那时轮次和取证额度都已用完，
-    /// 把六个取证工具摆在那儿是给模型挖坑 —— 它一调就被拒，还得再烧一轮才肯收手。
-    /// </param>
-    public static string ToOpenAiToolsJson(
-        IReadOnlyList<string>? categories = null,
-        IReadOnlyList<string>? onlyNames = null)
+    public static string ToOpenAiToolsJson()
     {
-        var cats = categories is { Count: > 0 } ? categories : Rules.AppMapSeed.DefaultCategories;
-        var catEnum = CatEnumJson(cats);
-        var filtering = onlyNames is { Count: > 0 };
-
         var sb = new System.Text.StringBuilder(2048);
         sb.Append('[');
         var first = true;
 
         foreach (var spec in All)
-        {
-            if (filtering && !onlyNames!.Contains(spec.Name))
-                continue;
-
-            Append(spec);
-        }
-
-        // undecided 不在 All 里（它只属于收尾轮），按需补在末尾
-        if (filtering && onlyNames!.Contains(Undecided))
-            Append(UndecidedSpec);
-
-        return sb.Append(']').ToString();
-
-        void Append(ReviewToolSpec spec)
         {
             if (!first) sb.Append(',');
             first = false;
@@ -171,9 +105,10 @@ public static class ReviewToolSpecs
               .Append("\",\"description\":\"")
               .Append(Evidence.EvidenceFiles.Escape(spec.Description))
               .Append("\",\"parameters\":")
-              // decide 的 ParametersJson 里 %CAT_ENUM% 是占位符 —— 静态字段没法知道运行时类别。
-              .Append(spec.ParametersJson.Replace("%CAT_ENUM%", catEnum, StringComparison.Ordinal))
+              .Append(spec.ParametersJson)
               .Append("}}");
         }
+
+        return sb.Append(']').ToString();
     }
 }

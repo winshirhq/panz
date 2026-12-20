@@ -17,7 +17,8 @@ namespace Panz.Core.Rules;
 public static class AppMapSeed
 {
     /// <summary>共享类别表，顺序即类别下标。与 appmap.json 的 categories 逐字一致。
-    /// **数量不写进注释**：加删类别只改这里，提示词与工具 enum 都从它注入（2026-11-03）。</summary>
+    /// **数量不写进注释**：加删类别优先改运行时库表的种子；提示词与工具 schema 不再从它注入
+    /// （类别清单挂用户消息末尾，decide.cat 是普通 string，只在读不到库表时退回这里）。</summary>
     public static readonly string[] DefaultCategories =
     [
         "系统组件", "数据仓", "硬件驱动", "开发工具", "浏览器与商店", "游戏",

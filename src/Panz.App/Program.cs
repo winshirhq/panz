@@ -3606,7 +3606,7 @@ internal static class Program
             }
             else if (outcome.UndecidedNote.Length > 0)
             {
-                // 没结论，但收尾轮写了「查了什么、为什么定不了」。这段话要带到页面上：
+                // 没结论，但模型正文里写了「查了什么、为什么定不了」（UndecidedNote）。这段话要带到页面上：
                 // 只弹一句「模型没下结论」，用户下次点开同一条还是什么都不知道。
                 payload.Append(",\"undecided\":true,\"note\":")
                        .Append(JsonLiteral(Clip(outcome.UndecidedNote, 600)));

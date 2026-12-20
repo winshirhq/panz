@@ -17,10 +17,11 @@ public sealed record ReviewOutcome(
     public bool HasDecision => DecisionJson.Length > 0;
 
     /// <summary>
-    /// 收尾轮里模型写下的「为什么定不了」（查了什么、缺什么）。没有就是空串。
+    /// 没下结论时模型写下的正文（查了什么、缺什么）。没有就是空串。
     ///
     /// 不进 <see cref="DecisionJson"/>：它不是结论，不能当形态用；但它是这一轮唯一的产出，
-    /// 要回填到备注里、也要落进审计。
+    /// 要回填到备注里、也要落进审计。来源统一是模型正文 <c>Trim()</c>（普通轮不调工具结束 /
+    /// 最后一轮结束两条出口都写）。
     /// </summary>
     public string UndecidedNote { get; init; } = string.Empty;
 
@@ -63,7 +64,7 @@ public static class ReviewRunner
 
         // 空系统提示词 = 内置资源没打进来。没有判据的取证只会乱下结论，
         // 直接报错比发一次空提示词便宜。
-        var system = ReviewPrompt.System(tools.Categories);
+        var system = ReviewPrompt.System();
         if (system.Length == 0)
             return ReviewOutcome.Fail(item.Path,
                 "没有复核提示词：内置提示词资源缺失（打包漏了资源）");
@@ -78,21 +79,24 @@ public static class ReviewRunner
         var promptTokens = 0;
         var completionTokens = 0;
         var roundsUsed = 0;
+        var lastContent = string.Empty;
 
         for (var round = 1; round <= config.MaxRounds; round++)
         {
-            // 取证额度已经用光：剩下的轮次只会有「额度已用完」的拒绝，白烧 token。
-            // 直接去收尾轮 —— 那边至少能换回一句「定不了」或一个结论。
-            if (tools.RemainingCalls == 0)
-                break;
+            // 轮数到上限，或者整条取证额度已经提前用完 —— 这一轮就是最后一轮：
+            // 照常发一轮（不走额外收尾请求），轮头换成强硬短句，本地硬拒该轮任何取证调用。
+            var isLast = round >= config.MaxRounds || tools.RemainingCalls == 0;
 
             roundsUsed = round;
             onEvent?.Invoke(new ReviewEvent("round", round.ToString()));
-            // 重置「本轮已用」。漏了这句，单轮 3 次的上限就变成整条上限，
-            // 第 4 次调用起全被「这一轮用完」拒掉。
-            tools.BeginRound();
+            // 重置「本轮已用」；最后一轮同时打开本地拦截（该轮取证调用一律拒）。
+            // 漏了 BeginRound，单轮 3 次的上限就变成整条上限，第 4 次调用起全被拒掉。
+            if (isLast)
+                tools.BeginLastRound();
+            else
+                tools.BeginRound();
 
-            // 每轮开头都把「第几轮 / 最多几轮 / 本轮和整条还剩多少」说一遍，第 1 轮也发。
+            // 每轮开头都把「第几轮 / 最多几轮 / 本轮可取次数 / 整条剩余」说一遍，第 1 轮也发。
             // 一次请求就是一轮，工具返回里任何数字都要等下一轮才读得到，那时已经过期 ——
             // 所以返回体干脆不带额度，全部在这一步、发请求之前说。见 ReviewPrompt.RoundHeader。
             messages.Add(LlmClient.Message("user",
@@ -101,8 +105,7 @@ public static class ReviewRunner
             // 流式：正文一段一段往界面上贴。用 ChatStreamAsync 而不是 ChatAsync，
             // 非流式那一轮在界面上是「十几秒没有任何反应」，用户没法判断是不是卡住了。
             var reply = await client.ChatStreamAsync(messages, withTools: true, MaxTokens,
-                delta => onEvent?.Invoke(new ReviewEvent(delta.Kind, delta.Text)), ct,
-                categories: tools.Categories)
+                delta => onEvent?.Invoke(new ReviewEvent(delta.Kind, delta.Text)), ct)
                 .ConfigureAwait(false);
 
             if (!reply.Ok)
@@ -116,6 +119,7 @@ public static class ReviewRunner
 
             // 助手消息必须原样回灌：带 tool_calls 的那条少一个字段，下一轮就会被服务端拒
             messages.Add(reply.MessageJson);
+            lastContent = reply.Content;
 
             if (!reply.HasToolCalls)
             {
@@ -127,7 +131,10 @@ public static class ReviewRunner
                     tools.DecisionJson is null ? string.Empty : NoteOf(tools.DecisionJson),
                     tools.DecisionJson is null ? "模型没有下结论" : Describe(tools.DecisionJson)));
                 return new ReviewOutcome(true, string.Empty, tools.PendingPath,
-                    tools.DecisionJson ?? string.Empty, reply.Content, round, promptTokens, completionTokens);
+                    tools.DecisionJson ?? string.Empty, reply.Content, round, promptTokens, completionTokens)
+                {
+                    UndecidedNote = tools.DecisionJson is null ? reply.Content.Trim() : string.Empty,
+                };
             }
 
             foreach (var call in reply.ToolCalls)
@@ -147,60 +154,20 @@ public static class ReviewRunner
                 return new ReviewOutcome(true, string.Empty, tools.PendingPath,
                     tools.DecisionJson, reply.Content, round, promptTokens, completionTokens);
             }
+
+            // 最后一轮（含额度提前用完那一轮）没落结论 —— 到此为止，不再额外发收尾请求
+            if (isLast) break;
         }
 
-        // ---- 收尾轮 ----
-        //
-        // 为什么还要多问一次：轮次跑满 / 额度用光时模型往往还差一步 —— 就差一次 decide。
-        // 直接判「没结论」，用户拿到的是一句「轮数用完」，等于这一轮白花。
-        // 再问一次，只给 decide 和 undecided 两个出口，逼它在两者之间选：
-        // 要么落结论，要么说清「查了什么、为什么还不行」。
-        var finalIndex = roundsUsed + 1;
-        tools.BeginFinalRound();
-        onEvent?.Invoke(new ReviewEvent("final", finalIndex.ToString()));
-        messages.Add(LlmClient.Message("user", ReviewPrompt.FinalRound(roundsUsed, tools.EvidenceCalls)));
-
-        var last = await client.ChatStreamAsync(messages, withTools: true, MaxTokens,
-            delta => onEvent?.Invoke(new ReviewEvent(delta.Kind, delta.Text)), ct,
-            categories: tools.Categories, onlyTools: ReviewToolSpecs.FinalRoundTools)
-            .ConfigureAwait(false);
-
-        if (!last.Ok)
-        {
-            onEvent?.Invoke(new ReviewEvent("error", last.Error));
-            return ReviewOutcome.Fail(item.Path, $"收尾轮：{last.Error}");
-        }
-
-        promptTokens += last.PromptTokens;
-        completionTokens += last.CompletionTokens;
-        messages.Add(last.MessageJson);
-
-        foreach (var call in last.ToolCalls)
-        {
-            var result = tools.Call(call.Name, call.Arguments);
-            log?.Invoke($"收尾轮：{call.Name} → {(result.Ok ? "ok" : "err")} {result.Bytes} B");
-            onEvent?.Invoke(new ReviewEvent("toolresult", call.Name,
-                (result.Ok ? "ok" : "失败") + "　" + Human(result.Bytes)));
-            messages.Add(ToolMessage(call.Id, result.Json));
-        }
-
-        if (tools.DecisionJson is not null)
-        {
-            onEvent?.Invoke(new ReviewEvent("done",
-                NoteOf(tools.DecisionJson), Describe(tools.DecisionJson)));
-            return new ReviewOutcome(true, string.Empty, tools.PendingPath,
-                tools.DecisionJson, last.Content, finalIndex, promptTokens, completionTokens);
-        }
-
-        // 没下结论。模型说的那句「为什么」要原样带出去 —— 界面上是备注，审计里是证据。
+        // 最后一轮结束都没下结论：模型正文里那句「为什么」原样带出去 —— 界面上是备注，审计里是证据。
         var why = tools.RemainingCalls == 0
             ? "取证额度用完"
             : $"轮次用完（{config.MaxRounds} 轮）";
-        var undecided = tools.UndecidedNote ?? last.Content.Trim();
+        var undecided = lastContent.Trim();
 
         onEvent?.Invoke(new ReviewEvent("done", undecided, why + "，模型没有下结论"));
         return new ReviewOutcome(true, string.Empty, tools.PendingPath,
-            string.Empty, undecided, finalIndex, promptTokens, completionTokens)
+            string.Empty, undecided, roundsUsed, promptTokens, completionTokens)
         {
             UndecidedNote = undecided,
         };
