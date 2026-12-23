@@ -4909,6 +4909,14 @@ internal static class Program
                 var ready = modeNow == Panz.Core.Llm.AiConfig.ModeTrial
                     ? hasTrialKey
                     : customCfg.IsReady;
+                // 取证预算按档生效值下发：自定义档取 model.json 三字段（非法回落默认），
+                // 免费试用档恒 3 / 12（忽略 model.json）。页面不展示预算配置，budget 仅按生效值保留。
+                var budgetCfg = new Panz.Core.Llm.AiConfig
+                {
+                    Mode = modeNow,
+                    TrialKey = trialKeyNow,
+                    Custom = customCfg,
+                };
                 await host.ExecuteScriptAsync(
                     $"window.__dwModel({{\"mode\":{JsonLiteral(modeNow)},"
                     + $"\"baseUrl\":{JsonLiteral(customCfg.BaseUrl)},"
@@ -4916,9 +4924,8 @@ internal static class Program
                     + $"\"hasKey\":{(customCfg.HasApiKey ? "true" : "false")},"
                     + $"\"hasTrialKey\":{(hasTrialKey ? "true" : "false")},"
                     + $"\"ready\":{(ready ? "true" : "false")},"
-                    // 取证额度一起发下去：设置面板那句说明要写真实数字。
-                    + $"\"budget\":{{\"round\":{Panz.Core.Llm.ReviewTools.MaxCallsPerRound},"
-                    + $"\"total\":{Panz.Core.Llm.ReviewTools.MaxEvidenceCalls}}}}})");
+                    + $"\"budget\":{{\"round\":{budgetCfg.MaxCallsPerRound},"
+                    + $"\"total\":{budgetCfg.MaxEvidenceCalls}}}}})");
             }
             else if (action == "summary")
             {

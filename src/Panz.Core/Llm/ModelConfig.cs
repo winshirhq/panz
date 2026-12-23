@@ -26,8 +26,33 @@ public sealed class ModelConfig
     /// <summary>API Key。空串表示没配。</summary>
     public string ApiKey { get; set; } = string.Empty;
 
-    /// <summary>单轮复核最多几轮工具往返。给大一点没用 —— 好模型 2~3 轮就下结论了。</summary>
-    public int MaxRounds { get; set; } = 6;
+    /// <summary>
+    /// 复核取证预算（隐藏手改入口，2026-12-23）：只在自定义档生效 ——
+    /// 免费试用档（<c>ai.mode=trial</c>）恒用默认 6 / 3 / 12，忽略本文件里的同名字段。
+    ///
+    /// 三个字段都可省略，且**不写进默认生成的 model.json**（<see cref="Save"/> 只写
+    /// baseUrl / model / apiKey）；设置界面也不显示。用户手写到本文件的字段继续生效，
+    /// 保存其它配置时原样回写、不丢。
+    /// 缺失 / 非数字 / 超界一律回落该字段默认值（不因坏字段让配置不可用）：
+    ///   · <c>maxRounds</c>        复核最多几轮，默认 6，合法 1–20（含）
+    ///   · <c>maxCallsPerRound</c> 单轮最多取证调用次数，默认 3，合法 1–10（含）
+    ///   · <c>maxEvidenceCalls</c> 整条复核累计最多取证调用次数，默认 12，合法 1–60（含）
+    /// </summary>
+    public const int DefaultMaxRounds = 6;
+    public const int DefaultMaxCallsPerRound = 3;
+    public const int DefaultMaxEvidenceCalls = 12;
+    public const int MaxRoundsLimit = 20;
+    public const int MaxCallsPerRoundLimit = 10;
+    public const int MaxEvidenceCallsLimit = 60;
+
+    /// <summary>复核最多几轮（默认 6，1–20）。自定义档可手改 <c>model.json</c>；试用档不读它。</summary>
+    public int MaxRounds { get; set; } = DefaultMaxRounds;
+
+    /// <summary>单轮最多取证调用次数（默认 3，1–10）。自定义档可手改 <c>model.json</c>；试用档不读它。</summary>
+    public int MaxCallsPerRound { get; set; } = DefaultMaxCallsPerRound;
+
+    /// <summary>整条复核累计最多取证调用次数（默认 12，1–60）。自定义档可手改；试用档不读它。</summary>
+    public int MaxEvidenceCalls { get; set; } = DefaultMaxEvidenceCalls;
 
     public bool HasApiKey => ApiKey.Length > 0;
 
@@ -62,11 +87,10 @@ public sealed class ModelConfig
             cfg.BaseUrl = Str(root, "baseUrl");
             cfg.Model = Str(root, "model");
             cfg.ApiKey = Str(root, "apiKey");
-            if (root.TryGetProperty("maxRounds", out var r) && r.ValueKind == JsonValueKind.Number
-                && r.TryGetInt32(out var rounds) && rounds is > 0 and <= 20)
-            {
-                cfg.MaxRounds = rounds;
-            }
+            // 三个预算字段相互独立；缺失 / 非数字 / 超界都回落各自默认值（见类注释）
+            cfg.MaxRounds = IntInRange(root, "maxRounds", 1, MaxRoundsLimit, DefaultMaxRounds);
+            cfg.MaxCallsPerRound = IntInRange(root, "maxCallsPerRound", 1, MaxCallsPerRoundLimit, DefaultMaxCallsPerRound);
+            cfg.MaxEvidenceCalls = IntInRange(root, "maxEvidenceCalls", 1, MaxEvidenceCallsLimit, DefaultMaxEvidenceCalls);
         }
         catch (JsonException)
         {
@@ -79,6 +103,8 @@ public sealed class ModelConfig
     /// <summary>
     /// 存盘。**key 为空时保留原值**：页面永远拿不到明文，用户只是想改模型名时
     /// 输入框是空的，这时候把 key 清掉就等于「改个模型名把密钥删了」。
+    /// 只写 baseUrl / model / apiKey 三项；文件里已有的手写预算字段（<c>maxRounds</c> /
+    /// <c>maxCallsPerRound</c> / <c>maxEvidenceCalls</c>）原样保留，不主动写出新字段。
     /// </summary>
     public void Save(string? path = null, bool keepExistingKeyWhenEmpty = true)
     {
@@ -98,14 +124,15 @@ public sealed class ModelConfig
         var json = new StringBuilder(256)
             .Append("{\n  \"baseUrl\": \"").Append(EvidenceFiles.Escape(BaseUrl)).Append('"')
             .Append(",\n  \"model\": \"").Append(EvidenceFiles.Escape(Model)).Append('"')
-            .Append(",\n  \"apiKey\": \"").Append(EvidenceFiles.Escape(ApiKey)).Append('"')
-            .Append(",\n  \"maxRounds\": ").Append(MaxRounds)
-            .Append("\n}\n")
-            .ToString();
+            .Append(",\n  \"apiKey\": \"").Append(EvidenceFiles.Escape(ApiKey)).Append('"');
+        // 默认生成的 model.json 只写 baseUrl / model / apiKey —— 三个预算字段是隐藏手改入口，
+        // 不主动写出；但用户已在文件里手写的同名字段原样回写，保存其它项不丢（见方法注释）。
+        AppendExistingBudgetFields(json, path);
+        json.Append("\n}\n");
 
         // 先写临时文件再替换：写到一半崩掉不会留下半截 JSON（那会被当成「没配」）
         var tmp = path + ".tmp";
-        File.WriteAllText(tmp, json, new UTF8Encoding(false));
+        File.WriteAllText(tmp, json.ToString(), new UTF8Encoding(false));
         File.Move(tmp, path, overwrite: true);
     }
 
@@ -133,4 +160,44 @@ public sealed class ModelConfig
         => root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String
             ? v.GetString() ?? string.Empty
             : string.Empty;
+
+    /// <summary>读一个整数配置；缺失 / 非数字 / 非整数 / 超界一律返回 <paramref name="fallback"/>。</summary>
+    private static int IntInRange(JsonElement root, string name, int min, int max, int fallback)
+    {
+        if (!root.TryGetProperty(name, out var v) || v.ValueKind != JsonValueKind.Number)
+            return fallback;
+        if (!v.TryGetInt32(out var n) || n < min || n > max)
+            return fallback;
+        return n;
+    }
+
+    private static readonly string[] BudgetFieldNames = ["maxRounds", "maxCallsPerRound", "maxEvidenceCalls"];
+
+    /// <summary>
+    /// 已有 model.json 里手写的预算字段（<c>maxRounds</c> / <c>maxCallsPerRound</c> /
+    /// <c>maxEvidenceCalls</c>）原样追加回写 —— 保留用户手写的值（即使不在合法范围也原样留着，
+    /// 下一次 Load 会按默认值回落，但不能悄悄把人家写的字段删掉）。
+    /// 新文件 / 坏 JSON 时一个都不写：默认生成的文件只有三项。
+    /// </summary>
+    private static void AppendExistingBudgetFields(StringBuilder json, string path)
+    {
+        if (!File.Exists(path))
+            return;
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                return;
+            foreach (var name in BudgetFieldNames)
+            {
+                if (root.TryGetProperty(name, out var v))
+                    json.Append(",\n  \"").Append(name).Append("\": ").Append(v.GetRawText());
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            // 旧文件读不了：保存只写三项，不冒险覆盖预算字段
+        }
+    }
 }

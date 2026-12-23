@@ -28,25 +28,57 @@ public sealed record ToolReply(bool Ok, string Json, int Bytes, int Ms, string? 
 ///   · 全程只读：不写文件、不改注册表、不跟随 reparse point
 ///   · 只有 <c>binary_grep</c> 读文件内容，读之前重新查一次云占位属性
 ///     （枚举时的缓存值可能已经过期）—— 读占位文件等于请求云端数据，OneDrive 会把整个文件拉下来
-///   · 预算：单轮 ≤ <see cref="MaxCallsPerRound"/> 次、整条复核 ≤ <see cref="MaxEvidenceCalls"/> 次，
-///     单次返回 ≤ <see cref="MaxReplyBytes"/>；额度**不随返回体下发**（返回体只会在下一轮读到，
-///     那时数字已经过期），只在每轮开头由 <c>ReviewPrompt.RoundHeader</c> 播报一次
+///   · 预算（按档生效，见 <see cref="ApplyBudget"/>）：单轮 ≤ <see cref="CallsPerRoundLimit"/> 次、
+///     整条复核 ≤ <see cref="EvidenceCallsLimit"/> 次，单次返回 ≤ <see cref="MaxReplyBytes"/>；
+///     静态常量 <see cref="MaxCallsPerRound"/>（3）/ <see cref="MaxEvidenceCalls"/>（12）是默认值
+///     （也是免费试用档固定值）：自定义档可由 <c>model.json</c> 的 <c>maxCallsPerRound</c>（1–10）/
+///     <c>maxEvidenceCalls</c>（1–60）覆盖，由 <see cref="ReviewRunner"/> 在开跑时按
+///     <see cref="AiConfig"/> 的生效值下发（<see cref="ApplyBudget"/>）；
+///     额度**不随返回体下发**（返回体只会在下一轮读到，那时数字已经过期），
+///     只在每轮开头由 <c>ReviewPrompt.RoundHeader</c> 播报一次
 ///   · 审计：每次调用（含被拒的）都进 <see cref="Audit"/>，由调用方落 <c>review_calls</c>
 /// </summary>
 public sealed class ReviewTools
 {
     /// <summary>
-    /// 单轮取证次数上限。一轮里连查 3 处还没方向，说明该换个工具或者直接交人工，
-    /// 不是继续把这一轮花在瞎翻目录上。
+    /// 单轮取证次数上限的默认值（3；也作免费试用档固定值）。一轮里连查 3 处还没方向，
+    /// 说明该换个工具或者直接交人工，不是继续把这一轮花在瞎翻目录上。
+    /// 自定义档可由 model.json 的 <c>maxCallsPerRound</c> 覆盖 —— 生效值看实例
+    /// <see cref="CallsPerRoundLimit"/>。
     /// </summary>
-    public const int MaxCallsPerRound = 3;
+    public const int MaxCallsPerRound = ModelConfig.DefaultMaxCallsPerRound;
 
     /// <summary>
-    /// 整条复核的取证总上限（跨轮累计）。4 轮 × 3 次 —— 默认 6 轮里通常用不满。
+    /// 整条复核的取证总上限的默认值（12；也作免费试用档固定值）。4 轮 × 3 次 —— 默认 6 轮里通常用不满。
     /// 两个上限都要留着：只有总上限时，模型会在一轮里连撞（实测连撞两次同样的墙）；
     /// 只有单轮上限时，轮数一多就没人管总量。
+    /// 自定义档可由 model.json 的 <c>maxEvidenceCalls</c> 覆盖 —— 生效值看实例
+    /// <see cref="EvidenceCallsLimit"/>。
     /// </summary>
-    public const int MaxEvidenceCalls = 12;
+    public const int MaxEvidenceCalls = ModelConfig.DefaultMaxEvidenceCalls;
+
+    /// <summary>
+    /// 本实例的生效单轮取证上限（默认 3）。<see cref="ReviewRunner"/> 起手按
+    /// <see cref="AiConfig"/> 的生效值调用 <see cref="ApplyBudget"/> 覆盖它；
+    /// 直接 new 出来用（自检 / 单测）保持默认值。
+    /// </summary>
+    public int CallsPerRoundLimit { get; private set; } = MaxCallsPerRound;
+
+    /// <summary>
+    /// 本实例的生效整条取证总上限（默认 12）。<see cref="ReviewRunner"/> 起手按
+    /// <see cref="AiConfig"/> 的生效值调用 <see cref="ApplyBudget"/> 覆盖它。
+    /// </summary>
+    public int EvidenceCallsLimit { get; private set; } = MaxEvidenceCalls;
+
+    /// <summary>
+    /// 按当前档的生效值配置预算（自定义档 = <c>model.json</c> 校验后的值；免费试用档 = 6/3/12 默认）。
+    /// 非正数回落静态默认值，保证实例始终有合法上限。
+    /// </summary>
+    public void ApplyBudget(int maxCallsPerRound, int maxEvidenceCalls)
+    {
+        CallsPerRoundLimit = maxCallsPerRound > 0 ? maxCallsPerRound : MaxCallsPerRound;
+        EvidenceCallsLimit = maxEvidenceCalls > 0 ? maxEvidenceCalls : MaxEvidenceCalls;
+    }
 
     /// <summary>单次返回字节上限。超了就截断并告诉模型「用更窄的范围」。</summary>
     public const int MaxReplyBytes = 4096;
@@ -167,11 +199,11 @@ public sealed class ReviewTools
     /// <summary>已消耗的取证次数（<c>decide</c> 不计）。</summary>
     public int EvidenceCalls => _evidenceCalls;
 
-    /// <summary>整条复核还剩几次取证。</summary>
-    public int RemainingCalls => Math.Max(0, MaxEvidenceCalls - _evidenceCalls);
+    /// <summary>整条复核还剩几次取证（按本实例的生效总上限算）。</summary>
+    public int RemainingCalls => Math.Max(0, EvidenceCallsLimit - _evidenceCalls);
 
-    /// <summary>本轮还剩几次取证。</summary>
-    public int RemainingInRound => Math.Max(0, MaxCallsPerRound - _roundCalls);
+    /// <summary>本轮还剩几次取证（按本实例的生效单轮上限算）。</summary>
+    public int RemainingInRound => Math.Max(0, CallsPerRoundLimit - _roundCalls);
 
     /// <summary>
     /// 进入新一轮，重置「本轮已用」。
@@ -223,18 +255,18 @@ public sealed class ReviewTools
             }
 
             // 总预算先判：耗尽就是耗尽，不能让模型以为「下一轮还有」
-            if (_evidenceCalls >= MaxEvidenceCalls)
+            if (_evidenceCalls >= EvidenceCallsLimit)
             {
                 return Record(seq, name, args, false,
-                    $"整条复核的取证额度已用完（共 {MaxEvidenceCalls} 次）。用现有证据下结论，或交给人工。",
+                    $"整条复核的取证额度已用完（共 {EvidenceCallsLimit} 次）。用现有证据下结论，或交给人工。",
                     watch);
             }
 
             // 单轮上限：逼它一轮内先收敛，别把一整轮都花在同一个方向上
-            if (_roundCalls >= MaxCallsPerRound)
+            if (_roundCalls >= CallsPerRoundLimit)
             {
                 return Record(seq, name, args, false,
-                    $"这一轮的 {MaxCallsPerRound} 次取证已用完（整条还剩 {RemainingCalls} 次）。"
+                    $"这一轮的 {CallsPerRoundLimit} 次取证已用完（整条还剩 {RemainingCalls} 次）。"
                     + "用已有证据下结论；确实还缺关键信息，就先把这一轮答完，下一轮再查。", watch);
             }
 

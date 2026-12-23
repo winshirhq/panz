@@ -70,6 +70,11 @@ public static class ReviewRunner
             return ReviewOutcome.Fail(item.Path,
                 "没有复核提示词：内置提示词资源缺失（打包漏了资源）");
 
+        // 三处上限取同一份生效值：把本档预算先下发到工具层（自定义档取 model.json 校验后的
+        // 三字段；免费试用档恒为默认 6/3/12，忽略 model.json）。不调的话工具层保持默认 3/12，
+        // 会跟轮循环 / 轮头 / 页面 budget 对不上。
+        tools.ApplyBudget(config.MaxCallsPerRound, config.MaxEvidenceCalls);
+
         var client = new LlmClient(config);
         var messages = new List<string>(8)
         {
@@ -101,7 +106,8 @@ public static class ReviewRunner
             // 一次请求就是一轮，工具返回里任何数字都要等下一轮才读得到，那时已经过期 ——
             // 所以返回体干脆不带额度，全部在这一步、发请求之前说。见 ReviewPrompt.RoundHeader。
             messages.Add(LlmClient.Message("user",
-                ReviewPrompt.RoundHeader(round, config.MaxRounds, tools.RemainingCalls)));
+                ReviewPrompt.RoundHeader(round, config.MaxRounds, tools.RemainingCalls,
+                    config.MaxCallsPerRound)));
 
             // 流式：正文一段一段往界面上贴。用 ChatStreamAsync 而不是 ChatAsync，
             // 非流式那一轮在界面上是「十几秒没有任何反应」，用户没法判断是不是卡住了。

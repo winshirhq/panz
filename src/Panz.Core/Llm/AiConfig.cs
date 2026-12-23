@@ -3,12 +3,13 @@ using System.Text.Json;
 namespace Panz.Core.Llm;
 
 /// <summary>
-/// AI 双档配置（2026-12-20 确认）：
+/// AI 双档配置（2026-12-20 确认；2026-12-23 起取证预算按档生效）：
 ///   · <c>custom</c>（自定义）：沿用 <see cref="ModelConfig"/>（<c>%USERPROFILE%\.panz\model.json</c> 的
-///     <c>baseUrl</c> / <c>model</c> / <c>apiKey</c> / <c>maxRounds</c>），请求走用户自己的 OpenAI 兼容服务，
-///     带 <c>model</c>；
+///     <c>baseUrl</c> / <c>model</c> / <c>apiKey</c>，以及隐藏手改的 <c>maxRounds</c> /
+///     <c>maxCallsPerRound</c> / <c>maxEvidenceCalls</c>），请求走用户自己的 OpenAI 兼容服务，带 <c>model</c>；
 ///   · <c>trial</c>（免费试用）：授权码存 <c>&lt;数据根&gt;\settings.json</c> 的 <c>ai.trialKey</c>，
-///     接口地址写死为 <see cref="TrialEndpoint"/>（非 OpenAI 兼容路径），请求不带 <c>model</c>。
+///     接口地址写死为 <see cref="TrialEndpoint"/>（非 OpenAI 兼容路径），请求不带 <c>model</c>；
+///     取证预算恒用默认 <c>6 / 3 / 12</c>，**不读** <c>model.json</c> 里的同名字段、也不改那个文件。
 ///
 /// <c>settings.json</c> 的 <c>ai.mode</c> 缺省 / 非法一律按 <c>custom</c>；切档不动另一档的配置：
 /// <c>model.json</c> 只归自定义档，<c>ai.mode</c> / <c>ai.trialKey</c> 只归免费试用档。
@@ -34,8 +35,30 @@ public sealed class AiConfig
 
     public bool HasTrialKey => TrialKey.Length > 0;
 
-    /// <summary>复核轮数上限仍来自自定义档的 <c>model.json</c>（默认 6）；免费试用档沿用默认值。</summary>
-    public int MaxRounds => Custom.MaxRounds;
+    /// <summary>
+    /// 复核轮数上限（按档生效）：自定义档取 <c>model.json</c> 的 <c>maxRounds</c>（已校验 1–20，
+    /// 缺省 6）；免费试用档恒用默认 <see cref="ModelConfig.DefaultMaxRounds"/>（6），忽略 model.json。
+    /// </summary>
+    public int MaxRounds => IsTrial
+        ? ModelConfig.DefaultMaxRounds
+        : (Custom is null ? ModelConfig.DefaultMaxRounds : Custom.MaxRounds);
+
+    /// <summary>
+    /// 单轮最多取证调用次数（按档生效）：自定义档取 <c>model.json</c> 的 <c>maxCallsPerRound</c>
+    /// （1–10，缺省 3）；免费试用档恒用默认 <see cref="ModelConfig.DefaultMaxCallsPerRound"/>（3）。
+    /// </summary>
+    public int MaxCallsPerRound => IsTrial
+        ? ModelConfig.DefaultMaxCallsPerRound
+        : (Custom is null ? ModelConfig.DefaultMaxCallsPerRound : Custom.MaxCallsPerRound);
+
+    /// <summary>
+    /// 整条复核累计最多取证调用次数（按档生效）：自定义档取 <c>model.json</c> 的
+    /// <c>maxEvidenceCalls</c>（1–60，缺省 12）；免费试用档恒用默认
+    /// <see cref="ModelConfig.DefaultMaxEvidenceCalls"/>（12）。
+    /// </summary>
+    public int MaxEvidenceCalls => IsTrial
+        ? ModelConfig.DefaultMaxEvidenceCalls
+        : (Custom is null ? ModelConfig.DefaultMaxEvidenceCalls : Custom.MaxEvidenceCalls);
 
     /// <summary>当前选中档是否配齐：自定义看三项齐不齐，免费试用看授权码非空。</summary>
     public bool IsReady => IsTrial ? TrialKey.Length > 0 : Custom.IsReady;

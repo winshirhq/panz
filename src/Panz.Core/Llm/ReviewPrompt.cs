@@ -64,16 +64,23 @@ public static class ReviewPrompt
     /// 最后一轮（轮数到上限，或额度提前用完的那一轮）直接换成强硬短句：不可再取证，有结论直接
     /// decide，否则说明为什么定不了。那一轮由本地硬拒任何取证调用（见 <see cref="ReviewTools.BeginLastRound"/>）。
     ///
-    /// 轮数也在这里给：上限来自 <c>model.json</c> 的 <c>maxRounds</c>（默认 6），
+    /// 轮数也在这里给：生效上限来自 <see cref="AiConfig"/>（自定义档 = <c>model.json</c> 的
+    /// <c>maxRounds</c> 默认 6、<c>maxCallsPerRound</c> 默认 3、<c>maxEvidenceCalls</c> 默认 12，
+    /// 缺省 / 非法回落默认；免费试用档恒用默认 6 / 3 / 12，不读 <c>model.json</c>），
     /// 系统提示词是固定前缀、不掺这种可配值。第 1 轮也发：不然开局它既不知道总轮数，
     /// 也不知道自己是第 1 轮，推不出还剩几轮。
     /// </summary>
     /// <param name="round">当前轮次（从 1 开始）。</param>
-    /// <param name="maxRounds">轮数上限（<c>ModelConfig.MaxRounds</c>）。</param>
-    /// <param name="totalLeft">整条复核还剩几次取证（本轮开头的值）。</param>
-    public static string RoundHeader(int round, int maxRounds, int totalLeft)
+    /// <param name="maxRounds">生效的轮数上限（<see cref="AiConfig.MaxRounds"/>）。</param>
+    /// <param name="totalLeft">整条复核还剩几次取证（本轮开头的值，按生效总上限算）。</param>
+    /// <param name="maxCallsPerRound">
+    /// 生效的单轮取证上限（<see cref="AiConfig.MaxCallsPerRound"/>）；省略时用默认常量
+    /// <see cref="ReviewTools.MaxCallsPerRound"/>（3，兼容 pro 自检的 3 参调用）。
+    /// </param>
+    public static string RoundHeader(int round, int maxRounds, int totalLeft,
+        int maxCallsPerRound = ReviewTools.MaxCallsPerRound)
     {
-        var inRound = Math.Min(ReviewTools.MaxCallsPerRound, totalLeft);
+        var inRound = Math.Min(maxCallsPerRound, totalLeft);
         if (round >= maxRounds || totalLeft <= 0)
         {
             var why = totalLeft <= 0
