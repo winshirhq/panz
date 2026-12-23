@@ -1746,6 +1746,74 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .snap-toggle.sec:hover{color:var(--fg)}
   .snap-toggle.sec[disabled]{opacity:.45;cursor:not-allowed}
 
+  /* ---------- 快照备注（2026-12-22）：列表第二行 + 编辑入口 + 气泡；对比栏只读 chip ---------- */
+  .snap-cell{min-width:0}
+  .snap-line1{display:flex;align-items:center;gap:6px;min-height:21px}
+  .snap-line1 .snap-del{margin-right:0;vertical-align:0}
+  .snap-time{font-variant-numeric:tabular-nums}
+  /* 备注正文：时间下方一行小字、单行省略；没备注时节点不存在（不占位） */
+  .snap-note{
+    display:block;margin-top:1px;padding-left:25px;
+    font-size:11.5px;font-weight:400;line-height:1.55;color:var(--muted);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;
+  }
+  .snap-note.noindent{padding-left:0}
+  /* 列表行右侧的编辑入口：hover / 选中 / 编辑中才显形 */
+  .snap-note-btn{
+    appearance:none;border:0.5px solid transparent;background:transparent;cursor:pointer;
+    display:inline-flex;align-items:center;justify-content:center;gap:3px;
+    height:21px;padding:0 6px;margin-left:auto;flex:0 0 auto;border-radius:5px;
+    font-size:11.5px;font-weight:600;line-height:1;color:var(--accent);
+    opacity:0;transition:opacity .12s,background .12s,color .12s;
+  }
+  .snap-note-btn.edit{color:var(--muted);padding:0 5px}
+  .snap-note-btn:hover{background:var(--accent-soft)}
+  .snap-note-btn.edit:hover{color:var(--accent)}
+  .snap-note-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px;opacity:1}
+  .snap-note-btn svg{width:13px;height:13px;display:block}
+  .snap-menu tbody tr:hover .snap-note-btn,
+  .snap-menu tbody tr.sel .snap-note-btn,
+  .snap-menu tbody tr.editing .snap-note-btn{opacity:1}
+  .snap-menu tbody tr.sel .snap-time{font-weight:700}
+  .snap-menu tbody tr.sel .snap-note{font-weight:400}
+  .snap-menu tbody tr.editing td{background:var(--accent-soft)}
+  .snap-menu tbody tr.editing td:first-child{box-shadow:inset 2px 0 0 var(--accent)}
+  /* 「对比快照」栏里基线备注的只读 chip（长备注省略；顶部「当前快照」栏不显示） */
+  .s-note{
+    display:inline-block;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+    font-size:11.5px;font-weight:600;line-height:1.5;color:var(--fg-2);
+    background:var(--btn-soft);border:0.5px solid var(--border);border-radius:5px;
+    padding:1px 7px;vertical-align:1px;
+  }
+  /* 备注编辑气泡：挂在 body（窗口根）下，绝对定位，不被下拉 / 滚动容器裁切 */
+  .note-pop{
+    position:fixed;z-index:200;width:min(322px,calc(100vw - 24px));
+    background:var(--surface-raised);border:0.5px solid var(--border-hover);
+    border-radius:10px;box-shadow:var(--shadow-panel);padding:9px 10px 8px;
+  }
+  .note-pop[hidden]{display:none}
+  .note-pop-row{display:flex;align-items:center;gap:8px}
+  .note-pop .note-input{flex:1 1 auto;width:auto;min-width:0;height:30px;padding:0 9px;font-size:12.5px}
+  .note-count{
+    flex:0 0 auto;min-width:34px;text-align:right;font-variant-numeric:tabular-nums;
+    font-size:11px;font-weight:600;line-height:1;color:var(--muted);
+  }
+  .note-count.full{color:var(--warn)}
+  .note-pop-foot{display:flex;align-items:center;gap:8px;margin-top:7px}
+  .note-pop-hint{flex:1 1 auto;font-size:11px;line-height:1.5;color:var(--muted)}
+  .note-pop-hint kbd{
+    font-size:10px;font-weight:600;line-height:1;color:var(--fg-2);
+    background:var(--btn-soft);border:0.5px solid var(--border);border-radius:3px;
+    padding:1px 4px;margin:0 1px;font-family:ui-monospace,Consolas,monospace;
+  }
+  .note-clear{
+    flex:0 0 auto;border:0;background:none;padding:2px 5px;border-radius:4px;cursor:pointer;
+    color:var(--muted);font-size:11px;font-weight:600;line-height:1.4;
+  }
+  .note-clear:hover{color:var(--danger);background:var(--danger-soft)}
+  .note-clear:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+  .note-clear[hidden]{display:none}
+
   /* ============ 设置面板 ============
      遮罩 + 居中卡片。Esc / 点遮罩 / 右上角 × 都能关。
      内容区目前只有「外观」，主题从原来的「点一下循环切换」改成三档分段，
@@ -9492,10 +9560,19 @@ function __dwMain(bootSnap) {
     __dwVolStateSet(sumVolumeOf(), { cmpId: compareSnapId || 0, cmpOpen: cmpOpen ? 1 : 0 });
   }
 
-  function renderSnapshots() {
+  function renderSnapshots(keepMenus) {
     var box = document.getElementById('snapBox');
     var tag = document.getElementById('snapTag');
     if (!box) { return; }
+
+    // 备注保存后的清单刷新要保住已经展开的下拉（否则每存一次备注下拉就被关上）
+    var hadSnapOpen = false, hadCmpOpen = false;
+    if (keepMenus) {
+      var oldSnapMenu = box.querySelector('#snapMenu');
+      var oldCmpMenu = box.querySelector('#cmpMenu');
+      hadSnapOpen = !!(oldSnapMenu && !oldSnapMenu.hidden);
+      hadCmpOpen = !!(oldCmpMenu && !oldCmpMenu.hidden);
+    }
 
     /* 列表数据源是宿主给的 data.snaps：**该卷全部 done 快照**，每行带
        mode / 引擎 / 目录数 / 目录合计，以及「同 root+mode 的上一份」算出的变化量
@@ -9546,6 +9623,8 @@ function __dwMain(bootSnap) {
         scanSec: (typeof row.sec === 'number' && row.sec > 0) ? row.sec : null,
         prevStamp: String(row.ps || ''),
         prevId: Number(row.pi) || 0,
+        // 备注（迁移 024 的 snapshots.note）：空串 = 没备注
+        note: String(row.note || ''),
         order: isNaN(ms) ? 0 : ms
       });
     });
@@ -9685,23 +9764,51 @@ function __dwMain(bootSnap) {
              (secText ? ' · ' + esc(secText) : '') + '</span>';
     }
 
+    /* 备注（snapshots.note）：列表里时间下方第二行小字（单行省略、没备注不占位）；
+       编辑入口只在 hover / 选中 / 编辑中显形：没备注「＋ 备注」、有备注铅笔 ✎。 */
+    var NOTE_PENCIL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"'
+      + ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+      + '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
+
+    function noteEditBtnHtml(item) {
+      var note = item.note || '';
+      if (note) {
+        return '<button type="button" class="snap-note-btn edit" data-note-edit="' + item.id + '"'
+          + ' title="编辑备注：' + esc(note) + '" aria-label="编辑备注">' + NOTE_PENCIL_SVG + '</button>';
+      }
+      return '<button type="button" class="snap-note-btn add" data-note-edit="' + item.id + '"'
+        + ' title="给这份快照加备注" aria-label="加备注">＋ 备注</button>';
+    }
+
+    function noteLineHtml(item, noindent) {
+      var note = item.note || '';
+      if (!note) { return ''; }
+      return '<div class="snap-note' + (noindent ? ' noindent' : '') + '" title="' + esc(note) + '">'
+        + esc(note) + '</div>';
+    }
+
     function rowHtml(item, index) {
       // 清单里列的都是库里 done 的快照，正常都有数据；判不出来时只是不给点。
       var usable = snapAvailable(item.id);
-      var note = isLatestSnap(item.id) ? '最新' : (usable ? '' : '无数据文件');
+      var badge = isLatestSnap(item.id) ? '最新' : (usable ? '' : '无数据文件');
 
       return '<tr data-idx="' + index + '"' + (usable ? '' : ' class="off"') + '>' +
-             '<td class="path">' +
-               // 删除图标放时间前面（2026-12-09）。stopPropagation 在事件委托里做 ——
-               // 这颗按钮嵌在「点行切快照」的 tr 里，不拦会顺手把快照切过去。
-               '<button type="button" class="snap-del" data-sdel="' + item.id + '"' +
-                 ' title="删除这份快照" aria-label="删除这份快照">' +
-                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"' +
-                 ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-                 '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>' +
-               '</button>' +
-               esc(item.time) +
-               (note ? ' <span class="note">' + esc(note) + '</span>' : '') + '</td>' +
+             '<td class="path"><div class="snap-cell">' +
+               '<div class="snap-line1">' +
+                 // 删除图标放时间前面（2026-12-09）。stopPropagation 在事件委托里做 ——
+                 // 这颗按钮嵌在「点行切快照」的 tr 里，不拦会顺手把快照切过去。
+                 '<button type="button" class="snap-del" data-sdel="' + item.id + '"' +
+                   ' title="删除这份快照" aria-label="删除这份快照">' +
+                   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"' +
+                   ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+                   '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>' +
+                 '</button>' +
+                 '<span class="snap-time">' + esc(item.time) + '</span>' +
+                 (badge ? ' <span class="note">' + esc(badge) + '</span>' : '') +
+                 noteEditBtnHtml(item) +
+               '</div>' +
+               noteLineHtml(item, false) +
+             '</div></td>' +
              '<td class="sz">' + esc(fmtVol(item.used)) + '</td>' +
              '<td class="sz">' + esc(fmtVol(item.avail)) + '</td>' +
              '<td class="sz"' + (item.prevTime
@@ -9808,6 +9915,8 @@ function __dwMain(bootSnap) {
       if (cmpTxt) {
         cmpTxt.innerHTML = pick
           ? '<b>' + esc(pick.time) + '</b>' +
+            // 对比栏只读带出基线那份的备注（顶部「当前快照」栏不显示备注）
+            (pick.note ? '<span class="s-note" title="备注：' + esc(pick.note) + '">' + esc(pick.note) + '</span>' : '') +
             '<u>已用 ' + esc(fmtVol(pick.used)) + '</u>' +
             '<u>比当前早 ' + esc(spanText(cur.order - pick.order)) + '</u>'
           : '<i>没有更早的同口径快照</i>';
@@ -9819,7 +9928,11 @@ function __dwMain(bootSnap) {
         var sel = pick && item.id === compareSnapId ? ' sel' : '';
         rows += '<tr data-idx="' + items.indexOf(item) + '" data-list="cmp"' +
                 (usable ? ' class="' + (sel ? 'sel' : '') + '"' : ' class="off"') + '>' +
-                '<td class="path">' + esc(item.time) + '</td>' +
+                '<td class="path"><div class="snap-cell"><div class="snap-line1">' +
+                  '<span class="snap-time">' + esc(item.time) + '</span>' +
+                '</div>' +
+                noteLineHtml(item, true) +
+                '</div></td>' +
                 '<td class="sz">' + esc(fmtVol(item.used)) + '</td>' +
                 '<td class="sz">' + esc(fmtVol(item.avail)) + '</td>' +
                 '<td class="sz">' + esc(spanText(cur.order - item.order)) + '</td>' +
@@ -9967,6 +10080,12 @@ function __dwMain(bootSnap) {
 
     paintButton();
     closeMenus();
+    if (keepMenus) {
+      if (hadSnapOpen) { setOpen('cur', true); }
+      if (hadCmpOpen) { setOpen('cmp', true); }
+    }
+    // 备注编辑中（保存备注后清单刷新会重画所有行）：按当前开着的编辑目标重新标 editing
+    if (noteEditor && noteEditor.open) { noteMarkEditing(noteEditor.id); }
 
     if (tag) { tag.textContent = items.length + ' 份 · 默认最新'; }
   }
@@ -9979,8 +10098,9 @@ function __dwMain(bootSnap) {
 
      meta 也必须一起改：`snapAvailable` 靠 meta.latestId + meta.dataIds 判断
      「这一份有没有数据」，只换 snaps 的话，下拉里那行新快照点下去会报「没有数据文件」。 */
-  window.__dwSnapListRefresh = function (snaps, latestId) {
-    if (!snaps || !snaps.length) { return }
+  window.__dwSnapListRefresh = function (snaps, latestId, keepMenus) {
+    if (!snaps) { return }
+    if (!snaps.length) { return }
     data.snaps = snaps;
     if (window.DASH_DATA) { window.DASH_DATA.snaps = snaps; }
     if (meta) {
@@ -9992,7 +10112,7 @@ function __dwMain(bootSnap) {
       }
       if (latestId && !hit) { ids.push(Number(latestId)); }
     }
-    renderSnapshots();
+    renderSnapshots(keepMenus === true);
   };
 
   // 一次性绑定快照下拉的交互：监听挂在持久的 snapBox 上做事件委托，
@@ -10137,6 +10257,17 @@ function __dwMain(bootSnap) {
         return;
       }
 
+      /* 备注编辑入口（＋ 备注 / ✎）：必须排在「点行切快照」前面，否则点它会把快照也切过去。
+         行上的气泡由 noteOpen 摆位置；气泡节点挂在窗口根（#notePop），不在 #snapBox 里。 */
+      var noteBtn = target.closest ? target.closest('[data-note-edit]') : null;
+      if (noteBtn) {
+        event.stopPropagation();
+        var noteRow = noteBtn.parentNode;
+        while (noteRow && noteRow.tagName !== 'TR') { noteRow = noteRow.parentNode; }
+        noteOpen(Number(noteBtn.getAttribute('data-note-edit')), noteRow || noteBtn);
+        return;
+      }
+
       /* 删除图标：必须排在「点行切快照」前面，否则点它会把快照也切过去。
          这里只负责弹确认框，真正删在 doSnapDelete 里。 */
       var delBtn = target.closest ? target.closest('[data-sdel]') : null;
@@ -10245,6 +10376,10 @@ function __dwMain(bootSnap) {
     // 而下拉里的按钮 / 菜单节点是会重建的，旧闭包那份可能作用在已经脱离文档的节点上。
     __dwApi.snapDocClose = function (event) {
       if (box.contains(event.target)) { return; }
+      // 备注泡挂在 body 下（避开滚动容器裁剪）：点气泡里的输入框 / 清除不算点外面，
+      // 不能因此把快照下拉关掉（保存后还要在同一份列表里继续看）。
+      var nt = event.target;
+      if (nt && nt.closest && nt.closest('#notePop')) { return; }
       if (snapCloseMenus) { snapCloseMenus(); }
     };
     __dwBindOnce(document, 'snapDocClose', 'click', function (event) {
@@ -10343,6 +10478,158 @@ function __dwMain(bootSnap) {
   var snapItems = [];        // 当前卷的快照列表（renderSnapshots 重建时刷新），bindSnapshotPicker 的委托处理读它
   var snapSetOpen = null;    // renderSnapshots 注入：开 / 关下拉
   var snapCloseMenus = null; // 同上：两个下拉一起收
+
+  /* ---------- 快照备注编辑气泡（2026-12-22，snapshots.note） ----------
+     只在列表行里编辑（含当前快照那一行；对比栏 / 对比下拉只读）。
+     Enter 保存、Esc 取消（不改）、失焦（点别处）保存、清空后保存 = 删除备注（存空串）、
+     「清除」按钮同样删除。字数上限 30（maxlength + 计数满 30 变警示色，宿主再截断兜底）。
+     宿主落库后回 __dwSnapNoteResult（提示「备注已保存 / 备注已删除」）与
+     __dwSnapListRefresh（刷新列表 / 对比栏 / 下拉，同一份 note 数据源）。 */
+  var notePop = document.getElementById('notePop');
+  var noteInput = document.getElementById('noteInput');
+  var noteCount = document.getElementById('noteCount');
+  var noteClear = document.getElementById('noteClear');
+  var noteEditor = { open: false, id: 0 };
+  var noteCommitTimer = null;
+
+  function noteItemById(id) {
+    for (var i = 0; i < snapItems.length; i++) {
+      if (Number(snapItems[i].id) === Number(id)) { return snapItems[i]; }
+    }
+    return null;
+  }
+
+  function noteRowOf(id) {
+    var trs = document.querySelectorAll('#snapMenu tbody tr[data-idx]');
+    for (var i = 0; i < trs.length; i++) {
+      var it = snapItems[Number(trs[i].getAttribute('data-idx'))];
+      if (it && Number(it.id) === Number(id)) { return trs[i]; }
+    }
+    return null;
+  }
+
+  function noteMarkEditing(id) {
+    var trs = document.querySelectorAll('#snapMenu tbody tr[data-idx]');
+    for (var i = 0; i < trs.length; i++) {
+      var it = snapItems[Number(trs[i].getAttribute('data-idx'))];
+      var on = id != null && it && Number(it.id) === Number(id);
+      if (on) { trs[i].classList.add('editing'); }
+      else { trs[i].classList.remove('editing'); }
+    }
+  }
+
+  function noteUpdateCount() {
+    if (!noteInput) { return; }
+    if (noteInput.value.length > 30) { noteInput.value = noteInput.value.slice(0, 30); }
+    if (!noteCount) { return; }
+    var len = String(noteInput.value || '').length;
+    noteCount.textContent = len + '/30';
+    noteCount.classList.toggle('full', len >= 30);
+  }
+
+  function notePosition(anchorEl) {
+    if (!notePop) { return; }
+    var r = anchorEl && anchorEl.getBoundingClientRect ? anchorEl.getBoundingClientRect() : null;
+    var pw = notePop.offsetWidth || 300;
+    var ph = notePop.offsetHeight || 76;
+    var left = r ? r.left + 16 : 16;
+    left = Math.max(10, Math.min(left, window.innerWidth - pw - 10));
+    var top = r ? r.bottom + 5 : 64;
+    if (r && top + ph > window.innerHeight - 10) { top = r.top - ph - 5; }
+    top = Math.max(6, top);
+    notePop.style.left = Math.round(left) + 'px';
+    notePop.style.top = Math.round(top) + 'px';
+  }
+
+  function noteOpen(id, anchorEl) {
+    var item = noteItemById(id);
+    if (!item || !notePop || !noteInput) { return; }
+    if (noteCommitTimer) { clearTimeout(noteCommitTimer); noteCommitTimer = null; }
+    if (noteEditor.open && Number(noteEditor.id) === Number(id)) {
+      noteInput.focus();
+      noteInput.select();
+      return;
+    }
+    if (noteEditor.open) {
+      noteCommit();   // 正在编辑别的快照 → 先存掉，别把输入丢了
+      if (!anchorEl || !anchorEl.isConnected) { anchorEl = noteRowOf(id); }
+    }
+    noteEditor.open = true;
+    noteEditor.id = Number(id);
+    noteInput.value = item.note || '';
+    if (noteClear) { noteClear.hidden = !item.note; }
+    noteUpdateCount();
+    noteMarkEditing(id);
+    notePop.hidden = false;
+    notePosition(anchorEl);
+    noteInput.focus();
+    noteInput.select();
+  }
+
+  function noteClose() {
+    noteMarkEditing(null);
+    noteEditor.open = false;
+    noteEditor.id = 0;
+    if (notePop) { notePop.hidden = true; }
+  }
+
+  function noteCommit() {
+    if (!noteEditor.open) { return; }
+    var id = noteEditor.id;
+    var item = noteItemById(id);
+    var val = String(noteInput ? noteInput.value : '').replace(/\s+/g, ' ').trim();
+    if (val.length > 30) { val = val.slice(0, 30); }
+    var old = item ? (item.note || '') : '';
+    noteClose();
+    if (!item || val === old) { return; }   // 没改：不发请求
+    try {
+      post({ action: 'snap-note', id: Number(id), note: val, vol: String(window.__dwVol || '') });
+    } catch (e) {
+      if (window.__dwToast) { window.__dwToast('备注保存失败：' + e.message, 'err'); }
+    }
+  }
+
+  function noteCancel() {
+    if (!noteEditor.open) { return; }
+    if (noteCommitTimer) { clearTimeout(noteCommitTimer); noteCommitTimer = null; }
+    noteClose();
+  }
+
+  function noteDelete() {
+    if (!noteEditor.open) { return; }
+    if (noteCommitTimer) { clearTimeout(noteCommitTimer); noteCommitTimer = null; }
+    var id = noteEditor.id;
+    var item = noteItemById(id);
+    var had = !!(item && item.note);
+    noteClose();
+    if (!had) { return; }
+    try {
+      post({ action: 'snap-note', id: Number(id), note: '', vol: String(window.__dwVol || '') });
+    } catch (e) {
+      if (window.__dwToast) { window.__dwToast('备注删除失败：' + e.message, 'err'); }
+    }
+  }
+
+  function noteFocusOut(event) {
+    if (!noteEditor.open || !notePop) { return; }
+    var rt = event && event.relatedTarget;
+    if (rt && notePop.contains(rt)) { return; }
+    // 延迟到这一轮点击事件走完再存：否则重画列表会把刚点的按钮换掉，点击被吞
+    if (noteCommitTimer) { clearTimeout(noteCommitTimer); }
+    noteCommitTimer = setTimeout(function () {
+      noteCommitTimer = null;
+      if (noteEditor.open && !notePop.contains(document.activeElement)) { noteCommit(); }
+    }, 0);
+  }
+
+  // 命名避开已有的 __dwApi.noteInput（那是目录树预取记录「用户最近有没有在动」的探针，
+  // bindPrefetch 会在每次 boot 里重新覆盖它）—— 这里统一用 snapNote* 前缀。
+  __dwApi.snapNoteInput = noteUpdateCount;
+  __dwApi.snapNoteCommit = noteCommit;
+  __dwApi.snapNoteCancel = noteCancel;
+  __dwApi.snapNoteDelete = noteDelete;
+  __dwApi.snapNoteFocusOut = noteFocusOut;
+  bindNotePopOnce();
 
   /* 缓存键 = 「快照 id | 对比基线 id」。基线不同，diff 是完全两套数 ——
      只按快照 id 存会让「换成跟 3 天前比」直接命中旧的那份，屏幕上数字一动不动。 */
@@ -11109,6 +11396,47 @@ function __dwMain(bootSnap) {
 
   // 首份快照已经在 boot 里进过会话缓存（键按 wantCmp()，见 restoreCompareState 后面那段）
   boot(bootSnap);
+}
+
+/* ---------- 快照备注气泡（#notePop 是 HTML 末尾的静态节点，挂窗口根不被裁剪） ----------
+   事件只绑一次；具体行为转发给当前 boot 闭包的 __dwApi.note*（跟快照下拉的 snapPick
+   同一套转发）—— 每次 __dwMain 覆盖，绑定的监听不会指向已经过期的旧闭包。 */
+window.__dwSnapNoteResult = function (r) {
+  if (!r || !window.__dwToast) { return; }
+  if (!r.ok) {
+    window.__dwToast('备注保存失败：' + (r.error || '未知错误'), 'err');
+    return;
+  }
+  window.__dwToast(r.note ? '备注已保存' : '备注已删除', 'ok');
+};
+/* 这个函数在每次 boot 里都会调（__dwBindOnce 只认第一次绑定）：
+   不能在脚本解析时直接绑 —— 本脚本块在 <body> 中间，那时末尾的 #notePop 还没解析到。 */
+function bindNotePopOnce() {
+  var pop = document.getElementById('notePop');
+  var input = document.getElementById('noteInput');
+  var clear = document.getElementById('noteClear');
+  if (!pop || !input) { return; }
+  __dwBindOnce(input, 'noteInputEvt', 'input', function () {
+    if (__dwApi.snapNoteInput) { __dwApi.snapNoteInput(); }
+  });
+  __dwBindOnce(input, 'noteKeydown', 'keydown', function (event) {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (__dwApi.snapNoteCommit) { __dwApi.snapNoteCommit(); }
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();   // 不让 document 上的 Esc（收起下拉）跟着跑
+      if (__dwApi.snapNoteCancel) { __dwApi.snapNoteCancel(); }
+    }
+  });
+  __dwBindOnce(pop, 'noteFocusOut', 'focusout', function (event) {
+    if (__dwApi.snapNoteFocusOut) { __dwApi.snapNoteFocusOut(event); }
+  });
+  if (clear) {
+    __dwBindOnce(clear, 'noteClearEvt', 'click', function () {
+      if (__dwApi.snapNoteDelete) { __dwApi.snapNoteDelete(); }
+    });
+  }
 }
 </script>
 <script>
@@ -15413,6 +15741,20 @@ function __dwMain(bootSnap) {
   __dwBindOnce(window, 'dwTipResize', 'resize', hide);
 })();
 </script>
+
+<!-- 快照备注编辑气泡（挂窗口根，不放在 #snapBox 里：下拉 / 滚动容器会把它裁掉）。
+     逻辑在快照脚本块里（window.__dwSnapNoteResult / 静态事件转发）。 -->
+<div class="note-pop" id="notePop" role="dialog" aria-label="快照备注" hidden>
+  <div class="note-pop-row">
+    <input class="rl-input note-input" id="noteInput" type="text" maxlength="30" spellcheck="false" autocomplete="off"
+           placeholder="例如：安装某某软件前" aria-label="快照备注（最多 30 字）">
+    <span class="note-count" id="noteCount">0/30</span>
+  </div>
+  <div class="note-pop-foot">
+    <span class="note-pop-hint"><kbd>Enter</kbd> 保存 · <kbd>Esc</kbd> 取消 · 清空后保存即删除</span>
+    <button type="button" class="note-clear" id="noteClear" hidden>清除</button>
+  </div>
+</div>
 
 <!-- 全应用统一的提示条。操作逻辑只有一处：window.__dwToast（见外壳脚本）。
      放在 body 末尾、任何视图容器之外 —— 挂进规则页的话，切到别的视图它就跟着 hidden 了。 -->

@@ -182,7 +182,7 @@ CREATE TABLE snapshots (
   status      TEXT NOT NULL,   -- running | done | cancelled | failed
   duration_ms INTEGER,
   totals_json TEXT NOT NULL
-, raw_json TEXT, attr_set_id INTEGER);
+, raw_json TEXT, attr_set_id INTEGER, note TEXT NOT NULL DEFAULT '');
 
 -- ---------- index: idx_appmap_rules_volume ----------
 CREATE INDEX idx_appmap_rules_volume ON appmap_rules(volume);

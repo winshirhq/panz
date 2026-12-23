@@ -24,7 +24,7 @@ namespace Panz.Core.Store;
 internal static class MigrationRunner
 {
     /// <summary>当前程序支持的最高 schema 版本。</summary>
-    public const int LatestVersion = 23;
+    public const int LatestVersion = 24;
 
     /// <summary>schema.sql 建到的版本。空库从 0 直接建到这里，再往上的才走增量。</summary>
     public const int Baseline = 20;
@@ -155,6 +155,7 @@ internal static class MigrationRunner
     {
         var (name, sql) = LoadScript(version);
         sql = sql.Replace("${USER}", CurrentUserName());
+        sql = SkipExistingAddColumns(connection, sql);
 
         using var transaction = connection.BeginTransaction();
         using (var command = connection.CreateCommand())
@@ -182,6 +183,38 @@ internal static class MigrationRunner
         }
 
         transaction.Commit();
+    }
+
+    /// <summary>
+    /// 跳过「列已存在」的 <c>ALTER TABLE t ADD COLUMN c …;</c>（语句独占一行、以分号结尾）。
+    /// 新库的 <c>schema.sql</c> 会同步补上新增列（如 024 的 <c>snapshots.note</c>），
+    /// 而空库建完基线后仍会从 v20 把增量脚本跑一遍 —— 不跳过就会报 duplicate column name。
+    /// 旧库没有这一列，照常补上。
+    /// </summary>
+    private static string SkipExistingAddColumns(SqliteConnection connection, string sql)
+    {
+        return System.Text.RegularExpressions.Regex.Replace(
+            sql,
+            @"(?im)^[ \t]*ALTER[ \t]+TABLE[ \t]+(""?[A-Za-z_][A-Za-z0-9_]*""?)[ \t]+ADD[ \t]+COLUMN[ \t]+(""?[A-Za-z_][A-Za-z0-9_]*""?)[^;\r\n]*;",
+            match =>
+            {
+                var table = match.Groups[1].Value.Trim('"');
+                var column = match.Groups[2].Value.Trim('"');
+                return ColumnExists(connection, table, column) ? string.Empty : match.Value;
+            });
+    }
+
+    private static bool ColumnExists(SqliteConnection connection, string table, string column)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = $"PRAGMA table_info(\"{table.Replace("\"", "\"\"")}\")";
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            if (string.Equals(reader.GetString(1), column, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
     }
 
     /// <summary>找 <c>store/migrations/NNN_*.sql</c>，返回（文件名去扩展名, 正文）。</summary>

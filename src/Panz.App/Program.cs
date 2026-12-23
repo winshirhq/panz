@@ -4806,6 +4806,12 @@ internal static class Program
                     + $"\"total\":{total},\"pruned\":{pruned},"
                     + $"\"dirs\":{snapDirs},\"bytes\":{snapBytes}}})");
             }
+            else if (action == "snap-note")
+            {
+                // 快照备注（迁移 024）：只写 snapshots.note（<=30 字，空串 = 删除备注）；
+                // 落库后把该卷的快照清单推回页面，列表 / 对比栏 / 下拉一起刷新。
+                await HandleSnapNoteAsync(host, dbPath, msg!);
+            }
             else if (action == "scanlimit")
             {
                 // 设置里的「采集门槛」。存 KB —— 门槛要能表达 1 KB 这种量级，
@@ -5015,6 +5021,119 @@ internal static class Program
             await host.ExecuteScriptAsync(
                 "window.__panzUpsertResult({\"ok\":false,\"error\":\"" + JsonEscape(ex.Message) + "\"})");
         }
+    }
+
+    /// <summary>快照备注字数上限（需求 2026-12-22：页面 maxlength=30 拦一道，宿主截断兜底）。</summary>
+    private const int SnapshotNoteMaxLength = 30;
+
+    /// <summary>空白折叠成单个空格并 trim；超过 30 字截断兜底（页面端已 maxlength=30）。</summary>
+    private static string NormalizeSnapshotNote(string? raw)
+    {
+        var text = raw ?? string.Empty;
+        var sb = new StringBuilder(text.Length);
+        var lastSpace = false;
+        foreach (var ch in text)
+        {
+            if (char.IsWhiteSpace(ch) || char.IsControl(ch))
+            {
+                if (sb.Length > 0 && !lastSpace) { sb.Append(' '); lastSpace = true; }
+                continue;
+            }
+            sb.Append(ch);
+            lastSpace = false;
+        }
+        var note = sb.ToString().Trim();
+        if (note.Length > SnapshotNoteMaxLength)
+            note = note[..SnapshotNoteMaxLength];
+        return note;
+    }
+
+    /// <summary>
+    /// 页面保存 / 清除快照备注：<c>{action:"snap-note", id, note, vol}</c>。
+    /// 只更新 <c>snapshots.note</c>（一个字段一行 UPDATE，不碰其它列、不另建表），
+    /// 完成后：① 回执 <c>window.__dwSnapNoteResult</c> 让页面弹「备注已保存 / 备注已删除」；
+    /// ② 把该卷最新的快照清单推回 <c>window.__dwSnapListRefresh</c>（不重算快照数据），
+    /// 列表行 / 对比栏 / 对比下拉都按同一份 <c>note</c> 刷新。切卷后迟到的回推不盖当前卷。
+    /// </summary>
+    private static async Task HandleSnapNoteAsync(WebViewHost host, string? dbPath, JsonObject msg)
+    {
+        var id = msg["id"]?.GetValue<long>() ?? 0;
+        var note = NormalizeSnapshotNote(msg["note"]?.GetValue<string>());
+        var pageVol = (msg["vol"]?.GetValue<string>() ?? string.Empty).Trim().ToUpperInvariant();
+        var path = dbPath ?? DefaultDb();
+
+        var ok = false;
+        var error = string.Empty;
+        var snapsJson = string.Empty;
+        var volOfSnap = string.Empty;
+
+        try
+        {
+            if (id <= 0)
+            {
+                error = "没有指定快照";
+            }
+            else if (!File.Exists(path))
+            {
+                error = "数据库不存在";
+            }
+            else
+            {
+                var result = await Task.Run(() =>
+                {
+                    try
+                    {
+                        using var store = Store.Open(path);
+                        if (store.UpdateSnapshotNote(id, note) <= 0)
+                            return (Ok: false, Error: "找不到这份快照", Snaps: string.Empty, Vol: string.Empty);
+
+                        var root = store.RootOf(id);
+                        var vol = root.Length >= 2 && root[1] == ':'
+                            ? root[..1].ToUpperInvariant()
+                            : string.Empty;
+                        var list = root.Length > 0 ? DashboardExport.BuildSnapListJson(store, root) : string.Empty;
+                        return (Ok: true, Error: string.Empty, Snaps: list, Vol: vol);
+                    }
+                    catch (Exception ex)
+                    {
+                        ErrorLog.Report("snap-note", ex);
+                        return (Ok: false, Error: ex.Message, Snaps: string.Empty, Vol: string.Empty);
+                    }
+                });
+                ok = result.Ok;
+                error = result.Error;
+                snapsJson = result.Snaps;
+                volOfSnap = result.Vol;
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("snap-note", ex);
+            error = ex.Message;
+        }
+
+        try
+        {
+            // 先把「存没存上」告诉页面（成功：提示由页面按 note 是否为空决定「已保存 / 已删除」）
+            await host.ExecuteScriptAsync(
+                $"window.__dwSnapNoteResult && window.__dwSnapNoteResult({{\"ok\":{(ok ? "true" : "false")},"
+                + $"\"id\":{id},\"note\":\"{JsonEscape(note)}\",\"error\":\"{JsonEscape(error)}\"}})");
+
+            // 再推刷新后的清单：只认页面正在看的那一卷（空 vol = 无条件）
+            if (ok && snapsJson.Length > 0
+                && (pageVol.Length == 0 || volOfSnap.Length == 0 || volOfSnap == pageVol))
+            {
+                await host.ExecuteScriptAsync(
+                    $"window.__dwSnapListRefresh && window.__dwSnapListRefresh([{snapsJson}], 0, true)");
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("snap-note-push", ex);
+        }
+
+        if (ok)
+            ErrorLog.Note("lifecycle", $"snapshot-note id={id} vol={volOfSnap} len={note.Length}");
     }
 
     private static async Task UpsertAsync(WebViewHost host, JsonObject msg, string? dbPath)

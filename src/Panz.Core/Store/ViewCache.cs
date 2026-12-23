@@ -66,8 +66,14 @@ public static class ViewCache
     /// v12（2026-12-07）：<c>diff</c> 加了 <c>metaPrev</c> —— 「NTFS 元数据」卡要显示变化量。
     /// 旧缓存里没有这个键，徽标一个都不出现，同样像功能没做。
     /// </para>
+    /// <para>
+    /// v13（2026-12-22）：快照清单 <c>snaps</c> 每行加了 <c>note</c>（快照备注，迁移 024）。
+    /// 旧缓存里没有这个字段，页面读出来全是没备注；不升版本会像功能没做。
+    /// 另外快照备注改过之后，见 <c>Store.SnapshotShellKey</c>（备注指纹进 shellKey）——
+    /// 备注不进缓存键的话，改完备注重启又会读到旧 boot 缓存里的旧备注。
+    /// </para>
     /// </summary>
-    public const int Format = 12;
+    public const int Format = 13;
 
     public enum Kind
     {

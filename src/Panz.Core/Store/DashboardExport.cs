@@ -327,7 +327,25 @@ public static class DashboardExport
         // 变化量直接用库里存的 delta（同 root/mode 才比过；engine 不参与，不变量 6）。
         // 页面原来拿相邻两行的 used 相减：一份 normal 一份 elevated 也照样减，
         // 而 elevated 比 normal 多看见 300 个目录 —— 那个差值是假的。
-        sb.Append("],\"snaps\":[");
+        sb.Append("],\"snaps\":[").Append(BuildSnapListJson(store, root, rowDigests));
+        part = BuildPart(store, snapshotId, fillVolume: true);
+        sb.Append("]},\"snap\":").Append(BuildSnapshot(store, part, 0)).Append('}');
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// 快照清单的 JSON 数组内容（不含外面的 <c>[]</c>）：该卷全部 done 快照，
+    /// 字段与 <see cref="BuildBoot"/> 的 <c>snaps</c> 段一一对应（含备注 <c>note</c>）。
+    /// 首屏 boot 与「保存备注后只刷新清单」共用这一份，不两写。
+    /// </summary>
+    public static string BuildSnapListJson(Store store, string root)
+        => BuildSnapListJson(store, root, null);
+
+    private static string BuildSnapListJson(
+        Store store, string root, IReadOnlyList<Store.SnapshotRowDigest>? rowDigests)
+    {
+        var rows = rowDigests ?? store.ListSnapshotRows(root).OrderBy(r => r.Id).ToList();
+        var sb = new StringBuilder(1024);
         // 每组（权限口径）的上一份：stamp 用来显示「对比 2026-11-02 23:42」，
         // id 用来在页面里定位那一行 —— 两份同 stamp 时只有 id 能区分。
         var lastByMode = new Dictionary<string, (long Id, string Stamp)>(StringComparer.Ordinal);
@@ -335,9 +353,9 @@ public static class DashboardExport
         // 都用它 —— 用户要看的是「盘上多了/少了多少」，不是目录树合计的差。
         var lastUsedByMode = new Dictionary<string, long>(StringComparer.Ordinal);
 
-        for (var i = 0; i < rowDigests.Count; i++)
+        for (var i = 0; i < rows.Count; i++)
         {
-            var row = rowDigests[i];
+            var row = rows[i];
             if (i > 0)
                 sb.Append(',');
 
@@ -362,6 +380,9 @@ public static class DashboardExport
             sb.Append(",\"c\":").Append(row.DirAlloc);
             sb.Append(",\"u\":").Append(rowUsed);
             sb.Append(",\"v\":").Append(rowAvail);
+            // 快照备注（迁移 024 的 snapshots.note）：空串 = 没有备注。
+            // 顶部「当前快照」栏不显示；列表第二行 / 对比栏 / 对比下拉只读展示。
+            sb.Append(",\"note\":").Append(J(row.Note));
 
             if (row.Delta is { } delta)
                 sb.Append(",\"g\":").Append(delta);
@@ -391,8 +412,6 @@ public static class DashboardExport
             if (rowUsed > 0) lastUsedByMode[mode] = rowUsed;
         }
 
-        part = BuildPart(store, snapshotId, fillVolume: true);
-        sb.Append("]},\"snap\":").Append(BuildSnapshot(store, part, 0)).Append('}');
         return sb.ToString();
     }
 

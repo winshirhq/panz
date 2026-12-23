@@ -1117,7 +1117,7 @@ public sealed class Store : IDisposable
     /// </summary>
     public sealed record SnapshotRowDigest(
         long Id, string StartedAt, string Mode, long DirAlloc, long? Delta, string? Totals,
-        string Engine);
+        string Engine, string Note = "");
 
     /// <summary>一条增长行（CLI <c>growth</c>）：目录路径、增量、当前占用、文件数，以及基线占用（对比任意两份时给）。</summary>
     public sealed record GrowthRow(long DirId, string Path, long Delta, long Alloc, int Files, long AllocFrom = 0);
@@ -1142,7 +1142,7 @@ public sealed class Store : IDisposable
         using var command = _connection.CreateCommand();
         command.CommandText = """
             SELECT s.id, s.started_at, s.mode, s.totals_json,
-                   COALESCE(m.alloc, 0), m.delta, s.engine
+                   COALESCE(m.alloc, 0), m.delta, s.engine, s.note
               FROM snapshots s
               LEFT JOIN dirs d       ON d.path_hash = $hash AND d.path = $root
               LEFT JOIN dir_metrics m ON m.snapshot_id = s.id AND m.dir_id = d.id
@@ -1163,10 +1163,25 @@ public sealed class Store : IDisposable
                 reader.GetInt64(4),
                 reader.IsDBNull(5) ? null : reader.GetInt64(5),
                 reader.IsDBNull(3) ? null : reader.GetString(3),
-                reader.IsDBNull(6) ? string.Empty : reader.GetString(6)));
+                reader.IsDBNull(6) ? string.Empty : reader.GetString(6),
+                reader.IsDBNull(7) ? string.Empty : reader.GetString(7)));
         }
 
         return list;
+    }
+
+    /// <summary>
+    /// 写一份快照的备注（<c>snapshots.note</c>，迁移 024）。空串 = 没有备注 / 删除备注。
+    /// 只改这一列，不动其它字段；返回受影响行数（0 = 这份快照不存在）。
+    /// 备注随快照整行删除，不另建表、不写独立文件。
+    /// </summary>
+    public int UpdateSnapshotNote(long snapshotId, string note)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = "UPDATE snapshots SET note = $note WHERE id = $id";
+        command.Parameters.AddWithValue("$note", note ?? string.Empty);
+        command.Parameters.AddWithValue("$id", snapshotId);
+        return command.ExecuteNonQuery();
     }
 
     /// <summary>
@@ -2221,14 +2236,20 @@ public sealed class Store : IDisposable
     public string SnapshotShellKey(string root)
     {
         using var command = _connection.CreateCommand();
+        // 备注（note）也进 schema 指纹：首屏缓存里的 snaps 带着每份快照的 note，
+        // 改完备注如果不换键，重启 / 切卷回来还会命中旧 boot 缓存（备注显示成改之前的值）。
+        // 用「按 id 排好序的 GROUP_CONCAT」而不是长度和：同长度换字也必须让键变。
         command.CommandText = """
-            SELECT COUNT(*), COALESCE(MAX(id), 0), COALESCE(MAX(finished_at), '')
+            SELECT COUNT(*), COALESCE(MAX(id), 0), COALESCE(MAX(finished_at), ''),
+                   (SELECT COALESCE(GROUP_CONCAT(note, ''), '')
+                      FROM (SELECT note FROM snapshots WHERE root = $root2 ORDER BY id))
               FROM snapshots WHERE root = $root;
             """;
         command.Parameters.AddWithValue("$root", root);
+        command.Parameters.AddWithValue("$root2", root);
         using var reader = command.ExecuteReader();
         reader.Read();
-        return $"{reader.GetInt64(0)}|{reader.GetInt64(1)}|{reader.GetString(2)}";
+        return $"{reader.GetInt64(0)}|{reader.GetInt64(1)}|{reader.GetString(2)}|{reader.GetString(3)}";
     }
 
     private readonly Dictionary<long, Dictionary<long, (int? App, int Cat, int Form, int Conf)>> _baseCache = new();
