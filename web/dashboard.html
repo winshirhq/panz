@@ -2411,8 +2411,6 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .mf-row{display:flex; gap:8px; align-items:center}
   .mf-row .rl-input{flex:1 1 auto; min-width:0; width:auto; padding:5px 9px}
   .mf-row .rl-btn{flex:0 0 auto}
-  .mf-cfg{font-style:normal; font-size:11px; font-weight:600; color:var(--accent); background:var(--accent-soft); border-radius:4px; padding:1px 6px; margin-left:6px}
-  .mf-note{display:block; margin-top:8px; font-size:11.5px; line-height:1.65}
 
   /* ---------- 关于 ---------- */
   /* 内容比设置面板窄，套 520 会显得空。 */
@@ -3260,7 +3258,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 
       <!-- 模型配置（2026-12-20 双档）：
            自定义 → %USERPROFILE%\.panz\model.json（接口地址 / 模型 / API Key），请求带 model；
-           免费试用 → <数据根>\settings.json 的 ai.mode / ai.trialKey，走 Panz 免费通道（/ai/relay，不带 model），
+           免费试用 → <数据根>\settings.json 的 ai.mode / ai.trialKey，走免费通道（/ai/relay，不带 model），
            只有授权码输入 + 「获取」，没有测试连接。页面永远拿不到任何密钥 / 授权码明文。 -->
       <div class="set-row block" id="modelBlock">
         <div class="set-text">
@@ -3295,7 +3293,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
           </div>
           <div class="set-ai-foot">
             <div class="set-hint">
-              Key 存在 <code>%USERPROFILE%\.panz\model.json</code>，不会上传到别处；已配置时留空表示不改。
+              Key 存在 <code>%USERPROFILE%\.panz\model.json</code>，不会上传到别处；已配置时留空不会覆盖。
             </div>
             <button type="button" class="rl-btn" id="mfTest">测试连接</button>
           </div>
@@ -3305,20 +3303,17 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
         <!-- 免费试用档：只有授权码 + 获取（没有测试连接；不显示接口地址 / 模型；保存自动） -->
         <div id="mfPanelTrial" hidden>
           <div class="set-field" style="margin-top:12px">
-            <span>授权码 <em class="mf-cfg" id="mfTrialCfg" hidden>已配置（留空表示不改）</em></span>
+            <span>授权码</span>
             <div class="mf-row">
               <input class="rl-input" id="mfTrialKey" type="password" spellcheck="false" autocomplete="off"
                      placeholder="pz_live_…" aria-label="免费试用授权码" />
               <button type="button" class="rl-btn" id="mfGet">获取</button>
             </div>
           </div>
-          <div class="set-hint mf-note">走 Panz 免费通道，无需填地址和模型，保存自动生效。点「获取」会用系统默认浏览器打开官网免费 AI 试用页（<code>https://panz.winshir.com/free</code>）—— 页面含小程序二维码，微信扫码领免费 AI 额度 → 在小程序「接入」页复制授权码（<code>pz_live_…</code>）→ 粘贴到这里（留空表示不改）。</div>
-          <div class="set-hint mf-note">授权码只写不读回：页面只显示「已配置 / 未配置」。与 <code>ai.mode</code> 一起存在 <code>&lt;数据根&gt;\settings.json</code> 的 <code>ai.trialKey</code>；自定义配置仍在 <code>%USERPROFILE%\.panz\model.json</code>，切档不互删。</div>
+          <div class="set-hint" id="mfTrialState" style="display:block; margin-top:8px">未配置，点「获取」按钮免费领取授权码</div>
           <div class="adv-hint" id="mfTrialHint"></div>
         </div>
       </div>
-
-      <div class="set-hint" style="display:block; margin-top:10px">高级组件、激活与规则库已移到标题栏 <b>「高级」</b>；模型的复核 / 概述调用按当前档位走：自定义用你填的服务，免费试用走 Panz 免费通道。</div>
     </div>
   </div>
 </div>
@@ -11298,7 +11293,7 @@ function __dwMain(bootSnap) {
   var mfPanelCustom = document.getElementById('mfPanelCustom');
   var mfPanelTrial = document.getElementById('mfPanelTrial');
   var mfTrialKey = document.getElementById('mfTrialKey');
-  var mfTrialCfg = document.getElementById('mfTrialCfg');
+  var mfTrialState = document.getElementById('mfTrialState');
   var mfGet = document.getElementById('mfGet');
   var mfCustomHint = document.getElementById('mfCustomHint');
   var mfTrialHint = document.getElementById('mfTrialHint');
@@ -11317,9 +11312,8 @@ function __dwMain(bootSnap) {
   function paintModelDesc() {
     if (!modelDesc) { return }
     if (window.__dwModelReady) { modelDesc.textContent = ''; modelDesc.hidden = true; return }
-    modelDesc.textContent = mfMode === 'trial'
-      ? '未配置。点「获取」看步骤，把小程序「接入」页的授权码粘贴到这里（保存自动生效）。'
-      : '未配置。填接口地址、模型名和 API Key，待复核页就能让模型取证给建议。';
+    if (mfMode === 'trial') { modelDesc.textContent = ''; modelDesc.hidden = true; return }
+    modelDesc.textContent = '未配置。填接口地址、模型名和 API Key，待复核页就能让模型取证给建议。';
     modelDesc.hidden = false;
   }
 
@@ -11345,17 +11339,19 @@ function __dwMain(bootSnap) {
     if (mfModel && document.activeElement !== mfModel) { mfModel.value = info.model || '' }
     if (mfKey) {
       mfKey.value = '';
-      mfKey.placeholder = info.hasKey ? '已配置（留空表示不改）' : 'sk-…';
+      mfKey.placeholder = info.hasKey ? '已配置（留空不改）' : 'sk-…';
     }
     if (mfTrialKey) { mfTrialKey.value = ''; }
-    if (mfTrialCfg) { mfTrialCfg.hidden = !info.hasTrialKey; }
+    if (mfTrialState) {
+      mfTrialState.textContent = info.hasTrialKey ? '已配置' : '未配置，点「获取」按钮免费领取授权码';
+    }
 
     window.__dwModelReady = !!info.ready;
     setModelModeUi(info.mode || 'custom');
 
     if (mfPending === 'trial') {
       mfPending = '';
-      mfShowHint(mfTrialHint, info.hasTrialKey ? '已保存：授权码已配置（留空表示不改）。' : '', 'ok');
+      mfShowHint(mfTrialHint, info.hasTrialKey ? '已保存' : '', 'ok');
     } else if (mfPending === 'mode') {
       mfPending = '';
     }
@@ -11420,14 +11416,14 @@ function __dwMain(bootSnap) {
     });
   }
 
-  // 免费试用：授权码 change（失焦 / 回车）即保存；留空表示不改；前缀 pz_live_ 在页面先拦一道
+  // 免费试用：授权码 change（失焦 / 回车）即保存；留空不改；前缀 pz_live_ 在页面先拦一道
   if (mfTrialKey) {
     var saveTrial = function () {
       if (mfPending === 'trial') { return }
       var raw = mfTrialKey.value.trim();
       if (!raw) {
         mfTrialKey.value = '';
-        mfShowHint(mfTrialHint, '留空表示不改已保存的授权码。', '');
+        mfShowHint(mfTrialHint, '', '');
         return;
       }
       if (raw.indexOf('pz_live_') !== 0) {
