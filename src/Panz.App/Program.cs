@@ -3725,7 +3725,7 @@ internal static class Program
         {
             ErrorLog.Note("summary", $"{volume} #{id}_{compareId} 已在生成中，丢弃重复请求");
             await host.ExecuteScriptAsync(
-                $"window.__dwAiStream({{\"k\":\"error\",\"t\":{JsonLiteral("这份快照已经在生成了，等它跑完")}}})");
+                $"window.__dwSumStream({SummaryEventJson(volume, id, compareId, "error", "这份快照已经在生成了，等它跑完")})");
             return;
         }
 
@@ -3742,13 +3742,17 @@ internal static class Program
     /// <summary>
     /// <see cref="RunSummaryAsync"/> 的实现部分。
     ///
-    /// 和 AI 复核共用同一个流式窗口和推送套路（单消费者 + UI 线程，见
-    /// <see cref="RunAiReviewAsync"/> 的注释），但不共用会话状态 —— 它没有工具、
-    /// 没有轮次、没有结论，只有一段正文。
+    /// 概述流走独立的 <c>window.__dwSumStream({src:"summary", vol, id, cmp, k, t})</c> ——
+    /// 和 AI 取证流（<c>__dwAiStream</c>）分开：两条流各自只动自己的界面状态，
+    /// 概述的 done / error 不会误关取证弹窗或误放取证的 busy，反之亦然。
+    /// 推送仍是「单消费者 + UI 线程」（见 <see cref="RunAiReviewAsync"/> 的注释）。
     /// </summary>
     private static async Task RunSummaryCoreAsync(WebViewHost host, string? dbPath, string volume, long id, long compareId)
     {
         var db = dbPath ?? DefaultDb();
+        // 事件归属键用发起时的 (卷, 快照 id, 对比 id)：页面切走 / 换基线后只认自己那条流。
+        var evVol = volume.Trim().TrimEnd(':').ToUpperInvariant();
+        var evCmp = Math.Max(0, compareId);
 
         // 失败也要落日志。以前只推页面，日志里一个字都没有 —— 用户报「找不到快照」时
         // 手里只有一句界面文案，查不出是哪一份快照、错在哪个卷。
@@ -3756,7 +3760,7 @@ internal static class Program
         {
             ErrorLog.Note("summary", $"fail {volume} #{id}_{compareId}: {message}");
             await host.ExecuteScriptAsync(
-                $"window.__dwAiStream({{\"k\":\"error\",\"t\":{JsonLiteral(message)}}})");
+                $"window.__dwSumStream({SummaryEventJson(evVol, id, evCmp, "error", message)})");
         }
 
         try
@@ -3801,7 +3805,7 @@ internal static class Program
                     {
                         try
                         {
-                            await host.ExecuteScriptAsync($"window.__dwAiStream({js})").ConfigureAwait(true);
+                            await host.ExecuteScriptAsync($"window.__dwSumStream({js})").ConfigureAwait(true);
                             pushed++;
                         }
                         catch (Exception ex)
@@ -3817,7 +3821,7 @@ internal static class Program
             var watch = System.Diagnostics.Stopwatch.StartNew();
 
             var result = await Panz.Core.Llm.SummaryWriter.RunAsync(digest, ai, CancellationToken.None,
-                d => queue.Writer.TryWrite(AiEventJson(new Panz.Core.Llm.ReviewEvent(d.Kind, d.Text))));
+                d => queue.Writer.TryWrite(SummaryEventJson(evVol, id, evCmp, d.Kind, d.Text)));
 
             queue.Writer.TryComplete();
             await pump;
@@ -3842,10 +3846,10 @@ internal static class Program
             Panz.Core.Store.SummaryStore.Save(volume,
                 Panz.Core.Store.SummaryStore.NameOf(id, usedBaseline), payload);
 
-            // 先刷新概述块，再收尾弹窗 —— 顺序反了会看到「完成」但正文还是空的。
-            // done 不带 d：正文已经在弹窗里流过一遍，再画一行「结论：已保存」是重复。
+            // 先刷新概述块，再收尾：顺序反了会看到「完成」但正文还是空的。
             await host.ExecuteScriptAsync($"window.__dwSummary({id}, {usedBaseline}, {payload})");
-            await host.ExecuteScriptAsync("window.__dwAiStream({\"k\":\"done\"})");
+            await host.ExecuteScriptAsync(
+                $"window.__dwSumStream({SummaryEventJson(evVol, id, evCmp, "done", "")})");
         }
         catch (Exception ex)
         {
@@ -3857,11 +3861,22 @@ internal static class Program
     private static Task PushAiResultAsync(WebViewHost host, string json)
         => host.ExecuteScriptAsync($"window.__dwAiResult({json})");
 
-    /// <summary>复核过程事件转成页面认的形状：{k,t,d}。</summary>
+    /// <summary>复核过程事件转成页面认的形状：{k,t,d}（只走 AI 取证流 __dwAiStream）。</summary>
     private static string AiEventJson(Panz.Core.Llm.ReviewEvent e)
         => "{\"k\":" + JsonLiteral(e.Kind)
            + ",\"t\":" + JsonLiteral(e.Text)
            + ",\"d\":" + JsonLiteral(e.Detail) + "}";
+
+    /// <summary>
+    /// 概述流事件（走独立的 <c>window.__dwSumStream</c>）：带上发起时的
+    /// <c>(vol, id, cmp)</c> 归属键，页面切走 / 换基线后只认自己那条流，且与 AI 取证流互不串。
+    /// </summary>
+    private static string SummaryEventJson(string volume, long id, long compareId, string kind, string text)
+        => "{\"src\":\"summary\",\"vol\":" + JsonLiteral((volume ?? string.Empty).Trim().TrimEnd(':').ToUpperInvariant())
+           + ",\"id\":" + id
+           + ",\"cmp\":" + Math.Max(0, compareId)
+           + ",\"k\":" + JsonLiteral(kind)
+           + ",\"t\":" + JsonLiteral(text) + "}";
 
     private static string Str(System.Text.Json.JsonElement root, string name)
         => root.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String
