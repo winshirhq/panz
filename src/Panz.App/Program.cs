@@ -4224,6 +4224,10 @@ internal static class Program
             await InjectVolumesAsync(host, dbPath);
             T($"  ├ reload 恢复：卷清单 {tVol.ElapsedMilliseconds} ms");
 
+            // 折叠状态：页面重新加载后 __dwSectionsInit 是导航时的旧注入值，
+            // 不补一次的话刷新回会把上次展开 / 折叠的区块按旧值摆回去（切盘同源问题的刷新版）。
+            await ApplySectionsAsync(host);
+
             var tPend = System.Diagnostics.Stopwatch.StartNew();
             await InjectPendingCountAsync(host, dbPath);
             T($"  ├ reload 恢复：待复核角标 {tPend.ElapsedMilliseconds} ms");
@@ -5923,7 +5927,8 @@ internal static class Program
     /// 脚本里（首屏第一帧之前），等导航完成再下发就已经晚了 —— 用户会看到区块先按 HTML
     /// 里的默认态画出来，再跳成他上次的折叠状态。
     /// </summary>
-    private static string WithUiState(string html)
+    /// <summary>折叠状态数组的 JSON（settings.json 里记的那份；导航注入与 F5 重载恢复共用）。</summary>
+    private static string BuildSectionsJson()
     {
         var sb = new System.Text.StringBuilder("[");
         var keys = SettingsStore.CollapsedSections;
@@ -5933,10 +5938,31 @@ internal static class Program
             sb.Append(JsonText.Quote(keys[i]));
         }
         sb.Append(']');
+        return sb.ToString();
+    }
 
+    /// <summary>
+    /// 把宿主记着的折叠状态下发给已加载的页面。只在页面被用户手动刷新（Ctrl+R / F5）后
+    /// 恢复时用：那次新文档里的 <c>__dwSectionsInit</c> 不是最新值；正常切盘 / 注入走
+    /// 页面自己的 <c>reportCollapsedSections()</c> 同步，不经过这里。
+    /// </summary>
+    private static async Task ApplySectionsAsync(WebViewHost host)
+    {
+        try
+        {
+            await host.ExecuteScriptAsync("window.__dwSectionsInit = " + BuildSectionsJson());
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report("sections-apply", ex);
+        }
+    }
+
+    private static string WithUiState(string html)
+    {
         // 启动页（总览 / 卷列表）：同一个占位套路，也得在导航前替换 ——
         // 导航后再切会先把总览画出来、数据到了再跳进卷页。
-        return html.Replace("\"__DW_SECTIONS__\"", sb.ToString())
+        return html.Replace("\"__DW_SECTIONS__\"", BuildSectionsJson())
                    .Replace("\"__DW_START_PAGE__\"", JsonText.Quote(SettingsStore.StartPage))
                    // 主题档位：页面是 NavigateToString 加载的，localStorage 里读不到上次的选择，
                    // 不注入的话首帧只能退回系统偏好 —— 系统深色 + 应用内选浅色就是「启动闪一下」。

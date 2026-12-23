@@ -11024,12 +11024,18 @@ function __dwMain(bootSnap) {
 
   /* 把「现在哪些区块是折叠的」报给宿主。
      整份覆盖而不是逐条上报：区块只有 5 个，一次发完不会有顺序问题，
-     宿主也好写（直接替换数组）。 */
+     宿主也好写（直接替换数组）。
+
+     同时同步 window.__dwSectionsInit：它原本只是导航前宿主注入的一次性初值，
+     但切盘 / 扫描完成等场景宿主是在同一文档里再推一次 __dwBoot（__dwMain 重跑
+     → bindSections() 再读它摆一次 class）。不同步的话，用户刚展开的区块在切盘后
+     会被旧的注入值折回去（settings.json 明明已经是最新）。 */
   function reportCollapsedSections() {
     var keys = [];
     Array.prototype.forEach.call(document.querySelectorAll('.sec[data-sec]'), function (sec) {
       if (sec.classList.contains('collapsed')) { keys.push(sec.getAttribute('data-sec')); }
     });
+    window.__dwSectionsInit = keys.slice();
     try {
       if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
         window.chrome.webview.postMessage({ action: 'sections', collapsed: keys });
