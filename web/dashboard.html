@@ -2380,31 +2380,76 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     padding:1px 5px; font-size:11px; color:var(--fg-2); overflow-wrap:anywhere;
   }
   .set-ai-foot .rl-btn{flex:0 0 auto}
-  /* ---------- 高级页（弹层）+ 模型配置双档（2026-12-20） ---------- */
-  #advancedMask .modal{width:min(580px, calc(100vw - 48px))}
-  .adv-card{background:var(--surface-2); border:0.5px solid var(--border); border-radius:10px; padding:12px 14px 13px; margin-top:12px}
-  .adv-card:first-of-type{margin-top:8px}
-  .adv-head{display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px}
-  .adv-head .set-name{font-size:13px}
-  .adv-sub{font-family:ui-monospace, Consolas, monospace; font-weight:400; font-size:11px; color:var(--muted); margin-left:5px}
-  .adv-pill{margin-left:auto; display:inline-flex; align-items:center; height:20px; padding:0 8px; border-radius:999px; font-size:11px; font-weight:600; white-space:nowrap; border:0.5px solid transparent}
-  .adv-pill.neutral{background:var(--neutral-soft); color:var(--neutral); border-color:var(--border)}
-  .adv-pill.ok{background:var(--success-soft); color:var(--success)}
-  .adv-pill.warn{background:var(--warn-soft); color:var(--warn)}
-  .adv-pill.accent{background:var(--accent-soft); color:var(--accent)}
-  .adv-status{font-size:12.5px; color:var(--fg-2); line-height:1.7}
-  .adv-status b{color:var(--fg); font-weight:600}
-  .adv-status code,.adv-help code{background:var(--btn-soft); border:0.5px solid var(--border); border-radius:4px; padding:1px 5px; font-size:11px; color:var(--fg-2); font-family:ui-monospace, Consolas, monospace; overflow-wrap:anywhere}
-  .adv-warn{margin-top:6px; padding:5px 8px; border-radius:6px; background:var(--warn-soft); color:var(--warn); font-size:11.5px; line-height:1.65}
-  .adv-actions{display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; align-items:center}
+  /* ---------- 高级页（弹层，2026-12-22 重做）+ 模型配置双档（2026-12-20） ---------- */
+  #advancedMask .modal{width:min(500px, calc(100vw - 48px))}
+  /* 高级页里的按钮统一定宽：激活 / 取消激活 / 更新 / 检查更新 / 下载 视觉等宽（只限本弹层，不动全站 .rl-btn） */
+  #advancedMask .rl-btn{min-width:76px; white-space:nowrap}
   .adv-hint{margin-top:8px; font-size:11.5px; line-height:1.65; color:var(--muted)}
   .adv-hint:empty{display:none}
   .adv-hint.ok{color:var(--success)}
   .adv-hint.err{color:var(--danger)}
-  .adv-path{display:block; margin-top:8px; font-size:11.5px; line-height:1.7}
-  .adv-help{margin:2px 0 0 18px; padding:0; font-size:11.5px; line-height:1.75; color:var(--muted)}
-  .adv-help li{margin-top:4px}
-  .adv-help b{color:var(--fg-2); font-weight:600}
+  .adv2-body{display:flex; flex-direction:column; padding:12px 0 4px}
+  .adv2-sec{display:flex; flex-direction:column; gap:8px}
+  .adv2-top{display:flex; align-items:center; gap:8px; min-height:22px}
+  .adv2-title{font-size:13px; font-weight:700; color:var(--fg)}
+  .adv2-top .spacer{flex:1 1 auto}
+  .adv2-inline{font-size:12px; color:var(--muted)}
+  .adv2-inline b{color:var(--fg-2); font-weight:600; font-size:12.5px; letter-spacing:.2px}
+  .adv2-code-row{display:flex; gap:8px; align-items:center}
+  .adv2-code-row .rl-input{flex:1 1 auto; width:auto; min-width:0; height:32.6px; padding:0 10px; font-size:12.5px}
+  .adv2-code-row .rl-btn{flex:0 0 auto}
+  .adv2-actions{display:flex; align-items:center; gap:8px; margin-top:2px; min-height:22px}
+  .adv2-msg{font-size:11.5px; line-height:1.65; color:var(--muted)}
+  .adv2-msg.ok{color:var(--success)}
+  .adv2-msg.err{color:var(--danger)}
+  .adv2-msg[hidden]{display:none}
+  .adv2-sep{height:0.5px; background:var(--border-soft); margin:14px 0}
+  .adv2-foot{display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-height:24px}
+  .adv2-disc{
+    display:inline-flex; align-items:center; gap:4px; padding:2px 0; border:0; background:none;
+    color:var(--fg-2); font:inherit; font-size:12px; font-weight:600; line-height:1.5; cursor:pointer;
+    border-radius:4px; transition:color .12s;
+  }
+  .adv2-disc:hover{color:var(--accent)}
+  .adv2-disc:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+  .adv2-disc svg{width:13px; height:13px; transition:transform .14s; flex:0 0 auto}
+  .adv2-disc[aria-expanded="true"] svg{transform:rotate(180deg)}
+  .adv2-panel{
+    margin-top:10px; padding:10px 12px; border-radius:8px;
+    background:var(--surface); border:0.5px solid var(--border-soft);
+  }
+  .adv2-panel[hidden]{display:none}
+  .adv2-list{margin:0; padding-left:18px; display:grid; gap:5px; font-size:12px; color:var(--fg-2); line-height:1.65}
+  .adv2-list li::marker{color:var(--muted)}
+  .adv2-intro-lead{margin:0 0 6px 1px; font-size:12px; color:var(--fg-2); line-height:1.65}
+  .adv2-intro{padding-left:19px; gap:6px}
+  .adv2-intro li{padding-left:1px}
+  .adv2-url{
+    color:var(--accent); text-decoration:underline; text-underline-offset:2px;
+    overflow-wrap:anywhere; cursor:pointer; border-radius:3px;
+  }
+  .adv2-url:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+  .link-btn{border:0; background:none; padding:0; margin-left:4px; color:var(--accent); font:inherit; font-weight:600; cursor:pointer}
+  .link-btn:hover{text-decoration:underline}
+  .link-btn:focus-visible{outline:2px solid var(--accent); outline-offset:2px; border-radius:3px}
+  /* 「免费领取激活码」：非按钮的可点击文字链接（无边框 / 无底色 / 无按钮 padding；键盘可达） */
+  .adv2-link{
+    appearance:none; -webkit-appearance:none;
+    display:inline-flex; align-items:center;
+    border:0; background:none; padding:0; margin:0; border-radius:3px;
+    color:var(--accent); font:inherit; font-size:12.5px; font-weight:600; line-height:1.5;
+    cursor:pointer; text-decoration:none;
+    transition:color .12s, opacity .12s;
+  }
+  .adv2-link:hover{text-decoration:underline; text-underline-offset:2px}
+  .adv2-link:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+  .adv2-link:disabled{opacity:.45; cursor:default; pointer-events:none; text-decoration:none}
+  .adv-pill{display:inline-flex; align-items:center; gap:5px; height:20px; padding:0 8px; border-radius:999px; font-size:11px; font-weight:600; white-space:nowrap; border:0.5px solid transparent}
+  .adv-pill::before{content:""; width:6px; height:6px; border-radius:50%; background:currentColor; flex:0 0 auto}
+  .adv-pill.neutral{background:var(--neutral-soft); color:var(--neutral); border-color:var(--border)}
+  .adv-pill.ok{background:var(--success-soft); color:var(--success)}
+  .adv-pill.warn{background:var(--warn-soft); color:var(--warn)}
+  .adv-pill.accent{background:var(--accent-soft); color:var(--accent)}
   .mf-head{display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:3px; flex-wrap:wrap}
   .mf-head .set-name{grid-column:auto; grid-row:auto}
   #modelModeSeg .seg-item[aria-checked="true"]{background:var(--accent-soft); color:var(--accent); font-weight:600}
@@ -3318,7 +3363,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   </div>
 </div>
 
-<!-- 高级页（2026-12-20）：点标题栏「高级」弹居中弹层；打开只推本地状态（不自动联网检查）。
+<!-- 高级页（2026-12-22 重做）：点标题栏「高级」弹居中弹层；打开只推本地状态（不自动联网检查）。
      宿主 op：state / check / update / activate / deactivate / rules-upgrade / open(pro|free 枚举)。
      页面拿不到密钥 / 激活码明文；外链只发枚举，宿主用系统默认浏览器打开。 -->
 <div class="modal-mask" id="advancedMask" hidden>
@@ -3333,70 +3378,72 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
       </button>
     </div>
     <div class="modal-body">
-      <div class="set-hint adv-path" style="margin-top:2px">高级组件、激活与规则库由 <code>panzcli</code> 提供；数据根与客户端共用：<code>%LOCALAPPDATA%\Winshir\Panz</code>。</div>
+      <div class="adv2-body">
 
-      <!-- 组件 -->
-      <section class="adv-card" aria-label="组件">
-        <div class="adv-head">
-          <div class="set-name">组件<span class="adv-sub">panzcli.exe</span></div>
-          <span class="adv-pill neutral" id="advCompPill">未安装</span>
-        </div>
-        <div class="adv-status" id="advCompStatus">正在读取本地状态…</div>
-        <div class="adv-warn" id="advCompWarn" hidden></div>
-        <div class="adv-actions">
-          <button type="button" class="rl-btn" id="advUpdate">检查更新</button>
-        </div>
-        <div class="adv-hint" id="advCompHint"></div>
-        <div class="set-hint adv-path">数据根 <code>%LOCALAPPDATA%\Winshir\Panz</code> · 可执行文件 <code>&lt;数据根&gt;\cli\panzcli.exe</code> · 不写 PATH、不需要管理员权限（不弹 UAC）。</div>
-      </section>
-
-      <!-- 激活 -->
-      <section class="adv-card" aria-label="激活">
-        <div class="adv-head">
-          <div class="set-name">激活</div>
-          <span class="adv-pill neutral" id="advLicPill">未激活</span>
-        </div>
-        <div class="adv-status" id="advLicStatus">正在读取本地状态…</div>
-        <div class="set-field" style="margin-top:12px">
-          <span>激活码</span>
-          <div class="mf-row">
-            <input class="rl-input" id="advCode" spellcheck="false" autocomplete="off"
-                   placeholder="P-7K3M-9Q2X-4TRD-8VWN" aria-label="激活码" />
-            <button type="button" class="rl-btn" id="advGet">免费获取</button>
+        <!-- 激活：标题 + 状态胶囊；[输入框][单一状态按钮]；下一行文字链接「免费领取激活码」 -->
+        <section class="adv2-sec" aria-label="激活">
+          <div class="adv2-top">
+            <span class="adv2-title">激活</span>
+            <span class="adv-pill neutral" id="advLicPill">未激活</span>
           </div>
-        </div>
-        <div class="set-hint adv-path">点「免费获取」会用系统默认浏览器打开 <code>https://panz.winshir.com/pro</code> —— 网页里有高级版说明与小程序的二维码，微信扫码免费领激活码。</div>
-        <div class="adv-actions">
-          <button type="button" class="rl-btn" id="advActivate">激活</button>
-          <button type="button" class="rl-btn" id="advDeactivate" hidden>取消激活</button>
-        </div>
-        <div class="adv-hint" id="advLicHint"></div>
-      </section>
+          <div class="adv2-code-row">
+            <input class="rl-input" id="advCode" spellcheck="false" autocomplete="off"
+                   placeholder="输入激活码" aria-label="激活码" />
+            <button type="button" class="rl-btn primary" id="advActivate">激活</button>
+          </div>
+          <div class="adv2-actions">
+            <button type="button" class="adv2-link" id="advGet">免费领取激活码</button>
+          </div>
+          <div class="adv2-msg" id="advLicMsg" hidden></div>
+        </section>
 
-      <!-- 规则库 -->
-      <section class="adv-card" aria-label="规则库">
-        <div class="adv-head">
-          <div class="set-name">规则库</div>
-        </div>
-        <div class="adv-status">当前规则库：<code id="advRulesPkg">—</code></div>
-        <div class="adv-actions">
-          <button type="button" class="rl-btn" id="advRulesUpgrade">升级规则库</button>
-          <button type="button" class="rl-btn" id="advRulesGo">去规则页</button>
-        </div>
-        <div class="adv-hint" id="advRulesHint"></div>
-        <div class="set-hint adv-path">「升级规则库」调用 <code>panzcli rules update</code>，需要有效且未过期的激活码；成功后提示到「规则」页点「重建」，分类才会按新规则刷新。</div>
-      </section>
+        <div class="adv2-sep" aria-hidden="true"></div>
 
-      <!-- 帮助 / 说明 -->
-      <section class="adv-card" aria-label="帮助与说明">
-        <div class="adv-head"><div class="set-name">帮助与说明</div></div>
-        <ul class="adv-help">
-          <li><b>免费激活码怎么领</b>：打开官网 <code>https://panz.winshir.com/pro</code>（或点上方「免费获取」），微信扫码进 Panz 小程序免费领激活码，回来粘贴并点「激活」。</li>
-          <li><b>免费 AI 额度怎么领</b>：打开官网 <code>https://panz.winshir.com/free</code>（或设置 → 模型配置 → 免费试用点「获取」），微信扫码进 Panz 小程序签到 / 看广告领额度，在「接入」页复制授权码，填到 设置 → 模型配置 → 免费试用。</li>
-          <li><b>到期口径</b>：到期日当天仍有效，次日 0 点（北京时间）起过期；过期后查询回到试用档、规则库更新停止，本地许可仍保留，可重新激活或取消激活。</li>
-          <li><b>规则库升级后</b>：到「规则」页点一次「重建」，分类才会按新规则刷新。</li>
-        </ul>
-      </section>
+        <!-- 规则库：标题 + 内联当前版本 + 右侧「更新」 -->
+        <section class="adv2-sec" aria-label="规则库">
+          <div class="adv2-top">
+            <span class="adv2-title">规则库</span>
+            <span class="adv2-inline">当前 <b class="num" id="advRulesPkg">—</b></span>
+            <span class="spacer"></span>
+            <button type="button" class="rl-btn" id="advRulesUpgrade">更新</button>
+          </div>
+          <div class="adv2-msg" id="advRulesMsg" hidden></div>
+        </section>
+
+        <div class="adv2-sep" aria-hidden="true"></div>
+
+        <!-- 高级组件：常显在规则库下方，与规则库同一套行结构 -->
+        <section class="adv2-sec" aria-label="高级组件">
+          <div class="adv2-top">
+            <span class="adv2-title">高级组件</span>
+            <span class="adv2-inline" id="advCompTxt">未安装</span>
+            <span class="spacer"></span>
+            <button type="button" class="rl-btn" id="advUpdate">下载</button>
+          </div>
+          <div class="adv2-msg" id="advCompMsg" hidden></div>
+        </section>
+
+        <div class="adv2-sep" aria-hidden="true"></div>
+
+        <!-- 底部折叠入口：功能介绍（默认折叠） -->
+        <div class="adv2-foot">
+          <button type="button" class="adv2-disc" id="advHelpBtn" aria-expanded="false" aria-controls="advHelpPanel">
+            <span>功能介绍</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 9l6 6 6-6"/>
+            </svg>
+          </button>
+        </div>
+        <div class="adv2-panel" id="advHelpPanel" hidden>
+          <p class="adv2-intro-lead">激活高级功能，你将获得：</p>
+          <ol class="adv2-list adv2-intro">
+            <li>规则库更新权益，内置规则库随时保持最新。</li>
+            <li>接入 AI 助手，直接跟它说：「整理一下待复核里的目录」「最近哪些目录涨得最快？是哪来的？」「XX 最近涨了 1 GB，什么原因？能不能清理？」接入方法见 <span class="adv2-url" id="advIntroUrl" role="link" tabindex="0">https://panz.winshir.com/pro</span>。</li>
+          </ol>
+        </div>
+
+      </div>
     </div>
   </div>
 </div>
@@ -11571,39 +11618,34 @@ function __dwMain(bootSnap) {
     });
   }
 
-  /* ---------- 高级页（2026-12-20） ----------
+  /* ---------- 高级页（2026-12-22 重做） ----------
      点标题栏「高级」弹居中弹层；打开只发 op=state（宿主只推本地状态，不自动联网检查）。
      宿主 op：state / check（只读清单） / update（安装/更新） / activate / deactivate /
               rules-upgrade / open（只认 pro|free 枚举）。
      页面拿不到密钥 / 激活码明文；外链只发枚举，宿主用系统默认浏览器打开。 */
   var advState = null;
+  var advMsg = null;                          // 宿主推回的 message（{text,kind,area}）；动作开始时清掉
+  var advLocal = { lic: null, rules: null };  // 页面侧校验提示（{text,kind}）
+  var advBusy = '';                           // '' | 'activate' | 'deactivate' | 'rules' | 'comp'
+  var advRulesPrevPkg = '';                   // 点「更新」前的 pkg：更新回来 pkg 没变 = 已是最新
   var advCode = document.getElementById('advCode');
   var advUpdate = document.getElementById('advUpdate');
   var advActivate = document.getElementById('advActivate');
-  var advDeactivate = document.getElementById('advDeactivate');
   var advGet = document.getElementById('advGet');
-  var advCompPill = document.getElementById('advCompPill');
-  var advCompStatus = document.getElementById('advCompStatus');
-  var advCompWarn = document.getElementById('advCompWarn');
-  var advCompHint = document.getElementById('advCompHint');
+  var advCompTxt = document.getElementById('advCompTxt');
+  var advCompMsg = document.getElementById('advCompMsg');
   var advLicPill = document.getElementById('advLicPill');
-  var advLicStatus = document.getElementById('advLicStatus');
-  var advLicHint = document.getElementById('advLicHint');
+  var advLicMsg = document.getElementById('advLicMsg');
   var advRulesPkg = document.getElementById('advRulesPkg');
   var advRulesUpgrade = document.getElementById('advRulesUpgrade');
-  var advRulesGo = document.getElementById('advRulesGo');
-  var advRulesHint = document.getElementById('advRulesHint');
+  var advRulesMsg = document.getElementById('advRulesMsg');
+  var advHelpBtn = document.getElementById('advHelpBtn');
+  var advHelpPanel = document.getElementById('advHelpPanel');
+  var advIntroUrl = document.getElementById('advIntroUrl');
 
-  function advShowHint(el, text, cls) {
-    if (!el) { return }
-    el.textContent = text || '';
-    el.className = 'adv-hint' + (cls ? ' ' + cls : '');
-  }
-
-  function clearAdvHints() {
-    advShowHint(advCompHint, '', '');
-    advShowHint(advLicHint, '', '');
-    advShowHint(advRulesHint, '', '');
+  function advEsc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
   function advSetPill(el, cls, text) {
@@ -11619,154 +11661,259 @@ function __dwMain(bootSnap) {
     post(msg);
   }
 
-  function advBusy(area, text) {
-    if (advUpdate) { advUpdate.disabled = true }
-    if (advActivate) { advActivate.disabled = true }
-    if (advDeactivate) { advDeactivate.disabled = true }
-    if (advRulesUpgrade) { advRulesUpgrade.disabled = true }
-    if (advGet) { advGet.disabled = true }
-    var map = { comp: advCompHint, lic: advLicHint, rules: advRulesHint };
-    var el = map[area] || advCompHint;
-    if (el) { advShowHint(el, text, ''); }
+  function advSetMsg(el, m) {
+    if (!el) { return }
+    if (!m || !m.text) { el.hidden = true; el.textContent = ''; el.className = 'adv2-msg'; return }
+    el.hidden = false;
+    el.className = 'adv2-msg' + (m.kind ? ' ' + m.kind : '');
+    if (m.html) { el.innerHTML = m.html } else { el.textContent = m.text }
+  }
+
+  function advSetBtn(btn, busy, busyText, idleText, disabled) {
+    if (!btn) { return }
+    if (busy) {
+      btn.disabled = true;
+      btn.classList.add('is-busy');
+      btn.innerHTML = '<span class="btn-spin" aria-hidden="true"></span>' + advEsc(busyText);
+      return;
+    }
+    btn.classList.remove('is-busy');
+    btn.textContent = idleText;
+    btn.disabled = !!disabled;
+  }
+
+  // 激活三态：组件没装或没有本地许可 → inactive；有许可但已失效 → expired；否则 active
+  function advLicMode() {
+    if (!advState || !advState.installed) { return 'inactive'; }
+    if (!(advState.license && advState.license.expiresAt)) { return 'inactive'; }
+    return advState.license.expired ? 'expired' : 'active';
+  }
+
+  // 单一状态按钮的动作：未激活 → 激活；已激活 / 已失效看输入框 —— 填了新码 → 激活，空 → 取消激活
+  function advActionMode() {
+    if (advLicMode() === 'inactive') { return 'activate'; }
+    return advCode && String(advCode.value || '').trim() !== '' ? 'activate' : 'cancel';
+  }
+
+  function advRenderLic() {
+    var installed = !!(advState && advState.installed);
+    var mode = advLicMode();
+    if (!installed) { advSetPill(advLicPill, 'neutral', '未激活'); }
+    else if (mode === 'active') { advSetPill(advLicPill, 'ok', '已激活，有效期至 ' + advState.license.expiresAt); }
+    else if (mode === 'expired') { advSetPill(advLicPill, 'warn', '已失效，有效期至 ' + advState.license.expiresAt); }
+    else { advSetPill(advLicPill, 'neutral', '未激活'); }
+
+    var licBusy = advBusy === 'activate' || advBusy === 'deactivate';
+    if (advCode) {
+      advCode.placeholder = mode === 'inactive' ? '输入激活码' : '输入新的激活码';
+      advCode.disabled = licBusy;
+    }
+    var act = advActionMode();
+    if (advActivate) {
+      advActivate.classList.toggle('primary', act === 'activate');
+      advSetBtn(advActivate, licBusy,
+        advBusy === 'deactivate' ? '取消中…' : '激活中…',
+        act === 'activate' ? '激活' : '取消激活', !installed);
+    }
+    if (advGet) { advGet.disabled = licBusy; }
+
+    if (!advState) { advSetMsg(advLicMsg, null); return }
+    if (advMsg && advMsg.area === 'lic' && advMsg.text) {
+      advSetMsg(advLicMsg, { text: advMsg.text, kind: advMsg.kind === 'ok' ? 'ok' : 'err' });
+    } else if (advLocal.lic) {
+      advSetMsg(advLicMsg, advLocal.lic);
+    } else if (!installed) {
+      advSetMsg(advLicMsg, { text: '高级组件还没装好；先在下方高级组件处点「下载」，装好后就能激活。', kind: '' });
+    } else {
+      advSetMsg(advLicMsg, null);
+    }
+  }
+
+  function advRenderRules() {
+    var pkg = (advState && advState.rules && advState.rules.pkg) ? advState.rules.pkg : '—';
+    if (advRulesPkg) { advRulesPkg.textContent = pkg; }
+    if (advRulesUpgrade) {
+      advSetBtn(advRulesUpgrade, advBusy === 'rules', '更新中…', '更新', !advState);
+    }
+    if (!advState) { advSetMsg(advRulesMsg, null); return }
+    if (advLocal.rules) { advSetMsg(advRulesMsg, advLocal.rules); return }
+    if (advMsg && advMsg.area === 'rules' && advMsg.text) {
+      if (advMsg.kind === 'ok' && advMsg.text.indexOf('规则库') >= 0) {
+        var newPkg = (advState.rules && advState.rules.pkg) ? advState.rules.pkg : '';
+        if (newPkg && advRulesPrevPkg && newPkg === advRulesPrevPkg) {
+          advSetMsg(advRulesMsg, { text: '当前已是最新的规则库（' + newPkg + '）。', kind: '' });
+        } else {
+          advSetMsg(advRulesMsg, {
+            kind: 'ok',
+            text: '规则库已更新到 ' + newPkg + '。请到「规则」页点「重建」',
+            html: '规则库已更新到 <b>' + advEsc(newPkg) + '</b>。请到「规则」页点「重建」'
+              + '<button type="button" class="link-btn" data-act="rules-go">去规则页</button>'
+          });
+        }
+      } else {
+        advSetMsg(advRulesMsg, { text: advMsg.text, kind: advMsg.kind === 'ok' ? 'ok' : 'err' });
+      }
+      return;
+    }
+    advSetMsg(advRulesMsg, null);
+  }
+
+  function advRenderComp() {
+    var installed = !!(advState && advState.installed);
+    var ver = advState && advState.version ? advState.version : '';
+    if (advCompTxt) {
+      if (installed) { advCompTxt.innerHTML = 'v<b class="num">' + advEsc(ver) + '</b>'; }
+      else { advCompTxt.textContent = '未安装'; }
+    }
+    var clientTooLow = !!(advState && advState.clientTooLow);
+    if (advUpdate) {
+      var downloading = !installed || !!(advState && advState.updateAvailable && advState.latest);
+      advSetBtn(advUpdate, advBusy === 'comp',
+        downloading ? '下载中…' : '检查中…',
+        installed ? '检查更新' : '下载', !advState || clientTooLow);
+    }
+    if (!advState) { advSetMsg(advCompMsg, null); return }
+    if (advMsg && advMsg.text && (advMsg.area === 'comp' || !advMsg.area)) {
+      advSetMsg(advCompMsg, { text: advMsg.text, kind: advMsg.kind === 'ok' ? 'ok' : 'err' });
+      return;
+    }
+    if (clientTooLow && advState.minClient) {
+      advSetMsg(advCompMsg, {
+        text: '当前客户端 ' + (advState.clientVersion || '') + ' 低于所需的最低版本 '
+          + advState.minClient + ' —— 请先更新客户端。',
+        kind: 'err'
+      });
+      return;
+    }
+    advSetMsg(advCompMsg, null);
+  }
+
+  function advRenderAll() {
+    advRenderLic();
+    advRenderRules();
+    advRenderComp();
   }
 
   window.__dwAdvanced = function (s) {
     if (!s) { return }
     advState = s;
-    var installed = !!s.installed;
-    var ver = s.version || '';
-    var latest = s.latest || '';
-    var updateAvailable = !!s.updateAvailable && !!latest;
-    var checked = !!latest;   // 只有点过「检查更新」/「更新」宿主才带 latest
-    var clientTooLow = !!s.clientTooLow;
-
-    // ---- 组件 ----
-    if (!installed) {
-      advSetPill(advCompPill, 'neutral', '未安装');
-      if (advCompStatus) {
-        advCompStatus.textContent = '未安装 —— 点「安装」下载高级组件。打开「高级」页不会自动联网检查。';
-      }
-    } else if (updateAvailable) {
-      advSetPill(advCompPill, 'accent', '有新版');
-      if (advCompStatus) {
-        advCompStatus.innerHTML = '已安装 <b>panzcli v' + ver + '</b> · 发现新版本 <b>v' + latest + '</b>。';
-      }
-    } else if (checked) {
-      advSetPill(advCompPill, 'ok', '已安装');
-      if (advCompStatus) {
-        advCompStatus.innerHTML = '已安装 <b>panzcli v' + ver + '</b> · 已是最新。';
-      }
-    } else {
-      advSetPill(advCompPill, 'ok', '已安装');
-      if (advCompStatus) {
-        advCompStatus.innerHTML = '已安装 <b>panzcli v' + ver + '</b>。尚未检查更新（打开页面不自动联网）。';
-      }
-    }
-    if (advCompWarn) {
-      if (clientTooLow && s.minClient) {
-        advCompWarn.hidden = false;
-        advCompWarn.textContent = '当前客户端 ' + (s.clientVersion || '') + ' 低于所需的最低版本 '
-          + s.minClient + ' —— 请先更新客户端。';
-      } else {
-        advCompWarn.hidden = true;
-        advCompWarn.textContent = '';
-      }
-    }
-    if (advUpdate) {
-      advUpdate.disabled = clientTooLow;
-      if (!installed) { advUpdate.textContent = '安装'; }
-      else if (updateAvailable) { advUpdate.textContent = '更新'; }
-      else { advUpdate.textContent = '检查更新'; }
-    }
-
-    // ---- 激活 ----
-    var hasLicense = !!(s.license && s.license.expiresAt);
-    var expired = !!(hasLicense && s.license.expired);
-    if (!installed) {
-      advSetPill(advLicPill, 'neutral', '未激活');
-      if (advLicStatus) { advLicStatus.textContent = '未安装高级组件 —— 安装后这里显示激活状态。'; }
-    } else if (!hasLicense) {
-      advSetPill(advLicPill, 'neutral', '未激活');
-      if (advLicStatus) {
-        advLicStatus.textContent = '未激活（试用档）—— 查询可用；规则库更新与高级功能需要激活后使用。';
-      }
-    } else if (expired) {
-      advSetPill(advLicPill, 'warn', '已过期');
-      if (advLicStatus) {
-        advLicStatus.innerHTML = '已过期 · 到期日 <b>' + s.license.expiresAt
-          + '</b> —— 查询回到试用档，规则库更新已停止；本地许可仍保留，可重新激活或取消激活。';
-      }
-    } else {
-      advSetPill(advLicPill, 'ok', '已激活');
-      if (advLicStatus) {
-        advLicStatus.innerHTML = '已激活 · 到期日 <b>' + s.license.expiresAt
-          + '</b>（到期日当天仍有效，次日 0 点（北京时间）起过期）。';
-      }
-    }
-    if (advActivate) { advActivate.disabled = !installed; }
-    if (advDeactivate) {
-      advDeactivate.hidden = !hasLicense;
-      advDeactivate.disabled = !hasLicense;
-    }
-    if (advGet) { advGet.disabled = false; }
-
-    // ---- 规则库（只显示当前 pkg） ----
-    var pkg = (s.rules && s.rules.pkg) ? s.rules.pkg : '—';
-    if (advRulesPkg) { advRulesPkg.textContent = pkg; }
-    if (advRulesUpgrade) { advRulesUpgrade.disabled = false; }
-    if (advRulesGo) { advRulesGo.disabled = false; }
-
-    // ---- 提示（按宿主 message.area 落到对应卡片） ----
-    clearAdvHints();
-    if (s.message && s.message.text) {
-      var kind = s.message.kind === 'ok' ? 'ok' : 'err';
-      var map = { comp: advCompHint, lic: advLicHint, rules: advRulesHint };
-      advShowHint(map[s.message.area] || advCompHint, s.message.text, kind);
-    }
+    advBusy = '';
+    advLocal.lic = null;
+    advLocal.rules = null;
+    advMsg = (s.message && s.message.text)
+      ? { text: s.message.text, kind: s.message.kind === 'ok' ? 'ok' : 'err', area: s.message.area || '' }
+      : null;
+    // 激活成功 / 取消成功后清空输入框，按钮按新状态重算
+    if (advMsg && advMsg.area === 'lic' && advMsg.kind === 'ok' && advCode) { advCode.value = ''; }
+    advRenderAll();
   };
 
   if (advUpdate) {
     advUpdate.addEventListener('click', function () {
-      if (!advState || advUpdate.disabled) { return; }
-      // 未安装 → 安装（update）；已安装且有新版 → 更新（update）；否则「检查更新」只读清单（check，不下载）
-      var installed = !!(advState && advState.installed);
-      var updateAvailable = !!(advState && advState.updateAvailable && advState.latest);
-      if (!installed || updateAvailable) {
-        advBusy('comp', '正在下载并校验…');
-        advPost('update');
-      } else {
-        advBusy('comp', '正在读取更新清单…');
-        advPost('check');
-      }
+      if (!advState || advUpdate.disabled || advBusy) { return; }
+      // 未安装 → 下载（update）；已安装且有新版 → 更新（update）；否则「检查更新」只读清单（check，不下载）
+      var installed = !!advState.installed;
+      var updateAvailable = !!(advState.updateAvailable && advState.latest);
+      advBusy = 'comp';
+      advMsg = null;
+      advLocal.rules = null;
+      advRenderAll();
+      if (!installed || updateAvailable) { advPost('update'); }
+      else { advPost('check'); }
     });
   }
   if (advActivate) {
     advActivate.addEventListener('click', function () {
+      if (!advState || advActivate.disabled || advBusy) { return; }
+      if (advActionMode() === 'cancel') {
+        advBusy = 'deactivate';
+        advMsg = null;
+        advLocal.lic = null;
+        advRenderAll();
+        advPost('deactivate');
+        return;
+      }
       var code = advCode ? String(advCode.value || '').trim() : '';
-      if (!code) { advShowHint(advLicHint, '请先填激活码。', 'err'); return }
-      advBusy('lic', '正在联网激活…');
+      if (!code) {
+        advMsg = null;
+        advLocal.lic = { text: '请先填激活码。', kind: 'err' };
+        advRenderLic();
+        if (advCode) { advCode.focus() }
+        return;
+      }
+      advBusy = 'activate';
+      advMsg = null;
+      advLocal.lic = null;
+      advRenderAll();
       advPost('activate', { code: code });
     });
   }
-  if (advDeactivate) {
-    advDeactivate.addEventListener('click', function () {
-      advBusy('lic', '正在取消激活…');
-      advPost('deactivate');
+  if (advCode) {
+    // 输入时实时切换单一按钮的文案 / 主次样式
+    advCode.addEventListener('input', function () { advRenderLic(); });
+    // 回车只在「激活」态触发；空输入 + 已激活 / 已失效不触发（防误取消激活）
+    advCode.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && advActionMode() === 'activate') {
+        e.preventDefault();
+        if (advActivate) { advActivate.click(); }
+      }
     });
   }
   if (advGet) {
-    advGet.addEventListener('click', function () { advPost('open', { target: 'pro' }); });
+    advGet.addEventListener('click', function () {
+      if (advBusy) { return; }
+      advPost('open', { target: 'pro' });
+    });
   }
   if (advRulesUpgrade) {
     advRulesUpgrade.addEventListener('click', function () {
-      advBusy('rules', '正在升级规则库…');
+      if (!advState || advBusy || advRulesUpgrade.disabled) { return; }
+      advMsg = null;
+      // 先判组件，再判激活状态：组件未装优先提示下载；未激活 / 已失效提示先激活
+      if (!advState.installed) {
+        advLocal.rules = { text: '请先下载高级组件', kind: 'err' };
+        advRenderAll();
+        return;
+      }
+      var mode = advLicMode();
+      if (mode === 'inactive' || mode === 'expired') {
+        advLocal.rules = { text: '请先激活高级功能', kind: 'err' };
+        advRenderAll();
+        return;
+      }
+      advLocal.rules = null;
+      advRulesPrevPkg = (advState.rules && advState.rules.pkg) ? advState.rules.pkg : '';
+      advBusy = 'rules';
+      advRenderAll();
       advPost('rules-upgrade');
     });
   }
-  if (advRulesGo) {
-    advRulesGo.addEventListener('click', function () {
-      openAdvanced(false);
-      if (window.__dwOpenRules) { window.__dwOpenRules(); }
+  if (advRulesMsg) {
+    advRulesMsg.addEventListener('click', function (e) {
+      var t = e.target;
+      if (t && t.getAttribute && t.getAttribute('data-act') === 'rules-go') {
+        openAdvanced(false);
+        if (window.__dwOpenRules) { window.__dwOpenRules(); }
+      }
+    });
+  }
+  if (advHelpBtn) {
+    advHelpBtn.addEventListener('click', function () {
+      var open = advHelpBtn.getAttribute('aria-expanded') !== 'true';
+      advHelpBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (advHelpPanel) { advHelpPanel.hidden = !open; }
+    });
+  }
+  if (advIntroUrl) {
+    // 功能介绍里的官网地址：纯文本样式，不加 href；点击由宿主用系统默认浏览器打开（固定白名单）
+    var advOpenIntro = function (e) {
+      if (e) { e.preventDefault(); }
+      if (advBusy) { return; }
+      advPost('open', { target: 'pro' });
+    };
+    advIntroUrl.addEventListener('click', advOpenIntro);
+    advIntroUrl.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { advOpenIntro(e); }
     });
   }
 
@@ -11776,10 +11923,16 @@ function __dwMain(bootSnap) {
     advMask.hidden = !on;
     syncScrim();
     if (on) {
-      // 先清掉上一次的本地状态，等宿主回 o=state 再允许点按钮（避免拿旧态误触发下载）
+      // 先清掉上一次的本地状态，等宿主回 op=state 再允许点按钮（避免拿旧态误触发下载）
       advState = null;
-      if (advUpdate) { advUpdate.disabled = true; }
-      clearAdvHints();
+      advMsg = null;
+      advLocal = { lic: null, rules: null };
+      advBusy = '';
+      advRulesPrevPkg = '';
+      if (advCode) { advCode.value = ''; }
+      if (advHelpBtn) { advHelpBtn.setAttribute('aria-expanded', 'false'); }
+      if (advHelpPanel) { advHelpPanel.hidden = true; }
+      advRenderAll();
       advPost('state');
       if (advClose) { advClose.focus() }
     }
