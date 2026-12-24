@@ -3769,16 +3769,81 @@ window.__dwToast = function (text, kind) {
    HTML 是嵌进 exe 的常量资源，写死的数字每发一版就过期。 */
 window.__dwAppVer = "__DW_APP_VERSION__";
 
-window.__dwBoot = function (payload) {
+/* ---------- boot 请求身份与加载态（2026-12-24 切盘串图修复） ----------
+   页面为每次 boot 分配单调请求号（openVolume / jumpToLatest 发 action:'boot' 时带上 req，
+   缓存命中也要占一个号以作废旧的在途请求）；宿主原样带回 window.__dwBoot(payload, req)。
+   __dwBoot 只允许「当前选中盘的最新一次请求」更新 DASH_DATA / __dwVol / series / 详情。
+   过期响应（盘不符 / 旧请求号 / 已被更新的请求取代）直接丢弃，不再碰当前视图。 */
+window.__dwBootSeq = window.__dwBootSeq || 0;
+window.__dwBootReqMap = window.__dwBootReqMap || {};
+window.__dwBootReqId = window.__dwBootReqId || 0;
+window.__dwBootReqVol = window.__dwBootReqVol || '';
+window.__dwBootWaitId = window.__dwBootWaitId || 0;
+window.__dwBootWaitVol = window.__dwBootWaitVol || '';
+window.__dwBootSeen = !!window.__dwBootSeen;
+window.__dwTrendLoadingVol = window.__dwTrendLoadingVol || '';
+
+function __dwBootNormVol(vol) {
+  return String(vol || '').replace(':', '').trim().toUpperCase();
+}
+window.__dwBootNormVol = __dwBootNormVol;
+window.__dwBootPayloadVol = function (payload) {
+  return __dwBootNormVol(payload && payload.dash && payload.dash.meta ? payload.dash.meta.volume : '');
+};
+
+/* 领一个请求号并记下归属盘：__dwBoot 只会接受这个号 + 这个盘的最新响应。 */
+window.__dwBootArm = function (vol) {
+  vol = __dwBootNormVol(vol);
+  window.__dwBootSeq = (window.__dwBootSeq || 0) + 1;
+  var id = window.__dwBootSeq;
+  window.__dwBootReqMap[id] = vol;
+  window.__dwBootReqId = id;
+  window.__dwBootReqVol = vol;
+  window.__dwBootWaitId = id;
+  window.__dwBootWaitVol = vol;
+  return id;
+};
+
+/* 会话缓存命中：校验缓存包确实属于该盘，再给它占一个新号同步走 __dwBoot（渲染并清加载态）。
+   缓存包盘不符返回 false，由调用方丢弃后重新向宿主要。 */
+window.__dwBootFromCache = function (vol, cached) {
+  vol = __dwBootNormVol(vol);
+  if (!cached || window.__dwBootPayloadVol(cached) !== vol) { return false; }
+  var id = window.__dwBootArm(vol);
+  window.__dwBoot(cached, id);
+  return true;
+};
+
+/* 切换目标盘时的加载态：立即清掉旧折线（不把旧盘曲线挂在新盘名下），趋势区写明在等哪个盘，
+   区间标签归 —。数据到达（成功 / 空态）后由 __dwMain 的 renderChart 或 __dwTrendReset 收掉。 */
+window.__dwTrendShowLoading = function (vol) {
+  var v = __dwBootNormVol(vol) || __dwBootNormVol(window.__dwVol || 'C');
+  window.__dwTrendLoadingVol = v;
+  var chart = document.getElementById('chart');
+  if (chart) {
+    chart.innerHTML = '<div class="empty">正在加载 ' + v.replace(/[^A-Za-z0-9]/g, '') + ' 盘趋势…</div>';
+  }
+  var tag = document.getElementById('trendTag');
+  if (tag) { tag.textContent = '—'; }
+};
+
+window.__dwBoot = function (payload, req) {
+  var okPayload = !!(payload && payload.dash && payload.snap);
+  var pushVol = okPayload ? window.__dwBootPayloadVol(payload) : '';
+  var curVol = __dwBootNormVol(window.__dwVol || 'C');
+  var reqId = Number(req) || 0;
+  /* 新文档的第一个注入（启动首屏 / 用户 Ctrl+R 恢复）：按旧行为让盘号跟着数据走；
+     一旦用户发过请求就不再认「换盘」的注入。 */
+  var freshDoc = !window.__dwBootSeen && (window.__dwBootSeq || 0) === 0;
+
   /* 扫描完成后的那次注入：数据只进缓存，不上屏。
      宿主在扫完时置 __dwScanHold=1，然后在「扫描完成」框里由用户决定要不要跳过来 ——
      直接刷上去等于替他做了决定（他可能正翻着历史快照对比，或者人在别的盘上）。
      这个开关是一次性的，读到就清，不会把后续的正常注入一起吞掉。 */
   if (window.__dwScanHold) {
     window.__dwScanHold = 0;
-    if (payload && payload.dash && payload.snap) {
-      var holdVol = String((payload.dash.meta && payload.dash.meta.volume) || '')
-        .replace(':', '').toUpperCase();
+    if (okPayload) {
+      var holdVol = pushVol;
       if (holdVol) {
         __dwVolCachePut(holdVol, payload);
         if (payload.snap.id) { __dwSnapDataPut(holdVol, payload.snap.id, payload.snap.cmp, payload.snap); }
@@ -3793,18 +3858,45 @@ window.__dwBoot = function (payload) {
     return;
   }
 
-  if (!payload || !payload.dash || !payload.snap) {
-    // 这个卷库里没有快照。记下是哪个卷 —— 换个有数据的卷还得能正常显示，
-    // 所以不能只用一个全局布尔。
-    // 用「请求的那个卷」而不是 __dwVol：失败响应可能迟到，那时用户已经切到别的盘了，
-    // 拿 __dwVol 记会把没问题的卷标成「没扫过」。
-    var failedVol = String(window.__dwBootReqVol || window.__dwVol || 'C').toUpperCase();
-    window.__dwBootFailedVol = failedVol;
+  if (reqId > 0) {
+    var reqVol = (window.__dwBootReqMap || {})[reqId] || '';
+    /* 只认「当前选中盘的最新一次请求」：旧请求号 / 已被更新的请求取代 / 错盘 / 无归属
+       → 整包丢弃（过期成功响应也不回写缓存，避免旧快照污染下一次切回）。 */
+    if (reqId !== (window.__dwBootSeq || 0) || window.__dwBootWaitId !== reqId
+        || !reqVol || reqVol !== curVol || (okPayload && pushVol !== reqVol)) {
+      return;
+    }
+    window.__dwBootWaitId = 0;
+    window.__dwBootWaitVol = '';
     window.__dwBootReqVol = '';
-    // 趋势图必须跟着清掉：series 还是上一个盘的点，留着就是「选 E 看 C」。
-    // 传盘符进去，让它在迟到响应的情况下自己判断该不该动（见 __dwTrendReset）。
-    // 钩子是在 __dwMain 里挂的（数据到达时才执行）—— 这一会话还没成功加载过任何卷时
-    // 它不存在，那种情况下面不存在 series，但 DOM 里可能留着上一次的图，直接清掉。
+    window.__dwTrendLoadingVol = '';
+  } else {
+    /* 宿主主动推（无请求号）：扫描完成 / 规则重建 / 刷新恢复。
+       非当前盘的内容只进缓存、不上屏（与单卷页原有规则统一）；当前盘正等页面请求时不抢屏。 */
+    if (okPayload) {
+      if (!freshDoc && pushVol !== curVol) {
+        __dwVolCachePut(pushVol, payload);
+        return;
+      }
+      if (!freshDoc && window.__dwBootWaitId > 0) {
+        __dwVolCachePut(pushVol, payload);
+        return;
+      }
+    } else if (!freshDoc && window.__dwBootWaitId > 0) {
+      return;   // 无归属的空 / 失败推送不能把正在等待的新盘清空
+    }
+    window.__dwBootReqVol = '';
+    window.__dwTrendLoadingVol = '';
+  }
+
+  if (!okPayload) {
+    // 这个卷库里没有快照。记下是哪个卷 —— 换个有数据的卷还得能正常显示，
+    // 所以不能只用一个全局布尔。有请求号按请求归属卷，无请求号按当前选中盘。
+    var failedVol = __dwBootNormVol(reqId > 0 ? ((window.__dwBootReqMap || {})[reqId] || curVol) : curVol)
+      || curVol || 'C';
+    window.__dwBootFailedVol = failedVol;
+    window.__dwBootSeen = true;
+    // 只有当前选中盘（已由上面的请求校验保证）进入空态 / 清趋势；旧盘失败响应到不了这里。
     if (window.__dwTrendReset) {
       window.__dwTrendReset(failedVol);
     } else {
@@ -3822,26 +3914,16 @@ window.__dwBoot = function (payload) {
     return;
   }
   window.__dwBootFailedVol = '';
-  window.__dwBootReqVol = '';
-  var bootVol = String((payload.dash.meta && payload.dash.meta.volume) || '').replace(':', '').toUpperCase();
+  window.__dwBootSeen = true;
+  var bootVol = pushVol;
 
-  /* 宿主主动推来的数据，可能是「用户没在看的那一卷」（扫完 C，人正停在 D 上翻东西）。
-     这种时候只放进缓存，不抢屏幕 —— 以前整页重载 + 注入会把视图整个切走。 */
-  var curVol = String(window.__dwVol || '').toUpperCase();
-  if (window.__dwView === 'volume' && curVol && bootVol && curVol !== bootVol) {
-    __dwVolCachePut(bootVol, payload);
-    return;
-  }
-
-  window.DASH_DATA = payload.dash;
-
-  // 卷号跟着数据走：扫描完成后的注入、规则重建后的重推都是「这份数据现在该显示了」。
-  // 不跟的话 __dwChrome 会按「当前卷没数据」把整块内容 is-blank 藏起来，
-  // 界面上就是一个假的「正在加载」。
-  if (bootVol) {
+  /* 首个注入（启动 / 刷新恢复）允许盘号跟着数据走；用户发过请求之后错盘包在上面已拦掉。 */
+  if (bootVol && (freshDoc || bootVol === curVol)) {
     window.__dwVol = bootVol;
     window.__dwScanVol = bootVol;
   }
+
+  window.DASH_DATA = payload.dash;
 
   // 存一份给「切回来」用。宿主重新推同一卷的新数据时这里会覆盖，
   // 所以缓存不会盖住扫描 / 重建归属的结果。
@@ -4474,18 +4556,24 @@ window.__dwSnapDiff = function (id, cmp, patch) {
     // 一次 boot 是 0.5~1.5 MB 的查询 + 序列化 + 注入，等 140~250 ms，中间还要闪
     // 一下「正在加载」；来回切 C/D 时这一下会被重复付两次。
     // 缓存内容在宿主重新推 __dwBoot 时（扫描完 / 重建归属后）自动更新，不会用旧数据。
+    // 命中前先校验缓存包盘归属 —— 归错盘（理论上不该有）就丢弃重新要，不能把别盘画上来。
     var cached = __dwVolCacheGet(letter);
+    if (cached && window.__dwBootPayloadVol(cached) !== letter) {
+      __dwVolCacheDrop(letter);
+      cached = null;
+    }
     if (cached) {
-      window.__dwBootReqVol = '';
-      window.__dwBoot(cached);
+      // 同步渲染并清加载态；缓存也占一个请求号，作废此前还在途的旧响应
+      window.__dwBootFromCache(letter, cached);
       return;
     }
 
-    if (window.__dwBootReqVol !== letter) {
-      window.__dwBootReqVol = letter;
-      // 「正在加载 X 盘」那个盘符由 __dwChrome 统一改（上面刚调过），这里不再单独写一遍
-      post({ action: 'boot', vol: letter });
-    }
+    /* 没命中：立即清掉旧折线 + 趋势区显示「正在加载 X 盘趋势…」，并带上单调请求号去要。
+       加载中允许继续点别的盘 —— 每次切换都发新请求号，__dwBoot 只认最后一次。 */
+    window.__dwTrendShowLoading(letter);
+    var bootReq = window.__dwBootArm(letter);
+    // 「正在加载 X 盘」那个盘符由 __dwChrome 统一改（上面刚调过），这里不再单独写一遍
+    post({ action: 'boot', vol: letter, req: bootReq });
   }
 
   function isVolumeLetter(letter) {
@@ -4690,23 +4778,19 @@ window.__dwSnapDiff = function (id, cmp, patch) {
        正好是最顺手的「手动刷一下容量」。 */
     requestVolumeRefresh();
 
-    /* 再点一次已选中的那张：不切视图、不重开数据（2026-11-17 起不取消选中、不收起面板）。
-       卡片只有「切看哪个卷」一个动作，没有第二个状态；趋势面板常驻。 */
+    /* 再点一次已选中的那张：数据已经在这个盘上 → 不切视图、不重开数据（2026-11-17 起
+       不取消选中、不收起面板）。卡片只有「切看哪个卷」一个动作，没有第二个状态；趋势面板常驻。
+       若该盘还在加载（数据没到位、DASH_DATA 不是它）→ 当作重新要一次：openVolume 会发
+       新请求号，旧响应到 __dwBoot 按请求号判过期 —— 同盘连点也只认最后一次。 */
     var cur = String(window.__dwVol || '').toUpperCase();
-    if (letter === cur) { return }
+    var dataVol = window.DASH_DATA && window.DASH_DATA.meta
+      ? String(window.DASH_DATA.meta.volume || '').replace(':', '').toUpperCase()
+      : '';
+    if (letter === cur && dataVol === letter) { return }
 
     markTrendCard(letter);
     syncTrendConnect();
     syncScanBtn(letter);      // 右上角那颗「扫描 X 盘」跟着选中的卡片走
-
-    /* 手上已经是这个卷的数据、而且本来就停在这个卷上 → 不用再问宿主要。
-       两个条件缺一不可：上一卷没有快照时 __dwBoot 走失败分支，DASH_DATA 还留着
-       更早那份的 —— 只比 dataVol 会把「从 E 切回 C」当成「已经有了」，直接 return，
-       趋势图就停在 E 的空态回不来（2026-11-17 报的）。 */
-    var dataVol = window.DASH_DATA && window.DASH_DATA.meta
-      ? String(window.DASH_DATA.meta.volume || '').replace(':', '').toUpperCase()
-      : '';
-    if (dataVol === letter && cur === letter) { return }
 
     openVolume(letter, true);   // 只加载数据，视图停在总览
   }
@@ -5833,11 +5917,25 @@ function __dwMain(bootSnap) {
     trendScope = '';
     // 口径分段一起熄掉并停用：trendScope 清了但 DOM 还亮着「管理员」，看着像选中了却画不出图
     setScopeDisabled(true);
-    renderChart();
+    window.__dwTrendLoadingVol = '';
+    // 直接落空态 DOM，不经过 renderChart：切到一个没扫过的新卷时，本闭包还属于上一个卷，
+    // renderChart 顶部会因盘号不符拒绝重画，旧的加载提示就收不掉了。
+    var chart = document.getElementById('chart');
+    if (chart) { chart.innerHTML = '<div class="empty">这一卷还没有趋势数据。</div>'; }
+    var tag = document.getElementById('trendTag');
+    if (tag) { tag.textContent = '—'; }
   };
 
   function renderChart() {
     var container = document.getElementById('chart');
+    if (!container) { return; }
+
+    /* 盘号 / 加载态守卫：切盘后在途的旧闭包（series / meta 属于上一个盘）不许再往 #chart 画。
+       正常新数据到达时 __dwMain 已换新闭包，且加载标记已清。 */
+    if (window.__dwTrendLoadingVol) { return }
+    var dashVol = String((meta && meta.volume) || '').replace(':', '').toUpperCase();
+    var curVol = String(window.__dwVol || '').toUpperCase();
+    if (dashVol && curVol && dashVol !== curVol) { return }
 
     // 全部范围，只按口径筛。非同口径的全量点必须剔掉 —— 一份普通扫描夹在两份
     // 管理员之间，折线上那一下凹陷是权限缺口，不是磁盘真的空了几百 GB。
@@ -12904,12 +13002,17 @@ function bindNotePopOnce() {
     if (window.__dwChrome) { window.__dwChrome(); }
 
     var cached = __dwVolCacheGet(vol);
+    if (cached && window.__dwBootPayloadVol(cached) !== vol) {
+      __dwVolCacheDrop(vol);
+      cached = null;
+    }
     if (cached) {
       // latest 跟上次不一样 → __dwBoot 自己会把「上次选中的历史快照」清掉，落到最新
-      window.__dwBoot(cached);
-    } else if (window.__dwBootReqVol !== vol) {
-      window.__dwBootReqVol = vol;
-      postScan({ action: 'boot', vol: vol });
+      window.__dwBootFromCache(vol, cached);
+    } else {
+      window.__dwTrendShowLoading(vol);
+      var bootReq = window.__dwBootArm(vol);
+      postScan({ action: 'boot', vol: vol, req: bootReq });
     }
 
     var box = document.querySelector('#viewVolume .vol-scroll');

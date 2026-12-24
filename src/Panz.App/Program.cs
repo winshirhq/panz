@@ -3289,10 +3289,14 @@ internal static class Program
     /// 页面自己的两个读数时机（切总览、点卡片）走 <c>action: volumes</c>，不经过这里。
     /// </param>
     private static async Task InjectDashboardAsync(
-        WebViewHost host, string? dbPath, string? volume = null, bool withVolumes = true)
+        WebViewHost host, string? dbPath, string? volume = null, bool withVolumes = true, long req = 0)
     {
         var tEnter = Clock.ElapsedMilliseconds;
         var path = dbPath ?? DefaultDb();
+        // 页面发起的 action:'boot' 会带请求号，原样回传给 __dwBoot —— 页面据此丢弃
+        // 过期 / 错盘 / 被更新请求取代的响应（宿主消息回调是并发的，先发后到会乱序）。
+        // 宿主主动推（首屏、刷新恢复、扫描完成、重建归属）没有请求号，传 0（页面按推送规则处理）。
+        var bootTail = req > 0 ? $", {req}" : string.Empty;
         try
         {
             if (withVolumes)
@@ -3300,7 +3304,7 @@ internal static class Program
 
             if (!File.Exists(path))
             {
-                await host.ExecuteScriptAsync("window.__dwBoot(null)");
+                await host.ExecuteScriptAsync($"window.__dwBoot(null{bootTail})");
                 _ = ArmPaintProbeAsync(host);
                 return;
             }
@@ -3333,7 +3337,7 @@ internal static class Program
             if (latest is null)
             {
                 // 这个卷还没扫过 —— 页面显示空态，不是「加载失败」
-                await host.ExecuteScriptAsync("window.__dwBoot(null)");
+                await host.ExecuteScriptAsync($"window.__dwBoot(null{bootTail})");
                 _ = ArmPaintProbeAsync(host);
                 return;
             }
@@ -3342,7 +3346,7 @@ internal static class Program
             if (_lastBoot is { } done && done.Key == key)
             {
                 T($"  ├ 复用刚推过的那份（#{done.Id}，不重算）");
-                await host.ExecuteScriptAsync($"window.__dwBoot({done.Json})");
+                await host.ExecuteScriptAsync($"window.__dwBoot({done.Json}{bootTail})");
                 _ = ArmPaintProbeAsync(host);
                 return;
             }
@@ -3364,7 +3368,7 @@ internal static class Program
                 $"dashboard 首屏构建 {Clock.ElapsedMilliseconds - tBoot} ms（{payload.Json?.Length ?? 0} chars）");
 
             var tCall = Clock.ElapsedMilliseconds;
-            await host.ExecuteScriptAsync($"window.__dwBoot({payload.Json ?? "null"})");
+            await host.ExecuteScriptAsync($"window.__dwBoot({payload.Json ?? "null"}{bootTail})");
             T($"  └ ExecuteScript(__dwBoot) @ {Clock.ElapsedMilliseconds - tCall} ms");
             ErrorLog.Note("timing",
                 $"dashboard 注入全程 {Clock.ElapsedMilliseconds - tEnter} ms");
@@ -3373,7 +3377,7 @@ internal static class Program
         catch (Exception ex)
         {
             ErrorLog.Report("inject-dashboard", ex);
-            await host.ExecuteScriptAsync("window.__dwBoot(null)");
+            await host.ExecuteScriptAsync($"window.__dwBoot(null{bootTail})");
             _ = ArmPaintProbeAsync(host);
         }
         finally
@@ -4397,12 +4401,17 @@ internal static class Program
                 // 点某个盘要它自己的数据。必须带上卷 —— 不能拿「全库最新那份」凑数，
                 // 那不是这个盘的数据。该卷没扫过就返回 null，页面走空态。
                 var vol = msg?["vol"]?.GetValue<string>();
+                // 页面为每次 boot 分配的单调请求号；原样带回 __dwBoot，页面据此丢弃过期/错盘响应。
+                // 老页面 / 宿主内部调用不带 req → 0，按无请求号的宿主推送处理。
+                var bootReq = 0L;
+                if (msg?["req"] is JsonValue rv && rv.TryGetValue<long>(out var reqVal) && reqVal > 0)
+                    bootReq = reqVal;
                 /* 这里原来打的 T() 是「距上一条打点过了多久」，用户点一下隔了 2 秒，
                    就被记成「本步 2000 ms」—— 明明这次只花了 14 ms（2026-11-17 清日志时发现的）。
                    改成量这一段自己花了多久，只记真慢的。 */
                 var tBoot = Clock.ElapsedMilliseconds;
                 // 页面要的是这个卷的数据，不是容量 —— 卡片数字由页面自己的两个时机（切总览 / 点卡片）负责
-                await InjectDashboardAsync(host, dbPath, vol, withVolumes: false);
+                await InjectDashboardAsync(host, dbPath, vol, withVolumes: false, req: bootReq);
                 var dtBoot = Clock.ElapsedMilliseconds - tBoot;
                 if (dtBoot >= 200)
                 {
