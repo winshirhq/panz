@@ -2218,7 +2218,6 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   /* 内置分类的占位标记：替掉「改名 / 删除」两个按钮，视觉上跟按钮同宽但不抢注意力 */
   .rl-cats .rl-lock{flex:0 0 auto; padding:3px 8px; font-size:11.5px; color:var(--muted); border:1px solid var(--border-soft); border-radius:5px; cursor:default}
   .rl-note{margin:14px 0 0; font-size:11.5px; line-height:1.7; color:var(--muted)}
-  .rl-tip{margin:10px 0 0; font-size:11.5px; line-height:1.7; color:var(--muted)}
 
   .rl-field{display:flex; align-items:center; gap:12px; padding:9px 0; border-bottom:0.5px solid var(--border)}
   .rl-field[hidden]{display:none}
@@ -2393,6 +2392,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     background:transparent; border-radius:14px 14px 0 0;
   }
   .modal-head h2{margin:0; font-size:15px; font-weight:700; color:var(--fg)}
+  /* 标题栏左侧一列：标题 + 可选副说明（目前只有规则弹窗的「提取到规则」用）。
+     flex:1 + min-width:0 让它吃掉中间空白、关闭按钮仍在最右；副说明 hidden 时高度与原来一致。 */
+  .modal-head-main{flex:1 1 auto; min-width:0; display:flex; flex-direction:column; align-items:flex-start; gap:4px}
+  .modal-sub{margin:0; font-size:11.5px; line-height:1.65; color:var(--muted)}
   .modal-x{
     display:inline-flex; align-items:center; justify-content:center;
     width:28px; height:28px; padding:0; border:0; border-radius:7px; cursor:pointer;
@@ -3043,7 +3046,6 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
             <tbody id="rlFpRows"></tbody>
           </table>
           <div class="rl-empty" id="rlFpEmpty" hidden></div>
-          <p class="rl-tip" id="rlFpTip" hidden></p>
         </div>
       </div>
 
@@ -3058,7 +3060,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 <div class="modal-mask" id="ruleMask" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ruleTitle">
     <div class="modal-head">
-      <h2 id="ruleTitle">新增规则</h2>
+      <div class="modal-head-main">
+        <h2 id="ruleTitle">新增规则</h2>
+        <p class="modal-sub" id="ruleSub" hidden>提取成本机规则覆盖掉内置的，可修改。</p>
+      </div>
       <button type="button" class="modal-x" id="ruleClose" title="关闭" aria-label="关闭">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
              stroke-linecap="round" aria-hidden="true">
@@ -13780,16 +13785,24 @@ function bindNotePopOnce() {
   var TAB_META = {
     pending: {
       name: '待复核',
-      desc: '扫描时认不出的目录列表。占用小于 1 MB 的目录不会出现在这里，'
-        + '想给它们定归属得去「规则」栏手动添加。'
+      desc: '这里都是无法确定归属的目录。占用小于 1 MB 的默认归到零散目录，不会出现在这里，想给它们定归属就去「规则」栏手动添加。'
     },
     rules: {
       name: '规则',
-      desc: '已确认过的归属：路径或通配 → 形态 + 主体 + 分类。下次扫描照这里判；已有快照要「重建归属」才跟着变。'
+      desc: '已经确认过归属的目录。部分规则为自动判定，若发现有误可手动修改。修改后下次扫描生效，已有快照得重建归属才能生效。'
     },
     fp: {
       name: '指纹库',
-      desc: '出厂就认下的常见目录知识，跨机器共用、不随本机改。判归属时直接用它；想调整就「提取到规则」固化成本机规则。'
+      // 动态文案：数字与指纹库版本来自宿主 fp 返回（fpMeta），回来前不显示旧文案。
+      // 版本是 fingerprints.json 的 pkg 去连字符（2026-12-10 → v20261210）；缺失 / unknown → v未知。
+      desc: function () {
+        if (!fpMeta) { return '正在读取指纹库…' }
+        var ver = String(fpMeta.pkg || '').trim().replace(/-/g, '');
+        if (!ver || ver.toLowerCase() === 'unknown') { ver = '未知' }
+        return 'v' + ver + '，共' + (fpMeta.total || 0) + '条，命中' + (fpMeta.hit || 0)
+          + '条，本机规则覆盖' + (fpMeta.excluded || 0)
+          + '条。应用内置规则，会逐渐完善。点标题栏「高级」激活后可享受订阅更新。';
+      }
     },
     cats: {
       name: '分类',
@@ -13816,7 +13829,7 @@ function bindNotePopOnce() {
     var meta = TAB_META[tab] || TAB_META.rules;
     var desc = $('rlDesc');
     $('rlTitle').textContent = meta.name;
-    desc.textContent = meta.desc;
+    desc.textContent = typeof meta.desc === 'function' ? meta.desc() : meta.desc;
     // 文案换了宽度未必变（两栏都被裁到同一个宽度时 ResizeObserver 不触发），这里直接量一次。
     // 量之前先把旧 title 清掉，否则上一栏的整句会挂在新的短文案上；data-tip 也清 ——
     // 那是浮层开着时 title 被摘走的落脚点，不清的话移开鼠标会把上一栏的句子还回 title。
@@ -13906,7 +13919,9 @@ function bindNotePopOnce() {
     fpItems = payload.items || [];
     $('rlFpCount').textContent = fpItems.length;
     if (payload.error) { toast('指纹命中取不到：' + payload.error, 'err') }
-    if (tab === 'fp') { renderFp() }
+    // 指纹库栏的副文案吃 fpMeta（版本 / 总数 / 命中 / 本机规则覆盖），
+    // 正在看这一栏时当场重写；别的栏等切过去由 renderTab 的 paintTabMeta 现算。
+    if (tab === 'fp') { paintTabMeta(); renderFp() }
     // 分类那栏的「本卷 N 条」要把指纹条目算进去，而它是异步先到不了的 —— 到了得重画一次
     if (tab === 'cats') { renderCats() }
   };
@@ -13942,7 +13957,6 @@ function bindNotePopOnce() {
   function renderFp() {
     var body = $('rlFpRows');
     var empty = $('rlFpEmpty');
-    var tip = $('rlFpTip');
     if (!body) { return }
 
     var q = trim($('rlFilter').value).toLowerCase();
@@ -13983,7 +13997,6 @@ function bindNotePopOnce() {
         : (state.volume + ' 盘还没有指纹命中 —— 要么还没扫过这个卷，'
            + '要么扫过了但一条出厂指纹都没落到目录上（列表只读扫描时记下的结果，不现场算）'
            + (fpMeta && fpMeta.error ? '（' + fpMeta.error + '）' : ''));
-      tip.hidden = true;
       return;
     }
 
@@ -14056,16 +14069,6 @@ function bindNotePopOnce() {
         + '<td class="rl-act">' + acts + '</td>'
         + '</tr>';
     }).join('');
-
-    tip.hidden = false;
-    var meta = fpMeta || {};
-    tip.textContent = '这是出厂指纹库，跨机器共用，不随本机改动。'
-      + '只列本卷目录命中过的条目 —— 库里有、这台机器上从没出现过的不会出现在这里。'
-      + '本卷已经有精确规则、或落在某条非容器精确规则下面的条目也不列 —— 那些你的规则优先级更高，指纹不再参与；容器（子目录各自判）不会吞掉它下面的条目。'
-      + '「提取到规则」把这一条抄成本机规则，弹出的表单里可以先改再存，点右上角「保存」才落库，'
-      + '保存并重建之后这条就从这里消失。'
-      + '　指纹库共 ' + (meta.total || 0) + ' 条，' + state.volume + ' 盘命中 '
-      + (meta.hit || 0) + ' 条，其中 ' + (meta.excluded || 0) + ' 条已有精确规则。';
   }
 
   $('rlFpRows').addEventListener('click', function (e) {
@@ -15187,8 +15190,12 @@ function bindNotePopOnce() {
     // 提取出来的规则也不再是「这一条」。锁成禁用态，只读不可改（2026-11-15 用户要求）。
     var lockKey = !!(opts && opts.lockKey);
     // 从树上点铅笔时 row 是空的（走新增分支），标题写「新增规则」会让人以为在规则页手填
-    $('ruleTitle').textContent = row ? '编辑规则'
-      : (editorFromTree ? '给这条目录定规则' : '新增规则');
+    // 指纹库「提取到规则」锁路径时一律叫「提取到规则」（已有规则行也是）；
+    // 副说明只在 lockKey 入口显示，每次 open 都覆盖，免得上一次的状态残留。
+    $('ruleTitle').textContent = lockKey ? '提取到规则'
+      : row ? '编辑规则'
+        : (editorFromTree ? '给这条目录定规则' : '新增规则');
+    $('ruleSub').hidden = !lockKey;
     // suggest 是宿主按 AppX 包名算好的通配键（只有待复核行带）。直接填进编辑框 ——
     // 要让人看见「将来存的就是这个」；保存时才偷偷改写路径，比不转更糟。
     // 已有规则行不带 suggest：编辑一条规则时不动它的形式（存量不动，2026-11-20 用户定），

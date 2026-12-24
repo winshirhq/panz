@@ -300,12 +300,14 @@ internal static class RulesAdmin
         var total = 0;
         var hit = 0;          // 命中本卷目录的条数（含后面被规则盖住的）
         var excluded = 0;
+        var pkg = "unknown";  // 指纹库内容版本（fingerprints.json 的 pkg）；规则页副文案拿它显示 v<版本>
         string? error = null;
 
         try
         {
             var lib = Fingerprints.Shared;
             total = lib.Entries.Count;
+            pkg = lib.Pkg;
 
             // 本卷已有的精确规则。**键要先去掉盘符**：规则存的是绝对路径
             // （c:\program files），指纹条目的 k 是卷内相对路径（program files）——
@@ -436,6 +438,8 @@ internal static class RulesAdmin
           // 本机用户名：页面固化指纹时要把键里的 <user> 展开成它（2026-11-09）。
           // 不展开的话存下去的是条规则表永远匹配不上的死规则。
           .Append(",\"userName\":").Append(JsonText.Quote(Panz.Core.Rules.Fingerprint.PathCanon.LocalUserName()))
+          // 指纹库内容版本：规则页副文案「v<版本>，共 N 条…」用（2026-12-24）。
+          .Append(",\"pkg\":").Append(JsonText.Quote(pkg))
           .Append(",\"total\":").Append(JsonText.Int(total))
           .Append(",\"hit\":").Append(JsonText.Int(hit))
           .Append(",\"excluded\":").Append(JsonText.Int(excluded))
