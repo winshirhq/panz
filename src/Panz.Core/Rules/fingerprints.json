@@ -52,7 +52,7 @@
    "k": "program files (x86)\\ccbcomponents",
    "vol": "any",
    "f": "app",
-   "a": "中国建设银行E路护航网银安全组件",
+   "a": "中国建设银行 E 路护航网银安全组件",
    "c": "系统工具与安全",
    "n": "",
    "s": 96
@@ -340,7 +340,7 @@
    "k": "program files (x86)\\tencent\\qqmusic",
    "vol": "any",
    "f": "app",
-   "a": "QQ音乐",
+   "a": "QQ 音乐",
    "c": "媒体与资讯",
    "n": "",
    "s": 96
@@ -430,7 +430,7 @@
    "k": "program files\\ccbcomponents",
    "vol": "any",
    "f": "app",
-   "a": "中国建设银行E路护航网银安全组件",
+   "a": "中国建设银行 E 路护航网银安全组件",
    "c": "系统工具与安全",
    "n": "",
    "s": 96
@@ -673,7 +673,7 @@
    "k": "program files\\microsoft officeplus",
    "vol": "any",
    "f": "app",
-   "a": "微软OfficePLUS",
+   "a": "微软 OfficePLUS",
    "c": "系统组件",
    "n": "",
    "s": 90
@@ -772,7 +772,7 @@
    "k": "program files\\netease\\gameviewer",
    "vol": "any",
    "f": "app",
-   "a": "UU远程",
+   "a": "UU 远程",
    "c": "网络与远程",
    "n": "",
    "s": 96
@@ -1555,7 +1555,7 @@
    "k": "program files\\windowsapps\\microsoft.xboxdevices_*",
    "vol": "any",
    "f": "app",
-   "a": "Xbox配件",
+   "a": "Xbox 配件",
    "c": "硬件驱动",
    "n": "",
    "s": 96
@@ -1879,7 +1879,7 @@
    "k": "programdata\\microsoft officeplus",
    "vol": "sys",
    "f": "app",
-   "a": "微软OfficePLUS",
+   "a": "微软 OfficePLUS",
    "c": "系统组件",
    "n": "",
    "s": 90
@@ -1969,7 +1969,7 @@
    "k": "programdata\\netease\\gameviewer",
    "vol": "sys",
    "f": "app",
-   "a": "UU远程",
+   "a": "UU 远程",
    "c": "网络与远程",
    "n": "",
    "s": 96
@@ -2365,7 +2365,7 @@
    "k": "users\\<user>\\appdata\\local\\gameviewer",
    "vol": "sys",
    "f": "app",
-   "a": "UU远程",
+   "a": "UU 远程",
    "c": "网络与远程",
    "n": "",
    "s": 96
@@ -2635,7 +2635,7 @@
    "k": "users\\<user>\\appdata\\local\\officeplus",
    "vol": "sys",
    "f": "app",
-   "a": "微软OfficePLUS",
+   "a": "微软 OfficePLUS",
    "c": "系统组件",
    "n": "",
    "s": 96
@@ -2824,7 +2824,7 @@
    "k": "users\\<user>\\appdata\\local\\packages\\microsoft.xboxdevices_8wekyb3d8bbwe",
    "vol": "sys",
    "f": "app",
-   "a": "Xbox配件",
+   "a": "Xbox 配件",
    "c": "硬件驱动",
    "n": "",
    "s": 96
@@ -3562,7 +3562,7 @@
    "k": "users\\<user>\\appdata\\roaming\\tencent\\qqmusic",
    "vol": "sys",
    "f": "app",
-   "a": "QQ音乐",
+   "a": "QQ 音乐",
    "c": "媒体与资讯",
    "n": "",
    "s": 96
