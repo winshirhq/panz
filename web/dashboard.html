@@ -14044,9 +14044,12 @@ function bindNotePopOnce() {
         + (it.score ? ' · 置信度 ' + it.score : '');
 
       // 指纹库是只读的：本机唯一能做的是「把它抄成一条本机规则」。
-      // 所以只有一颗「提取到规则」——以前那颗「固化到规则」是同义的第二个入口，
-      // 点了就落库不再确认，和「提取到规则」写的是同一条东西（2026-11-15 用户要求去掉）。
-      var acts = '<button type="button" class="rl-mini" data-fpedit="' + i + '">提取到规则</button>'
+      // 主按钮只有这颗 data-fpedit —— 已提取 / 已修改的行（rule 存在）文案叫「编辑」
+      // （点开是在改那条规则），没提取过的才叫「提取到规则」。两者都进同一个锁路径弹窗，
+      // 弹窗标题仍是「提取到规则」（2026-12-24 用户要求）。以前那颗「固化到规则」是同义的
+      // 第二个入口，点了就落库不再确认，2026-11-15 已去掉。
+      var acts = '<button type="button" class="rl-mini" data-fpedit="' + i + '">'
+        + (rule ? '编辑' : '提取到规则') + '</button>'
         + (rule
           ? '<button type="button" class="rl-mini danger" data-fpundo="' + i + '">撤销</button>'
           : '');
