@@ -1619,6 +1619,35 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     background:transparent; font-weight:inherit}
   .dot{width:10px;height:10px;border-radius:2px;display:inline-block}
   .empty{padding:22px 20px;color:var(--muted);font-size:13px}
+  /* 趋势区等高占位（2026-12-24）：加载态方案 A（骨架 + 胶囊 + 脉动点 + 扫光）与空态（同骨架、零动效）。
+     占位高度由 JS 按完成态同一公式写 inline style（不写死 300）；这里只管排布与动效。 */
+  .trend-load{position:relative;display:flex;align-items:center;justify-content:center;
+    width:100%;overflow:hidden}
+  .tl-skel{position:absolute;inset:0;display:block;pointer-events:none}
+  .tl-skel line{stroke:var(--border);stroke-width:1;stroke-dasharray:3 7;stroke-linecap:round;opacity:.8}
+  .tl-sheen{position:absolute;top:0;bottom:0;left:-40%;width:36%;pointer-events:none;
+    background:linear-gradient(90deg,rgba(0,0,0,0) 0%,var(--accent-wash) 50%,rgba(0,0,0,0) 100%);
+    animation:tlSweep 2.2s ease-in-out infinite}
+  @keyframes tlSweep{0%{left:-40%}100%{left:108%}}
+  .tl-msg{position:relative;z-index:1;display:inline-flex;align-items:center;gap:9px;
+    padding:5px 13px;border-radius:999px;background:var(--surface-solid);
+    border:.5px solid var(--border-soft);font-size:12.5px;line-height:1.65;color:var(--muted);
+    white-space:nowrap}
+  .tl-pulse{display:inline-flex;align-items:center;gap:4px;flex:0 0 auto}
+  .tl-pulse i{width:5px;height:5px;border-radius:50%;background:var(--accent);opacity:.3;
+    animation:tlPulse 1.2s ease-in-out infinite}
+  .tl-pulse i:nth-child(2){animation-delay:.16s}
+  .tl-pulse i:nth-child(3){animation-delay:.32s}
+  @keyframes tlPulse{0%,80%,100%{opacity:.28;transform:scale(.8)}40%{opacity:1;transform:scale(1)}}
+  .el-msg{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;
+    gap:4px;text-align:center;padding:0 24px;max-width:min(720px,88%)}
+  .el-main{font-size:13px;line-height:1.65;color:var(--fg-2)}
+  .el-sub{font-size:11.5px;line-height:1.65;color:var(--muted)}
+  @media (prefers-reduced-motion:reduce){
+    .tl-pulse i{animation:none!important;opacity:.6;transform:none}
+    .tl-sheen{display:none;animation:none!important}
+    .tl-skel line{opacity:.6}
+  }
 
   /* ---------- 历史快照下拉选择 ---------- */
   /* 快照选择器是「全局工具条」，不是某一栏的内容 —— 所以不套 .panel 卡片，
@@ -3814,18 +3843,93 @@ window.__dwBootFromCache = function (vol, cached) {
   return true;
 };
 
-/* 切换目标盘时的加载态：立即清掉旧折线（不把旧盘曲线挂在新盘名下），趋势区写明在等哪个盘，
-   区间标签归 —。数据到达（成功 / 空态）后由 __dwMain 的 renderChart 或 __dwTrendReset 收掉。 */
-window.__dwTrendShowLoading = function (vol) {
-  var v = __dwBootNormVol(vol) || __dwBootNormVol(window.__dwVol || 'C');
-  window.__dwTrendLoadingVol = v;
+/* ---------- 趋势区等高占位（加载态方案 A / 空态静态骨架，2026-12-24） ----------
+   与完成态 renderChart() 同一个高度公式：H = min(420, max(240, round(W*300/1040)))，
+   W = #chart.clientWidth || 1040（不写死 300）。占位里只画 6 条与完成态网格同 y 的极淡虚线
+   基线（margins 44/30/26/30），不含 <text> / 刻度 / 曲线 / 圆点。
+   加载态：骨架 + 胶囊文案 + 三粒脉动点 + 淡扫光；空态：同骨架 + 文案，零动效。
+   窗口 resize 时若还停在占位态，按同一公式重算尺寸（见 __dwTrendReflowPlaceholder）。 */
+window.__dwTrendPlace = window.__dwTrendPlace || null;
+
+function __dwTrendMetrics() {
   var chart = document.getElementById('chart');
-  if (chart) {
-    chart.innerHTML = '<div class="empty">正在加载 ' + v.replace(/[^A-Za-z0-9]/g, '') + ' 盘趋势…</div>';
+  var w = Math.round((chart && chart.clientWidth) || 0) || 1040;
+  var h = Math.min(420, Math.max(240, Math.round(w * 300 / 1040)));
+  return { w: w, h: h };
+}
+function __dwTrendSkeletonSvg(w, h) {
+  var mL = 44, mR = 30, mT = 26, mB = 30;
+  var plotW = w - mL - mR, plotH = h - mT - mB;
+  var s = '<svg class="tl-skel" width="100%" height="' + h + '" viewBox="0 0 ' + w + ' ' + h +
+          '" aria-hidden="true" focusable="false">';
+  for (var i = 0; i <= 5; i++) {
+    var y = (mT + plotH - plotH * i / 5).toFixed(1);
+    s += '<line x1="' + mL + '" y1="' + y + '" x2="' + (mL + plotW) + '" y2="' + y + '"/>';
+  }
+  s += '</svg>';
+  return s;
+}
+function __dwTrendPlaceEscape(text) {
+  return String(text == null ? '' : text)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function __dwTrendRenderPlaceholder() {
+  var place = window.__dwTrendPlace;
+  var chart = document.getElementById('chart');
+  if (!place || !chart) { return; }
+  var m = __dwTrendMetrics();
+  if (place.kind === 'loading') {
+    var letter = String(place.vol || '').replace(/[^A-Za-z0-9]/g, '');
+    chart.innerHTML =
+      '<div class="trend-load trend-loading" role="status" aria-live="polite" style="height:' + m.h + 'px">' +
+        __dwTrendSkeletonSvg(m.w, m.h) +
+        '<span class="tl-sheen" aria-hidden="true"></span>' +
+        '<div class="tl-msg"><span class="tl-pulse" aria-hidden="true"><i></i><i></i><i></i></span>' +
+        '<span class="tl-text">正在加载 ' + letter + ' 盘趋势…</span></div>' +
+      '</div>';
+  } else {
+    var sub = place.sub ? '<div class="el-sub">' + __dwTrendPlaceEscape(place.sub) + '</div>' : '';
+    chart.innerHTML =
+      '<div class="trend-load trend-empty" role="status" aria-live="polite" style="height:' + m.h + 'px">' +
+        __dwTrendSkeletonSvg(m.w, m.h) +
+        '<div class="el-msg"><div class="el-main">' + __dwTrendPlaceEscape(place.main || '这一卷还没有趋势数据。') + '</div>' +
+        sub + '</div>' +
+      '</div>';
   }
   var tag = document.getElementById('trendTag');
   if (tag) { tag.textContent = '—'; }
+}
+
+/* 切盘加载态：立即清掉旧折线（不把旧盘曲线挂在新盘名下），趋势区放等高骨架 + 加载动效。
+   数据到达（成功 / 空态）后由 renderChart 或 __dwTrendReset 收掉。 */
+window.__dwTrendShowLoading = function (vol) {
+  var v = __dwBootNormVol(vol) || __dwBootNormVol(window.__dwVol || 'C');
+  window.__dwTrendLoadingVol = v;
+  window.__dwTrendPlace = { kind: 'loading', vol: v };
+  __dwTrendRenderPlaceholder();
 };
+
+/* 趋势区空态：同一个等高骨架、零动效，居中现有空态文案（主句 / 次行由调用方给）。 */
+window.__dwTrendShowEmpty = function (main, sub) {
+  window.__dwTrendLoadingVol = '';
+  window.__dwTrendPlace = {
+    kind: 'empty',
+    main: String(main || '这一卷还没有趋势数据。'),
+    sub: String(sub || '')
+  };
+  __dwTrendRenderPlaceholder();
+};
+
+/* 窗口尺寸变化时，若当前仍是加载 / 空态占位，按同一公式重算高度与基线（与完成态等高）。 */
+window.__dwTrendReflowPlaceholder = function () {
+  if (!window.__dwTrendPlace) { return; }
+  var overview = document.getElementById('viewOverview');
+  if (overview && overview.hidden) { return; }
+  var chart = document.getElementById('chart');
+  if (!chart || !chart.querySelector || !chart.querySelector('.trend-load')) { return; }
+  __dwTrendRenderPlaceholder();
+};
+
 
 window.__dwBoot = function (payload, req) {
   var okPayload = !!(payload && payload.dash && payload.snap);
@@ -3897,15 +4001,11 @@ window.__dwBoot = function (payload, req) {
     window.__dwBootFailedVol = failedVol;
     window.__dwBootSeen = true;
     // 只有当前选中盘（已由上面的请求校验保证）进入空态 / 清趋势；旧盘失败响应到不了这里。
+    // 空态统一落等高骨架占位（__dwTrendShowEmpty 自带 trendTag = —）。
     if (window.__dwTrendReset) {
       window.__dwTrendReset(failedVol);
     } else {
-      var chartBox = document.getElementById('chart');
-      if (chartBox) {
-        chartBox.innerHTML = '<div class="empty">这一卷还没有趋势数据。</div>';
-      }
-      var ttag = document.getElementById('trendTag');
-      if (ttag) { ttag.textContent = '—'; }
+      window.__dwTrendShowEmpty('这一卷还没有趋势数据。', '');
     }
     // 不动 headSub：它是「当前这份数据是什么时候的」的状态载体，
     // 某个卷没数据不该把它覆盖掉 —— 空态提示由 volEmpty 自己承担。
@@ -5917,13 +6017,9 @@ function __dwMain(bootSnap) {
     trendScope = '';
     // 口径分段一起熄掉并停用：trendScope 清了但 DOM 还亮着「管理员」，看着像选中了却画不出图
     setScopeDisabled(true);
-    window.__dwTrendLoadingVol = '';
-    // 直接落空态 DOM，不经过 renderChart：切到一个没扫过的新卷时，本闭包还属于上一个卷，
+    // 直接落等高空态占位，不经过 renderChart：切到一个没扫过的新卷时，本闭包还属于上一个卷，
     // renderChart 顶部会因盘号不符拒绝重画，旧的加载提示就收不掉了。
-    var chart = document.getElementById('chart');
-    if (chart) { chart.innerHTML = '<div class="empty">这一卷还没有趋势数据。</div>'; }
-    var tag = document.getElementById('trendTag');
-    if (tag) { tag.textContent = '—'; }
+    window.__dwTrendShowEmpty('这一卷还没有趋势数据。', '');
   };
 
   function renderChart() {
@@ -5946,14 +6042,18 @@ function __dwMain(bootSnap) {
          「这一卷没有普通权限下采集的快照」听起来像切到管理员就有了。 */
       var noVol = String(window.__dwBootFailedVol || '') === String(window.__dwVol || '').toUpperCase();
       var sc = noVol ? '' : effectiveScope();
-      var msg = sc
-        ? ('这一卷没有' + (sc === 'normal' ? '普通' : '管理员') + '权限下采集的快照。'
-           + (sc === 'normal' ? '管理员扫描能看到更多目录，切回左边看。' : ''))
-        : '这一卷还没有趋势数据。';
-      container.innerHTML = '<div class="empty">' + msg + '</div>';
-      document.getElementById('trendTag').textContent = '—';
+      var main = '这一卷还没有趋势数据。';
+      var sub = '';
+      if (sc === 'normal') {
+        main = '这一卷没有普通权限下采集的快照。';
+        sub = '管理员扫描能看到更多目录，切回左边看。';
+      } else if (sc === 'elevated') {
+        main = '这一卷没有管理员权限下采集的快照。';
+      }
+      window.__dwTrendShowEmpty(main, sub);
       return;
     }
+    window.__dwTrendPlace = null;
 
     /* 末端补一个实时点。**它不属于 series** —— series 只放落库的采样点，
        这个点是「此刻」的读数，每次重画都重新取。points 是 filter 出来的新数组，push 不会污染 series。 */
@@ -6158,6 +6258,11 @@ function __dwMain(bootSnap) {
     var chart = document.getElementById('chart');
     var overview = document.getElementById('viewOverview');
     if (!chart || !overview || overview.hidden) { return }
+    // 加载 / 空态占位也按同一公式随宽度重算（与完成态等高，不定在旧高度）；占位态不重跑 renderChart。
+    if (window.__dwTrendPlace && window.__dwTrendReflowPlaceholder) {
+      window.__dwTrendReflowPlaceholder();
+      return;
+    }
     renderChart();
   };
 
