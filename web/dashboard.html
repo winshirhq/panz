@@ -2489,6 +2489,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   #advancedMask .modal{width:min(500px, calc(100vw - 48px))}
   /* 高级页里的按钮统一定宽：激活 / 取消激活 / 更新 视觉等宽（只限本弹层，不动全站 .rl-btn） */
   #advancedMask .rl-btn{min-width:76px; white-space:nowrap}
+  /* 取消激活确认框：压在高级弹层（.modal-mask z-index 80）之上，低于忙碌蒙层 200。
+     只认两个按钮，不放右上角 X —— 点遮罩 / Esc 都不关闭。 */
+  #advDeactMask{z-index:95}
   .adv-hint{margin-top:8px; font-size:11.5px; line-height:1.65; color:var(--muted)}
   .adv-hint:empty{display:none}
   .adv-hint.ok{color:var(--success)}
@@ -3538,6 +3541,25 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
           </ol>
         </div>
 
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 取消激活的确认框：压在高级弹层之上（#advDeactMask z-index 95 > .modal-mask 80）。
+     取消激活不可逆（要重新填码激活），避免误点。只认两个按钮 —— 不放右上角 X，
+     点遮罩 / Esc 都不关闭（Esc 也不能穿透去关下面的高级弹层）。 -->
+<div class="modal-mask" id="advDeactMask" hidden>
+  <div class="modal" role="alertdialog" aria-modal="true"
+       aria-labelledby="advDeactTitle" aria-describedby="advDeactText">
+    <div class="modal-head">
+      <h2 id="advDeactTitle">取消激活</h2>
+    </div>
+    <div class="modal-body">
+      <p class="rb-lead" id="advDeactText">确定取消激活吗？取消后需重新填入激活码激活。</p>
+      <div class="rl-actions">
+        <button type="button" class="rl-btn" id="advDeactCancel">暂不取消</button>
+        <button type="button" class="rl-btn danger" id="advDeactOk">取消激活</button>
       </div>
     </div>
   </div>
@@ -12493,6 +12515,9 @@ function bindNotePopOnce() {
   var advRulesPrevPkg = '';                   // 点「更新」前的 pkg：更新回来 pkg 没变 = 已是最新
   var advCode = document.getElementById('advCode');
   var advActivate = document.getElementById('advActivate');
+  var advDeactMask = document.getElementById('advDeactMask');
+  var advDeactCancel = document.getElementById('advDeactCancel');
+  var advDeactOk = document.getElementById('advDeactOk');
   var advGet = document.getElementById('advGet');
   var advLicPill = document.getElementById('advLicPill');
   var advLicMsg = document.getElementById('advLicMsg');
@@ -12540,6 +12565,24 @@ function bindNotePopOnce() {
     btn.classList.remove('is-busy');
     btn.textContent = idleText;
     btn.disabled = !!disabled;
+  }
+
+  // 取消激活的确认框：只认「暂不取消」/「取消激活」两个按钮（点遮罩、Esc 都不关）。
+  // 打开时默认焦点放「暂不取消」（破坏性操作别让回车一按就确认）；关闭后焦点回 #advActivate。
+  function advDeactOpen() {
+    return !!(advDeactMask && !advDeactMask.hidden);
+  }
+
+  function openAdvDeactConfirm() {
+    if (!advDeactMask) { return }
+    advDeactMask.hidden = false;
+    if (advDeactCancel) { advDeactCancel.focus() }
+  }
+
+  function closeAdvDeactConfirm(restoreFocus) {
+    if (!advDeactMask || advDeactMask.hidden) { return }
+    advDeactMask.hidden = true;
+    if (restoreFocus && advActivate) { advActivate.focus() }
   }
 
   // 激活三态：未激活（含找不到 panzcli.exe） → inactive；有许可但已失效 → expired；否则 active
@@ -12625,6 +12668,8 @@ function bindNotePopOnce() {
 
   window.__dwAdvanced = function (s) {
     if (!s) { return }
+    // 状态被重置 / 重新下发时，待确认的取消激活一并作废（避免拿旧态确认）
+    closeAdvDeactConfirm(false);
     advState = s;
     advBusy = '';
     advLocal.lic = null;
@@ -12641,11 +12686,8 @@ function bindNotePopOnce() {
     advActivate.addEventListener('click', function () {
       if (!advState || advActivate.disabled || advBusy) { return; }
       if (advActionMode() === 'cancel') {
-        advBusy = 'deactivate';
-        advMsg = null;
-        advLocal.lic = null;
-        advRenderAll();
-        advPost('deactivate');
+        // 取消激活不可逆：先弹确认框，确认后才发 deactivate（激活路径不弹）
+        openAdvDeactConfirm();
         return;
       }
       var code = advCode ? String(advCode.value || '').trim() : '';
@@ -12661,6 +12703,25 @@ function bindNotePopOnce() {
       advLocal.lic = null;
       advRenderAll();
       advPost('activate', { code: code });
+    });
+  }
+  if (advDeactCancel) {
+    advDeactCancel.addEventListener('click', function () {
+      // 暂不取消：只关框、焦点回原按钮；不发 deactivate，按钮状态与输入框不变
+      closeAdvDeactConfirm(true);
+    });
+  }
+  if (advDeactOk) {
+    advDeactOk.addEventListener('click', function () {
+      if (!advState || advBusy) { return }
+      // 确认时状态已不是「取消激活」（例如输入框填了新码）就只关框，不发 deactivate
+      if (advActionMode() !== 'cancel') { closeAdvDeactConfirm(true); return }
+      closeAdvDeactConfirm(true);
+      advBusy = 'deactivate';
+      advMsg = null;
+      advLocal.lic = null;
+      advRenderAll();
+      advPost('deactivate');
     });
   }
   if (advCode) {
@@ -12734,6 +12795,8 @@ function bindNotePopOnce() {
 
   function openAdvanced(on) {
     if (!advMask) { return }
+    // 关闭或重开高级弹层时，待确认的取消激活一并关掉（清掉待确认状态）
+    closeAdvDeactConfirm(false);
     if (on && mask && !mask.hidden) { openSettings(false); }
     advMask.hidden = !on;
     syncScrim();
@@ -12893,6 +12956,8 @@ function bindNotePopOnce() {
 
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') { return }
+    // 取消激活确认框只认两个按钮：Esc 不关确认框，也不能穿透去关下面的高级弹层
+    if (advDeactOpen()) { return }
     if (mask && !mask.hidden) { openSettings(false); }
     if (advMask && !advMask.hidden) { openAdvanced(false); }
   });
