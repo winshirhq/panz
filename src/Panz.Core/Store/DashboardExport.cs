@@ -1433,7 +1433,7 @@ public static class DashboardExport
 
         // 只有「有基线」才有意义；否则空列表，页面显示「无数据」
         //
-        // 这里只产一份 `touched`（全部有变化的目录），不再另出 grown / shrunk 两个前 N 列表：
+        // 这里只产一份 `touched`（全部有变化的目录，外加新增但 0 变化的目录），不再另出 grown / shrunk 两个前 N 列表：
         // 页面「变化 Top」已改成按主体，只剩 AI 概述要目录级前 15，那点量从 touched 排一下
         // 就够了（见 SummaryDigest.AppendDirs）。两个截断列表纯属重复载荷（2026-11-13）。
         var touched = new List<(string Path, long Own, long Total, int Child, bool IsNew)>();
@@ -1444,9 +1444,14 @@ public static class DashboardExport
             {
                 var own = OwnOf(n);
                 var total = TotalOf(n);
-                if (own == 0 && total == 0) continue;
                 // 新增目录：基线那份的路径集里没有它
                 var isNew = prevMap.Count > 0 && !prevMap.ContainsKey(n.Path);
+                // 自身 / 含子树都没变、又不是新增 → 没有「变化」可讲，跳过。
+                // 新增目录例外：基线没有它、这次才出现，本身就是一条变化 ——
+                // 只含常驻 MFT 的小文件（LevelDB 的 LOCK / MANIFEST 之类）时分配是 0 B，
+                // 但页面的「新增」徽章只认 nodes 里第 4 位为 1 的记录（deltaMap[path].flags === 1），
+                // 跳过就永远看不到这个标签。仍按 [path, own, total, 1] 发，字段形状不变。
+                if (own == 0 && total == 0 && !isNew) continue;
 
                 touched.Add((n.Path, own, total, n.ChildDirs, isNew));
             }
@@ -1520,6 +1525,7 @@ public static class DashboardExport
             sb.Append(",\"treeDelta\":null");
 
         // nodes：**全部**有变化的目录：[path, 自身变化, 含子树, 是否新增]。
+        // 含「新增但自身 / 子树都是 0」的目录（第 4 位 1）—— 0 占用的新目录也是新目录，页面要标「新增」。
         //
         // 以前还另发一个 `all`（按 |own| 排序后的前 250 条）给「变化明细」列表用，
         // 结果被反复拿去做聚合 —— 截断求和少一半、明细的 C://// 行跟概览对不上。

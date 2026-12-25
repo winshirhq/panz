@@ -103,12 +103,15 @@ public static class SummaryDigest
         // ---- 目录级变化（自身口径）----
         // 从 diff.nodes 里现排：宿主已经不再单独发 grown / shrunk 两个截断列表，
         // 而 nodes 是**全部**有变化的目录（本机实测 1k 出头），排一下只要几十微秒。
+        // nodes 里还混着「新增但 own=0」的目录（第 4 位 1）—— AppendDirs 按 own 正负过滤，
+        // 0 既不是增长也不是缩减，两边都不会收，跟以前一致。
         AppendDirs(sb, "topGrown", diff, true, TopDirs);
         AppendDirs(sb, "topShrunk", diff, false, TopDirs);
 
         // ---- 首见目录：nodes 里第 4 项为 1 的那些 ----
         // 按 |自身变化| 降序取前 N：排序放这边是为了让「首见」里先出现体量大，
         // 而不是按目录树遍历顺序（那会先冒出 C:// 附近的浅层目录，参考价值低）。
+        // 0 占用的新目录（own=0）也在这批里，按 |own| 排自然靠后，前 N 有条数上限。
         sb.Append(",\"topNew\":[");
         {
             var fresh = new List<(string Path, long Own, long Total)>();
@@ -225,6 +228,7 @@ public static class SummaryDigest
     /// 目录级变化前 N 条。<paramref name="positive"/> = 只收增长 / 只收缩减。
     ///
     /// 源是 <c>diff.nodes</c>（<c>[path, 自身变化, 含子树, 是否新增]</c>，全部有变化的目录）。
+    /// 里面也含「新增但 own=0」的目录（第 4 位 1）；这里按 own 正负过滤，0 不进任何一边。
     /// 以前读 <c>diff.grown</c> / <c>diff.shrunk</c> 两个列表，那是宿主按 own 排好截断的 ——
     /// 页面改成按主体看 Top 之后，它们只剩这一处消费者，为省两份载荷改成现排。
     ///
