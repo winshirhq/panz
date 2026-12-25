@@ -241,7 +241,7 @@ internal static class HelpRegistry
                  "1  用法错 / 缺参数 / 自检失败",
                  "2  参数或数据错误",
                  "3  未激活 / 已过期（dump / dump-attribution / dump-pending 的许可 gate）"],
-                ["self-test 不读库、不要求激活；dump* 只读库但需有效激活（未激活 / 已过期 exit 3，不建库不建 --out 文件）；",
+                ["self-test 不读库、不要求激活；dump* 只读库但需有效激活（未激活 / 已过期 exit 3，不建库也不写输出文件）；",
                  "prune 会写库并删概述文件、不进许可 gate —— 危险命令，轻易不要使用，除非用户明确要求。"],
                 Subcommands:
                 [
