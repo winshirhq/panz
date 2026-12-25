@@ -1433,7 +1433,7 @@ public static class DashboardExport
 
         // 只有「有基线」才有意义；否则空列表，页面显示「无数据」
         //
-        // 这里只产一份 `touched`（全部有变化的目录，外加新增但 0 变化的目录），不再另出 grown / shrunk 两个前 N 列表：
+        // 这里只产一份 `touched`（最上层新增目录 + 非新增但有变化的目录），不再另出 grown / shrunk 两个前 N 列表：
         // 页面「变化 Top」已改成按主体，只剩 AI 概述要目录级前 15，那点量从 touched 排一下
         // 就够了（见 SummaryDigest.AppendDirs）。两个截断列表纯属重复载荷（2026-11-13）。
         var touched = new List<(string Path, long Own, long Total, int Child, bool IsNew)>();
@@ -1446,12 +1446,24 @@ public static class DashboardExport
                 var total = TotalOf(n);
                 // 新增目录：基线那份的路径集里没有它
                 var isNew = prevMap.Count > 0 && !prevMap.ContainsKey(n.Path);
-                // 自身 / 含子树都没变、又不是新增 → 没有「变化」可讲，跳过。
-                // 新增目录例外：基线没有它、这次才出现，本身就是一条变化 ——
-                // 只含常驻 MFT 的小文件（LevelDB 的 LOCK / MANIFEST 之类）时分配是 0 B，
-                // 但页面的「新增」徽章只认 nodes 里第 4 位为 1 的记录（deltaMap[path].flags === 1），
-                // 跳过就永远看不到这个标签。仍按 [path, own, total, 1] 发，字段形状不变。
-                if (own == 0 && total == 0 && !isNew) continue;
+                if (isNew)
+                {
+                    // 只发**最上层**新增目录：父路径已在基线里（或自己就是卷根）才算。
+                    // 祖先已是新增的子孙一律不进 nodes —— 它们整棵子树都是这次才出现的，
+                    // 页面按「最近的 flags===1 祖先」继承（徽章 + 变化量按当前占用推算），
+                    // 逐条发出去纯属重复载荷（本机 137/136：7104 条新增里 6483 条在新增祖先之下）。
+                    // 父路径用 ParentPathOfStore 取、整串比 prevMap，不拿字符串前缀判父子
+                    // （C:\X 与 C:\Xtra 前缀相同，并不是父子）。
+                    var parent = ParentPathOfStore(n.Path);
+                    if (parent.Length > 0 && !prevMap.ContainsKey(parent)) continue;
+                    // 最上层新增即使 own/total 都是 0 也保留：只含常驻 MFT 的小文件（LevelDB 的
+                    // LOCK / MANIFEST 之类）分配就是 0 B，但页面「新增」徽章只认 nodes 里
+                    // 第 4 位为 1 的记录（deltaMap[path].flags === 1），跳过就永远看不到这个标签。
+                }
+                else if (own == 0 && total == 0)
+                {
+                    continue;   // 非新增、自身与子树都没变 → 没有「变化」可讲
+                }
 
                 touched.Add((n.Path, own, total, n.ChildDirs, isNew));
             }
@@ -1524,14 +1536,16 @@ public static class DashboardExport
         else
             sb.Append(",\"treeDelta\":null");
 
-        // nodes：**全部**有变化的目录：[path, 自身变化, 含子树, 是否新增]。
-        // 含「新增但自身 / 子树都是 0」的目录（第 4 位 1）—— 0 占用的新目录也是新目录，页面要标「新增」。
+        // nodes：**最上层**有变化的目录：[path, 自身变化, 含子树, 是否新增]。
+        //   · 非新增且有变化（own != 0 || total != 0）的目录照旧全发；
+        //   · 新增目录只发最上层那一个（第 4 位 1，含 0 占用的；其子孙被裁掉，页面按最近的新增祖先继承）。
         //
         // 以前还另发一个 `all`（按 |own| 排序后的前 250 条）给「变化明细」列表用，
         // 结果被反复拿去做聚合 —— 截断求和少一半、明细的 C://// 行跟概览对不上。
         // 列表改按主体之后 all 彻底没人用了（摘要的 topNew 也改读 nodes），一并删掉：
         // 只留这一份完整列表，谁要前 N 谁自己排（2026-11-13）。
-        // 体量：本机一次比对 1.4 万条 / 约 700 KB —— 这份数据本来就随快照走，不算新增成本。
+        // 体量：本机快照 137/136 裁掉新增子树内部的子孙后 1991 条（裁剪前 8474 条）、diff 约 33 万字符
+        // （裁剪前 132 万）—— 这份数据本来就随快照走，不算新增成本。
         sb.Append(",\"nodes\":[");
         for (var i = 0; i < touched.Count; i++)
         {

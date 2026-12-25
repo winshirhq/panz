@@ -7319,6 +7319,9 @@ function __dwMain(bootSnap) {
     // 缓存按 latest 的**对象身份**判失效，而 latest 是同一个对象，必须手动清。
     groupIdx = null;
     modeCache = Object.create(null);
+    // 「有哪些变化 / 被删」的索引现在还要读 latest.dirs（新增子树里被裁掉的子孙按 ownAlloc
+    // 补 changed）—— 之前没有 dirs 时建过的那份不完整，全量到了必须重算。
+    changeIndex = null;
 
     if (currentMode !== 'tree') {
       // 用户此刻正等在分组视图上（那边之前显示「正在加载」）→ 现在必须同步画出来
@@ -7548,12 +7551,61 @@ function __dwMain(bootSnap) {
     if (m && m.payload) { window.__dwDirs(Number(m.id) || 0, m.payload); }
   };
 
+  /* ---------- 新增祖先继承（diff.nodes 只发最上层新增之后） ----------
+     宿主把 nodes 裁成「最上层新增目录 + 非新增有变化的目录」：新增子树里的子孙不再有自己的记录。
+     对它们页面按「最近的 flags===1 祖先」继承：
+       · 算作新增（目录树挂「新增」徽章、变化明细的 flags 同口径）；
+       · 变化量按当前占用推算：含子树变化 = 当前 alloc，自身变化 = 当前自身占用 ownAlloc。
+     口径依据：新增子树里基线一行都没有，宿主总变化 = alloc、自身变化 = alloc − Σ直接子目录 alloc，
+     正好等于 / 这就是 dirs 行上的 alloc（entry[2]）与 ownAlloc（entry[8]）—— 2026-12-25 用
+     快照 137/136 的全部 7104 条新增节点核对过，旧节点 (own,total) 与 (ownAlloc,alloc) 逐条相等。 */
+  var newAncCache = null;      // path -> 最近的新增祖先记录；deltaMap 重建时作废
+
+  // 路径 path 的**严格祖先**里最近的那个 flags===1 记录（自己不算）；没有就 null。
+  function newAncestorRecordOf(path) {
+    if (!deltaMap) { return null; }
+    var text = trimTail(String(path));
+    // 只认盘符绝对路径：app:0 / cat:1 / cat:-1/form:3 这类合成键没有目录祖先，
+    // 不能让 parentOf 把它们切成奇怪的片段去碰 deltaMap。
+    if (text.length < 3 || text.charAt(1) !== ':') { return null; }
+    if (!newAncCache) { newAncCache = Object.create(null); }
+    if (Object.prototype.hasOwnProperty.call(newAncCache, text)) { return newAncCache[text]; }
+    var parent = parentOf(text);
+    var rec = null;
+    if (parent !== null && parent !== text) {
+      var hit = deltaMap[parent];
+      rec = (hit && hit.flags === 1) ? hit : newAncestorRecordOf(parent);
+    }
+    newAncCache[text] = rec;
+    return rec;
+  }
+
+  // 节点在某个「最上层新增」之下 → 返回等价的 {own,total,flags:1}；否则 null。
+  // 只给 path 的调用点（containerOwnDelta）从全量树索引里取当前占用。
+  function inheritedDeltaRecord(node) {
+    if (!deltaMap || !node) { return null; }
+    var path = String(node.path === undefined || node.path === null ? '' : node.path);
+    if (!path || !newAncestorRecordOf(path)) { return null; }
+    var n = node;
+    if ((n.alloc === undefined || n.ownAlloc === undefined) && nodeIndex) {
+      n = nodeIndex[normKey(path)] || n;
+    }
+    return {
+      own: Number(n.ownAlloc) || 0,
+      total: Number(n.alloc) || 0,
+      flags: 1,
+      inherited: 1
+    };
+  }
+
   /* 「含子树变化」= 这条路径自己 + 所有子孙的自身变化之和。
      以前是对**当前可见的子树**递归累加，于是数字取决于树加载到哪一层：
      首屏只有两层，深层节点的变化没有节点可挂 → 偏小；后台加载完成后树补齐 →
      同一行的数字变大（2026-11-10 用户报「变化列数字也会变」）。
      改成从 diff.all 按路径前缀一次累加：结果只跟 diff 有关，跟树加载到哪一层无关。
-     diff.nodes 是**完整**的变化列表（all 只有前 250 条），所以口径是稳的。 */
+     diff.nodes 是**完整**的变化列表（all 只有前 250 条），所以口径是稳的。
+     2026-12-25 起 nodes 只发最上层新增：第 4 位为 1 的那条代表整棵新增子树，
+     往上累加的是它的 total（= 当前 alloc），不是 own —— 子孙被裁掉了，只加 own 会少掉子树内部那部分。 */
   var subDeltaIdx = null;
 
   function subtreeDeltaIndex() {
@@ -7561,11 +7613,11 @@ function __dwMain(bootSnap) {
     var acc = Object.create(null);
     var items = (diff && (diff.nodes || diff.all)) || [];
     items.forEach(function (item) {
-      var own = Number(item[1]) || 0;
-      if (!own) { return }
+      var value = Number(item[3]) === 1 ? (Number(item[2]) || 0) : (Number(item[1]) || 0);
+      if (!value) { return }
       var path = String(item[0]);
       while (path) {
-        acc[path] = (acc[path] || 0) + own;
+        acc[path] = (acc[path] || 0) + value;
         var parent = parentOf(path);
         if (parent === null || parent === path) { break }
         path = parent;
@@ -7605,7 +7657,14 @@ function __dwMain(bootSnap) {
     if (!node.ownOnly) {
       var acc = subtreeDeltaIndex();
       var value = acc[node.path];
-      node.subDelta = (value === undefined) ? 0 : value;
+      if (value === undefined) {
+        // 新增子树里的子孙被宿主从 nodes 裁掉了（只留最上层新增）：
+        // 它们整棵子树都是这次才出现的，「含子树变化」就是当前 alloc。
+        var inherited = deltaOwnRecord(node);
+        value = (inherited && (inherited.inherited || inherited.flags === 1))
+          ? (Number(node.alloc) || 0) : 0;
+      }
+      node.subDelta = value;
     }
     // 子节点也要赋一遍：这里给整棵树刷值，展开新子树后就地也走得通
     for (var i = 0; i < node.children.length; i++) {
@@ -7689,7 +7748,11 @@ function __dwMain(bootSnap) {
     if (node.deltaAgg !== null && node.deltaAgg !== undefined) { return node.deltaAgg; }
     if (node.subDelta !== undefined && node.subDelta !== 0) { return node.subDelta; }
     var record = deltaOwnRecord(node);
-    return record ? record.own : 0;
+    if (!record) { return 0; }
+    // 继承来的新增节点（没有自己的记录）：含子树变化就是当前 alloc。
+    // 不能像有记录的普通节点那样回落成 own（那只是直接文件那一份）。
+    if (record.inherited) { return record.total; }
+    return record.own;
   }
 
   // 自身变化：该目录直接文件的变化（已扣除子目录；门槛以下子目录的变化也并在这里）
@@ -7704,7 +7767,10 @@ function __dwMain(bootSnap) {
 
   function deltaOwnRecord(node) {
     if (!deltaMap) { return null; }
-    return deltaMap[node.path] || null;
+    var rec = deltaMap[node.path];
+    if (rec) { return rec; }
+    // 新增子树里的子孙没有自己的记录（宿主只发最上层新增）：按最近的新增祖先继承
+    return inheritedDeltaRecord(node);
   }
 
   // 取一组路径里「没有祖先也在组内」的那些，也就是该集合的最上层目录。
@@ -7755,6 +7821,24 @@ function __dwMain(bootSnap) {
       changed[key] = true;
       seeds.push(key);
     });
+
+    /* 新增子树里的子孙被宿主从 nodes 裁掉了（只留最上层新增）：它们「自己有没有动」
+       按当前自身占用（ownAlloc，dirs 行第 9 项 / entry[8]）补回 —— 自身占用 > 0 就是自己
+       确实写了文件，记 changed（祖先照旧记 hasDesc）；0 占用的不算「自己动了」，
+       跟裁剪前一致，0 变化的新目录不进变化明细。
+       依赖 latest.dirs：只有拿到全量目录行时才补得上（分组视图进来前 ensureFullTree 会先要）。 */
+    ((latest && latest.dirs) || []).forEach(function (entry) {
+      var path = String(entry[0]);
+      if (deltaMap && deltaMap[path]) { return; }   // 自己有记录的（含最上层新增）：上面那趟已按 nodes 处理
+      var ownAlloc = Number(entry[8]) || 0;
+      if (!ownAlloc) { return; }
+      if (!newAncestorRecordOf(path)) { return; }   // 不在新增子树里 → 跟以前一样不补
+      var key = normKey(path);
+      if (changed[key]) { return; }
+      changed[key] = true;
+      seeds.push(key);
+    });
+
     ((diff && diff.gone) || []).forEach(function (g) {
       var key = normKey(g[0]);
       gone[key] = true;
@@ -7984,8 +8068,10 @@ function __dwMain(bootSnap) {
   function buildDeltaMap(diffData) {
     deltaMap = {};
     subDeltaIdx = null;      // 换快照 / 换基线后「子树变化」的累加表必须重算
+    newAncCache = null;      // 新增祖先继承的缓存跟着 deltaMap 走
     if (!diffData) { return; }
-    // nodes = 全部有变化的目录；all 只是前 250 条（画列表用），拿它做累加会漏中间量
+    // nodes = 最上层有变化的目录（非新增有变化 + 最上层新增；新增子孙由页面按最近的新增祖先继承）；
+    // all 只是前 250 条（画列表用），拿它做累加会漏中间量
     var items = diffData.nodes || diffData.all || [];
     items.forEach(function (item) {
       deltaMap[String(item[0])] = {
@@ -8805,7 +8891,10 @@ function __dwMain(bootSnap) {
 
   function deltaOwnRecord(node) {
     if (!deltaMap) { return null; }
-    return deltaMap[node.path] || null;
+    var rec = deltaMap[node.path];
+    if (rec) { return rec; }
+    // 新增子树里的子孙没有自己的记录（宿主只发最上层新增）：按最近的新增祖先继承
+    return inheritedDeltaRecord(node);
   }
 
   function bindTreeEvents() {
@@ -9160,17 +9249,23 @@ function __dwMain(bootSnap) {
      容器行只认这一套 —— 它表达的是「自己这一脉的散文件 + 子容器的散文件」。 */
   var ctrSet = null;
   var ctrList = [];
+  var ctrInfo = null;   // normKey(path) -> { alloc, ownAlloc }：按需展开（没拿到全量 dirs）时算容器自身变化用
 
   function ensureContainerSet() {
     if (ctrSet) { return ctrSet; }
     ctrSet = Object.create(null);
     ctrList = [];
+    ctrInfo = Object.create(null);
     ((latest && latest.ownerRows && latest.ownerRows['f:1']) || []).forEach(function (row) {
       var p = String(row[0]);
       var k = normKey(p);
       if (ctrSet[k]) { return; }
       ctrSet[k] = p;
       ctrList.push(p);
+      // 容器行就是目录行（15/16 项）：alloc = entry[2]、自身占用 = entry[8]。
+      // 新增子树里的容器被宿主从 nodes 裁掉后，页面按 ownAlloc 继承自身变化，
+      // 只传 path 过来的地方（containerOwnDelta）得能查到这个占用。
+      ctrInfo[k] = { alloc: Number(row[2]) || 0, ownAlloc: Number(row[8]) || 0 };
     });
     return ctrSet;
   }
@@ -9188,8 +9283,14 @@ function __dwMain(bootSnap) {
     return out;
   }
 
-  function containerOwnDelta(path) {
-    var sum = ownDeltaOf({ path: path });
+  function containerOwnDelta(path, selfNode) {
+    var node = selfNode;
+    if (!node || node.alloc === undefined || node.ownAlloc === undefined) {
+      ensureContainerSet();
+      var info = ctrInfo[normKey(path)];
+      if (info) { node = { path: path, alloc: info.alloc, ownAlloc: info.ownAlloc }; }
+    }
+    var sum = ownDeltaOf(node || { path: path });
     var kids = childContainers(path);
     for (var i = 0; i < kids.length; i++) { sum += containerOwnDelta(kids[i]); }
     return sum;
@@ -9215,7 +9316,7 @@ function __dwMain(bootSnap) {
     // 不能靠子节点的 subDelta 累加 —— 容器行下面挂的若是按路径要来的普通目录行，
     // 那个 subDelta 是「含整棵子树」的口径，会把已归属别的主体的目录也算进来，
     // 于是出现「父行 282 MB、子行 380 MB」这种父子对不上的数（2026-11-11 用户报的）。
-    copy.subDelta = containerOwnDelta(node.path);
+    copy.subDelta = containerOwnDelta(node.path, node);
     copy.children = nearestContainers(node, inside, []).map(function (child) {
       return containerRow(child, inside);
     });
@@ -9250,14 +9351,21 @@ function __dwMain(bootSnap) {
   function ownDeltaSumWhere(predicate) {
     if (!diff) { return 0; }
     var hit = {};
+    var inheritedOwn = 0;   // 被裁掉的新增子树子孙：自身变化按当前自身占用（ownAlloc）补回
     (latest.dirs || []).forEach(function (entry) {
-      if (predicate(entry)) { hit[String(entry[0])] = true; }
+      if (!predicate(entry)) { return; }
+      var path = String(entry[0]);
+      hit[path] = true;
+      if (deltaMap && deltaMap[path]) { return; }   // 自己有记录的：nodes 那趟会算到
+      var ownAlloc = Number(entry[8]) || 0;
+      if (!ownAlloc) { return; }
+      if (newAncestorRecordOf(path)) { inheritedOwn += ownAlloc; }
     });
-    // 必须用 nodes（全部有变化的目录）：all 是按 |变化| 排序后截断到 250 条的展示列表，
+    // 必须用 nodes（最上层有变化的目录）：all 是按 |变化| 排序后截断到 250 条的展示列表，
     // 拿它求和会漏掉后面那些小变化，算出来的分组合计偏小。
     return (diff.nodes || diff.all || []).reduce(function (sum, item) {
       return hit[String(item[0])] ? sum + (Number(item[1]) || 0) : sum;
-    }, 0);
+    }, inheritedOwn);
   }
 
   // 一组已按最上层收敛的行节点的变化合计（子树互不重叠，直接相加不重复）。
@@ -11642,6 +11750,7 @@ function __dwMain(bootSnap) {
     crumbScroll = [];
     rowRegistry = [];
     deltaMap    = {};
+    newAncCache = null;      // 新增祖先继承的缓存跟着 deltaMap 走
     subDeltaIdx = null;
     changeIndex = null;      // 换快照后「有哪些变化 / 被删」的索引必须重算
     totalAlloc  = 0;
