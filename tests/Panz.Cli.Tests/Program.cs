@@ -2887,6 +2887,20 @@ internal static class Program
         T.Contains("\n  0  成功", gNorm, "growth --help 退出码保留 0 成功");
         T.Contains("\n  2  参数冲突", gNorm, "growth --help 退出码保留 2 错误");
 
+        // 3c) view --help 的 ownDelta 口径：不是 alloc 差、不含已消失目录（2026-12-26）
+        var (vExit, vOut, vErr) = await CaptureAsync(() => Panz.Cli.Program.Main(["view", "--help", "--data-dir", _tempRoot]));
+        T.Eq(0, vExit, "view --help exit 0（ownDelta 口径）");
+        T.Eq(string.Empty, vErr, "view --help 无 stderr（ownDelta 口径）");
+        var vNorm = vOut.Replace("\r\n", "\n");
+        var vJsonIdx = vNorm.IndexOf("\nJSON 字段\n", StringComparison.Ordinal);
+        var vExIdx = vNorm.IndexOf("\n示例\n", StringComparison.Ordinal);
+        var vBody = vJsonIdx >= 0 && vExIdx > vJsonIdx ? vNorm[(vJsonIdx + "\nJSON 字段\n".Length)..vExIdx] : string.Empty;
+        T.Contains("不是该组 alloc 较上一份的差", vBody, "view JSON 字段 段：ownDelta 不是该组 alloc 差");
+        T.Contains("已不存在", vBody, "view JSON 字段 段：写明已不存在目录");
+        T.Contains("口径同 apps.ownDelta", vBody, "view JSON 字段 段：cats ownDelta 口径同 apps");
+        T.Contains("不含已消失目录", vBody, "view JSON 字段 段：buckets ownDelta 不含已消失目录");
+        T.NotContains("ownDelta 自身较同链上一份的变化", vNorm, "view --help 不再用旧 ownDelta 措辞");
+
         // 4) 不输出 --json 的命令（activate / store prune / verify / model show 等）没有 JSON 字段 段
         foreach (var key in HelpRegistry.AllKeys)
         {

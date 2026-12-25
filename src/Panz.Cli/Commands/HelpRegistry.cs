@@ -97,9 +97,9 @@ internal static class HelpRegistry
     private static readonly string[] ViewJsonFields =
     [
         "顶层：root 卷根；totalAlloc 整卷目录树去重占用（字节，= overview.volume.tree）；totalFiles 整卷文件数；apps[]、buckets[]、cats[]、tree[]。",
-        "apps[]{app,cat,alloc,selfAlloc,ownLink,ownFiles,ownCloud,ownDelta,roots[]{path,alloc,files}}：按主体（应用）+ 类别分组。app 主体名；cat 类别；alloc 该组占用（去重，含子树）；selfAlloc 该组自身净占用（不含子目录）；ownLink 自身硬链接去重量；ownFiles 自身文件数；ownCloud 自身云占位文件逻辑大小（字节）；ownDelta 自身较同链上一份的变化（负值=变小）；roots[] 该组覆盖的应用根目录（path 路径、alloc 占用、files 文件数）。",
-        "buckets[]{kind,app,cat,alloc,selfAlloc,ownFiles,ownDelta}：未归到具体应用的桶行。kind：0 未归类 / 1 容器（wide）/ 2 杂项（nonapp）/ 3 零散（scatter）；app、cat 为对应值（可能为空串）；其余字段口径同 apps。",
-        "cats[]{cat,selfAlloc,ownLink,ownFiles,ownCloud,ownDelta}：按类别汇总。cat 类别；selfAlloc 自身净占用；ownLink 自身硬链接去重量；ownFiles 自身文件数；ownCloud 自身云占位逻辑大小（字节）；ownDelta 自身变化（负值=变小）。",
+        "apps[]{app,cat,alloc,selfAlloc,ownLink,ownFiles,ownCloud,ownDelta,roots[]{path,alloc,files}}：按主体（应用）+ 类别分组。app 主体名；cat 类别；alloc 该组占用（去重，含子树）；selfAlloc 该组自身净占用（不含子目录）；ownLink 自身硬链接去重量；ownFiles 自身文件数；ownCloud 自身云占位文件逻辑大小（字节）；ownDelta 该组自身变化（负值=变小）：只合计本快照里仍归该组的目录相对同链上一份的差，本快照已不存在（已删除 / 已移出该组）的目录不计入——不是该组 alloc 较上一份的差；问某主体总占用较上一份变了多少要拿两份快照的 alloc 相减（view --snapshot <id> 对比），或按目录用 growth --from <旧id> --to <新id>；roots[] 该组覆盖的应用根目录（path 路径、alloc 占用、files 文件数）。",
+        "buckets[]{kind,app,cat,alloc,selfAlloc,ownFiles,ownDelta}：未归到具体应用的桶行。kind：0 未归类 / 1 容器（wide）/ 2 杂项（nonapp）/ 3 零散（scatter）；app、cat 为对应值（可能为空串）；其余字段口径同 apps（ownDelta 只合计本快照仍在桶里的目录，不含已消失目录）。",
+        "cats[]{cat,selfAlloc,ownLink,ownFiles,ownCloud,ownDelta}：按类别汇总。cat 类别；selfAlloc 自身净占用；ownLink 自身硬链接去重量；ownFiles 自身文件数；ownCloud 自身云占位逻辑大小（字节）；ownDelta 该类别自身变化（负值=变小），口径同 apps.ownDelta：只合计本快照仍归该类别的目录，不含已消失 / 已移出目录，不是类别总占用较上一份的差。",
         "tree[]：只含卷根直接子目录（depth=1、不限条数、按 alloc 倒序、同 alloc 按 path 升序），每项为下面的 TreeRow。",
         .. TreeRowFields,
         "对账恒等式：Σapps.alloc + Σbuckets.alloc == totalAlloc；Σcats.selfAlloc + Σbuckets.selfAlloc == totalAlloc。",
