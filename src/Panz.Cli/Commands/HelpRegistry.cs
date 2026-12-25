@@ -103,7 +103,6 @@ internal static class HelpRegistry
                 ["存储层命令集合。self-test 用内存库跑读写闭环自检；dump* 导出 TSV（只读库，但需有效激活）；",
                  "prune 裁掉旧快照并清孤儿概述（会删数据，属危险命令）。子命令的完整参数看各自 --help。"],
                 ["--db <panz.db>     库路径（dump / dump-attribution / dump-pending / prune 用；除 prune 外缺省按各子命令）",
-                 "--out <file>       全局：dump* 输出写到文件",
                  "--keep <n>         prune：保留最新多少份 done 快照（必填正整数）",
                  "--vacuum           prune：删完后 VACUUM 回收空闲页"],
                 ["panzcli store self-test",
