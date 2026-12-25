@@ -23,6 +23,7 @@
 | `SPEC-path-fingerprint.md` | 路径指纹库：把形如 `C:\Users\<user>\AppData` 的路径归一成模式，解决同类目录的批量识别 |
 | `SPEC-firstscan-autoclassify.md` | 首次扫描的自动归类收敛循环：判据、阈值、人工复核怎么减少 |
 | `PLAN-rule-layer.md` | 规则层的实施顺序与进度台账 |
+| `CLI.md` | 命令行工具 `panzcli`（`src/Panz.Cli/`）的开发纪律：单测入口、必须覆盖的分支、激活码规格与密钥红线 |
 
 ## 决策记录
 

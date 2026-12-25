@@ -72,7 +72,7 @@ internal static class Program
             return 3;
         }
 
-        // e_sqlite3.dll 解压 + 预加载（Store 开库前必须就位，否则第一次开连接炸）。
+        // e_sqlite3.dll 定位 + 预加载（Store 开库前必须就位，否则第一次开连接炸；与 App / panzcli 共用同目录那份）。
         SqliteNative.EnsureLoaded();
         tNative = sw.ElapsedMilliseconds;
 

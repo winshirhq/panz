@@ -32,6 +32,7 @@ default / transparent-host / minimal / minimal+transparent 四种形态全是 +7
 
 - 计算口径是 `tools\publish_all.bat` 真正发的那两个 exe + `app.ico`（0.04 MB）；
   pdb 不参与分发，`panzcli.exe` 是开发工具，不在发布集里。
+  （2026-12-25 起 `panzcli.exe` 随客户端安装包一起分发，发布集含 `panzcli.exe` 与共用的 `e_sqlite3.dll`；本文数值是测定时点的记录。）
 - 框架依赖那 38 MB 里有 **21.8 MB 是 `DirectN.dll`**，它是 WebView2Aot 的依赖。
   换官方 SDK 后 DirectN 和 `WebView2.dll`（2.72 MB）都会消失，换成一个
   `Microsoft.Web.WebView2.Core.dll`。所以框架依赖形态实际会落到 **15 MB 上下**。

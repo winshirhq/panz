@@ -55,7 +55,7 @@ Windows 磁盘占用分析。扫描磁盘目录，按归属分类，还原每个
 - **免费试用**：只填授权码（`pz_live_…`，小程序「接入」页复制），走 Panz 免费通道
   （`https://panzapi.winshir.com/ai/relay`，请求不带 `model`），没有测试连接，保存自动生效。
 
-高级组件（`panzcli.exe`）的安装 / 更新、激活与规则库升级在标题栏「高级」页（打开不自动联网检查，点按钮才联网）。
+高级功能在标题栏「高级」页：激活 / 取消激活、规则库升级（打开不自动联网检查，点按钮才联网）。命令行工具 `panzcli.exe` 随客户端安装包装在应用目录，随客户端一起更新、卸载，不用另外装。
 
 ## 数据在哪
 
@@ -67,7 +67,7 @@ Windows 磁盘占用分析。扫描磁盘目录，按归属分类，还原每个
 
 免费试用的档位（`ai.mode`）与授权码（`ai.trialKey`）在数据目录的 `settings.json`。
 
-程序出网都要你主动触发：点「关于 → 检查更新」；在标题栏「高级」页点检查更新 / 安装 / 更新 / 激活 / 取消激活 / 升级规则库 / 免费获取 / 获取；以及配好模型后在「设置 → 模型配置」里主动使用 AI 功能。完整说明见 [`PRIVACY.md`](PRIVACY.md)。
+程序出网都要你主动触发：点「关于 → 检查更新」；在标题栏「高级」页点激活 / 取消激活 / 升级规则库 / 免费领取激活码 / 获取；以及配好模型后在「设置 → 模型配置」里主动使用 AI 功能。完整说明见 [`PRIVACY.md`](PRIVACY.md)。
 
 ## 还没代码签名
 
@@ -81,10 +81,12 @@ Windows 磁盘占用分析。扫描磁盘目录，按归属分类，还原每个
 
 ```bash
 dotnet build Panz.sln -c Release     # 只编译，不出 exe
-cmd //c "tools\publish_all.bat"       # 出 exe 和安装包
+cmd //c "tools\publish_all.bat"       # 依次出 panzcli.exe、Helper、Panz.exe 和安装包
+dotnet run -c Release --project tests\Panz.Cli.Tests\Panz.Cli.Tests.csproj   # CLI 单测
 ```
 
 `cmd //c` 只有 Git Bash 需要。打安装包要先装 Inno Setup 6：`winget install JRSoftware.InnoSetup`。
+发布目录里 `e_sqlite3.dll` 只有一份，`Panz.exe` / `Panz.Helper.exe` / `panzcli.exe` 共用。
 
 ## 文档
 

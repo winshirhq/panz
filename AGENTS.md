@@ -100,19 +100,19 @@ var p = "C:" + (char)92 + "PanzSmoke" + (char)92 + "PendProbe";
 
 ## 4. 交付 = publish 目录里的 exe
 
-改完桌面端必须跑 `tools\publish_all.bat`。先 Helper 后 App：`Panz.App` 的项目文件会把 `Panz.Helper.exe` 拷进自己的输出目录，单独发 App 不报错，只是包**静默降级成普通权限扫描**。
+改完桌面端必须跑 `tools\publish_all.bat`。顺序是 CLI → Helper → App → 安装包：`Panz.App` 的项目文件会把 `Panz.Helper.exe` 与 `panzcli.exe` 拷进自己的发布目录，单独发 App 不报错，只是包**静默降级成普通权限扫描**或缺 `panzcli.exe`。命令行工具 `panzcli` 的开发纪律、单测入口与必须覆盖的分支见 [`docs/CLI.md`](docs/CLI.md)。
 
 判据：`src\Panz.App\bin\Release\net10.0\win-x64\publish\Panz.exe` 的时间戳和 md5 变了。`bin\...\Panz.dll` 也是新代码，但那是 apphost 形态、几百个文件，用户不会去点。**build 通过不等于交付完成**——2026-11-02 只 build 没 publish，用户跑的还是旧的。
 
-`publish\` 里只放交付物：`Panz.exe`（13.8 MB）、`Panz.Helper.exe`（7.3 MB）、`app.ico`，共约 21 MB。`*.pdb` 由脚本移到同级的 `symbols\`——`Panz.pdb` 一个就有 50 MB，跟着安装包发出去纯属白胖，还带完整方法名和行号。崩了要看堆栈就把 `symbols\` 喂给调试器。
+`publish\` 里只放交付物：`Panz.exe`、`Panz.Helper.exe`、`panzcli.exe`、`e_sqlite3.dll`（三个 exe 共用的一份，都不内嵌，`SqliteNative` 优先从 exe 同目录加载）、`app.ico`。`*.pdb` 由脚本移到同级的 `symbols\`——`Panz.pdb` 一个就有 50 MB，跟着安装包发出去纯属白胖，还带完整方法名和行号。崩了要看堆栈就把 `symbols\` 喂给调试器。
 
-`publish_all.bat` 是三步：Helper → App → 安装包。第三步找不到 Inno Setup 会打印提示并 `exit /b 3`，不会静默跳过（skip 掉的包等于没交付）。
+`publish_all.bat` 是四步：`[1/4]` CLI → `[2/4]` Helper → `[3/4]` App → `[4/4]` 安装包。任一步失败、或发布目录缺 `panzcli.exe` / `Panz.Helper.exe` / `e_sqlite3.dll` 都会非 0 退出，不会静默跳过；第四步找不到 Inno Setup 会打印提示并 `exit /b 3`（skip 掉的包等于没交付）。
 
 ```
 dist\Panz-<版本>-x64-setup.exe    ← dist/ 已 gitignore
 ```
 
-版本号默认取 `installer\Panz.iss` 里的 `#define AppVersion`，要覆盖就 `set PANZ_VERSION=0.2.0` 再跑。同一个变量会同时传给 `-p:Version=` —— **两处必须一致**：exe 里的版本（「关于」显示的就是它）来自程序集元数据，安装包来自 `.iss`，只改一个就会出现「装的是 0.2.0、程序说自己 0.1.0」，检查更新会一直提示有新版本。为什么装到 `%LOCALAPPDATA%\Programs` 而不是 `Program Files`、为什么两个 exe 必须一起装 —— 见 `installer/README.md`。
+版本号默认取 `installer\Panz.iss` 里的 `#define AppVersion`，要覆盖就 `set PANZ_VERSION=0.2.0` 再跑。同一个 `VERARG` 同时传给 CLI 与 App 的 `-p:Version=`（`panzcli.exe` 没有独立版本号，跟随客户端版本）—— **两处必须一致**：exe 里的版本（「关于」显示的就是它）来自程序集元数据，安装包来自 `.iss`，只改一个就会出现「装的是 0.2.0、程序说自己 0.1.0」，检查更新会一直提示有新版本。为什么装到 `%LOCALAPPDATA%\Programs` 而不是 `Program Files`、为什么几个 exe 必须一起装 —— 见 `installer/README.md`。
 
 在 agent 环境里直接 `cmd //c "tools\publish_all.bat"`，别自己拼 `envfix` 的变量：漏 `MSVC` / `WINSDK` 会让 MSBuild 退回查注册表，撞上 `reg.exe` 拦截后中断。
 

@@ -2487,7 +2487,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .set-ai-foot .rl-btn{flex:0 0 auto}
   /* ---------- 高级页（弹层，2026-12-22 重做）+ 模型配置双档（2026-12-20） ---------- */
   #advancedMask .modal{width:min(500px, calc(100vw - 48px))}
-  /* 高级页里的按钮统一定宽：激活 / 取消激活 / 更新 / 检查更新 / 下载 视觉等宽（只限本弹层，不动全站 .rl-btn） */
+  /* 高级页里的按钮统一定宽：激活 / 取消激活 / 更新 视觉等宽（只限本弹层，不动全站 .rl-btn） */
   #advancedMask .rl-btn{min-width:76px; white-space:nowrap}
   .adv-hint{margin-top:8px; font-size:11.5px; line-height:1.65; color:var(--muted)}
   .adv-hint:empty{display:none}
@@ -3470,8 +3470,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   </div>
 </div>
 
-<!-- 高级页（2026-12-22 重做）：点标题栏「高级」弹居中弹层；打开只推本地状态（不自动联网检查）。
-     宿主 op：state / check / update / activate / deactivate / rules-upgrade / open(pro|free 枚举)。
+<!-- 高级页（2026-12-22 重做）：点标题栏「高级」弹居中弹层；打开只推本地状态（不联网）。
+     panzcli.exe 随客户端安装包放在应用安装目录（与 Panz.exe 同目录），不再单独下载 / 更新。
+     宿主 op：state / activate / deactivate / rules-upgrade / open(pro|free 枚举)。
      页面拿不到密钥 / 激活码明文；外链只发枚举，宿主用系统默认浏览器打开。 -->
 <div class="modal-mask" id="advancedMask" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="advTitle">
@@ -3515,19 +3516,6 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
             <button type="button" class="rl-btn" id="advRulesUpgrade">更新</button>
           </div>
           <div class="adv2-msg" id="advRulesMsg" hidden></div>
-        </section>
-
-        <div class="adv2-sep" aria-hidden="true"></div>
-
-        <!-- 高级组件：常显在规则库下方，与规则库同一套行结构 -->
-        <section class="adv2-sec" aria-label="高级组件">
-          <div class="adv2-top">
-            <span class="adv2-title">高级组件</span>
-            <span class="adv2-inline" id="advCompTxt">未安装</span>
-            <span class="spacer"></span>
-            <button type="button" class="rl-btn" id="advUpdate">下载</button>
-          </div>
-          <div class="adv2-msg" id="advCompMsg" hidden></div>
         </section>
 
         <div class="adv2-sep" aria-hidden="true"></div>
@@ -12493,22 +12481,19 @@ function bindNotePopOnce() {
     });
   }
 
-  /* ---------- 高级页（2026-12-22 重做） ----------
+  /* ---------- 高级页 ----------
      点标题栏「高级」弹居中弹层；打开只发 op=state（宿主只推本地状态，不自动联网检查）。
-     宿主 op：state / check（只读清单） / update（安装/更新） / activate / deactivate /
-              rules-upgrade / open（只认 pro|free 枚举）。
+     panzcli.exe 随客户端安装包放在应用安装目录（与 Panz.exe 同目录），不再单独下载 / 更新。
+     宿主 op：state / activate / deactivate / rules-upgrade / open（只认 pro|free 枚举）。
      页面拿不到密钥 / 激活码明文；外链只发枚举，宿主用系统默认浏览器打开。 */
   var advState = null;
   var advMsg = null;                          // 宿主推回的 message（{text,kind,area}）；动作开始时清掉
   var advLocal = { lic: null, rules: null };  // 页面侧校验提示（{text,kind}）
-  var advBusy = '';                           // '' | 'activate' | 'deactivate' | 'rules' | 'comp'
+  var advBusy = '';                           // '' | 'activate' | 'deactivate' | 'rules'
   var advRulesPrevPkg = '';                   // 点「更新」前的 pkg：更新回来 pkg 没变 = 已是最新
   var advCode = document.getElementById('advCode');
-  var advUpdate = document.getElementById('advUpdate');
   var advActivate = document.getElementById('advActivate');
   var advGet = document.getElementById('advGet');
-  var advCompTxt = document.getElementById('advCompTxt');
-  var advCompMsg = document.getElementById('advCompMsg');
   var advLicPill = document.getElementById('advLicPill');
   var advLicMsg = document.getElementById('advLicMsg');
   var advRulesPkg = document.getElementById('advRulesPkg');
@@ -12557,7 +12542,7 @@ function bindNotePopOnce() {
     btn.disabled = !!disabled;
   }
 
-  // 激活三态：组件没装或没有本地许可 → inactive；有许可但已失效 → expired；否则 active
+  // 激活三态：未激活（含找不到 panzcli.exe） → inactive；有许可但已失效 → expired；否则 active
   function advLicMode() {
     if (!advState || !advState.installed) { return 'inactive'; }
     if (!(advState.license && advState.license.expiresAt)) { return 'inactive'; }
@@ -12598,7 +12583,7 @@ function bindNotePopOnce() {
     } else if (advLocal.lic) {
       advSetMsg(advLicMsg, advLocal.lic);
     } else if (!installed) {
-      advSetMsg(advLicMsg, { text: '高级组件还没装好；先在下方高级组件处点「下载」，装好后就能激活。', kind: '' });
+      advSetMsg(advLicMsg, { text: '未找到 panzcli.exe，它应与 Panz.exe 同在应用安装目录；请重新安装客户端。', kind: 'err' });
     } else {
       advSetMsg(advLicMsg, null);
     }
@@ -12633,40 +12618,9 @@ function bindNotePopOnce() {
     advSetMsg(advRulesMsg, null);
   }
 
-  function advRenderComp() {
-    var installed = !!(advState && advState.installed);
-    var ver = advState && advState.version ? advState.version : '';
-    if (advCompTxt) {
-      if (installed) { advCompTxt.innerHTML = 'v<b class="num">' + advEsc(ver) + '</b>'; }
-      else { advCompTxt.textContent = '未安装'; }
-    }
-    var clientTooLow = !!(advState && advState.clientTooLow);
-    if (advUpdate) {
-      var downloading = !installed || !!(advState && advState.updateAvailable && advState.latest);
-      advSetBtn(advUpdate, advBusy === 'comp',
-        downloading ? '下载中…' : '检查中…',
-        installed ? '检查更新' : '下载', !advState || clientTooLow);
-    }
-    if (!advState) { advSetMsg(advCompMsg, null); return }
-    if (advMsg && advMsg.text && (advMsg.area === 'comp' || !advMsg.area)) {
-      advSetMsg(advCompMsg, { text: advMsg.text, kind: advMsg.kind === 'ok' ? 'ok' : 'err' });
-      return;
-    }
-    if (clientTooLow && advState.minClient) {
-      advSetMsg(advCompMsg, {
-        text: '当前客户端 ' + (advState.clientVersion || '') + ' 低于所需的最低版本 '
-          + advState.minClient + ' —— 请先更新客户端。',
-        kind: 'err'
-      });
-      return;
-    }
-    advSetMsg(advCompMsg, null);
-  }
-
   function advRenderAll() {
     advRenderLic();
     advRenderRules();
-    advRenderComp();
   }
 
   window.__dwAdvanced = function (s) {
@@ -12683,20 +12637,6 @@ function bindNotePopOnce() {
     advRenderAll();
   };
 
-  if (advUpdate) {
-    advUpdate.addEventListener('click', function () {
-      if (!advState || advUpdate.disabled || advBusy) { return; }
-      // 未安装 → 下载（update）；已安装且有新版 → 更新（update）；否则「检查更新」只读清单（check，不下载）
-      var installed = !!advState.installed;
-      var updateAvailable = !!(advState.updateAvailable && advState.latest);
-      advBusy = 'comp';
-      advMsg = null;
-      advLocal.rules = null;
-      advRenderAll();
-      if (!installed || updateAvailable) { advPost('update'); }
-      else { advPost('check'); }
-    });
-  }
   if (advActivate) {
     advActivate.addEventListener('click', function () {
       if (!advState || advActivate.disabled || advBusy) { return; }
@@ -12744,9 +12684,9 @@ function bindNotePopOnce() {
     advRulesUpgrade.addEventListener('click', function () {
       if (!advState || advBusy || advRulesUpgrade.disabled) { return; }
       advMsg = null;
-      // 先判组件，再判激活状态：组件未装优先提示下载；未激活 / 已失效提示先激活
+      // 先判 panzcli.exe 是否就位，再判激活状态：找不到优先提示重装；未激活 / 已失效提示先激活
       if (!advState.installed) {
-        advLocal.rules = { text: '请先下载高级组件', kind: 'err' };
+        advLocal.rules = { text: '未找到 panzcli.exe，请重新安装客户端。', kind: 'err' };
         advRenderAll();
         return;
       }
@@ -12798,7 +12738,7 @@ function bindNotePopOnce() {
     advMask.hidden = !on;
     syncScrim();
     if (on) {
-      // 先清掉上一次的本地状态，等宿主回 op=state 再允许点按钮（避免拿旧态误触发下载）
+      // 先清掉上一次的本地状态，等宿主回 op=state 再允许点按钮（避免拿旧态误触发动作）
       advState = null;
       advMsg = null;
       advLocal = { lic: null, rules: null };

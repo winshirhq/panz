@@ -20,9 +20,9 @@
     <ProjectReference Include="..\Panz.Core\Panz.Core.csproj" />
   </ItemGroup>
 
-  <!-- e_sqlite3.dll 的嵌入（Helper 是存储唯一写者，同样需要）。
-       照抄 Panz.App.csproj：EmbeddedResource + 启动时解压 + NativeLibrary.Load（Core/Store/SqliteNative）。
-       版本号写死是刻意的 —— 包一升级这里立刻构建设错。 -->
+  <!-- e_sqlite3.dll 不再内嵌（2026-12-25 共用方案）：与 App / CLI 共用安装目录里一份旁挂的
+       {app}\e_sqlite3.dll（NuGet 包 native asset 随发布目录输出），启动时 SqliteNative
+       优先从 exe 同目录加载。这里的 Check 只校验包资产在位 / 版本对齐（3.53.4）。 -->
   <PropertyGroup>
     <SqliteNativeSource>$(NuGetPackageRoot)sqlite\3.53.4\runtimes\win-x64\native\e_sqlite3.dll</SqliteNativeSource>
   </PropertyGroup>
@@ -31,15 +31,5 @@
     <Error Condition="!Exists('$(SqliteNativeSource)')"
            Text="e_sqlite3.dll not found: $(SqliteNativeSource) — run restore, or update the version in Panz.Helper.csproj." />
   </Target>
-
-  <Target Name="DropStandaloneSqliteNative" AfterTargets="ComputeFilesToPublish">
-    <ItemGroup>
-      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)' == 'e_sqlite3'" />
-    </ItemGroup>
-  </Target>
-
-  <ItemGroup>
-    <EmbeddedResource Include="$(SqliteNativeSource)" LogicalName="native/e_sqlite3.dll" />
-  </ItemGroup>
 
 </Project>

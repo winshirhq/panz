@@ -1,6 +1,6 @@
 # 隐私说明
 
-Panz 默认离线。只有你主动触发的操作才会联网：**「关于」或「高级」页里的检查更新 / 安装 / 更新 / 激活 / 取消激活 / 升级规则库 / 打开官网**，和**你自己配置并使用 AI 功能**。
+Panz 默认离线。只有你主动触发的操作才会联网：**「关于」页里的检查更新、「高级」页里的激活 / 取消激活 / 升级规则库 / 打开官网**，和**你自己配置并使用 AI 功能**。
 
 除此之外它不主动连接任何地方。
 
@@ -19,7 +19,7 @@ Panz 默认离线。只有你主动触发的操作才会联网：**「关于」�
 | `logs/` | 运行日志，一天一个文件，记启动、扫描、归类、WebView 和出错信息；每天上限 8 MB，保留 30 天 |
 | `evidence/` | 每次扫描后采集的系统证据——已安装程序、快捷方式、卸载项——供归类使用，7 天缓存 |
 | `cache/` | 派生视图的磁盘缓存（首屏数据、目录行），删了会重建，不含用户数据 |
-| `native/` | 解压出来的 SQLite 原生库 |
+| `native/` | 旧版解压出来的 SQLite 原生库；现行版本直接从程序同目录加载 `e_sqlite3.dll`，不再写入这里 |
 | `WebView2/` | 界面框架的缓存和 cookie |
 
 备份 = 关掉程序，拷这一个目录。删掉它 = 清空全部扫描历史和设置。
@@ -28,7 +28,7 @@ Panz 默认离线。只有你主动触发的操作才会联网：**「关于」�
 
 **API Key（与免费试用授权码）以明文保存在本机文件里**，文件权限只给当前用户。界面拿不到明文，只显示「已配置」——页面里跑的是 HTML/JS，一次 `console.log` 或崩溃快照就可能把它带出去，所以设计上就不往页面传。
 
-程序本体装在 `%LOCALAPPDATA%\Programs\Winshir\Panz`，开始菜单里放一个快捷方式，卸载信息写在当前用户的注册表卸载项里。除此之外不写系统其他位置。
+程序本体（`Panz.exe`、`Panz.Helper.exe`、`panzcli.exe` 与共用的 `e_sqlite3.dll`）装在 `%LOCALAPPDATA%\Programs\Winshir\Panz`，开始菜单里放一个快捷方式，卸载信息写在当前用户的注册表卸载项里。除此之外不写系统其他位置。
 
 ## 不收集什么
 
@@ -54,9 +54,8 @@ User-Agent: Panz-UpdateCheck
 
 检查完只显示「有没有新版本」，不下载、不安装。要不要更新由你决定。
 
-「高级」页里的组件安装 / 更新会读 `https://panz.winshir.com/pro.json` 并下载 `panzcli.exe`（校验 sha256）；
-激活 / 取消激活 / 升级规则库由你点按钮后调 `panzcli` 子进程联网（激活与规则请求向 `panz.winshir.com` / `panzapi.winshir.com` 发送激活码与设备标识哈希）；
-「免费获取」「获取」用系统默认浏览器打开官网 `https://panz.winshir.com/pro`、`https://panz.winshir.com/free`，WebView 内不加载外链。
+「高级」页的激活 / 取消激活 / 升级规则库由你点按钮后调随客户端安装的 `panzcli.exe` 子进程联网（激活与规则请求向 `panz.winshir.com` / `panzapi.winshir.com` 发送激活码与设备标识哈希）；
+「免费领取」「获取」用系统默认浏览器打开官网 `https://panz.winshir.com/pro`、`https://panz.winshir.com/free`，WebView 内不加载外链。
 
 ### 二、AI 功能
 

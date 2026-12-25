@@ -10,7 +10,8 @@ namespace Panz.Core.Store;
 /// "You need to call SQLitePCL.raw.SetProvider()"（SPIKE-RESULTS §4 实测）。
 ///
 /// 放在 Store 而不是 App：Helper 进程是存储的唯一写者，它同样需要这一步，
-/// 而 Helper 不该依赖 App。原生 dll 的解压由各自的宿主负责（见 App/Platform/NativeLibs.cs）。
+/// 而 Helper 不该依赖 App。原生 dll 由 <see cref="SqliteNative"/> 从 exe 同目录加载
+/// （三宿主共用一份旁挂的 e_sqlite3.dll，见 SqliteNative 注释）。
 /// </summary>
 public static class SqliteRuntime
 {

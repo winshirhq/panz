@@ -1,0 +1,166 @@
+# CLI（`panzcli`）开发纪律
+
+> 适用范围：`src/Panz.Cli/`（程序集 `Panz.Cli`，产物 `panzcli.exe`）与 `tests/Panz.Cli.Tests/`。
+> `panzcli.exe` 随桌面客户端安装在应用安装目录（与 `Panz.exe`、`Panz.Helper.exe` 同目录），
+> 随客户端一起更新、一起卸载；不写 PATH、不提权，没有独立的版本号 —— 版本跟随客户端发布版本
+> （`Directory.Build.props` 的 `PanzClientVersion`，发布时由 `-p:Version=` 同时传给 CLI 与 App）。
+> 它是「高级」页能力的命令行实现：`activate` / `deactivate` / `status` / `rules`，以及
+> `why` / `view` / `reclassify` / `migrate` / `overview` / `snapshots` / `growth` / `pending`（含 `pending apply`）。
+
+## 1. 范围与边界
+
+- `src/Panz.Cli/`：`Program.cs`、`WhyCommand.cs`、`Properties/PlatformSupport.cs`、`Commands/*`、`License/*`、`Util/*`。
+- 外部依赖只有 `src/Panz.Core/Panz.Core.csproj`（同仓库项目引用，纯逻辑层）。
+  `Panz.Core` 的修改走它自己的提交，这里不绕过它另写一套数据访问或路径拼接。
+- 命令 / 参数 / 输出 JSON 字段 / 退出码 / 错误码 / 许可 gate / 到期口径 / 试用档限幅是接口契约：
+  「高级」页、给 AI 的 `SKILL.md` 与单测都按它对齐，改动必须同批更新这些地方。
+- `e_sqlite3.dll` 不内嵌进 exe：`Panz.App` / `Panz.Helper` / `Panz.Cli` 三宿主共用安装目录旁挂的一份
+  （`SqliteNative` 优先加载 exe 同目录的 `e_sqlite3.dll`，找不到再回退 `<数据根>\native\e_sqlite3.dll`）。
+- 本工程不单独做代码签名（随客户端安装包一起分发）。
+
+## 2. 构建与单测
+
+| 目的 | 命令 |
+|---|---|
+| 编译 | `dotnet build src\Panz.Cli\Panz.Cli.csproj -c Release` |
+| 单元测试（全部） | `dotnet run -c Release --project tests\Panz.Cli.Tests\Panz.Cli.Tests.csproj` |
+
+- 单测是自带的极简 runner（不引第三方测试框架，AOT / 离线可跑）：全过退出码 `0`，有失败退出码 `1`，
+  末尾打印 `tests: pass=N fail=M` 和每个 `FAIL ...`。**不许把 FAIL 当通过**，也不许删掉出问题的用例换绿。
+- 单测不依赖外部服务、不内置密钥：激活码用与服务端 `license_test.go` 同一组固定向量。
+- 手工验证命令一律用**临时数据目录**，且必须传绝对路径：
+
+  ```bash
+  T="$(mktemp -d "$TEMP/panz-cli-XXXXXX")"
+  ./bin/Release/net10.0/win-x64/panzcli.exe status --json --data-dir "$T"
+  ```
+
+  - 不许用 `/tmp`：在 Git Bash 里它是 `%TEMP%`，传给 exe 就变成当前盘根下的 `tmp\`。
+  - 不许在盘根造 `tmp-xxx` 夹具目录；一律 `%TEMP%\panz-xxx`，用完删。
+  - 不许拿正式数据根（`%LOCALAPPDATA%\Winshir\Panz`）试联网激活 / 改规则，测试完要能一笔勾销。
+- 不许为了「让测试跑快」把 `--data-dir` 去掉，或把真实密钥写进任何文件。
+
+### 必须覆盖的分支（改到就补）
+
+- 激活码：`Normalize` / `Format` / `Parse` 与服务端 `internal/license` 用同一组测试向量（展示形态 / 小写 /
+  去横杠 / 空白都认；少位 / 多位 / 错前缀 / 易混字母 I L O U / 杂字符 / 全角都拒）；
+  到期边界统一 `today > 到期日`（北京时间；到期日当天仍有效，次日 0 点起过期；激活、规则更新、查询档位同一口径）。
+- 激活：格式非法 / 服务端拒绝（已被使用 / 无效 / 过期 / 缺设备）/ 网络失败 / 超时 —— 都报错且**不改本地许可**；
+  成功后写 `license {code 格式化展示码, expiresAt, activatedAt}`；`deactivate` 成功后清本地许可、失败不动本地。
+- 规则请求：`rules update` 与自动检查都带 `X-Panz-License` + `X-Panz-Device`；拿不到设备标识时不发请求
+  （`rules update` 报 `DEVICE_ID`、自动检查静默跳过），都不误清本地许可。
+- 清本地许可：`LICENSE_DEVICE_MISMATCH` / `LICENSE_NOT_ACTIVATED` / `LICENSE_DEACTIVATED` / `LICENSE_INVALID`
+  四类清（普通文本模式 stderr 一行提示；`--json` / `--out` 下静默清）；
+  `LICENSE_EXPIRED` / `RATE_LIMITED` / `SERVER_BUSY` / `NETWORK` / 超时 / 坏响应不清。
+- 版本闸四级链：`--panz-exe` → 数据根 `client.json` → 注册表 `InstallLocation` → 默认路径；
+  `--panz-exe` 给了读不到直接报错；四级都读不到报错**不猜**。
+- `rules update`：未激活 / 到期 / 拿不到设备标识 / 清单各错误码 / 坏清单 / `minClient` 不满足 /
+  包下载失败 / sha256 不符 / 成功写入 —— 任何失败都不能破坏 `<数据根>\rules\` 里的现有文件。
+- 自动检查：跳过无参数、`--version`/`-v`、`--help`/`-h`、首子命令 `activate`/`deactivate`/`rules`；
+  `--json` / `--out` 不再整体跳过（仍受 TTL 与权益约束，发一次带设备头的请求但不打印任何提示，只静默清失效许可）。
+- 试用档：`overview` / `view` 只许最新一份 done 快照（显式旧 id → `TRIAL_LIMIT` exit 3；文本 stderr、`--json` stdout `{"error","message","latest"}`；
+  已过期首句带到期日）、`snapshots` 只最新一份、`growth` 只 top 3 且截断、`pending` 只给总数；`why` 全量；
+  激活未过期后完整；**已过期**（到期日次日起）同样回到试用档（`trial:true`、`expired:true`）且规则更新被拒。
+- 许可 gate（`LicenseGate`，在 `Main` 的 `AppPaths.Use` 之后、`SqliteNative.EnsureLoaded` / `--out` / `Store.Open` 之前）：
+  `export-ndjson` / `import-ndjson` / `store dump` / `store dump-attribution` / `store dump-pending` / `migrate` / `pending apply`
+  在未激活 / 已过期时 stderr 一行 + exit 3，**不建库、不建 `--out` 文件、不解压 native**；
+  `store prune` / `store self-test` / `store --help` / 无子命令 / `--help` 调用不进 gate；`pending apply --dry-run` 同样先过 gate。
+- `overview`：`DashboardExport.Overview` 复用 `BuildPart` / `Hidden` / `Num` 口径；`closureOk` 全字段已知（`hidden/reserved/metaBytes >= 0`）
+  按 `used == tree + reserved(>0) + hidden + meta(>0)` 给 true / false，任一未知为 null；-1 字段文本打 `—`；DIFF 不判错 exit 0。
+- `pending`：默认按占用 `alloc` 倒序（不再按类别汇总 `groups`）；`--cat` / `--app` / `--min-size` 过滤按待复核表 `form/cat`、`app` 列，
+  `form/app/cat/note` 取原值（NULL → 空串，不用 `GuessCat` / 「（未分类）」兜底）；试用档只给总数 `{trial:true,total,truncated}`。
+- `pending apply`：默认只更新 `pending_items` 的 `form/app/cat/note` 并清 `confidence/cand_pattern/cat_inferred/name_review`，
+  行仍在待复核、不写 `appmap_rules`、不改 `dir_attribution`；幂等；`--save-rule` 走 `AppMapAdmin.ConfirmPending`（`source=manual` 规则 + 删行）
+  并提示 `reclassify --vol <V> --all`；`--dry-run` 只校验不写；校验全部先做、任一条不过整批不写（`NOT_PENDING` / `NOT_FOUND` /
+  `NO_SNAPSHOT` / `BAD_CATEGORY` / `BAD_FORM` / `BAD_PATH` / `DUPLICATE` / `BAD_INPUT`）；`--from -` 读 stdin。
+- `growth --from/--to/--days`：`--from`/`--to` 同时给、存在且 done、`from != to`、root + mode 相同才可比；
+  `--snapshot` 与 `--from/--to/--days` 互斥、`--days` 与 `--from` 互斥、`--days` 正整数；两份按 `dir_id` 对齐（`from` 没有按 0），
+  排除卷根、只列正增长、SQL 只取 top N；`--days` 基线取 `started_at <= to.startedAt − N×24h` 的最近一份；试用档 top 3。
+- `view`：`--db` 缺省 `AppPaths.Db`、`--snapshot` 缺省最新 done 快照；不存在 / 非 done → `SNAPSHOT_NOT_FOUND` exit 2
+  （`--json` stdout）；试用档只许最新（旧 id 拒绝 exit 3、`TRIAL_LIMIT`）；`--json` 的 `tree[]` 只给卷根直接子目录
+  （depth=1、不含卷根自身、不限条数、alloc 倒序、同 alloc path 升序，行字段 `TreeRow` 含 `denied/selfDenied`，
+  路径折叠 `~`）；旧的省略 tree 参数已删（传了当未知参数忽略，`tree` 照常输出）；`ViewBuilder.ToJson(view)` 无参。
+- `tree`：`--snapshot <id>` **必填**（缺 → stderr usage exit 1；非正整数 / 不存在 / 非 done → `SNAPSHOT_NOT_FOUND` exit 2，
+  `--json` stdout）；试用档只许全库最新一份 done（旧 id / 别卷 → `TRIAL_LIMIT` exit 3）；不额外限层数/条数；
+  无路径 = 快照卷根的直接子目录（顶层）；有路径 = 每个路径在该快照里的直接子目录（一层，不递归；`~` 按主目录展开，
+  复用 `WhyCommand.CleanPath`）；排序 alloc 倒序、同 alloc path 升序；`--limit` 默认 20、**不设上限**（`<=0` / 非数字 exit 2）；
+  被截断必须给总数与实际显示数（默认模式 `total`/`shown`/`truncated`，路径模式每项 `totalChildren`/`shown`/`truncated`；
+  文本写明「共 N 个，显示 M 个」）；路径不在快照 / 别卷 / 非盘符 → 该条 `found:false` + `error`（不整条失败）；
+  行形状走 Core `ViewBuilder.AppendTreeRow`（与 `view --json` 的 `tree[]` 共用）；只读、不进 gate、不碰 appmap / pending。
+  Core 查询 `Store.ReadTreeDir` / `ReadTreeChildren` 走 `path_hash` 索引 + `COLLATE NOCASE`（不扫全表 dirs）。
+- `why --json`：单行 `{"items":[…]}`，每条 `path/volume/valid` + `snapshot/dir/pending/rules/fingerprint`（`--exe` 追加 `exe`）；
+  非盘符路径只带 `path/volume/valid/error`；没有库 stderr exit 2；文本模式不变；路径开头 `~` 按当前用户主目录展开（`CleanPath`，`pending apply` 同）。
+- `overview --vol <字母>`：取该卷最新 done 快照；与 `--snapshot` 互斥；无效盘符 / 该卷无快照 exit 2。
+- `snapshots --json` 带 `volumes[]`（每卷 `root/latestId/startedAt/mode/count`，不受 `--limit` 影响，给了 `--vol` 只列该卷）；
+  `pending --json`（已激活）带 `categories[]`（`appmap_categories` 原值，`pending apply` 的 `cat` 必须在这里）。
+- `reclassify` 的 `--db` 可省（缺省 `AppPaths.Db`；库不存在 stderr `没有库：` exit 2）——`rules update` / `pending apply --save-rule`
+  打印的提示命令 `panzcli reclassify --vol X --all` / `--all` 才能直接跑。
+- `status --json`：`license` 段只有 `code/expiresAt/activatedAt/expired`（一个到期字段 `expired`），`trial` 过期时为 true。
+- 查询 limit 强制上限（默认 20 / 上限 100，只对 `snapshots` / `growth` / `pending`；`tree --limit` 不设上限）、
+  路径折叠 `~`（`~` 可原样传给 `why` / `pending apply` / `tree`，按主目录展开）。
+- 给冷启动 AI 的 `SKILL.md` 是唯一使用说明：改任何命令/参数/JSON 字段/退出码/错误文案必须同批改 `SKILL.md` 与 `--help`；
+  `--help` 末尾写退出码约定与「数据来自最近一次扫描、CLI 不扫描、不删磁盘文件」。
+- 原生库（`e_sqlite3.dll`）共用：`Panz.Cli.csproj` 从 NuGet `sqlite 3.53.4` 取 native dll，
+  `CheckSqliteNative` 文件缺失直接构建设错；不 `EmbeddedResource` 内嵌，publish 目录由客户端发布流程带一份旁挂的
+  `e_sqlite3.dll`（与 `panzcli.exe` 同目录）。启动 `SqliteNative.EnsureLoaded()` 先找 exe 同目录，找不到再回退
+  `<数据根>\native\e_sqlite3.dll`，`NativeLibrary.Load` 失败打 stderr 返回非 0，不吞。
+  没有数据根 native dll 时也能跑全部库命令（同目录那份够了）。
+
+## 3. 编码与行尾
+
+- 默认 **UTF-8 无 BOM + LF**（`.cs` `.csproj` `.md` `.json` `.sln`）；`.bat` / `.cmd` 只能写 ASCII、CRLF；
+  其余例外见仓库根 `AGENTS.md`。
+- 表格 / 路径样式：路径显示折叠家目录为 `~`；机器可读一律 `--json` 打单行紧凑 JSON（手写 `Util/JsonOut.Quote`，
+  不用反射序列化 —— AOT 下反射调用会被裁）。
+- `--json` 的错误也走 stdout（保持可解析），非 JSON 模式的错误信息走 stderr。
+
+## 4. 密钥与日志（红线）
+
+- **CLI 不内置任何激活码密钥**：激活码是 16 位随机短码，认码 / 到期 / 设备校验全在服务端码表与激活登记里；
+  构建 `panzcli` 不需要任何环境变量。
+- 不许把真实激活码、证书 / 私钥文件（`*.pfx` / `*.snk` / `.env`）写进仓库或测试夹具；
+  不许在日志 / 错误消息里打激活码原文（日志只说错误码）。
+- `Panz.Core` 里不许放密钥或授权判断；规则包的「下载 / sha256 / 原子写」在 `Panz.Core.Rules.RulePack`，
+  「能不能更新」在 `src/Panz.Cli/Commands/RulesCommands.cs` 外层判断。
+
+## 5. 激活码规格（唯一一份）
+
+以服务端 `internal/license` 与激活 / 规则接口口径为准，`src/Panz.Cli/License/LicenseCode.cs`
+是它在 CLI 侧的唯一实现（与服务端 `license_test.go` 同一组固定向量对齐）：
+
+```
+展示形态：<前缀>-<4位>-<4位>-<4位>-<4位>，例 P-7K3M-9Q2X-4TRD-8VWN
+前缀    ：P 手工付费 / R 服务端额度兑换
+随机部分：16 个 Crockford Base32 字符（0123456789ABCDEFGHJKMNPQRSTVWXYZ，无 I / L / O / U）
+规范化  ：去首尾空白 → 转大写 → 去掉所有 "-" 和空白 → ^[PR][0-9A-HJKMNP-TV-Z]{16}$（17 位）
+```
+
+- 码本身**不携带签名与到期日**：本地只做格式规范化与展示格式化；认码、到期、设备绑定全部以在线服务端的
+  码表 / 激活登记为准。
+- 到期判定按**北京时间**，唯一口径 `today > 到期日`：到期日当天仍有效，次日 0 点起过期；
+  激活、规则更新、查询档位用同一口径。`R` 兑换码到期日 = 兑换当天 + 30 天（服务端定，CLI 不解析码）。
+- 本地配置 `<数据根>\LICENSE`（明文逻辑结构 `{"license":{"code","expiresAt","activatedAt"},"check":{"at"},"rules":{"appliedVersion"}}`）；
+  `license` 独立一段（后续 `subscription` 另起字段不覆盖）；`expiresAt` 取自 `activate` 响应的 `expiresOn`。
+  **落盘是加密信封**：`{"v":1,"nonce":"<base64 12B>","data":"<base64 密文+tag>"}`，AES-256-GCM，
+  密钥 = `SHA256("panz-cli-config-v1|" + 内置密钥 + "|" + 设备标识)`（`DeviceIdentity.Current()`；读不到设备标识时退化为
+  `no-device`，不把 CLI 弄坏），AAD `panz-cli-config-v1`，每次保存随机 nonce（`CliConfigCrypto`）。
+  改文本 / 拷到别的机器 → 校验失败，`Load` stderr 提示并**按未激活处理**；不接受明文 JSON（读明文按未激活）。
+  **只防随手改，不是安全边界**：内置密钥在 exe 里、MachineGuid 可读，能逆 exe 的人可伪造；真正认码 / 到期 / 设备绑定在服务端。
+- 本地许可判定：查询档位按本地文件判（不做验签）；规则请求带 `X-Panz-License` + `X-Panz-Device`，
+  收到 `LICENSE_DEVICE_MISMATCH` / `LICENSE_NOT_ACTIVATED` / `LICENSE_DEACTIVATED` / `LICENSE_INVALID` 时清本地许可
+  （`LicenseInvalidator`，普通文本模式 stderr 一行提示，`--json` / `--out` 下只静默清）；
+  `LICENSE_EXPIRED` / `RATE_LIMITED` / `SERVER_BUSY` / `NETWORK` 不清。
+- 过期后高级能力全停 = 回到试用档：查询命令按试用档限幅（不报错退出，文本模式首行提示已过期；`--json` 不打印提示），
+  `rules update` 拒绝（`LICENSE_EXPIRED`），`status` 显示「已过期」；自动检查过期不发请求、不写 `check.at`、不清本地许可。
+  过期码仍可 `deactivate` / 重新激活新码；`LICENSE_EXPIRED` 不清本地许可（要保留它显示「已过期」）。
+
+## 6. 反斜杠与 JSON
+
+- C# 里写 Windows 路径别在 heredoc 里拼字面量 `\\`（heredoc 会折成 `/`），用 `Path.Combine` 或
+  `(char)92`。JSON 字符串一律走 `Util.JsonOut.Quote`，不手拼转义。
+
+## 7. 验证与提交
+
+- 交付前跑第 2 节的编译 + 单测，贴命令原文 + 输出原文；单测必须 `tests: pass=N fail=0`。
+- 不提交编译不过的版本；一个任务一个提交。
+- 验证完不替用户启动 exe；不主动发包 / 不部署；发现别处该改的报负责人，不绕过它改。

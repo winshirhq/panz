@@ -67,19 +67,23 @@ jobs:
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress --limit-output
 
-      # One command instead of re-implementing the steps here. Helper has to be
-      # published before App (App's csproj copies Panz.Helper.exe into its own
-      # publish folder), and PANZ_VERSION has to reach both the assembly version
-      # and the installer .iss - otherwise the About box and the package report
+      # One command instead of re-implementing the steps here. CLI has to be
+      # published first, then Helper, then App (App's csproj copies panzcli.exe
+      # and Panz.Helper.exe into its own publish folder), and PANZ_VERSION has
+      # to reach both assemblies (Panz.exe / panzcli.exe) and the installer .iss
+      # - otherwise the About box / panzcli --version and the package report
       # different numbers.
       - name: Publish and build installer
         shell: cmd
         run: tools\publish_all.bat
 
       # The publish folder is exactly the portable build: Panz.exe,
-      # Panz.Helper.exe and app.ico. app.ico has to travel with them - under
-      # NativeAOT LoadIcon cannot read it out of the exe, so the window and
-      # taskbar icons come from that file.
+      # Panz.Helper.exe, panzcli.exe, e_sqlite3.dll and app.ico. The shared
+      # e_sqlite3.dll has to travel next to the exes (none of them embeds it).
+      # app.ico has to travel with them too - under NativeAOT LoadIcon cannot
+      # read it out of the exe, so the window and taskbar icons come from that
+      # file. Compress-Archive grabs everything in the folder, so new publish
+      # files ride along automatically.
       - name: Package portable zip
         shell: pwsh
         run: |

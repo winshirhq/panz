@@ -1,12 +1,17 @@
 @echo off
 rem ============================================================
-rem  publish_all.bat - publish Helper, then App, then the installer.
+rem  publish_all.bat - publish CLI, Helper, App, then installer.
 rem
-rem  ORDER MATTERS: the App csproj copies Panz.Helper.exe
-rem  into its own publish folder. If you publish the App alone,
-rem  the package silently ships without the elevated helper and
-rem  every scan falls back to normal rights (23 denied branches
-rem  are then missing from the totals).
+rem  ORDER MATTERS (4 steps):
+rem    1. CLI    - its publish/panzcli.exe is copied by App's csproj
+rem    2. Helper - its publish/Panz.Helper.exe is copied by App's csproj
+rem    3. App    - embeds web/ + WebView2Loader, carries shared e_sqlite3.dll
+rem    4. installer - packages the App publish dir
+rem  App's publish dir is the single delivery set:
+rem    Panz.exe, Panz.Helper.exe, panzcli.exe, e_sqlite3.dll, app.ico
+rem  None of the three exes embeds e_sqlite3.dll; one shared dll sits next
+rem  to them and SqliteNative loads it from the exe directory.
+rem  Same VERARG (version) goes to CLI and App: PANZ_VERSION or 0.0.0-latest.
 rem
 rem  KEEP THIS FILE ASCII ONLY.
 rem ============================================================
@@ -14,27 +19,39 @@ setlocal
 cd /d "%~dp0.."
 set "CFG=Release"
 set "RID=win-x64"
+set "CLI_OUT=src\Panz.Cli\bin\%CFG%\net10.0\%RID%\publish"
 set "OUT=src\Panz.App\bin\%CFG%\net10.0\%RID%\publish"
 
-echo [1/3] publish Panz.Helper
+rem The version shown in About and panzcli --version comes from assembly
+rem metadata, while the installer takes it from the .iss define. Feed both
+rem from PANZ_VERSION so they never drift. A local hand-build must not
+rem produce a file whose name collides with a published release:
+rem -p:Version goes through NuGet's semver check and a bare "latest" fails
+rem the restore task (MSB4181), so the assembly gets 0.0.0-latest; the
+rem filename label "latest" comes from .iss AppLabel.
+set "VERARG=-p:Version=0.0.0-latest"
+if defined PANZ_VERSION set "VERARG=-p:Version=%PANZ_VERSION%"
+
+echo [1/4] publish Panz.Cli
+call "tools\envfix.bat" publish "src\Panz.Cli\Panz.Cli.csproj" -c %CFG% -r %RID% %VERARG%
+if errorlevel 1 (
+    echo [!] cli publish failed
+    exit /b 1
+)
+if not exist "%CLI_OUT%\panzcli.exe" (
+    echo [!] WARNING: panzcli.exe missing from %CLI_OUT%
+    echo     activation / rules upgrade in the advanced page will be unavailable.
+    exit /b 2
+)
+
+echo [2/4] publish Panz.Helper
 call "tools\envfix.bat" publish "src\Panz.Helper\Panz.Helper.csproj" -c %CFG% -r %RID%
 if errorlevel 1 (
     echo [!] helper publish failed
     exit /b 1
 )
 
-echo [2/3] publish Panz.App
-rem The version shown in About comes from the assembly metadata, while the
-rem installer takes it from the .iss define. Feed both from PANZ_VERSION or
-rem they drift: the exe would report 0.1.0 while the package says 0.2.0, and
-rem the update check would keep offering a version the user already has.
-set "VERARG="
-rem A local hand-build must not produce a file whose name collides with a
-rem published release. -p:Version goes through NuGet's semver check and a bare
-rem "latest" fails the restore task (MSB4181), so the assembly gets
-rem 0.0.0-latest; the filename label "latest" comes from the .iss AppLabel.
-set "VERARG=-p:Version=0.0.0-latest"
-if defined PANZ_VERSION set "VERARG=-p:Version=%PANZ_VERSION%"
+echo [3/4] publish Panz.App
 call "tools\envfix.bat" publish "src\Panz.App\Panz.App.csproj" -c %CFG% -r %RID% %VERARG%
 if errorlevel 1 (
     echo [!] app publish failed
@@ -44,6 +61,16 @@ if errorlevel 1 (
 if not exist "%OUT%\Panz.Helper.exe" (
     echo [!] WARNING: Panz.Helper.exe missing from %OUT%
     echo     scans will fall back to normal rights.
+    exit /b 2
+)
+if not exist "%OUT%\panzcli.exe" (
+    echo [!] WARNING: panzcli.exe missing from %OUT%
+    echo     activation / rules upgrade in the advanced page will be unavailable.
+    exit /b 2
+)
+if not exist "%OUT%\e_sqlite3.dll" (
+    echo [!] WARNING: e_sqlite3.dll missing from %OUT%
+    echo     every exe loads SQLite from its own directory; the app cannot run without it.
     exit /b 2
 )
 
@@ -82,7 +109,7 @@ if not defined ISCC (
 )
 
 echo.
-echo [3/3] build installer
+echo [4/4] build installer
 rem Version defaults to the .iss define; PANZ_VERSION overrides it. AppLabel is
 rem what lands in the filename: a real release passes its version, a local
 rem hand-build passes "latest" so the file cannot be mistaken for a release.

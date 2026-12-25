@@ -59,3 +59,5 @@
 - 2026-12-16：`Panz.Cli` 迁入私有仓库 `Panz.Pro`（`panzcli.exe`），不再随公开仓库发布；
   其余项目（`Panz.Core` / `Panz.App` / `Panz.Helper`）与 `web/` 仍全量开源、Apache-2.0。
   本决策中「全量开源」的范围据此调整。
+- 2026-12-25：`Panz.Cli` 迁回本仓库（`src/Panz.Cli/`），随桌面客户端安装包一起分发、按 Apache-2.0 公开；
+  四个项目（`Panz.Core` / `Panz.App` / `Panz.Helper` / `Panz.Cli`）与 `web/` 均为全量开源。上文 2026-12-16 那条按此恢复。

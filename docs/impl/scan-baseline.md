@@ -36,6 +36,7 @@
 
 ```bash
 # 注（2026-12-16）：CLI 已迁至私有仓库 Panz.Pro，公开仓库不再包含该工程；
+# 注（2026-12-25）：CLI 已随客户端迁回本仓库 src/Panz.Cli/，随安装包分发，不再产生独立发布产物。
 # 下面是当时的发布口径，路径用 <panzcli 项目> 代指。
 tools/envfix.bat publish <panzcli 项目> -c Release -r win-x64 \
   -p:StripSymbols=true -o benchmark/scan-baseline/17bd159-20261115

@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 随客户端分发的命令行工具 panzcli（程序集 Panz.Cli）：迁移 / 对账 / 基准的原有命令 +
+       激活登记 + 规则库更新 + 查询命令。原独立仓库的 CLI 源码于 2026-12-25 迁回本仓库；
+       随安装包装到应用目录（与 Panz.exe / Panz.Helper.exe 同目录），不再单独发布 / 更新。
+       AOT / 裁剪 / 全球化等公共开关复用仓库根 Directory.Build.props（不再另带一份）。
+       引用同仓库的 Panz.Core（纯逻辑层；不引用任何 UI）。 -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Panz.Cli</RootNamespace>
+    <AssemblyName>panzcli</AssemblyName>
+    <!-- 版本与客户端同源：Directory.Build.props 的 PanzClientVersion；publish_all.bat 用
+         -p:Version=X.Y.Z（本地手建 0.0.0-latest）同时传给 CLI 与 App，两处不各自写死。 -->
+    <Version>$(PanzClientVersion)</Version>
+    <IsAotCompatible>true</IsAotCompatible>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Panz.Core\Panz.Core.csproj" />
+  </ItemGroup>
+
+  <!-- 激活码是 16 位随机短码（服务端码表认码）：CLI 不做验签，无内置密钥、无构建期注入。 -->
+
+  <!-- e_sqlite3.dll 不再内嵌（2026-12-25 共用方案）：与 App / Helper 一样从
+       NuGet 包取一份旁挂 dll 随发布目录分发（安装后在 {app}\e_sqlite3.dll），
+       启动时 SqliteNative.EnsureLoaded 优先加载可执行文件同目录那份。
+       版本号写死是刻意的：包一升级这里立刻构建设错，不会静默用旧 dll。 -->
+  <PropertyGroup>
+    <SqliteNativeSource>$(NuGetPackageRoot)sqlite\3.53.4\runtimes\win-x64\native\e_sqlite3.dll</SqliteNativeSource>
+  </PropertyGroup>
+
+  <Target Name="CheckSqliteNative" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(SqliteNativeSource)')"
+           Text="e_sqlite3.dll not found: $(SqliteNativeSource) — run restore, or update the version in Panz.Cli.csproj." />
+  </Target>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Panz.Cli.Tests" />
+  </ItemGroup>
+
+</Project>

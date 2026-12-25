@@ -314,9 +314,10 @@ internal static class Program
             foreach (var warning in Panz.Core.Rules.Derive.RuleTables.Warnings)
                 ErrorLog.Note("rules", "WARN " + warning);
 
-            // 原生库先于一切业务准备好。e_sqlite3.dll 是嵌在 exe 里的，
-            // 启动时解压 + 预加载，缺这一步所有 SQLite 调用都会在第一次开连接时炸。
-            NativeLibs.EnsureSqlite();
+            // 原生库先于一切业务准备好。e_sqlite3.dll 不再内嵌：三宿主共用安装目录里
+            // 一份旁挂 dll（exe 同目录），由 Core 的 SqliteNative 加载；缺这一步所有
+            // SQLite 调用都会在第一次开连接时炸。
+            SqliteNative.EnsureLoaded();
             var sqliteVersion = SqliteRuntime.Probe();
             Console.WriteLine($"sqlite = {sqliteVersion}");
             T("SQLite 原生库就绪");
@@ -5131,7 +5132,7 @@ internal static class Program
             else if (action == "advanced")
             {
                 // 标题栏「高级」页：组件安装/更新（手动检查）、激活 / 取消激活、规则库升级、官网页（系统浏览器）。
-                // 下载校验写数据根、调 panzcli 子进程都在 AdvancedComponents 里；结果由它推 window.__dwAdvanced。
+                // 调 panzcli 子进程（状态 / 激活 / 规则库升级）都在 AdvancedComponents 里；结果由它推 window.__dwAdvanced。
                 await AdvancedComponents.HandleAsync(host, msg!);
             }
             else if (action == "window")

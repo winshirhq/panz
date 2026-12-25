@@ -139,7 +139,7 @@ public static class AppPaths
     /// <summary>快照概述。跟着库走 —— 库删了概述就没主了。</summary>
     public static string Summaries => Path.Combine(Root, "summaries");
 
-    /// <summary>解压出来的 e_sqlite3.dll 等。</summary>
+    /// <summary>旧版解压 e_sqlite3.dll 的目录（现在共用安装目录旁挂 dll；仅作只读回退，不再往里写）。</summary>
     public static string Native => Path.Combine(Root, "native");
 
     /// <summary>

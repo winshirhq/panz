@@ -80,6 +80,11 @@ Source: "{#PublishDir}\Panz.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; Helper 必须和主程序同目录。少了它不报错，只是静默降级成普通权限扫描 ——
 ; 23 个拒访目录和卷影副本相关内容全丢。所以这两个文件要一起装，不能拆。
 Source: "{#PublishDir}\Panz.Helper.exe"; DestDir: "{app}"; Flags: ignoreversion
+; 随包 CLI panzcli.exe：与主程序同目录（高级页按 exe 同目录找它）；随客户端一起装、一起更新、一起卸载。
+Source: "{#PublishDir}\panzcli.exe"; DestDir: "{app}"; Flags: ignoreversion
+; e_sqlite3.dll：Panz.exe / Panz.Helper.exe / panzcli.exe 三个 exe 共用这一份旁挂原生库
+; （都不内嵌）；SqliteNative 从 exe 同目录加载，缺了三个 exe 都开不了库。
+Source: "{#PublishDir}\e_sqlite3.dll"; DestDir: "{app}"; Flags: ignoreversion
 ; AOT 下 LoadIcon 读不到 exe 资源，窗口和任务栏图标靠这个文件
 Source: "..\src\Panz.App\app.ico"; DestDir: "{app}"; Flags: ignoreversion
 
@@ -235,7 +240,8 @@ end;
 //   cache     派生视图缓存，重算一份首屏（约 1 秒）
 //   evidence  卸载项 / AppX / 快捷方式缓存，本身就有 7 天 TTL
 //   logs      app-yyyyMMdd.log，ErrorLog 只留 30 天
-//   native    解出来的 e_sqlite3.dll，每次启动解一份
+//   native    旧版解压 e_sqlite3.dll 的目录（2026-12-25 起共用 {app}\e_sqlite3.dll，
+//             不再生成；保留清理旧数据根里的残留）
 //   WebView2  Chromium 用户数据；界面偏好存在 settings.json，删了不丢主题
 // 名字必须和 Panz.Core/AppPaths.cs 里的目录名逐字一致。
 function RegenDirName(Index: Integer): String;

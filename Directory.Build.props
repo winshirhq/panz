@@ -3,6 +3,14 @@
   <!-- Panz 共用构建属性。
        本机实测：.NET SDK 10.0.403 / MSVC 14.44.35207 / Windows SDK 10.0.26100.0 -->
 
+  <!-- 客户端版本（Panz.exe 与随包的 panzcli.exe 同版本，唯一出处）：
+       App / CLI 的 csproj 用 <Version>$(PanzClientVersion)</Version> 取它；
+       publish_all.bat 用同一个 -p:Version= 传两个工程（本地手建 0.0.0-latest），
+       installer/Panz.iss 的 AppVersion 由脚本另行传入，两处必须一致。 -->
+  <PropertyGroup>
+    <PanzClientVersion>0.1.0</PanzClientVersion>
+  </PropertyGroup>
+
   <PropertyGroup>
     <LangVersion>preview</LangVersion>
     <Nullable>enable</Nullable>
