@@ -17,6 +17,8 @@ namespace Panz.Cli.Commands;
 ///   · 每份 help 固定六段：用途 / 用法 / 参数 / 示例 / 退出码 / 限制（有子命令的多一段「子命令」）。
 ///   · <c>--help</c> / <c>-h</c> 是纯帮助：在任何逻辑之前打印到 stdout、退出码 0，
 ///     不联网、不加载 e_sqlite3.dll、不读 / 不建库、不写 --out、不建数据根、不跑许可 gate。
+///   · <c>ConfirmLine</c>（仅四个 <c>Dangerous</c> 条目填写）只供危险命令确认门
+///     <see cref="DangerConfirm"/> 用，**不进任何 help 输出**（主 help 与逐命令 --help 都不打印）。
 /// </summary>
 internal static class HelpRegistry
 {
@@ -31,7 +33,8 @@ internal static class HelpRegistry
         string[] Limits,
         string[]? Subcommands = null,
         bool Dangerous = false,
-        string? DangerLine = null);
+        string? DangerLine = null,
+        string? ConfirmLine = null);
 
     internal static readonly (string Name, string[] Commands)[] Categories =
     [
@@ -183,7 +186,8 @@ internal static class HelpRegistry
                 ["写库并删概述文件（不可恢复）；不要求激活、不进许可 gate、不联网。",
                  "⚠ 危险命令：除非用户明确要求，否则不要执行。"],
                 Dangerous: true,
-                DangerLine: "裁库到只剩最新 N 份 done 快照（删快照行 + 清孤儿概述；不可恢复）"),
+                DangerLine: "裁库到只剩最新 N 份 done 快照（删快照行 + 清孤儿概述；不可恢复）",
+                ConfirmLine: "此操作会导致库里较早的 done 快照及对应孤儿概述文件被永久删除、数据丢失且不可恢复，请确认是否执行？确认执行请在命令后加 -y。"),
 
             new(
                 "export-ndjson",
@@ -692,7 +696,8 @@ internal static class HelpRegistry
             ["0  成功", "1  缺参数（usage）", "2  目标库已存在（拒绝覆盖）", "3  未激活 / 已过期"],
             ["写新库文件、不动原 ndjson；需有效激活；不联网；危险命令（轻易不要使用，除非用户明确要求）。"],
             Dangerous: true,
-            DangerLine: "从 snapshots.ndjson 新建库文件（原文件只读；目标库已存在拒绝覆盖；需有效激活）"));
+            DangerLine: "从 snapshots.ndjson 新建库文件（原文件只读；目标库已存在拒绝覆盖；需有效激活）",
+            ConfirmLine: "此操作会在目标路径新建数据库文件并写入全部快照数据（目标库已存在会拒绝，原 ndjson 只读），请确认是否执行？确认执行请在命令后加 -y。"));
 
         list.Add(new HelpEntry(
             "import-ndjson",
@@ -708,7 +713,8 @@ internal static class HelpRegistry
             ["0  成功", "1  缺参数（usage）", "2  目标库不存在且没给 --create", "3  未激活 / 已过期"],
             ["写库；需有效激活；不联网；危险命令（轻易不要使用，除非用户明确要求）。"],
             Dangerous: true,
-            DangerLine: "把 ndjson 灌回库（写库、可能重复导入；需有效激活）"));
+            DangerLine: "把 ndjson 灌回库（写库、可能重复导入；需有效激活）",
+            ConfirmLine: "此操作会向目标库追加写入快照数据（可能重复导入、改变最新快照），请确认是否执行？确认执行请在命令后加 -y。"));
 
         list.Add(new HelpEntry(
             "reclassify",
@@ -730,7 +736,8 @@ internal static class HelpRegistry
             ["写库（dir_attribution / pending）；不要求激活、不进许可 gate、不联网；不扫描磁盘（只读现有快照）；",
              "危险命令（轻易不要使用，除非用户明确要求）。"],
             Dangerous: true,
-            DangerLine: "按规则表重建归属与待复核（写库、可能改历史归属；空规则表需 --force）"));
+            DangerLine: "按规则表重建归属与待复核（写库、可能改历史归属；空规则表需 --force）",
+            ConfirmLine: "此操作会导致库里原有归属与待复核数据被覆盖丢失（历史快照结论可能改变），请确认是否执行？确认执行请在命令后加 -y。"));
 
         var dict = new Dictionary<string, HelpEntry>(StringComparer.Ordinal);
         foreach (var e in list)

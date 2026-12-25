@@ -76,6 +76,7 @@ internal static class Program
             await T.RunAsync("LlmClient 分流：trial /ai/relay 无 model、custom 带 model、trial 不探活", TestLlmModeRouting);
             await T.Run("model show 显示 mode / model test 在 trial 不发请求", TestModelCommandMode);
             await T.RunAsync("CLI help 体系：主 help / 危险区 / 逐命令 --help 纯帮助且全命令覆盖", TestHelpSystem);
+            await T.RunAsync("危险命令确认门：无 -y 拦下（stderr 一行 + exit 1，不建库不写 --out 不联网）/ 带 -y 照旧 / 许可优先 / help 不提", TestDangerConfirm);
         }
         finally
         {
@@ -2702,7 +2703,8 @@ internal static class Program
         (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main([]));
         T.Eq(1, exit, "无参数仍 exit 1");
         T.Contains("危险命令（非只读，轻易不要使用）", outText, "无参数打印主 help");
-        (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(["bogus"]));
+        // 未知命令走到 AppPaths.Use：带 --data-dir 显式指回测试临时根，免得把已设定的数据根清成正式目录
+        (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(["bogus", "--data-dir", _tempRoot]));
         T.Eq(1, exit, "未知命令仍 exit 1");
         T.Contains("unknown command: bogus", err, "未知命令 stderr 报错");
         T.Contains("用法：panzcli", outText, "未知命令仍打印主 help");
@@ -2775,6 +2777,275 @@ internal static class Program
             ["pending", "apply", "--help", "--data-dir", helpRoot]));
         T.Eq(0, exit, "已过期 / 未激活也能看 pending apply --help");
         T.Contains("用途", outText, "已过期 help 仍正常输出");
+        ResetLocalConfig();
+    }
+
+    // ---------------- CLI 危险命令确认门（2026-12-25） ----------------
+
+    private static string[] SnapshotTempTree()
+        => Directory.GetFileSystemEntries(_tempRoot, "*", SearchOption.AllDirectories)
+            .OrderBy(static p => p, StringComparer.Ordinal).ToArray();
+
+    private static async Task TestDangerConfirm()
+    {
+        ResetLocalConfig();
+
+        var expected = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["migrate"] = "此操作会在目标路径新建数据库文件并写入全部快照数据（目标库已存在会拒绝，原 ndjson 只读），请确认是否执行？确认执行请在命令后加 -y。",
+            ["import-ndjson"] = "此操作会向目标库追加写入快照数据（可能重复导入、改变最新快照），请确认是否执行？确认执行请在命令后加 -y。",
+            ["store prune"] = "此操作会导致库里较早的 done 快照及对应孤儿概述文件被永久删除、数据丢失且不可恢复，请确认是否执行？确认执行请在命令后加 -y。",
+            ["reclassify"] = "此操作会导致库里原有归属与待复核数据被覆盖丢失（历史快照结论可能改变），请确认是否执行？确认执行请在命令后加 -y。",
+        };
+        var banned = new[] { "-y", "确认执行", "请确认是否执行", "双重确认" };
+
+        // 1) 元数据：四个危险条目 ConfirmLine 逐字对齐需求；非危险条目为 null
+        T.Check(HelpRegistry.DangerousKeys.SequenceEqual(["migrate", "import-ndjson", "store prune", "reclassify"]),
+            "确认门：危险命令仍为固定四个");
+        foreach (var key in HelpRegistry.DangerousKeys)
+        {
+            var e = HelpRegistry.Get(key);
+            T.Check(e.Dangerous, $"{key} 标 Dangerous");
+            T.Eq(expected[key], e.ConfirmLine ?? string.Empty, $"{key} ConfirmLine 文案逐字");
+        }
+        foreach (var key in HelpRegistry.AllKeys)
+        {
+            var e = HelpRegistry.Get(key);
+            if (e.Dangerous) T.Check(!string.IsNullOrWhiteSpace(e.ConfirmLine), $"{key} 危险条目有 ConfirmLine");
+            else T.Check(e.ConfirmLine is null, $"{key} 非危险条目 ConfirmLine 为 null");
+        }
+
+        // 2) 主 help / 每条 --help 都不含禁用词、不打印 ConfirmLine；--help 带 -y 仍纯帮助 exit 0
+        var (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(["--help"]));
+        T.Eq(0, exit, "危险确认门：panzcli --help exit 0");
+        T.Eq(string.Empty, err, "危险确认门：panzcli --help 无 stderr");
+        foreach (var word in banned)
+            T.NotContains(word, outText, $"主 help 不含「{word}」");
+        foreach (var line in expected.Values)
+            T.NotContains(line, outText, "主 help 不打印 ConfirmLine");
+
+        foreach (var key in HelpRegistry.AllKeys)
+        {
+            var parts = key.Split(' ', 2);
+            var cliArgs = parts.Concat(["--help"]).ToArray();
+            (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(cliArgs));
+            T.Eq(0, exit, $"{key} --help exit 0");
+            foreach (var word in banned)
+                T.NotContains(word, outText + err, $"{key} --help 不含「{word}」");
+            foreach (var line in expected.Values)
+                T.NotContains(line, outText, $"{key} --help 不打印 ConfirmLine");
+        }
+
+        foreach (var cliArgs in new string[][]
+                 {
+                     ["--help", "-y"],
+                     ["migrate", "--help", "-y"],
+                     ["import-ndjson", "-y", "--help"],
+                     ["store", "prune", "--help", "-y"],
+                     ["reclassify", "--help", "-y"],
+                 })
+        {
+            (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(cliArgs));
+            var label = string.Join(' ', cliArgs);
+            T.Eq(0, exit, $"{label} exit 0（--help 带 -y 仍纯帮助）");
+            T.Eq(string.Empty, err, $"{label} 无 stderr");
+            T.Contains("用法", outText, $"{label} 仍输出帮助");
+            foreach (var word in banned)
+                T.NotContains(word, outText, $"{label} 不含「{word}」");
+        }
+
+        // 3) 解析：判定以 HelpRegistry.DangerousKeys 为准；-y 精确 token（Ordinal），任意位置
+        var dangerousCases = new (string Key, string[] Args)[]
+        {
+            ("migrate", ["migrate", "--from", "a.ndjson", "--db", "b.db"]),
+            ("import-ndjson", ["import-ndjson", "--from", "a.ndjson", "--db", "b.db", "--create"]),
+            ("store prune", ["store", "prune", "--db", "b.db", "--keep", "1"]),
+            ("reclassify", ["reclassify", "--vol", "C", "--all"]),
+        };
+        foreach (var (key, cliArgs) in dangerousCases)
+        {
+            T.Eq(expected[key], DangerConfirm.WarningFor(cliArgs) ?? string.Empty, $"{key} 无 -y 命中确认文案");
+            T.Check(!DangerConfirm.Confirmed(cliArgs), $"{key} 无 -y 未确认");
+            var (cexit, cout, cerr) = Capture(() => DangerConfirm.Check(cliArgs));
+            T.Eq(1, cexit, $"{key} 无 -y Check exit 1");
+            T.Eq(string.Empty, cout, $"{key} 无 -y Check 不写 stdout");
+            T.Eq(expected[key] + "\n", cerr.Replace("\r\n", "\n"), $"{key} 无 -y Check stderr 恰一行确认文案");
+        }
+
+        T.Check(DangerConfirm.Confirmed(["migrate", "-y"]), "-y 紧跟命令算确认");
+        T.Check(DangerConfirm.Confirmed(["migrate", "--from", "x", "-y", "--db", "y"]), "-y 在中间算确认");
+        T.Check(DangerConfirm.Confirmed(["reclassify", "--vol", "C", "--all", "-y"]), "-y 在末尾算确认");
+        T.Check(!DangerConfirm.Confirmed(["migrate", "--yes"]), "--yes 不算确认");
+        T.Check(!DangerConfirm.Confirmed(["migrate", "-Y"]), "-Y 不算确认");
+        T.Check(!DangerConfirm.Confirmed(["migrate", "-y1"]), "-y1 不算确认");
+        T.Eq(1, Capture(() => DangerConfirm.Check(["migrate", "--yes"])).Exit, "--yes 未确认仍 exit 1");
+        T.Eq(1, Capture(() => DangerConfirm.Check(["migrate", "-Y"])).Exit, "-Y 未确认仍 exit 1");
+        T.Eq(0, DangerConfirm.Check(["migrate", "-y", "--from", "x"]), "带 -y 放行");
+
+        foreach (var cliArgs in new string[][]
+                 {
+                     ["store", "dump", "--db", "x"],
+                     ["pending", "apply", "--from", "x"],
+                     ["activate", VecDisplayP],
+                     ["rules", "update"],
+                     ["why", @"C:\"],
+                     ["view", "--db", "x"],
+                     ["store"],
+                     ["store", "self-test"],
+                     [],
+                 })
+        {
+            var label = cliArgs.Length == 0 ? "(空)" : string.Join(' ', cliArgs);
+            T.Check(DangerConfirm.WarningFor(cliArgs) is null, $"非危险命令 WarningFor 为 null：{label}");
+            T.Eq(0, DangerConfirm.Check(cliArgs), $"非危险命令 Check 放行：{label}");
+        }
+
+        // 4) Main 无 -y：未激活下 store prune / reclassify 被确认门拦下（exit 1、stdout 空、stderr 恰一行）
+        //    不建库、不写 --out、不建 native\、不产生任何文件
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        var missingDb = Path.Combine(_tempRoot, $"dc-missing-{tag}.db");
+        var outPath = Path.Combine(_tempRoot, $"dc-out-{tag}.txt");
+        var before = SnapshotTempTree();
+
+        (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(
+            ["store", "prune", "--db", missingDb, "--keep", "1", "--out", outPath, "--data-dir", _tempRoot]));
+        T.Eq(1, exit, "Main 无 -y store prune exit 1");
+        T.Eq(string.Empty, outText, "Main 无 -y store prune stdout 为空");
+        T.Eq(expected["store prune"] + "\n", err.Replace("\r\n", "\n"), "Main 无 -y store prune stderr 恰一行");
+        T.Check(!File.Exists(missingDb), "Main 无 -y store prune 不建库");
+        T.Check(!File.Exists(outPath), "Main 无 -y store prune 不写 --out");
+        T.Check(!Directory.Exists(Path.Combine(_tempRoot, "native")), "Main 无 -y store prune 不建 native");
+        T.Check(SnapshotTempTree().SequenceEqual(before), "Main 无 -y store prune 不改数据根任何文件");
+
+        (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(
+            ["reclassify", "--vol", "C", "--db", missingDb, "--all", "--force", "--no-fingerprint", "--out", outPath, "--data-dir", _tempRoot]));
+        T.Eq(1, exit, "Main 无 -y reclassify exit 1");
+        T.Eq(string.Empty, outText, "Main 无 -y reclassify stdout 为空");
+        T.Eq(expected["reclassify"] + "\n", err.Replace("\r\n", "\n"), "Main 无 -y reclassify stderr 恰一行");
+        T.Check(!File.Exists(missingDb), "Main 无 -y reclassify 不建库");
+        T.Check(!File.Exists(outPath), "Main 无 -y reclassify 不写 --out");
+        T.Check(SnapshotTempTree().SequenceEqual(before), "Main 无 -y reclassify 不改数据根任何文件");
+
+        // 5) 许可优先：未激活 / 已过期调 migrate / import-ndjson 不带 -y 仍先 exit 3，stderr 是许可文案（不含确认文案）
+        var fromPath = Path.Combine(_tempRoot, $"dc-from-{tag}.ndjson");
+        var bs = (char)92;
+        var ndjsonLine = "{\"t\":\"2026-12-01T00:00:00Z\",\"used\":300,\"total\":400,\"dirs\":[["
+            + JsonOut.Quote("C:" + bs) + ",300,300,2,0,0,0],["
+            + JsonOut.Quote("C:" + bs + "Data") + ",200,200,1,0,0,0]]}";
+        File.WriteAllText(fromPath, ndjsonLine + "\n", new UTF8Encoding(false));
+        before = SnapshotTempTree();
+
+        foreach (var (key, cliArgs) in new (string Key, string[] Args)[]
+                 {
+                     ("migrate", ["migrate", "--from", fromPath, "--db", Path.Combine(_tempRoot, $"dc-mig-un-{tag}.db"), "--out", outPath]),
+                     ("import-ndjson", ["import-ndjson", "--from", fromPath, "--db", Path.Combine(_tempRoot, $"dc-imp-un-{tag}.db"), "--create", "--out", outPath]),
+                 })
+        {
+            var full = cliArgs.Concat(["--data-dir", _tempRoot]).ToArray();
+            (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(full));
+            T.Eq(3, exit, $"未激活 {key} 无 -y 仍先 exit 3");
+            T.Eq(string.Empty, outText, $"未激活 {key} 无 -y stdout 为空");
+            T.Contains($"{key} 需要已激活的 Pro 激活码", err, $"未激活 {key} 无 -y 是许可文案");
+            T.NotContains(expected[key], err, $"未激活 {key} 无 -y 不出确认文案");
+            T.Check(SnapshotTempTree().SequenceEqual(before), $"未激活 {key} 无 -y 不产生任何文件");
+        }
+
+        var expiredCfg = CfgFor("2020-01-01");
+        T.Check(expiredCfg.Save() is null, "写已过期本地许可（危险确认门）");
+        before = SnapshotTempTree();
+        foreach (var (key, cliArgs) in new (string Key, string[] Args)[]
+                 {
+                     ("migrate", ["migrate", "--from", fromPath, "--db", Path.Combine(_tempRoot, $"dc-mig-ex-{tag}.db"), "--out", outPath]),
+                     ("import-ndjson", ["import-ndjson", "--from", fromPath, "--db", Path.Combine(_tempRoot, $"dc-imp-ex-{tag}.db"), "--create", "--out", outPath]),
+                 })
+        {
+            var full = cliArgs.Concat(["--data-dir", _tempRoot]).ToArray();
+            (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(full));
+            T.Eq(3, exit, $"已过期 {key} 无 -y 仍先 exit 3");
+            T.Contains($"激活码已过期（到期日 2020-01-01）：{key} 需要有效激活码", err, $"已过期 {key} 无 -y 是许可文案");
+            T.NotContains(expected[key], err, $"已过期 {key} 无 -y 不出确认文案");
+            T.Check(SnapshotTempTree().SequenceEqual(before), $"已过期 {key} 无 -y 不产生任何文件");
+        }
+        ResetLocalConfig();
+
+        // 6) 已激活：migrate / import-ndjson 无 -y 被确认门拦下，不建目标库、不写 --out、不触发 AutoCheck（CheckedAt 不变）
+        var activeCfg = CfgFor("2027-12-16");
+        activeCfg.CheckedAt = 1;   // 故意过期 TTL：若走到 AutoCheck 会先写 check.at 并联网
+        T.Check(activeCfg.Save() is null, "写有效激活许可（确认门拦截用）");
+        before = SnapshotTempTree();
+
+        foreach (var (key, db, cliArgs) in new (string Key, string Db, string[] Args)[]
+                 {
+                     ("migrate", Path.Combine(_tempRoot, $"dc-mig-blk-{tag}.db"),
+                         ["migrate", "--from", fromPath, "--db", Path.Combine(_tempRoot, $"dc-mig-blk-{tag}.db"), "--out", outPath]),
+                     ("import-ndjson", Path.Combine(_tempRoot, $"dc-imp-blk-{tag}.db"),
+                         ["import-ndjson", "--from", fromPath, "--db", Path.Combine(_tempRoot, $"dc-imp-blk-{tag}.db"), "--create", "--out", outPath]),
+                 })
+        {
+            var full = cliArgs.Concat(["--data-dir", _tempRoot]).ToArray();
+            (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(full));
+            T.Eq(1, exit, $"已激活 {key} 无 -y exit 1");
+            T.Eq(string.Empty, outText, $"已激活 {key} 无 -y stdout 为空");
+            T.Eq(expected[key] + "\n", err.Replace("\r\n", "\n"), $"已激活 {key} 无 -y stderr 恰一行");
+            T.Check(!File.Exists(db), $"已激活 {key} 无 -y 不建目标库");
+            T.Check(!File.Exists(outPath), $"已激活 {key} 无 -y 不写 --out");
+            T.Check(SnapshotTempTree().SequenceEqual(before), $"已激活 {key} 无 -y 不改数据根任何文件");
+        }
+        T.Eq(1L, CliConfig.Load().CheckedAt, "被拦下时不触发 AutoCheck（check.at 未写）");
+
+        // 7) 带 -y 真执行：四个危险命令照常跑（-y 被忽略为普通参数），exit 0
+        activeCfg = CfgFor("2027-12-16");
+        activeCfg.CheckedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();   // TTL 内：AutoCheck 不发请求
+        T.Check(activeCfg.Save() is null, "写有效激活许可（带 -y 真执行用）");
+
+        const long mb = 1024 * 1024;
+        var pruneDb = Path.Combine(_tempRoot, $"dc-prune-{tag}.db");
+        using (var seed = Store.Open(pruneDb))
+        {
+            var rootDir = seed.GetOrCreateDir("C:" + bs, null, 0);
+            for (var i = 1; i <= 3; i++)
+            {
+                var sid = seed.BeginSnapshot("C:" + bs, "normal", "ntfs", 4, "rev", "{}",
+                    DateTimeOffset.Parse($"2026-12-0{i}T00:00:00Z"));
+                var child = seed.GetOrCreateDir("C:" + bs + "Data" + i, rootDir, 1);
+                seed.InsertMetrics([
+                    new MetricRow(SnapshotId: sid, DirId: rootDir, Alloc: 2 * mb, Link: 0, SelfAlloc: 0, FileCount: 0, CloudCount: 0, Delta: 0),
+                    new MetricRow(SnapshotId: sid, DirId: child, Alloc: 2 * mb, Link: 0, SelfAlloc: 2 * mb, FileCount: 1, CloudCount: 0, Delta: 0),
+                ]);
+                seed.FinishSnapshot(sid, "done", 10);
+            }
+        }
+        (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(
+            ["store", "prune", "--db", pruneDb, "--keep", "1", "-y", "--data-dir", _tempRoot]));
+        T.Eq(0, exit, "带 -y store prune exit 0");
+        T.Contains("prune:", outText, "带 -y store prune 正常输出 prune 摘要");
+        T.Contains("3 → 1", outText, "带 -y store prune 真删掉 2 份");
+        using (var after = Store.Open(pruneDb))
+            T.Eq(1, after.ListDoneSnapshots().Count, "带 -y store prune 后库剩 1 份 done 快照");
+
+        var reclassDb = BuildQueryDb(out _, out _);
+        (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(
+            ["reclassify", "--vol", "C", "-y", "--all", "--force", "--no-fingerprint", "--db", reclassDb, "--data-dir", _tempRoot]));
+        T.Eq(0, exit, "带 -y reclassify exit 0");
+        T.Contains("快照   =", outText, "带 -y reclassify 正常重建输出");
+        T.NotContains(expected["reclassify"], err, "带 -y reclassify 不出确认文案");
+
+        var migDbY = Path.Combine(_tempRoot, $"dc-mig-y-{tag}.db");
+        (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(
+            ["migrate", "-y", "--from", fromPath, "--db", migDbY, "--data-dir", _tempRoot]));
+        T.Eq(0, exit, "带 -y migrate exit 0");
+        T.Eq(string.Empty, err, "带 -y migrate 无 stderr");
+        T.Contains("snapshots   = 1", outText, "带 -y migrate 真导入 1 条");
+        T.Check(File.Exists(migDbY), "带 -y migrate 已建新库");
+
+        var impDbY = Path.Combine(_tempRoot, $"dc-imp-y-{tag}.db");
+        (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(
+            ["import-ndjson", "--from", fromPath, "-y", "--db", impDbY, "--create", "--data-dir", _tempRoot]));
+        T.Eq(0, exit, "带 -y import-ndjson exit 0");
+        T.Eq(string.Empty, err, "带 -y import-ndjson 无 stderr");
+        T.Contains("imported = 1", outText, "带 -y import-ndjson 真导入 1 条");
+        T.Check(File.Exists(impDbY), "带 -y import-ndjson 已建目标库");
+
         ResetLocalConfig();
     }
 

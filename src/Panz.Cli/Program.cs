@@ -93,6 +93,13 @@ internal static class Program
         var gateExit = LicenseGate.Check(args);
         if (gateExit != 0) return gateExit;
 
+        // 危险命令确认门（需求 2026-12-25-cli-danger-confirm）：migrate / import-ndjson /
+        // store prune / reclassify 不带精确 token -y 时只打一行警告到 stderr 并 exit 1 ——
+        // 放在许可 gate 之后（未激活 / 已过期仍先 exit 3）、prompt 早退与 SqliteNative.EnsureLoaded /
+        // --out / 分发之前：被挡下时不建库不动库、不写 --out、不加载 e_sqlite3.dll、不联网。
+        var confirmExit = DangerConfirm.Check(args);
+        if (confirmExit != 0) return confirmExit;
+
         // prompt view 只读内置提示词：不写文件、不改数据根、不联网 ——
         // 放在加载 SQLite 原生库之前，免得白跑一次 dll 定位 / 加载；
         // 真要读库（--db 指向存在的库）时由 CategoriesForReview 按需加载 SQLite。

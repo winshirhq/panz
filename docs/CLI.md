@@ -65,6 +65,10 @@
   `export-ndjson` / `import-ndjson` / `store dump` / `store dump-attribution` / `store dump-pending` / `migrate` / `pending apply`
   在未激活 / 已过期时 stderr 一行 + exit 3，**不建库、不建 `--out` 文件、不解压 native**；
   `store prune` / `store self-test` / `store --help` / 无子命令 / `--help` 调用不进 gate；`pending apply --dry-run` 同样先过 gate。
+- 危险命令确认门（`DangerConfirm`，在 `LicenseGate.Check` 之后、`prompt` 早退 / `SqliteNative` / `--out` / 分发 / `AutoCheck` 之前）：
+  `migrate` / `import-ndjson` / `store prune` / `reclassify` 不带精确 token `-y`（`--yes` / `-Y` 不算）时
+  stderr 恰一行 `ConfirmLine` + exit 1，不建库 / 不动库、不写 `--out`、不加载 `e_sqlite3.dll`、不触发 AutoCheck；
+  未激活 / 已过期时 `migrate` / `import-ndjson` 仍先 exit 3；带 `-y`（任意位置）行为与现状一致；help 输出不提 `-y`。
 - `overview`：`DashboardExport.Overview` 复用 `BuildPart` / `Hidden` / `Num` 口径；`closureOk` 全字段已知（`hidden/reserved/metaBytes >= 0`）
   按 `used == tree + reserved(>0) + hidden + meta(>0)` 给 true / false，任一未知为 null；-1 字段文本打 `—`；DIFF 不判错 exit 0。
 - `pending`：默认按占用 `alloc` 倒序（不再按类别汇总 `groups`）；`--cat` / `--app` / `--min-size` 过滤按待复核表 `form/cat`、`app` 列，
@@ -124,6 +128,20 @@
   不加载 `e_sqlite3.dll`、不读 / 不建库、不写 `--out`、不建数据根、未激活 / 已过期也放行。新命令不要在参数解析里自己处理 `--help`。
 - 无参数仍打印主 help 并退出 1；未知命令仍 stderr 报错 + 主 help 退出 1；`--version` / `-v` 行为不变。
 - 改选项 / 默认值 / 退出码 / 错误码时同批改 `HelpRegistry`；`site/SKILL.md` 精简后以 `--help` 为命令用法的唯一出口。
+
+### 危险命令确认门（2026-12-25）
+
+- 危险命令固定四个：`migrate` / `import-ndjson` / `store prune` / `reclassify`（唯一清单 `HelpRegistry.DangerousKeys`）。
+- 确认文案放在 `HelpEntry.ConfirmLine`（仅这四个 `Dangerous` 条目填写，普通条目为 null），与 `DangerousKeys` 同源；
+  **不进任何 help 输出**（主 help 与逐命令 `--help` / `-h` 一律不打印，也不出现 `-y` / 确认机制字样）。
+- 门位（`Program.Main`）：`LicenseGate.Check` **之后**、`prompt` 早退与 `SqliteNative.EnsureLoaded` / `--out` 重定向 /
+  分发 switch / `AutoCheck` **之前**（`Commands/DangerConfirm.cs`）。未激活 / 已过期时 `migrate` / `import-ndjson`
+  仍先按许可 gate exit 3；被确认门挡下时只往 stderr 打一行 `ConfirmLine` 并 exit 1，不执行、不建库 / 不动库、
+  不写 `--out`、不加载 `e_sqlite3.dll`、不建数据根文件、不触发 AutoCheck 联网。
+- 放行只认**恰好等于 `-y`** 的 token（`StringComparer.Ordinal`；`--yes` / `-Y` 不算），可放在命令后任意位置；
+  带 `-y` 时四个命令的参数 / 输出 / 退出码 / 许可 gate / 写库结果与未加门前完全一致（现有参数解析忽略未知 `-y`）。
+- 新增 / 调整危险命令必须同批改 `HelpRegistry`（`DangerousKeys` / `Entries` / `ConfirmLine`）与该门，并补单测
+  （`tests/Panz.Cli.Tests` 的 `TestDangerConfirm`）。
 
 ## 3. 编码与行尾
 
