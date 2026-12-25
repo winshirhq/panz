@@ -76,6 +76,7 @@ internal static class Program
             await T.RunAsync("LlmClient 分流：trial /ai/relay 无 model、custom 带 model、trial 不探活", TestLlmModeRouting);
             await T.Run("model show 显示 mode / model test 在 trial 不发请求", TestModelCommandMode);
             await T.RunAsync("CLI help 体系：主 help / 危险区 / 逐命令 --help 纯帮助且全命令覆盖", TestHelpSystem);
+            await T.RunAsync("CLI help JSON 字段段：11 个 --json 命令有段/次序/字段覆盖，无 --json 命令没有", TestHelpJsonFields);
             await T.RunAsync("危险命令确认门：无 -y 拦下（stderr 一行 + exit 1，不建库不写 --out 不联网）/ 带 -y 照旧 / 许可优先 / help 不提", TestDangerConfirm);
         }
         finally
@@ -2778,6 +2779,124 @@ internal static class Program
         T.Eq(0, exit, "已过期 / 未激活也能看 pending apply --help");
         T.Contains("用途", outText, "已过期 help 仍正常输出");
         ResetLocalConfig();
+    }
+
+    // ---------------- CLI help「JSON 字段」段（2026-12-26） ----------------
+
+    private static readonly (string Key, string[] Words)[] HelpJsonFieldExpectations =
+    [
+        ("overview", ["snapshot", "volume", "cards", "closureOk", "storageReserve", "metaBytes", "hidden", "scanSec", "TRIAL_LIMIT", "stdout"]),
+        ("snapshots", ["trial", "limit", "total", "truncated", "volumes", "latestId", "items", "engine", "delta"]),
+        ("view", ["totalAlloc", "totalFiles", "apps", "buckets", "cats", "tree", "ownDelta", "SNAPSHOT_NOT_FOUND", "TRIAL_LIMIT"]),
+        ("tree", ["snapshot", "items", "found", "totalChildren", "children", "SNAPSHOT_NOT_FOUND", "TRIAL_LIMIT"]),
+        ("growth", ["trial", "snapshot", "previous", "limit", "items", "allocFrom", "days", "null"]),
+        ("why", ["dir", "pending", "rules", "fingerprint", "exe", "reason", "note", "[conf N · 规则]", "未归入任何主体"]),
+        ("pending", ["trial", "total", "matched", "categories", "items", "reason", "note", "试用档"]),
+        ("status", ["version", "license", "expiresAt", "activatedAt", "expired", "trial", "rules", "pkg"]),
+        ("rules status", ["source", "pkg", "dir", "files", "exists", "bytes"]),
+        ("rules update", ["ok", "pkg", "installed", "reminder", "code", "error"]),
+        ("pending apply", ["ok", "dryRun", "mode", "applied", "items", "errors", "conclusion", "rule", "NOT_PENDING", "BAD_CATEGORY"]),
+    ];
+
+    private static readonly string[] TreeRowFieldNames =
+        ["path", "parent", "alloc", "link", "selfAlloc", "files", "cloud", "delta", "childDirs", "app", "cat", "denied", "selfDenied"];
+
+    private static async Task TestHelpJsonFields()
+    {
+        var jsonKeys = HelpJsonFieldExpectations.Select(static e => e.Key).ToHashSet(StringComparer.Ordinal);
+
+        // 1) 11 个会输出 --json 的命令：含「JSON 字段」段，位于「参数」之后、「示例」之前，两空格缩进，关键字段词覆盖
+        foreach (var (key, words) in HelpJsonFieldExpectations)
+        {
+            var parts = key.Split(' ', 2);
+            foreach (var flag in new[] { "--help", "-h" })
+            {
+                var (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(
+                    parts.Concat([flag, "--data-dir", _tempRoot]).ToArray()));
+                T.Eq(0, exit, $"{key} {flag} exit 0");
+                T.Eq(string.Empty, err, $"{key} {flag} 无 stderr");
+                var norm = outText.Replace("\r\n", "\n");
+                var jsonIdx = norm.IndexOf("\nJSON 字段\n", StringComparison.Ordinal);
+                T.Check(jsonIdx >= 0, $"{key} {flag} 含 JSON 字段 段");
+                if (jsonIdx < 0) continue;
+                var argsIdx = norm.IndexOf("\n参数\n", StringComparison.Ordinal);
+                var exIdx = norm.IndexOf("\n示例\n", StringComparison.Ordinal);
+                T.Check(argsIdx >= 0 && argsIdx < jsonIdx, $"{key} {flag} 参数段在 JSON 字段 之前");
+                T.Check(exIdx > jsonIdx, $"{key} {flag} JSON 字段 段在 示例 之前");
+                var body = norm[(jsonIdx + "\nJSON 字段\n".Length)..exIdx];
+                var lines = body.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+                T.Check(lines.Length > 0 && lines.All(static l => l.StartsWith("  ", StringComparison.Ordinal)
+                                                                 && (l.Length == 2 || l[2] != ' ')),
+                    $"{key} {flag} JSON 字段 段每行两空格缩进");
+                foreach (var w in words)
+                    T.Contains(w, body, $"{key} {flag} JSON 字段 段含「{w}」");
+            }
+        }
+
+        // 2) view / tree 都列全 TreeRow 13 字段
+        foreach (var key in new[] { "view", "tree" })
+        {
+            var (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main([key, "--help", "--data-dir", _tempRoot]));
+            T.Eq(0, exit, $"{key} --help exit 0（TreeRow）");
+            T.Eq(string.Empty, err, $"{key} --help 无 stderr（TreeRow）");
+            var norm = outText.Replace("\r\n", "\n");
+            var jsonIdx = norm.IndexOf("\nJSON 字段\n", StringComparison.Ordinal);
+            var exIdx = norm.IndexOf("\n示例\n", StringComparison.Ordinal);
+            T.Check(jsonIdx >= 0 && exIdx > jsonIdx, $"{key} --help 有 JSON 字段 段（TreeRow）");
+            var body = jsonIdx >= 0 && exIdx > jsonIdx ? norm[jsonIdx..exIdx] : norm;
+            T.Contains("TreeRow", body, $"{key} --help JSON 字段 段标出 TreeRow");
+            T.Contains("path,parent,alloc,link,selfAlloc,files,cloud,delta,childDirs,app,cat,denied,selfDenied",
+                body, $"{key} --help 列出 TreeRow 全字段");
+            foreach (var f in TreeRowFieldNames)
+                T.Contains(f, body, $"{key} --help TreeRow 字段 {f}");
+        }
+
+        // 3) 错误 JSON 通道按实际实现写：overview 只有 TRIAL_LIMIT 走 stdout，其余走 stderr；view / tree 写 SNAPSHOT_NOT_FOUND + TRIAL_LIMIT
+        var (ovExit, ovOut, ovErr) = await CaptureAsync(() => Panz.Cli.Program.Main(["overview", "--help", "--data-dir", _tempRoot]));
+        T.Eq(0, ovExit, "overview --help exit 0（错误通道）");
+        T.Eq(string.Empty, ovErr, "overview --help 无 stderr（错误通道）");
+        var ovNorm = ovOut.Replace("\r\n", "\n");
+        var ovJsonIdx = ovNorm.IndexOf("\nJSON 字段\n", StringComparison.Ordinal);
+        var ovExIdx = ovNorm.IndexOf("\n示例\n", StringComparison.Ordinal);
+        var ovBody = ovJsonIdx >= 0 && ovExIdx > ovJsonIdx ? ovNorm[ovJsonIdx..ovExIdx] : ovNorm;
+        T.Contains("TRIAL_LIMIT", ovBody, "overview JSON 字段 段写明 TRIAL_LIMIT");
+        T.Contains("错误 JSON（仅 --json 走 stdout）", ovBody, "overview 写明 TRIAL_LIMIT 走 stdout JSON");
+        T.Contains("走 stderr 文本 + exit 2，不输出 JSON", ovBody, "overview 其余错误写明走 stderr 文本");
+        T.NotContains("SNAPSHOT_NOT_FOUND", ovNorm, "overview --help 不误写 SNAPSHOT_NOT_FOUND JSON");
+        foreach (var key in new[] { "view", "tree" })
+        {
+            var (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main([key, "--help", "--data-dir", _tempRoot]));
+            T.Eq(0, exit, $"{key} --help exit 0（错误通道）");
+            T.Eq(string.Empty, err, $"{key} --help 无 stderr（错误通道）");
+            var norm = outText.Replace("\r\n", "\n");
+            T.Contains("SNAPSHOT_NOT_FOUND", norm, $"{key} --help 写明 SNAPSHOT_NOT_FOUND");
+            T.Contains("TRIAL_LIMIT", norm, $"{key} --help 写明 TRIAL_LIMIT");
+            T.Contains("--json 走 stdout", norm, $"{key} --help 写明错误 JSON 走 stdout");
+        }
+
+        // 4) 不输出 --json 的命令（activate / store prune / verify / model show 等）没有 JSON 字段 段
+        foreach (var key in HelpRegistry.AllKeys)
+        {
+            if (jsonKeys.Contains(key)) continue;
+            T.Check(HelpRegistry.Get(key).JsonFields is null, $"{key} 的 HelpEntry.JsonFields 为 null");
+            var parts = key.Split(' ', 2);
+            var (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(
+                parts.Concat(["--help", "--data-dir", _tempRoot]).ToArray()));
+            T.Eq(0, exit, $"{key} --help exit 0（无 JSON 字段）");
+            T.Eq(string.Empty, err, $"{key} --help 无 stderr（无 JSON 字段）");
+            T.NotContains("JSON 字段", outText, $"{key} --help 不出现 JSON 字段 段");
+        }
+        foreach (var key in new[] { "activate", "store prune", "verify", "model show" })
+        {
+            T.Check(!jsonKeys.Contains(key), $"无 --json 命令 {key} 不在 JSON 字段 清单里");
+            T.Check(HelpRegistry.Get(key).JsonFields is null, $"{key} 没有 JsonFields");
+        }
+
+        // 5) 主 help 不展开 JSON 字段 段
+        var (mExit, mOut, mErr) = await CaptureAsync(() => Panz.Cli.Program.Main(["--help"]));
+        T.Eq(0, mExit, "主 help exit 0（不含 JSON 字段）");
+        T.Eq(string.Empty, mErr, "主 help 无 stderr（不含 JSON 字段）");
+        T.NotContains("JSON 字段", mOut, "主 help 不展开 JSON 字段 段");
     }
 
     // ---------------- CLI 危险命令确认门（2026-12-25） ----------------

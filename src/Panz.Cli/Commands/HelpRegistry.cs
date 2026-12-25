@@ -14,7 +14,9 @@ namespace Panz.Cli.Commands;
 ///     <c>store prune</c> / <c>reclassify</c>（主 help 末尾单独一节，普通区不重复列）；
 ///     常规写操作（activate / deactivate / rules update / pending apply / export-ndjson /
 ///     review call --persist / model set 等）不进危险区，只在各自 help 写清会改什么。
-///   · 每份 help 固定六段：用途 / 用法 / 参数 / 示例 / 退出码 / 限制（有子命令的多一段「子命令」）。
+///   · 每份 help 固定六段：用途 / 用法 / 参数 / 示例 / 退出码 / 限制（有子命令的多一段「子命令」）；
+///     会输出 <c>--json</c> 的命令再可带一段「JSON 字段」（<see cref="HelpEntry.JsonFields"/>，位置在
+///     「参数」之后、「示例」之前；没有 <c>JsonFields</c> 的条目输出与原来逐字一致）。
 ///   · <c>--help</c> / <c>-h</c> 是纯帮助：在任何逻辑之前打印到 stdout、退出码 0，
 ///     不联网、不加载 e_sqlite3.dll、不读 / 不建库、不写 --out、不建数据根、不跑许可 gate。
 ///   · <c>ConfirmLine</c>（仅四个 <c>Dangerous</c> 条目填写）只供危险命令确认门
@@ -34,7 +36,8 @@ internal static class HelpRegistry
         string[]? Subcommands = null,
         bool Dangerous = false,
         string? DangerLine = null,
-        string? ConfirmLine = null);
+        string? ConfirmLine = null,
+        string[]? JsonFields = null);
 
     internal static readonly (string Name, string[] Commands)[] Categories =
     [
@@ -60,6 +63,128 @@ internal static class HelpRegistry
         "--data-dir <dir>   全局：覆盖数据根（同环境变量 PANZ_DATA_DIR；必须绝对路径；默认 %LOCALAPPDATA%\\Winshir\\Panz）",
         "--out <file>       全局：把输出写到文件（会创建 / 覆盖该文件；--help 时不写）",
         "-h, --help         打印本命令帮助后退出 0（不联网、不加载 e_sqlite3.dll、不读库、不写文件）",
+    ];
+
+    // ---------------- 「JSON 字段」段（仅会输出 --json 的命令；单一来源，改输出字段必须同批改这里与测试） ----------------
+
+    private static readonly string[] TreeRowFields =
+    [
+        "TreeRow（view.tree[] 与 tree 的 items / children 共用）：path,parent,alloc,link,selfAlloc,files,cloud,delta,childDirs,app,cat,denied,selfDenied。",
+        "path 目录完整路径（家目录折叠 ~）；parent 父目录路径（顶层目录行 = 卷根如 C:\\；卷根节点自身为空串）。",
+        "alloc 子树去重占用（含子树；父子不能相加）；link 子树里被去重掉的硬链接量（不在 alloc 内）。",
+        "selfAlloc 本目录自身净占用（不含子目录）；files 子树文件数；cloud 子树云占位文件逻辑大小合计（字节；不占本地 alloc）。",
+        "delta 同卷同权限链上一份快照的 alloc 差（没有上一份为 0；负值=变小）；childDirs 直接子目录数。",
+        "app 归属主体（空串=未归属）；cat 归属类别（空串=未归属）；denied 子树内有被拒目录（向上传播）；selfDenied 本目录自己枚举被拒（不传播）。",
+    ];
+
+    private static readonly string[] WhyJsonFields =
+    [
+        "顶层 items[]，每项对应一个输入路径。",
+        "无效 / 非法路径项只有：path / volume / valid:false / error（volume 为空串或盘符；error 给原因）。",
+        "正常项：path 规范化后的路径（家目录折叠 ~）；volume 盘符（单字母）；valid:true；snapshot{id,startedAt}|null（该卷最新 done 快照，无则 null）。",
+        "dir{found,alloc,selfAlloc,files,delta,denied,selfDenied,form,app,category}：目录客观数据与生效归属。",
+        "found 是否在该快照里（found:false = 快照里没有这条路径，不是 0：数值为 0、字段为空）；alloc 去重占用（含子树）；selfAlloc 自身净占用；files 文件数；delta 相对同链上一份变化（无基线为 null，负值=变小）。",
+        "denied 子树有被拒目录；selfDenied 自己枚举被拒；form 归属形态（app_cat / wide / nonapp / none / scatter）；app 主体（空为 null）；category 类别（空串）。",
+        "pending{present,form,app,category,note,reason}：待复核条目（待复核表自己的列，不是生效归属）。",
+        "present 是否在待复核表；form / app / category / note 是待复核的结论 / 建议列；reason 是待复核原因（如「未归入任何主体」）；note 是建议 / 备注列（候选建议文案可能带 [conf N · 规则]，置信度 / 规则提示在这里、不在 reason）。",
+        "rules{exact[],pattern[]}：命中的规则（exact 精确、pattern 通配）；元素 {key,form,app,category,note,source}：key 规则键 / 路径模式、form/app/category/note 规则结论、source 规则来源。",
+        "fingerprint{hit,key,form,app,category,score,note,source,entries}：指纹库匹配。hit 是否命中；key 条目 key；form/app/category 命中结论；score 分数；note 备注；source 指纹库来源；entries 条目总数；加载失败时多 error（其余为空 / 默认）。",
+        "exe?{scanned,seen,read,truncated,dominantProduct,groups[]{name,company,product,version,files,bytes},error}：仅 --exe 时出现（会碰盘扫该目录一层 exe 版本资源）。",
+        "scanned 是否实际扫描；seen 见到的 exe 数；read 读出版本资源的 exe 数；truncated 是否截断；dominantProduct 主导产品名（可能为 null）；groups[] 按产品 / 公司分组（name 组名、company 公司、product 产品、version 版本、files 文件数、bytes 总字节）；error 失败原因或 null。",
+        "缺失值：-1 / null = 没采到（不是 0）；found:false = 不在快照里。错误（没有库）走 stderr 文本 + exit 2，不输出 JSON。",
+    ];
+
+    private static readonly string[] ViewJsonFields =
+    [
+        "顶层：root 卷根；totalAlloc 整卷目录树去重占用（字节，= overview.volume.tree）；totalFiles 整卷文件数；apps[]、buckets[]、cats[]、tree[]。",
+        "apps[]{app,cat,alloc,selfAlloc,ownLink,ownFiles,ownCloud,ownDelta,roots[]{path,alloc,files}}：按主体（应用）+ 类别分组。app 主体名；cat 类别；alloc 该组占用（去重，含子树）；selfAlloc 该组自身净占用（不含子目录）；ownLink 自身硬链接去重量；ownFiles 自身文件数；ownCloud 自身云占位文件逻辑大小（字节）；ownDelta 自身较同链上一份的变化（负值=变小）；roots[] 该组覆盖的应用根目录（path 路径、alloc 占用、files 文件数）。",
+        "buckets[]{kind,app,cat,alloc,selfAlloc,ownFiles,ownDelta}：未归到具体应用的桶行。kind：0 未归类 / 1 容器（wide）/ 2 杂项（nonapp）/ 3 零散（scatter）；app、cat 为对应值（可能为空串）；其余字段口径同 apps。",
+        "cats[]{cat,selfAlloc,ownLink,ownFiles,ownCloud,ownDelta}：按类别汇总。cat 类别；selfAlloc 自身净占用；ownLink 自身硬链接去重量；ownFiles 自身文件数；ownCloud 自身云占位逻辑大小（字节）；ownDelta 自身变化（负值=变小）。",
+        "tree[]：只含卷根直接子目录（depth=1、不限条数、按 alloc 倒序、同 alloc 按 path 升序），每项为下面的 TreeRow。",
+        .. TreeRowFields,
+        "对账恒等式：Σapps.alloc + Σbuckets.alloc == totalAlloc；Σcats.selfAlloc + Σbuckets.selfAlloc == totalAlloc。",
+        "缺失值：-1 = 没采到（不是 0）。",
+        "错误 JSON（--json 走 stdout）：SNAPSHOT_NOT_FOUND = {\"error\":\"SNAPSHOT_NOT_FOUND\",\"message\":\"…\"}（exit 2，快照不存在 / 非 done）；TRIAL_LIMIT = {\"error\":\"TRIAL_LIMIT\",\"message\":\"…\",\"latest\":<全库最新快照 id>}（exit 3，试用档请求旧快照）。其余错误（没有库 / 没有 done 快照）走 stderr 文本 + exit 2。",
+    ];
+
+    private static readonly string[] TreeJsonFields =
+    [
+        "顶层模式（不带路径）：snapshot{id,root,startedAt,stamp,mode,engine} 快照头（id 快照 id；root 卷根；startedAt 扫描开始时间 UTC ISO；stamp 本地时间戳 yyyy-MM-dd_HHmm；mode 扫描权限 / 模式；engine 扫描引擎标识）；limit 每层上限（默认 20，不设上限）；total 卷根直接子目录总数；shown 实际返回条数；truncated 是否截断；items[] 为 TreeRow（只含卷根直接子目录，depth=1）。",
+        "路径模式（带 <路径>）：snapshot{}、limit、items[] 每项 {path,found:true,alloc,selfAlloc,files,childDirs,totalChildren,shown,truncated,children[TreeRow]} 或 {path,found:false,error}。",
+        "alloc / selfAlloc / files 是该路径目录的统计；childDirs 直接子目录总数、totalChildren 同上、shown 本次返回的 children 条数、truncated 是否还有更多；found:false = 不在该快照 / 跨卷 / 路径无效（不是 0），error 给原因。一次只展开一层，不递归。",
+        .. TreeRowFields,
+        "错误 JSON（--json 走 stdout）：SNAPSHOT_NOT_FOUND = {\"error\":\"SNAPSHOT_NOT_FOUND\",\"message\":\"…\"}（exit 2，快照不存在 / 非 done）；TRIAL_LIMIT = {\"error\":\"TRIAL_LIMIT\",\"message\":\"…\",\"latest\":<全库最新快照 id>}（exit 3，试用档请求旧快照）。缺 --snapshot 走 stderr usage + exit 1；没有库走 stderr 文本 + exit 2。",
+    ];
+
+    private static readonly string[] OverviewJsonFields =
+    [
+        "顶层 {snapshot,volume,cards,closureOk}。",
+        "snapshot{id,root,startedAt,stamp,mode,engine}：快照头。id 快照 id；root 卷根（如 C:\\）；startedAt 扫描开始时间（UTC ISO）；stamp 本地时间戳 yyyy-MM-dd_HHmm；mode 扫描权限 / 模式；engine 扫描引擎标识。",
+        "volume{total,used,avail,reserved,storageReserve,metaBytes,hidden,tree,linkTotal,files,dirs,scanSec,cluster}：卷容量账（字节；-1 = 没采到，不是 0）。",
+        "total 总容量；used 已用；avail 可用（已扣预留，别再减）；reserved 卷保留（NTFS 满盘预留 + Windows 保留存储）；storageReserve 其中 Windows 保留存储部分；metaBytes NTFS 元数据占用（$MFT 等 + 目录索引块）。",
+        "hidden 隐藏 / 未归户占用（hidden = used − tree − max(reserved,0) − max(metaBytes,0)）；tree 目录树去重合计（= view.totalAlloc）；linkTotal 硬链接合计；files 文件总数；dirs 目录数；scanSec 扫描耗时（秒）；cluster 簇大小（字节）。",
+        "cards{tree,reserved,hidden,meta}：概览四张卡（目录树 / 预留存储 / 隐藏 / 元数据）的数值，对应 volume 的 tree / reserved / hidden / metaBytes。",
+        "closureOk：四段闭合校验，true / false / null。hidden、reserved、metaBytes 都已知（>=0）时按 used == tree + (reserved>0?reserved:0) + hidden + (metaBytes>0?metaBytes:0) 判定；任一未知为 null。",
+        "错误 JSON（仅 --json 走 stdout）：TRIAL_LIMIT = {\"error\":\"TRIAL_LIMIT\",\"message\":\"…\",\"latest\":<全库最新快照 id>}（exit 3，试用档显式指定旧快照时；用 latest 改查最新）。",
+        "其余错误（--snapshot 与 --vol 同用 / 无效盘符 / 没有库 / 没有 done 快照 / 快照不存在或非 done）走 stderr 文本 + exit 2，不输出 JSON。",
+    ];
+
+    private static readonly string[] SnapshotsJsonFields =
+    [
+        "trial 是否处于试用档（未激活 / 已过期）；limit 生效条数上限（试用档 1，已激活按请求 --limit，默认 20、上限 100）；total 符合 --vol 过滤的 done 快照总数（不给 --vol 即全库）；truncated 是否还有没显示的（total 大于已显示条数）。",
+        "volumes[]{root,latestId,startedAt,mode,count}：每卷最新一份（不受 --limit 影响）。root 卷根；latestId 该卷最新 done 快照 id；startedAt 该最新快照开始时间（UTC ISO）；mode 该快照模式；count 该卷 done 快照数。",
+        "items[]{id,root,startedAt,mode,engine,alloc,delta}：快照列表（按 id 倒序）。id 快照 id；root 卷根；startedAt 开始时间（UTC ISO）；mode 模式；engine 引擎；alloc 该快照卷根去重占用（字节）；delta 相对同卷同权限链上一份的变化（没有上一份为 null；负值=变小）。",
+        "缺失值：-1 = 没采到（不是 0）；null = 没有可比基线。错误（参数或数据错误，含没有库）走 stderr 文本 + exit 2，不输出 JSON。",
+    ];
+
+    private static readonly string[] GrowthJsonFields =
+    [
+        "相邻模式（不传 --from / --to / --days）：trial 是否试用档；snapshot 当前快照 id；previous 同卷同权限链上一份快照 id；limit 生效上限（试用档 3，否则按 --limit，默认 20、上限 100）；truncated 是否截断。",
+        "items[]{path,delta,alloc,files}：只列正增长目录。path 目录路径（家目录折叠 ~）；delta 增长量（字节）；alloc 当前占用；files 当前文件数。",
+        "区间模式（--from <id> --to <id> 或 --days N [--to <id>]）：trial；from 基线快照 id；to 目标快照 id；days 只在 --days 时是请求天数，否则为 null；limit 生效上限（试用档 3，否则默认 20、上限 100）；truncated；items[]{path,delta,alloc,allocFrom,files}。",
+        "path / files 同上；allocFrom 基线占用、alloc 目标占用、delta = alloc − allocFrom（字节）；同样只列正增长。",
+        "父子目录平铺，不能相加；试用档 trial:true 且只给 top 3。缺失值：-1 = 没采到（不是 0）；null 见 days。",
+        "错误（参数冲突 / 快照不存在或非 done / 不可比 / 没有可比上一份 / 没有库）走 stderr 文本 + exit 2，不输出 JSON。",
+    ];
+
+    private static readonly string[] PendingJsonFields =
+    [
+        "已激活：trial:false、total、matched、limit、truncated、categories[]、items[]{path,alloc,files,form,app,cat,note,reason}。",
+        "total 全部待复核条数；matched 经 --cat / --app / --min-size 筛选后的条数；limit 生效上限（默认 20、上限 100）；truncated 是否截断；categories 合法类别清单（pending apply 的 form=app 要求 cat 在其中）。",
+        "items 按 alloc 倒序、同占用按路径升序：path 路径（家目录折叠 ~）、alloc 去重占用、files 文件数、form / app / cat / note 为待复核结论 / 建议列（note 可能带 [conf N · 规则] 候选提示）、reason 为待复核原因（如「未归入任何主体」）。",
+        "试用档（未激活 / 已过期）：trial:true、total、truncated（total>0 时 truncated:true），不给 items / categories。",
+        "缺失值 / 空串 = 未填，不是 0。错误（参数或数据错误，含没有库）走 stderr 文本 + exit 2，不输出 JSON。",
+    ];
+
+    private static readonly string[] StatusJsonFields =
+    [
+        "version：panzcli 版本。",
+        "license：null（未激活或本地许可无效）或 {code,expiresAt,activatedAt,expired}。code 激活码；expiresAt 到期日 YYYY-MM-DD；activatedAt 激活时间 Unix 秒；expired 是否已过期（到期判定 today > expiresAt，到期日当天仍有效）。",
+        "trial：是否处于试用档（未激活 / 本地许可无效 / 已过期均为 true）。",
+        "rules{source,v,pkg}：source 规则库来源（builtin / external）；v 规则库版本号；pkg 规则包标识。",
+    ];
+
+    private static readonly string[] RulesStatusJsonFields =
+    [
+        "source 规则库来源（builtin / external）；v 规则库版本号；pkg 规则包标识；dir 规则目录（默认 <数据根>\\rules）。",
+        "files[]{name,exists,bytes}：规则文件清单。name 文件名（rule-tables.json / fingerprints.json）；exists 文件是否存在；bytes 文件字节数（不存在为 0）。",
+        "错误（参数 / 用法错误）走 stderr 文本 + exit 2，不输出 JSON。",
+    ];
+
+    private static readonly string[] RulesUpdateJsonFields =
+    [
+        "成功（exit 0）：{\"ok\":true,\"pkg\":\"…\",\"v\":N,\"installed\":[\"…\"],\"reminder\":\"请运行 panzcli reclassify --all\"}。pkg 规则包标识；v 规则库版本号；installed 本次写入的规则文件名；reminder 固定提示（不自动重建）。",
+        "失败（exit 1）：{\"ok\":false,\"code\":\"…\",\"error\":\"…\"}。code 错误码（LICENSE_INVALID / LICENSE_EXPIRED / DEVICE_ID / CLIENT_VERSION / CLIENT_TOO_OLD / BAD_MANIFEST / INSTALL_FAILED / 网络错误码等）；error 失败原因文本。",
+        "--json 下失败也输出 stdout JSON（不写 stderr 的失败行）；失效类错误码会清本地许可（--json / --out 下静默）。",
+    ];
+
+    private static readonly string[] PendingApplyJsonFields =
+    [
+        "成功（exit 0）：{\"ok\":true,\"dryRun\":false,\"mode\":\"conclusion\",\"applied\":N,\"items\":[{path,form,app,cat,note,ok}]}。",
+        "dryRun 是否只校验不写库；mode 写入模式：conclusion（默认，只写待复核表 form/app/cat/note 四列）/ rule（--save-rule，写 source=manual 规则并移出待复核）；applied 写入（或 --dry-run 校验通过）条数。",
+        "items[] 每项：path 路径；form 形态（app / wide / nonapp）；app / cat（非 app 形态为空串）；note 备注；ok:true。",
+        "失败（exit 2）：{\"ok\":false,\"errors\":[{index,path,code,message}]}。index 输入数组下标；path 路径；code 错误码（BAD_INPUT / BAD_PATH / BAD_FORM / BAD_CATEGORY / DUPLICATE / NOT_PENDING / NO_SNAPSHOT / NOT_FOUND）；message 原因。整批校验，任一条不过整批不写。",
+        "许可 gate（未激活 / 已过期）：stderr 文本 + exit 3，不输出 JSON、不读输入、不建库。",
     ];
 
     private static readonly Dictionary<string, HelpEntry> Entries = Build();
@@ -96,7 +221,8 @@ internal static class HelpRegistry
                  "1  缺 <path> 参数（文本 usage）",
                  "2  没有库（--db 指向的文件不存在）或数据错误"],
                 ["只读、不写库、不联网；不要求激活（未激活 / 已过期也全量）。",
-                 "默认看该卷最新一份 done 快照；路径不在最新快照里会如实说明。"]),
+                 "默认看该卷最新一份 done 快照；路径不在最新快照里会如实说明。"],
+                JsonFields: WhyJsonFields),
 
             // ---------------- 库 ----------------
             new(
@@ -218,7 +344,8 @@ internal static class HelpRegistry
                  "1  文本模式恒等式 DIFF",
                  "2  没有库 / 没有 done 快照 / SNAPSHOT_NOT_FOUND",
                  "3  试用档（未激活 / 已过期）显式指定旧快照（TRIAL_LIMIT）"],
-                ["只读、不联网；不要求激活，但试用档（未激活 / 已过期）只许全库最新一份 done 快照，显式旧 id → exit 3。"]),
+                ["只读、不联网；不要求激活，但试用档（未激活 / 已过期）只许全库最新一份 done 快照，显式旧 id → exit 3。"],
+                JsonFields: ViewJsonFields),
 
             new(
                 "verify",
@@ -517,7 +644,8 @@ internal static class HelpRegistry
                 ["--json              单行 JSON：version/license(code,expiresAt,activatedAt,expired 或 null)/trial/rules(source,v,pkg)"],
                 ["panzcli status", "panzcli status --json"],
                 ["0  总是成功（只读本地配置）"],
-                ["只读本地文件、不联网；不要求激活。"]),
+                ["只读本地文件、不联网；不要求激活。"],
+                JsonFields: StatusJsonFields),
 
             new(
                 "rules",
@@ -544,7 +672,8 @@ internal static class HelpRegistry
                 ["--json              单行 JSON：source/v/pkg/dir/files[{name,exists,bytes}]"],
                 ["panzcli rules status", "panzcli rules status --json"],
                 ["0  成功"],
-                ["只读、不联网；不要求激活。"]),
+                ["只读、不联网；不要求激活。"],
+                JsonFields: RulesStatusJsonFields),
 
             new(
                 "rules update",
@@ -560,9 +689,10 @@ internal static class HelpRegistry
                  "panzcli rules update --panz-exe \"C:/Program Files/Panz/Panz.exe\""],
                 ["0  更新成功（--json ok:true）",
                  "1  失败（未激活 LICENSE_INVALID / 已过期 LICENSE_EXPIRED / DEVICE_ID / CLIENT_VERSION / CLIENT_TOO_OLD /",
-                 "   BAD_MANIFEST / 下载或安装失败等；--json 仍输出 ok:false 对象）"],
+                 " BAD_MANIFEST / 下载或安装失败等；--json 仍输出 ok:false 对象）"],
                 ["需有效且未过期激活；会联网；写 <数据根>\\rules\\；失效类错误码会清本地许可；",
-                 "不要求 PC 运行中的客户端；不自动跑 reclassify。"]),
+                 "不要求 PC 运行中的客户端；不自动跑 reclassify。"],
+                JsonFields: RulesUpdateJsonFields),
 
             // ---------------- 查询 ----------------
             new(
@@ -581,7 +711,8 @@ internal static class HelpRegistry
                 ["0  成功",
                  "2  --snapshot 与 --vol 同用 / 无效盘符 / 没有库 / 没有 done 快照 / 快照不存在",
                  "3  试用档显式指定旧快照（TRIAL_LIMIT）"],
-                ["只读、不联网；不要求激活，但试用档（未激活 / 已过期）只许全库最新一份 done 快照。"]),
+                ["只读、不联网；不要求激活，但试用档（未激活 / 已过期）只许全库最新一份 done 快照。"],
+                JsonFields: OverviewJsonFields),
 
             new(
                 "snapshots",
@@ -597,7 +728,8 @@ internal static class HelpRegistry
                  "panzcli snapshots --json --limit 5",
                  "panzcli snapshots --vol C --db panz.db"],
                 ["0  成功", "2  参数或数据错误（含没有库）"],
-                ["只读、不联网；不要求激活，但试用档（未激活 / 已过期）只显示最新一份；--limit 强制上限 100。"]),
+                ["只读、不联网；不要求激活，但试用档（未激活 / 已过期）只显示最新一份；--limit 强制上限 100。"],
+                JsonFields: SnapshotsJsonFields),
 
             new(
                 "growth",
@@ -618,7 +750,8 @@ internal static class HelpRegistry
                 ["0  成功",
                  "2  参数冲突 / 非法 / 快照不存在或非 done / 不可比 / 没有可比上一份 / 没有库",
                  "3  试用档显式指定旧快照（TRIAL_LIMIT）"],
-                ["只读、不联网；不要求激活，但试用档（未激活 / 已过期）只 top 3。"]),
+                ["只读、不联网；不要求激活，但试用档（未激活 / 已过期）只 top 3。"],
+                JsonFields: GrowthJsonFields),
 
             new(
                 "tree",
@@ -637,7 +770,8 @@ internal static class HelpRegistry
                 ["0  成功", "1  缺 --snapshot 参数（usage）",
                  "2  参数非法 / 快照不存在或非 done / 没有库",
                  "3  试用档显式指定旧快照（TRIAL_LIMIT）"],
-                ["只读、不联网、不写库；不要求激活，但试用档（未激活 / 已过期）只许全库最新一份 done 快照。"]),
+                ["只读、不联网、不写库；不要求激活，但试用档（未激活 / 已过期）只许全库最新一份 done 快照。"],
+                JsonFields: TreeJsonFields),
 
             new(
                 "pending",
@@ -659,7 +793,8 @@ internal static class HelpRegistry
                 Subcommands:
                 [
                     "apply      待复核写回（默认写 pending_items 四列；--save-rule 写规则并移出待复核；需有效激活）",
-                ]),
+                ],
+                JsonFields: PendingJsonFields),
 
             new(
                 "pending apply",
@@ -680,7 +815,8 @@ internal static class HelpRegistry
                  "1  缺 --from 参数（usage）",
                  "2  输入 / 校验失败（BAD_INPUT / BAD_PATH / BAD_FORM / BAD_CATEGORY / DUPLICATE / NOT_PENDING / NOT_FOUND / NO_SNAPSHOT；整批不写）",
                  "3  未激活 / 已过期（许可 gate，不读输入、不建库、不建 --out 文件）"],
-                ["写库，需有效激活（gate 在最前）；不联网；校验全部先做、任一条不过整批一条都不写；--dry-run 只校验。"]),
+                ["写库，需有效激活（gate 在最前）；不联网；校验全部先做、任一条不过整批一条都不写；--dry-run 只校验。"],
+                JsonFields: PendingApplyJsonFields),
         };
 
         // ---------------- 危险命令（主 help 末尾独立一节，普通区不重复列） ----------------
@@ -853,6 +989,13 @@ internal static class HelpRegistry
         foreach (var line in e.Options) sb.Append("  ").AppendLine(line);
         foreach (var line in GlobalOptions) sb.Append("  ").AppendLine(line);
         sb.AppendLine();
+
+        if (e.JsonFields is { Length: > 0 })
+        {
+            sb.AppendLine("JSON 字段");
+            foreach (var line in e.JsonFields) sb.Append("  ").AppendLine(line);
+            sb.AppendLine();
+        }
 
         sb.AppendLine("示例");
         foreach (var line in e.Examples) sb.Append("  ").AppendLine(line);

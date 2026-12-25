@@ -102,8 +102,8 @@
 - `status --json`：`license` 段只有 `code/expiresAt/activatedAt/expired`（一个到期字段 `expired`），`trial` 过期时为 true。
 - 查询 limit 强制上限（默认 20 / 上限 100，只对 `snapshots` / `growth` / `pending`；`tree --limit` 不设上限）、
   路径折叠 `~`（`~` 可原样传给 `why` / `pending apply` / `tree`，按主目录展开）。
-- 给冷启动 AI 的 `SKILL.md` 是唯一使用说明：改任何命令/参数/JSON 字段/退出码/错误文案必须同批改 `SKILL.md` 与 `--help`；
-  `--help` 末尾写退出码约定与「数据来自最近一次扫描、CLI 不扫描、不删磁盘文件」。
+- 给冷启动 AI 的 `SKILL.md` 是唯一使用说明：改任何命令/参数/退出码/错误文案必须同批改 `SKILL.md` 与 `--help`；
+  JSON 字段 / 口径的单一来源是 `HelpRegistry` 的 `JsonFields`（见下节），`SKILL.md` 只指向 `panzcli.exe <命令> --help` 的「JSON 字段」段、不再抄字段表。
 - 原生库（`e_sqlite3.dll`）共用：`Panz.Cli.csproj` 从 NuGet `sqlite 3.53.4` 取 native dll，
   `CheckSqliteNative` 文件缺失直接构建设错；不 `EmbeddedResource` 内嵌，publish 目录由客户端发布流程带一份旁挂的
   `e_sqlite3.dll`（与 `panzcli.exe` 同目录）。启动 `SqliteNative.EnsureLoaded()` 先找 exe 同目录，找不到再回退
@@ -128,6 +128,15 @@
   不加载 `e_sqlite3.dll`、不读 / 不建库、不写 `--out`、不建数据根、未激活 / 已过期也放行。新命令不要在参数解析里自己处理 `--help`。
 - 无参数仍打印主 help 并退出 1；未知命令仍 stderr 报错 + 主 help 退出 1；`--version` / `-v` 行为不变。
 - 改选项 / 默认值 / 退出码 / 错误码时同批改 `HelpRegistry`；`site/SKILL.md` 精简后以 `--help` 为命令用法的唯一出口。
+- **「JSON 字段」段（2026-12-26）**：六段固定结构之外，会输出 `--json` 的命令条目可带第七段「JSON 字段」
+  （`HelpEntry.JsonFields`，位置固定：**「参数」段之后、「示例」段之前**，每行两空格缩进）；没有 `JsonFields` 的命令
+  输出与之前逐字一致（如 `activate` / `store prune` / `verify` / `model show`），主 help 不展开字段段，
+  `--help` / `-h` 仍是纯帮助。
+- **JSON 字段 / 口径的单一来源是 `HelpRegistry` 的 `JsonFields`**：改任何命令的 `--json` 输出字段、嵌套字段含义、
+  缺失值口径或错误 JSON 通道，必须同批改 `HelpRegistry`（`JsonFields`）与 `tests/Panz.Cli.Tests`（`TestHelpJsonFields`
+  的字段覆盖 / 段序断言）；`site/SKILL.md` 不再抄字段表，只指向 `panzcli.exe <命令> --help` 的「JSON 字段」段
+  （按需只查要用到的命令）。错误 JSON 写实际通道：`SNAPSHOT_NOT_FOUND` / `TRIAL_LIMIT` 在 `view` / `tree`（及
+  `overview` 的 `TRIAL_LIMIT`）走 stdout JSON，其余错误走 stderr 文本 + 退出码，不输出 JSON。
 
 ### 危险命令确认门（2026-12-25）
 
