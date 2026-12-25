@@ -4,7 +4,7 @@
 
 ## 编译
 
-`tools\publish_all.bat` 已经串好三步：Helper → App → 安装包，平时不用单独碰这个脚本。
+`tools\publish_all.bat` 已经串好四步：CLI → Helper → App → 安装包，平时不用单独碰这个脚本。
 
 ```bash
 cmd //c "tools\publish_all.bat"
@@ -45,8 +45,8 @@ cmd //c "dist\Panz-latest-x64-setup.exe /VERYSILENT /DIR=%TEMP%\panz-test"
 **`AppPublisher=Winshir`，不写个人账号名。**
 「应用和功能」的发布者列回答的是「谁对这个软件负责」，企业做软件白名单核对的就是这一格，个人昵称会被当成第三方重打包版。同时要与安装目录、域名 `winshir.com`、以及未来的代码签名主体保持同一口径，四处对不上就会互相打脸。改这个字段不影响升级识别——Inno 判「同一个软件的新版本」看的是 `AppId`。
 
-**`Panz.exe` 和 `Panz.Helper.exe` 必须一起装。**
-少了 Helper 不报错，只会静默降级成普通权限扫描：23 个拒访目录和卷影副本相关内容全丢，用户看不出来。这是做安装包而不是发 ZIP 的主要理由。
+**`Panz.exe`、`Panz.Helper.exe`、`panzcli.exe` 和 `e_sqlite3.dll` 必须一起装。**
+少了 Helper 不报错，只会静默降级成普通权限扫描：23 个拒访目录和卷影副本相关内容全丢，用户看不出来。这是做安装包而不是发 ZIP 的主要理由。少了 `panzcli.exe`（被删 / 被安全软件隔离）时「高级」页的激活、取消激活、规则库升级都用不了，宿主会提示重新安装客户端，不联网补装。少了 `e_sqlite3.dll` 三个 exe 都开不了库——这份 dll 是三者共用的一份，不再内嵌进 exe，`SqliteNative` 从 exe 同目录加载它（找不到才回退旧版数据根 `native\` 里的残留）。
 
 **`app.ico` 单独带一份。**
 AOT 下 `LoadIcon` 读不到 exe 内嵌资源，窗口和任务栏图标靠这个文件，不是装饰。
@@ -64,7 +64,7 @@ Inno 的卸载器**不是向导**（`wpUninstallWelcome` 这类页面 ID 根本�
 静默卸载（`/VERYSILENT`）不建窗体，一律按「保留数据」处理。无人值守时不能替用户做破坏性决定。
 
 **「保留数据」不代表一点都不删。**
-选择保留时，卸载器只清掉五个能由客户端重建的目录：`cache/`（派生视图缓存）、`evidence/`（卸载项 / AppX / 快捷方式，本身就有 7 天 TTL）、`logs/`、`native/`（解出来的 SQLite）、`WebView2/`。`panz.db`、`summaries/`、`rules/`、`settings.json` 一个不动——重装后历史、规则、界面偏好都还在。清掉的那五个目录下次启动自动重建，代价只有首屏重算一次。删不掉的（WebView2 子进程还没退）只写进卸载日志，不弹错误框：它们本来就会重建。
+选择保留时，卸载器只清掉五个能由客户端重建的目录：`cache/`（派生视图缓存）、`evidence/`（卸载项 / AppX / 快捷方式，本身就有 7 天 TTL）、`logs/`、`native/`（旧版解压的 SQLite 原生库；现行版本 `SqliteNative` 从 exe 同目录加载 `e_sqlite3.dll`，不再生成 `native/`，卸载仍清理旧残留）、`WebView2/`。`panz.db`、`summaries/`、`rules/`、`settings.json` 一个不动——重装后历史、规则、界面偏好都还在。清掉的目录里，`native/` 是旧版残留不会再生成，其余四个下次启动自动重建，代价只有首屏重算一次。删不掉的（WebView2 子进程还没退）只写进卸载日志，不弹错误框：它们本来就会重建。
 
 删不掉一般是 WebView2 的子进程还占着 `Panz\WebView2`，此时会弹一条提示让用户手动删。
 
