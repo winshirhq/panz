@@ -13235,6 +13235,13 @@ function bindNotePopOnce() {
     if (window.__dwSnapListRefresh) { window.__dwSnapListRefresh(held.snaps, held.id); }
   }
 
+  // 宿主给的 stamp 是 `yyyy-MM-dd_HHmm`（文件/数据键用的标签），弹窗里显示成和页面
+  // 其它地方（stampTime：当前快照、概述角标）一致的 `yyyy-MM-dd HH:mm`。
+  function doneStampText(stamp) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})_(\d{2})(\d{2})$/.exec(String(stamp || ''));
+    return m ? m[1] + '-' + m[2] + '-' + m[3] + ' ' + m[4] + ':' + m[5] : String(stamp || '');
+  }
+
   function showDoneDialog(s) {
     if (!doneMask) { return; }
     doneVol = String(s.vol || window.__dwScanVol || 'C').toUpperCase();
@@ -13248,7 +13255,7 @@ function bindNotePopOnce() {
 
     var bits = [];
     if (s.dirs > 0) { bits.push(Number(s.dirs).toLocaleString() + ' 个目录'); }
-    if (doneStamp) { bits.push('快照 ' + doneStamp); }
+    if (doneStamp) { bits.push('快照 ' + doneStampText(doneStamp)); }
 
     /* 自动归类的交代（FR-5）。三句话，缺一句都会让人以为「它偷偷改了东西」：
          · 落了多少（0 也要说，不能静默）
@@ -13277,8 +13284,7 @@ function bindNotePopOnce() {
     if (sub) {
       sub.textContent = (bits.length ? '已写入新快照：' + bits.join(' · ') + '。' : '新快照已写入。')
         + autoText
-        + '要现在打开这份最新快照吗？选「留在此页」就停在这儿，'
-        + '新数据等下次切回 ' + doneVol + ' 盘时再生效。';
+        + '要现在打开这份最新快照吗？';
     }
 
     doneMask.hidden = false;
