@@ -773,6 +773,7 @@ internal static class HelpRegistry
         sb.AppendLine("panzcli - Panz 磁盘分析 CLI（读客户端扫出的快照；不扫描、不删磁盘文件）");
         sb.AppendLine();
         sb.AppendLine("用法：panzcli <命令> [选项]");
+        sb.AppendLine("每个命令可加 --help 看详细用法（例如 panzcli why --help、panzcli store dump --help）；-h 等价。");
         sb.AppendLine();
 
         foreach (var (name, commands) in Categories)
@@ -815,7 +816,6 @@ internal static class HelpRegistry
         sb.AppendLine("  数据目录默认 %LOCALAPPDATA%\\Winshir\\Panz；CLI 只读客户端最近一次扫描写下的快照，不扫描磁盘、不删磁盘文件。");
         sb.AppendLine("  库文件 <数据根>\\panz.db 可混有多块盘；默认「最新快照」= 全库 id 最大的 done 快照。");
         sb.AppendLine("  测试用 --data-dir 或 PANZ_DATA_DIR 指到临时目录（日志等不写正式数据）。");
-        sb.AppendLine("每个命令可加 --help 看详细用法（例如 panzcli why --help、panzcli store dump --help）；-h 等价。");
 
         Console.Write(sb.ToString());
     }
