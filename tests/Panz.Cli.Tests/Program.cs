@@ -2862,6 +2862,8 @@ internal static class Program
         T.Contains("TRIAL_LIMIT", ovBody, "overview JSON 字段 段写明 TRIAL_LIMIT");
         T.Contains("错误 JSON（仅 --json 走 stdout）", ovBody, "overview 写明 TRIAL_LIMIT 走 stdout JSON");
         T.Contains("走 stderr 文本 + exit 2，不输出 JSON", ovBody, "overview 其余错误写明走 stderr 文本");
+        T.Contains("scanSec 扫描秒数", ovBody, "overview 标明 scanSec 单位（秒）");
+        T.Contains("files 文件数", ovBody, "overview 标明 files 单位（文件数，不是字节）");
         T.NotContains("SNAPSHOT_NOT_FOUND", ovNorm, "overview --help 不误写 SNAPSHOT_NOT_FOUND JSON");
         foreach (var key in new[] { "view", "tree" })
         {
@@ -2873,6 +2875,17 @@ internal static class Program
             T.Contains("TRIAL_LIMIT", norm, $"{key} --help 写明 TRIAL_LIMIT");
             T.Contains("--json 走 stdout", norm, $"{key} --help 写明错误 JSON 走 stdout");
         }
+
+        // 3b) growth 没有 exit 3 分支（试用档只限 top 3、exit 0）：退出码不列 TRIAL_LIMIT 旧行
+        var (gExit, gOut, gErr) = await CaptureAsync(() => Panz.Cli.Program.Main(["growth", "--help", "--data-dir", _tempRoot]));
+        T.Eq(0, gExit, "growth --help exit 0（退出码）");
+        T.Eq(string.Empty, gErr, "growth --help 无 stderr（退出码）");
+        var gNorm = gOut.Replace("\r\n", "\n");
+        T.NotContains("试用档显式指定旧快照", gNorm, "growth --help 不列过期 exit 3 行");
+        T.NotContains("TRIAL_LIMIT", gNorm, "growth --help 不提 TRIAL_LIMIT");
+        T.NotContains("\n  3  ", gNorm, "growth --help 退出码区不列 3");
+        T.Contains("\n  0  成功", gNorm, "growth --help 退出码保留 0 成功");
+        T.Contains("\n  2  参数冲突", gNorm, "growth --help 退出码保留 2 错误");
 
         // 4) 不输出 --json 的命令（activate / store prune / verify / model show 等）没有 JSON 字段 段
         foreach (var key in HelpRegistry.AllKeys)

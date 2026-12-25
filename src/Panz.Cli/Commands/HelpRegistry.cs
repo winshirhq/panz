@@ -120,7 +120,7 @@ internal static class HelpRegistry
     [
         "顶层 {snapshot,volume,cards,closureOk}。",
         "snapshot{id,root,startedAt,stamp,mode,engine}：快照头。id 快照 id；root 卷根（如 C:\\）；startedAt 扫描开始时间（UTC ISO）；stamp 本地时间戳 yyyy-MM-dd_HHmm；mode 扫描权限 / 模式；engine 扫描引擎标识。",
-        "volume{total,used,avail,reserved,storageReserve,metaBytes,hidden,tree,linkTotal,files,dirs,scanSec,cluster}：卷容量账（字节；-1 = 没采到，不是 0）。",
+        "volume{total,used,avail,reserved,storageReserve,metaBytes,hidden,tree,linkTotal,files,dirs,scanSec,cluster}：卷容量账（容量 / 占用类字段单位字节；files 文件数、dirs 目录数、scanSec 扫描秒数、cluster 簇大小字节；-1 = 没采到，不是 0）。",
         "total 总容量；used 已用；avail 可用（已扣预留，别再减）；reserved 卷保留（NTFS 满盘预留 + Windows 保留存储）；storageReserve 其中 Windows 保留存储部分；metaBytes NTFS 元数据占用（$MFT 等 + 目录索引块）。",
         "hidden 隐藏 / 未归户占用（hidden = used − tree − max(reserved,0) − max(metaBytes,0)）；tree 目录树去重合计（= view.totalAlloc）；linkTotal 硬链接合计；files 文件总数；dirs 目录数；scanSec 扫描耗时（秒）；cluster 簇大小（字节）。",
         "cards{tree,reserved,hidden,meta}：概览四张卡（目录树 / 预留存储 / 隐藏 / 元数据）的数值，对应 volume 的 tree / reserved / hidden / metaBytes。",
@@ -689,7 +689,7 @@ internal static class HelpRegistry
                  "panzcli rules update --panz-exe \"C:/Program Files/Panz/Panz.exe\""],
                 ["0  更新成功（--json ok:true）",
                  "1  失败（未激活 LICENSE_INVALID / 已过期 LICENSE_EXPIRED / DEVICE_ID / CLIENT_VERSION / CLIENT_TOO_OLD /",
-                 " BAD_MANIFEST / 下载或安装失败等；--json 仍输出 ok:false 对象）"],
+                 "   BAD_MANIFEST / 下载或安装失败等；--json 仍输出 ok:false 对象）"],
                 ["需有效且未过期激活；会联网；写 <数据根>\\rules\\；失效类错误码会清本地许可；",
                  "不要求 PC 运行中的客户端；不自动跑 reclassify。"],
                 JsonFields: RulesUpdateJsonFields),
@@ -748,8 +748,7 @@ internal static class HelpRegistry
                  "panzcli growth --from 120 --to 142 --json",
                  "panzcli growth --days 7 --to 142"],
                 ["0  成功",
-                 "2  参数冲突 / 非法 / 快照不存在或非 done / 不可比 / 没有可比上一份 / 没有库",
-                 "3  试用档显式指定旧快照（TRIAL_LIMIT）"],
+                 "2  参数冲突 / 非法 / 快照不存在或非 done / 不可比 / 没有可比上一份 / 没有库"],
                 ["只读、不联网；不要求激活，但试用档（未激活 / 已过期）只 top 3。"],
                 JsonFields: GrowthJsonFields),
 
