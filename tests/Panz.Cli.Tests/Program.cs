@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Panz.Core;
 using Panz.Core.Rules;
 using Panz.Core.Store;
@@ -74,6 +75,7 @@ internal static class Program
             await T.Run("AI 双档配置解析（settings.json ai / model.json）", TestAiConfig);
             await T.RunAsync("LlmClient 分流：trial /ai/relay 无 model、custom 带 model、trial 不探活", TestLlmModeRouting);
             await T.Run("model show 显示 mode / model test 在 trial 不发请求", TestModelCommandMode);
+            await T.RunAsync("CLI help 体系：主 help / 危险区 / 逐命令 --help 纯帮助且全命令覆盖", TestHelpSystem);
         }
         finally
         {
@@ -2614,20 +2616,166 @@ internal static class Program
             return 0;
         });
         T.Eq(0, uExit, "PrintUsage 可调用");
-        T.Contains("overview [--json] [--snapshot <id> | --vol C]", uOut, "usage 含 overview");
+        T.Contains("overview [--json] [--snapshot <id> | --vol <C>] [--db <panz.db>]", uOut, "usage 含 overview");
         T.NotContains("--no-tree", uOut, "usage 不含已删的 view --no-tree");
         T.NotContains("几十 MB", uOut, "usage 不含 view --json 几十 MB 过期说明");
         T.Contains("tree --snapshot <id> [--json] [--limit N] [--db <panz.db>] [<path>...]", uOut, "usage 含 tree");
-        T.Contains("更深一层层用 tree", uOut, "usage 说明 view 的 tree 只给顶层、更深用 tree");
-        T.Contains("退出码：", uOut, "usage 含退出码说明");
+        T.Contains("每个命令可加 --help 看详细用法", uOut, "usage 指向逐命令 --help");
+        T.Contains("退出码", uOut, "usage 含退出码说明");
         T.Contains("不扫描、不删磁盘文件", uOut, "usage 含边界说明");
-        T.Contains("pending apply --from", uOut, "usage 含 pending apply");
+        T.Contains("pending [--json] [--limit N] [--cat <类别>] [--app <应用>] [--min-size <MB>] [--db <panz.db>]", uOut, "usage 含 pending");
         T.Contains("--from <id> --to <id>", uOut, "usage 含 growth --from/--to");
         T.Contains("--days <N>", uOut, "usage 含 growth --days");
         T.Contains("why <path>... [--db <panz.db>] [--json]", uOut, "usage 含 why --json");
         T.Contains("view [--db <panz.db>] [--snapshot <id>] [--json]", uOut, "usage 含 view 缺省 --db");
-        T.Contains("待复核：默认按占用倒序", uOut, "usage 含 pending 新默认");
         T.NotContains("按类别汇总", uOut, "usage 不含过期说法「按类别汇总」");
+    }
+
+    // ---------------- CLI help 体系（2026-12-25） ----------------
+
+    private static async Task TestHelpSystem()
+    {
+        // 1) 注册表与 Main 分发 switch 对齐（源码直查：加命令忘加 help 会红）
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Panz.sln")))
+            dir = dir.Parent;
+        T.Check(dir is not null, "help 测试能找到 client 仓库根");
+        var programCs = dir is null ? string.Empty
+            : File.ReadAllText(Path.Combine(dir.FullName, "src", "Panz.Cli", "Program.cs"));
+        var start = programCs.IndexOf("var exitCode = args[0] switch", StringComparison.Ordinal);
+        T.Check(start >= 0, "能找到 Main 的分发 switch");
+        var rest = start >= 0 ? programCs[start..] : string.Empty;
+        var end = rest.IndexOf("};", StringComparison.Ordinal);
+        if (end >= 0) rest = rest[..end];
+        var dispatched = Regex.Matches(rest, "\"([a-z][a-z-]*)\"\\s*=>")
+            .Select(static m => m.Groups[1].Value).Distinct()
+            .OrderBy(static s => s, StringComparer.Ordinal).ToList();
+        var declared = HelpRegistry.TopLevelKeys.OrderBy(static s => s, StringComparer.Ordinal).ToList();
+        T.Eq(22, dispatched.Count, "Main switch 顶层命令数 22");
+        T.Check(dispatched.SequenceEqual(declared), "Main switch 的每个顶层命令都有 help（清单一致）");
+
+        // 2) 危险区恰为四个，且与条目 Dangerous 标记一致
+        T.Check(HelpRegistry.DangerousKeys.SequenceEqual(["migrate", "import-ndjson", "store prune", "reclassify"]),
+            "危险命令固定为 migrate / import-ndjson / store prune / reclassify");
+        foreach (var k in HelpRegistry.AllKeys)
+        {
+            var want = HelpRegistry.DangerousKeys.Contains(k, StringComparer.Ordinal);
+            T.Eq(want, HelpRegistry.Get(k).Dangerous, $"危险标记与危险区一致：{k}");
+            if (want)
+                T.Check(!string.IsNullOrWhiteSpace(HelpRegistry.Get(k).DangerLine), $"{k} 有危险说明");
+        }
+
+        // 3) 主 help：--help / -h exit 0；普通区列全部顶层命令；危险区只在末尾一节且不混入常规写命令
+        var (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(["--help"]));
+        T.Eq(0, exit, "panzcli --help exit 0");
+        T.Eq(string.Empty, err, "panzcli --help 无 stderr");
+        T.Contains("危险命令（非只读，轻易不要使用）", outText, "主 help 有危险命令区");
+        T.Contains("除非用户明确要求，否则不要执行", outText, "危险区有提示语");
+        T.Contains("每个命令可加 --help 看详细用法", outText, "主 help 有逐命令 --help 指引");
+        T.Contains("全局选项", outText, "主 help 有全局选项");
+        T.Contains("--data-dir <dir>", outText, "主 help 含 --data-dir");
+        T.Contains("退出码", outText, "主 help 有退出码");
+        T.Contains("数据", outText, "主 help 有数据提示");
+        foreach (var cmd in declared)
+        {
+            T.Contains(cmd, outText, $"主 help 列出 {cmd}");
+            var e = HelpRegistry.Get(cmd);
+            T.Contains(e.Dangerous ? e.DangerLine! : e.Summary, outText, $"主 help 含 {cmd} 的一句话用途");
+        }
+        var dangerIdx = outText.IndexOf("危险命令（非只读，轻易不要使用）", StringComparison.Ordinal);
+        var normal = dangerIdx > 0 ? outText[..dangerIdx] : outText;
+        var danger = dangerIdx > 0 ? outText[dangerIdx..] : string.Empty;
+        foreach (var dangerKey in HelpRegistry.DangerousKeys)
+        {
+            T.NotContains(dangerKey, normal, $"主 help 普通区不重复列危险命令 {dangerKey}");
+            T.Contains(dangerKey, danger, $"主 help 危险区列 {dangerKey}");
+        }
+        foreach (var okCmd in new[] { "activate", "deactivate", "rules update", "pending apply", "export-ndjson", "review call", "model set" })
+            T.NotContains(okCmd, danger, $"危险区不混入常规写命令 {okCmd}");
+
+        (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(["-h"]));
+        T.Eq(0, exit, "panzcli -h exit 0");
+        T.Eq(string.Empty, err, "panzcli -h 无 stderr");
+        T.Contains("危险命令（非只读，轻易不要使用）", outText, "-h 输出主 help");
+
+        // 4) 无参数仍 exit 1；未知命令仍 stderr + 主 help、exit 1
+        (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main([]));
+        T.Eq(1, exit, "无参数仍 exit 1");
+        T.Contains("危险命令（非只读，轻易不要使用）", outText, "无参数打印主 help");
+        (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(["bogus"]));
+        T.Eq(1, exit, "未知命令仍 exit 1");
+        T.Contains("unknown command: bogus", err, "未知命令 stderr 报错");
+        T.Contains("用法：panzcli", outText, "未知命令仍打印主 help");
+        (exit, _, err) = await CaptureAsync(() => Panz.Cli.Program.Main(["bogus", "--help"]));
+        T.Eq(1, exit, "未知命令 + --help 仍 exit 1");
+        T.Contains("unknown command: bogus", err, "未知命令 + --help stderr 报错");
+
+        // 5) 每个顶层命令 / 子命令 × --help / -h：exit 0、stdout 自身 help、六段齐全、不建数据根不写 --out
+        var helpRoot = Path.Combine(_tempRoot, "help-empty-" + Guid.NewGuid().ToString("N")[..6]);
+        Directory.CreateDirectory(helpRoot);
+        var outFile = Path.Combine(_tempRoot, "help-out-" + Guid.NewGuid().ToString("N")[..6] + ".txt");
+        var sections = new[] { "用途", "用法", "参数", "示例", "退出码", "限制" };
+        T.Check(HelpRegistry.AllKeys.Count >= 40, $"help 条目覆盖顶层 + 子命令（{HelpRegistry.AllKeys.Count} 条）");
+        foreach (var key in HelpRegistry.AllKeys)
+        {
+            var parts = key.Split(' ', 2);
+            foreach (var flag in new[] { "--help", "-h" })
+            {
+                var cliArgs = parts.Concat([flag, "--data-dir", helpRoot, "--out", outFile]).ToArray();
+                (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(cliArgs));
+                T.Eq(0, exit, $"{key} {flag} exit 0");
+                T.Eq(string.Empty, err, $"{key} {flag} 无 stderr");
+                var norm = outText.Replace("\r\n", "\n");
+                T.Contains("panzcli " + key + " - ", norm, $"{key} {flag} 输出自身 help");
+                foreach (var sec in sections)
+                    T.Contains("\n" + sec + "\n", norm, $"{key} {flag} 含「{sec}」段");
+                T.Contains("--data-dir <dir>", norm, $"{key} {flag} 参数含全局 --data-dir");
+                T.Contains("-h, --help", norm, $"{key} {flag} 参数含 --help");
+            }
+        }
+        T.Check(Directory.GetFileSystemEntries(helpRoot).Length == 0, "全部 --help 不建数据根 / 不写任何文件");
+        T.Check(!File.Exists(outFile), "--help 不写 --out 文件");
+        T.Check(!Directory.Exists(Path.Combine(helpRoot, "native")), "--help 不生成 native 目录");
+
+        // 6) 父命令列全部子命令；纯帮助不校验必填参数（tree 缺 --snapshot / activate 缺码都不报用法错）
+        (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(["store", "--help"]));
+        T.Eq(0, exit, "store --help exit 0");
+        foreach (var sub in new[] { "self-test", "dump", "dump-attribution", "dump-pending", "prune" })
+            T.Contains(sub, outText, $"store --help 列子命令 {sub}");
+        (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(["pending", "--help"]));
+        T.Eq(0, exit, "pending --help exit 0");
+        T.Contains("apply", outText, "pending --help 列子命令 apply");
+        (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(["tree", "--help"]));
+        T.Eq(0, exit, "tree --help（无 --snapshot）exit 0");
+        T.Contains("--snapshot <id>", outText, "tree --help 说明必填 --snapshot");
+        (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(["activate", "--help"]));
+        T.Eq(0, exit, "activate --help（未给码）exit 0");
+        T.Contains("<激活码>", outText, "activate --help 说明激活码");
+        (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(["pending", "apply", "--help"]));
+        T.Eq(0, exit, "pending apply --help exit 0");
+        T.Contains("--save-rule", outText, "pending apply --help 列 --save-rule");
+        (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(["rules", "update", "--help"]));
+        T.Eq(0, exit, "rules update --help exit 0");
+        T.Contains("--panz-exe", outText, "rules update --help 列 --panz-exe");
+        (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(["overview", "--help"]));
+        T.Eq(0, exit, "overview --help exit 0");
+        T.Contains("--vol <C>", outText, "overview --help 列 --vol");
+        (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(["review", "call", "--help"]));
+        T.Eq(0, exit, "review call --help exit 0");
+        T.Contains("--persist", outText, "review call --help 列 --persist");
+        (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(["model", "set", "--help"]));
+        T.Eq(0, exit, "model set --help exit 0");
+        T.Contains("--api-key", outText, "model set --help 列 --api-key");
+
+        // 7) 未激活 / 已过期也放行 help（纯帮助在 gate 之前返回）
+        ResetLocalConfig();
+        var expiredCfg = CfgFor("2020-01-01");
+        T.Check(expiredCfg.Save() is null, "写已过期本地许可（help 放行测试）");
+        (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(
+            ["pending", "apply", "--help", "--data-dir", helpRoot]));
+        T.Eq(0, exit, "已过期 / 未激活也能看 pending apply --help");
+        T.Contains("用途", outText, "已过期 help 仍正常输出");
+        ResetLocalConfig();
     }
 
     private static void TestViewFormalization()
@@ -3962,15 +4110,22 @@ internal static class Program
         T.Eq(string.Empty, output, "prompt view bogus 不输出 stdout");
         T.Contains("可选 summary / review", err, "prompt view bogus 提示可选名");
 
-        // prompt / prompt -h：stderr usage、exit 1
-        foreach (var cliArgs in new[] { new[] { "prompt" }, ["prompt", "-h"], ["prompt", "--help"] })
+        // prompt 无子命令：stderr usage、exit 1（现状不变）
+        (exit, output, err) = await CaptureAsync(() => Panz.Cli.Program.Main(
+            ["prompt", "--data-dir", _tempRoot]));
+        T.Eq(1, exit, "prompt 无子命令 exit 1");
+        T.Eq(string.Empty, output, "prompt 无子命令 stdout 空");
+        T.Contains("usage: panzcli prompt view [summary|review|all]", err, "prompt 无子命令 stderr usage");
+
+        // prompt -h / --help：纯帮助 stdout、exit 0、无 stderr（2026-12-25 help 体系）
+        foreach (var flag in new[] { "-h", "--help" })
         {
-            var label = cliArgs.Length > 1 ? cliArgs[1] : "无子命令";
             (exit, output, err) = await CaptureAsync(() => Panz.Cli.Program.Main(
-                cliArgs.Concat(["--data-dir", _tempRoot]).ToArray()));
-            T.Eq(1, exit, $"prompt {label} exit 1");
-            T.Eq(string.Empty, output, $"prompt {label} stdout 空");
-            T.Contains("usage: panzcli prompt view [summary|review|all]", err, $"prompt {label} stderr usage");
+                ["prompt", flag, "--data-dir", _tempRoot]));
+            T.Eq(0, exit, $"prompt {flag} exit 0");
+            T.Eq(string.Empty, err, $"prompt {flag} 无 stderr");
+            T.Contains("panzcli prompt - ", output, $"prompt {flag} 打命令 help");
+            T.Contains("子命令", output, $"prompt {flag} 列出子命令");
         }
 
         // prompt dump 已删除：stderr 报不认识、exit 非 0
@@ -3987,7 +4142,7 @@ internal static class Program
         finally { Console.SetOut(oldOut); }
         var text = usage.ToString();
         T.Contains("prompt view [summary|review|all]", text, "usage 列 prompt view");
-        T.Contains("review spec", text, "usage 列 review spec");
+        T.Contains("review <spec|call|selftest|llm>", text, "usage 列 review 子命令");
         T.NotContains("prompt dump", text, "usage 不含 prompt dump");
         T.NotContains("review prompt", text, "usage 不含 review prompt");
         T.NotContains("review spec | prompt", text, "usage 不含 review prompt 分支");

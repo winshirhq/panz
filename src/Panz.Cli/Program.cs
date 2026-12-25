@@ -35,6 +35,32 @@ internal static class Program
             // 无控制台宿主，忽略
         }
 
+        // --help / -h 任意位置都是纯帮助（需求 2026-12-25-cli-help-and-skill-slim）：
+        // 只打对应 help 到 stdout、退出码 0；不校验参数、不碰路径 / 数据根 / 许可 gate /
+        // SQLite / --out（不建目录、不读库、不写文件、不联网），未激活 / 已过期也放行。
+        if (args.Length == 0)
+        {
+            // 无参数：仍打印主 help 并退出 1（现状不变）
+            HelpRegistry.PrintMain();
+            return 1;
+        }
+        if (args[0] is "-h" or "--help")
+        {
+            HelpRegistry.PrintMain();
+            return 0;
+        }
+        if (HelpRegistry.IsHelpRequested(args))
+        {
+            if (HelpRegistry.TryResolve(args, out var helpEntry))
+            {
+                HelpRegistry.PrintEntry(helpEntry);
+                return 0;
+            }
+            // 未知顶层命令带 --help：仍按未知命令报错（stderr + 主 help）退出 1；--version 等开关照旧走下面
+            if (!args[0].StartsWith("-", StringComparison.Ordinal))
+                return Unknown(args[0]);
+        }
+
         // 先把 Git Bash 路径挡掉，再动任何目录（AppPaths.Use / Store.Open 都会创建目录）。
         // 2026-11-05 实测：`--db /c/<user>/…` 这种 Git Bash 风格的路径被解析成 `C:\c\<user>\…`，
         // 盘根下白多一棵目录，第二天才被发现。
@@ -100,12 +126,6 @@ internal static class Program
                 AutoFlush = true,
             };
             Console.SetOut(writer);
-        }
-
-        if (args.Length == 0 || args[0] is "-h" or "--help")
-        {
-            PrintUsage();
-            return args.Length == 0 ? 1 : 0;
         }
 
         var exitCode = args[0] switch
@@ -426,115 +446,8 @@ internal static class Program
     }
 
 
-    internal static void PrintUsage()
-    {
-        // 这份清单**必须跟 Main 的 switch 对齐**。以前漏过整条命令，也漏过 --append /
-        // coverage 这类子命令 —— 光看 --help 会以为没有。加命令时顺手改这里。
-        Console.WriteLine("""
-            panzcli - Panz 磁盘分析 CLI（读客户端扫出的快照；不扫描、不删磁盘文件）
-
-            判读
-              why <path>... [--db <panz.db>] [--json] [--exe] [--kids N]
-                                          一个目录为什么被判成这样：占用 / 归属 / 待复核理由 /
-                                          命中的规则 / 指纹。--json 输出单行 JSON；--exe 另扫本层 exe 版本资源，
-                                          --kids 列几个子目录（默认 5，只影响文本输出）；
-                                          路径开头的 ~ 按当前用户主目录展开
-
-            库
-              migrate --from <snapshots.ndjson> --db <out.db>     从 ndjson 建库（需有效激活）
-              export-ndjson --db <panz.db> [--snapshot <id>]      导出成 ndjson（需有效激活）
-              import-ndjson --from <file> --db <panz.db> [--create]
-                                                                  从 ndjson 导入（需有效激活）
-              store dump | dump-attribution | dump-pending --db <panz.db>
-                                                                  看库内容（需有效激活）
-              view [--db <panz.db>] [--snapshot <id>] [--json]    三视图聚合 + 对账恒等式
-                                                                  （缺省最新 done 快照；试用档只许最新一份；
-                                                                   --json 的 tree 只给卷根直接子目录（不限条数），
-                                                                   更深一层层用 tree）
-              verify --db <panz.db> [--snapshot <id> | --all]    对账复算（卷级四段 / 主体 / 类别），
-                                                                  DIFF 时退出码 1，数据不全 SKIP 不判失败
-                                                                  --json 出前端那份（不给 --snapshot 是最新）
-              store self-test | prune --db <panz.db> [--keep <n>] [--vacuum]
-                                                                  库自检 / 裁到最新 N 份（不 gate）
-              reclassify [--db <panz.db>] [--vol C] [--all | --stamp <id>] [--force] [--no-fingerprint]
-                                          重建归属 + 待复核（只读现有快照，不重扫；--db 缺省数据根库）
-              export-ndjson / import-ndjson / migrate / store dump* 需有效激活（未激活 / 已过期 exit 3，不建库不建文件）
-
-            推导
-              derive --pending <pending.json> [--appmap <json>] [--evidence <dir>]
-                     [--tree-from <db>] [--prewarm <json>]
-                                          跑规则推导，打印候选（不落库）
-              fingerprint dump | lookup <path> | check | coverage
-                                          指纹库：统计 / 查一条路径 / 自检 / 覆盖率
-                                          不传 --file 时优先读数据根 rules\fingerprints.json（坏了回落内置），
-                                          传 --file 才按显式路径加载（坏了报错）
-
-            AI
-              review spec                            工具定义（JSON）
-              review call --pending <path> (--calls <json> | --calls-file <file>) [--persist] [--db <panz.db>]
-                                          回放一次取证（--persist 把审计落库）
-              review selftest | llm --pending <path> [--db <panz.db>] [--file <model.json>]
-                                          工具层自检 / 端到端直连模型
-                                          （按 <数据根>\settings.json 的 ai.mode 分流：custom 用 model.json，
-                                           trial 用 ai.trialKey 打 /ai/relay 不带 model；--file 只影响 custom）
-              prompt view [summary|review|all]       查看内置提示词（只打 stdout，不写文件、不联网；
-                                                      缺省 / all 打两份：summary 概述、review 内置
-                                                      系统提示词 + 类别清单；--db / --data-dir 同其它库命令）
-              model show | set | test [--file <model.json>]
-                    [--base-url <url>] [--model <name>] [--api-key <key>]
-                                          自定义档模型配置（~/.panz/model.json）；model show 首行带当前 mode
-                                          （来自 <数据根>\settings.json 的 ai.mode；trial 时 model test 只提示，不发请求）
-
-            激活与规则库（Pro）
-              activate <激活码>             本地规范化校验（P/R 16 位短码）→ 服务端查码表登记 → 成功才写本地许可
-              deactivate                    在服务端释放本机登记（只认当前激活设备，过期也可取消），成功后清除本地许可
-              status [--json]               激活状态 / 试用档（过期即试用档）/ 规则库来源与版本（不联网）
-              rules status [--json]         规则库来源（builtin / external）、v、文件
-              rules update [--panz-exe <Panz.exe>] [--json]
-                                            按有效激活更新规则库：需有效且未过期（到期日当天仍有效）+ 客户端版本满足 minClient；
-                                            清单/包请求带 X-Panz-License + X-Panz-Device；失效类错误码清本地许可；
-                                            成功后只提示自行运行 panzcli reclassify --all
-                                            （--panz-exe 显式指定客户端；否则按 client.json → 注册表 → 默认路径）
-
-            查询（Pro，离线）
-              overview [--json] [--snapshot <id> | --vol C] [--db <panz.db>]
-                                            卷级概览：快照头 + 总容量 / 已用 / 可用 + 四卡 + 四段闭合
-                                            （试用档只许最新一份快照；多卷库用 --vol C 取该卷最新）
-              snapshots [--json] [--limit N] [--vol C] [--db <panz.db>]
-                                            快照列表与根 delta（试用档只最新一份）；
-                                            --json 的 volumes[] 给每卷最新快照 id（不受 --limit 影响）
-              tree --snapshot <id> [--json] [--limit N] [--db <panz.db>] [<path>...]
-                                            按快照逐层看目录：--snapshot 必填；无路径 = 卷根的直接子目录（顶层）；
-                                            有路径 = 每个路径在该快照里的直接子目录（一层，不递归；~ 可展开）；
-                                            --limit 默认 20 不设上限；截断时给 total/totalChildren 与 shown/truncated
-                                            （试用档只许全库最新一份 done 快照，同 view）
-              growth [--json] [--limit N] [--snapshot <id> | --from <id> --to <id> | --days <N> [--to <id>]] [--db <panz.db>]
-                                            增长 top N（只列正增长）：默认同链相邻；--from/--to 任意两份可比快照
-                                            （同卷同权限）；--days N 以 N 天前最近一份为基线（试用档只 top 3）
-              pending [--json] [--limit N] [--cat <类别>] [--app <应用>] [--min-size <MB>] [--db <panz.db>]
-                                            待复核：默认按占用倒序 top N；--cat/--app/--min-size 过滤（试用档只总数）；
-                                            --json 带 categories[]（合法类别名，pending apply 的 cat 必须在这里）
-              pending apply --from <file|-> [--save-rule] [--dry-run] [--json] [--db <panz.db>]
-                                            待复核写回：默认只写 pending_items 的 form/app/cat/note（行仍在待复核）；
-                                            --save-rule 写 manual 规则并移出待复核；--dry-run 只校验不写
-                                            （需有效激活；未激活 / 已过期 exit 3）
-              查询命令（试用档含已过期：overview / view / tree 只许全库最新一份 done 快照、snapshots 只最新一份、
-              growth 只 top 3、pending 只总数；why 全量）。limit 强制：默认 20 / 上限 100（只对 snapshots / growth / pending；tree --limit 不设上限）；
-              输出路径折叠家目录为 ~（~ 可原样传给 why / pending apply / tree，按当前用户主目录展开）。
-
-              --out <file>       把输出写到文件（提权后另一个控制台读不到 stdout）
-              --data-dir <dir>   覆盖数据根（同环境变量 PANZ_DATA_DIR；必须绝对路径）
-              --version          打印版本（含 git 提交号与 exe 路径）
-              --help             打印本页
-
-            退出码：0 成功；1 用法错 / 未知命令 / 对账 DIFF；2 参数或数据错误（含「没有库」）；
-            3 许可受限（未激活 / 已过期 / 试用档限最新）或 reclassify 空规则表需 --force。
-            数据目录默认 %LOCALAPPDATA%\Winshir\Panz；数据来自客户端最近一次扫描（快照），不是实时磁盘，
-            CLI 不扫描。<数据根>\panz.db 可以混有多块盘；默认「最新快照」= 全库 id 最大的一份。
-            测试用 --data-dir 或 PANZ_DATA_DIR 指到临时目录 —— 日志、概述、证据、WebView2 缓存都跟着走，
-            正式数据一个字节都不碰。
-            """);
-    }
+    /// <summary>主 help（唯一来源 = <see cref="HelpRegistry"/>；测试和未知命令仍然调这里）。</summary>
+    internal static void PrintUsage() => HelpRegistry.PrintMain();
 
 
 

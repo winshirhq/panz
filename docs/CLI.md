@@ -106,6 +106,25 @@
   `<数据根>\native\e_sqlite3.dll`，`NativeLibrary.Load` 失败打 stderr 返回非 0，不吞。
   没有数据根 native dll 时也能跑全部库命令（同目录那份够了）。
 
+### help 维护（单一来源，2026-12-25）
+
+- 主 help、危险命令区、逐命令 / 逐子命令 help 的唯一来源是 `src/Panz.Cli/Commands/HelpRegistry.cs`
+  （`Entries` 元数据生成全部输出；`Program.PrintUsage()` 只转发 `HelpRegistry.PrintMain()`）。
+- **加 / 删顶层命令或子命令**：同批改 `Program.Main` 的 `args[0] switch` 与 `HelpRegistry`
+  （`Categories` / `Entries` / `Subcommands`）。`tests/Panz.Cli.Tests` 的 `TestHelpSystem` 会对照
+  switch 源码清单与 `HelpRegistry.TopLevelKeys`，两边不一致会红（并从仓库根读 `Program.cs` 校验）。
+- **危险命令区**只放 `migrate`、`import-ndjson`、`store prune`、`reclassify` 四个（`Dangerous: true` + `DangerLine`），
+  主 help 末尾单独一节、普通区不重复列；`activate` / `deactivate` / `rules update` / `pending apply` / `export-ndjson` /
+  `review call --persist` / `model set` 等常规写操作**不进**危险区，只在各自 help 写清会改 / 删什么。
+- 每份 help 六段固定：**用途**（做什么 / 不做什么、只读或写库） / **用法** / **参数**（逐项 + 默认值，自动附全局
+  `--data-dir`、`--out`、`-h/--help`） / **示例**（1–3 条可直接跑） / **退出码** / **限制**（激活 / 试用档 / 联网 / 写库）；
+  有子命令的父命令多一段「子命令」列出全部子命令并指向 `<cmd> <sub> --help`。
+- **`--help` / `-h` 是纯帮助**：`Program.Main` 最前面（编码设置之后、路径检查 / 数据根 / 许可 gate / `SqliteNative` /
+  `--out` 之前）识别并打印对应 help、退出码 0；不校验参数（如 `tree --help` 不要求 `--snapshot`）、不联网（AutoCheck 不跑）、
+  不加载 `e_sqlite3.dll`、不读 / 不建库、不写 `--out`、不建数据根、未激活 / 已过期也放行。新命令不要在参数解析里自己处理 `--help`。
+- 无参数仍打印主 help 并退出 1；未知命令仍 stderr 报错 + 主 help 退出 1；`--version` / `-v` 行为不变。
+- 改选项 / 默认值 / 退出码 / 错误码时同批改 `HelpRegistry`；`site/SKILL.md` 精简后以 `--help` 为命令用法的唯一出口。
+
 ## 3. 编码与行尾
 
 - 默认 **UTF-8 无 BOM + LF**（`.cs` `.csproj` `.md` `.json` `.sln`）；`.bat` / `.cmd` 只能写 ASCII、CRLF；
