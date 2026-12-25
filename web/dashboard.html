@@ -4088,8 +4088,8 @@ window.__dwBoot = function (payload, req) {
   if (window.__dwRevealUi) { window.__dwRevealUi(); }
 };
 
-window.__dwSnap = function (id, cmp, payload) {
-  if (window.__dwApplySnapshot) { window.__dwApplySnapshot(Number(id) || 0, Number(cmp) || 0, payload); }
+window.__dwSnap = function (id, cmp, payload, gen, vol) {
+  if (window.__dwApplySnapshot) { window.__dwApplySnapshot(Number(id) || 0, Number(cmp) || 0, payload, gen, vol); }
   /* 上报「我刚显示了哪份」——宿主据此判断要不要补首屏缓存。
      放在这里而不是宿主侧的切快照函数里：那样只有「下拉切快照」会触发，
      而启动走的是 __dwBoot，判断就得写两遍（2026-11-18 用户指出的）。
@@ -4106,8 +4106,8 @@ window.__dwSnap = function (id, cmp, payload) {
 /* 同一份快照换「对比」基线：宿主只回 apps / cats / catApps / diff（几十 KB），
    dirs 那 15 MB 一个字节都不重传。页面把它并进当前这份 payload 再走一遍渲染，
    跟整份回灌是同一条路，不会出现两套口径。 */
-window.__dwSnapDiff = function (id, cmp, patch) {
-  if (window.__dwApplySnapPatch) { window.__dwApplySnapPatch(Number(id) || 0, Number(cmp) || 0, patch); }
+window.__dwSnapDiff = function (id, cmp, patch, gen, vol) {
+  if (window.__dwApplySnapPatch) { window.__dwApplySnapPatch(Number(id) || 0, Number(cmp) || 0, patch, gen, vol); }
 };
 
 /* ---------- 外壳：卷选择条 + 视图切换 ----------
@@ -5134,7 +5134,11 @@ function __dwVolCacheGet(vol) {
 }
 
 function __dwVolCacheDrop(vol) {
+  if (!vol) { return }
   if (window.__dwVolCache) { delete window.__dwVolCache[vol] }
+  for (var i = __dwVolCacheOrder.length - 1; i >= 0; i--) {
+    if (__dwVolCacheOrder[i] === vol) { __dwVolCacheOrder.splice(i, 1) }
+  }
 }
 
 /* 每个卷各自记住「上次看到哪」：滚动位置、模式 tab、排序。
@@ -5197,6 +5201,52 @@ function __dwSnapDataGet(vol, snapId, cmp) {
   var cache = window.__dwSnapData;
   return (cache && cache[vol + '|' + snapId + '|' + (Number(cmp) || 0)]) || null;
 }
+
+/* 重建归属把某个卷的全部（含被清掉的那几格）页面快照缓存作废：
+   快照 id 没变但归属数据变了，旧 payload 留着会把旧归属挂在新规则下（2026-12-25 用户报）。 */
+function __dwSnapDataDropVol(vol) {
+  vol = String(vol || '').replace(':', '').trim().toUpperCase();
+  if (!vol) { return }
+  var pref = vol + '|';
+  var cache = window.__dwSnapData;
+  if (cache) {
+    for (var k in cache) {
+      if (k.indexOf(pref) === 0) { delete cache[k] }
+    }
+  }
+  for (var i = __dwSnapOrder.length - 1; i >= 0; i--) {
+    if (__dwSnapOrder[i].indexOf(pref) === 0) { __dwSnapOrder.splice(i, 1) }
+  }
+}
+
+/* 页面数据世代（按卷）：重建归属完成后宿主在重推首屏之前调 __dwDataChanged，
+   世代 +1。请求快照 / 基线补丁时带着发出时的世代，回来时对不上就整包丢弃 ——
+   防止重建前算好的旧响应在清完缓存之后又写回去（或迟到补丁盖回旧值）。
+   正常切快照世代不变，snapCache / __dwSnapData 照常命中。 */
+window.__dwDataEpoch = window.__dwDataEpoch || {};
+
+function __dwDataEpochOf(vol) {
+  var v = String(vol || '').replace(':', '').trim().toUpperCase();
+  return Number((window.__dwDataEpoch || {})[v]) || 0;
+}
+
+window.__dwDataChanged = function (vol) {
+  var v = String(vol || '').replace(':', '').trim().toUpperCase();
+  if (!v) { return }
+  window.__dwDataEpoch[v] = __dwDataEpochOf(v) + 1;
+  __dwSnapDataDropVol(v);
+  __dwVolCacheDrop(v);
+  // 概述按 (卷|快照|基线) 缓存的正文里也写着旧归属的数字，一并作废（下次现读）
+  var S = window.__dwSumState;
+  if (S && S.cache) {
+    for (var k in S.cache) {
+      if (k.indexOf(v + '|') === 0) { delete S.cache[k] }
+    }
+  }
+  // 当前闭包的 snapCache / 模式派生缓存：随后宿主重推首屏会重新进 __dwMain 重建；
+  // 这里先清一次，保证清缓存到重推之间不会再命中旧值。
+  if (window.__dwApi && window.__dwApi.dropSnapCache) { window.__dwApi.dropSnapCache() }
+};
 
 function __dwMain(bootSnap) {
   'use strict';
@@ -5372,6 +5422,15 @@ function __dwMain(bootSnap) {
     snapCache[snapKey(bootSnap.id, bootCmp)] = bootSnap;
     if (wantCmp() !== bootCmp) { snapCache[snapKey(bootSnap.id, wantCmp())] = bootSnap; }
   }
+
+  /* 重建归属通知（__dwDataChanged）清当前闭包的旧快照/派生缓存：
+     随后宿主会重推首屏、重新进一次 __dwMain（新闭包）；这里清一次，
+     保证清缓存到重推之间、以及重推若被挡在别盘（只进 volCache）时都不会命中旧值。 */
+  __dwApi.dropSnapCache = function () {
+    snapCache = {};
+    lastPayload = null;
+    modeCache = Object.create(null);
+  };
 
   // 注意：整盘占比分母 totalAlloc 的计算放在 initTotalAlloc() 里，
   // 必须晚于下方 `var totalAlloc = 0;` 声明执行，否则会被重新初始化成 0（条形图全成 100%）。
@@ -7244,7 +7303,8 @@ function __dwMain(bootSnap) {
     // 已经有了就别再要一遍：13.5 MB 一条，重复发的代价是几百毫秒 + hang 一下。
     if (latest.dirs && latest.dirs.length) { return }
     dirsPending = true;
-    post({ action: 'dirs', id: currentSnapId });
+    var ctx = snapReqCtx();
+    post({ action: 'dirs', id: currentSnapId, vol: ctx.vol, gen: ctx.gen });
   }
 
   function applyDirs(snapId, payload) {
@@ -10850,6 +10910,24 @@ function __dwMain(bootSnap) {
     return String(Number(snapId) || 0) + '|' + String(Number(cmp) || 0);
   }
 
+  /* 发快照/基线请求时带上当前卷的数据世代；宿主原样带回来，响应世代对不上就丢掉
+     （重建归属后页面世代 +1，重建前发出的旧请求回来时不许再写缓存或上屏）。 */
+  function snapReqCtx() {
+    var vol = sumVolumeOf();
+    return { vol: vol, gen: __dwDataEpochOf(vol) };
+  }
+
+  function snapRespFresh(gen, vol) {
+    var cur = sumVolumeOf();
+    if (vol) {
+      var v = String(vol).replace(':', '').trim().toUpperCase();
+      if (v && v !== cur) { return false }
+    }
+    // 旧宿主 / 不带世代的调用：保持原行为（只按 id / 基线校验）
+    if (gen === undefined || gen === null || gen === '') { return true }
+    return Number(gen) === __dwDataEpochOf(cur);
+  }
+
   /* 这次要跟谁比：0 = 还没选过，宿主按同链上一份算（老行为）。
      跟「对比框收没收」无关 —— 收起只是藏第二行，基线照旧生效。 */
   function wantCmp() { return compareSnapId || 0; }
@@ -10884,8 +10962,10 @@ function __dwMain(bootSnap) {
     }
     // have = 页面上**已经显示**的那一份。宿主据此判断能不能只回 diff 那一段：
     // 不能拿宿主自己的记忆代替 —— 页面刷新过、切过卷、上次推失败，两边就会不一致。
+    var ctx = snapReqCtx();
     window.chrome.webview.postMessage({
-      action: 'snapshot', id: snapId, cmp: cmp || 0, have: shownSnapId || 0
+      action: 'snapshot', id: snapId, cmp: cmp || 0, have: shownSnapId || 0,
+      vol: ctx.vol, gen: ctx.gen
     });
   }
 
@@ -10921,7 +11001,8 @@ function __dwMain(bootSnap) {
 
   /* 宿主回灌入口。id + 基线与当前状态都一致才上屏 —— 连点几份时只认最后一份，
      换基线时也不会把上一条迟到的回灌画上去（那套数是另一个基线算的）。 */
-  window.__dwApplySnapshot = function (snapId, cmp, payload) {
+  window.__dwApplySnapshot = function (snapId, cmp, payload, gen, vol) {
+    if (!snapRespFresh(gen, vol)) { return }
     snapLoading = false;
     snapId = Number(snapId) || 0;
     cmp = Number(cmp) || 0;
@@ -10941,7 +11022,8 @@ function __dwMain(bootSnap) {
 
      用浅拷贝而不是原地改：snapCache 里旧 (id, 旧cmp) 那一格还指着同一个对象，
      原地改会让「切回旧基线」拿到一份 cmp 已经变了的数据。 */
-  window.__dwApplySnapPatch = function (snapId, cmp, patch) {
+  window.__dwApplySnapPatch = function (snapId, cmp, patch, gen, vol) {
+    if (!snapRespFresh(gen, vol)) { return }
     if (!patch) { return }
     var p = lastPayload;
     if (!p || Number(p.id) !== snapId) { return }                   // 不是屏幕上这份

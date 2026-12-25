@@ -3123,13 +3123,13 @@ internal static class Program
         if (mode is not ("latest" or "all"))
             return (null, false);
 
+        var vol = string.IsNullOrWhiteSpace(volume) ? "C" : volume!.Trim().TrimEnd(':', '\\').ToUpperInvariant();
+        var touched = false;
         try
         {
             var db = dbPath ?? DefaultDb();
             if (!File.Exists(db))
                 return (null, false);
-
-            var vol = string.IsNullOrWhiteSpace(volume) ? "C" : volume!.Trim().TrimEnd(':', '\\').ToUpperInvariant();
 
             /* 扫描 / 重建互斥（2026-11-19）：两者都写 dir_attribution、抢同一把 SQLite 写锁，
                界面上又只有一颗 #scanBtn —— 重建会把「扫描中…」直接顶成「重建中…」。
@@ -3146,6 +3146,9 @@ internal static class Program
 
             // 归属马上要重算，缓存里那几份 JSON 立刻过期（快照 id 不变、内容变了）。
             // 放在拿到租约之后：被扫描挡住时数据一个字都没动，清缓存只会让下次首屏白重建一遍。
+            // 世代号一起 +1：已经把旧数据算到一半的在途请求，回来时会被丢掉、不写缓存。
+            touched = true;
+            BumpVolGeneration(vol);
             SnapCache.Clear();
             SnapPartCache.Clear();
             Panz.Core.Store.ViewCache.Clear();
@@ -3266,6 +3269,13 @@ internal static class Program
             });
 
             sw.Stop();
+            // 重建期间并发消息可能按半新半旧的库写完缓存、或已经在途 —— 完成时再作废一次世代、
+            // 再清一遍，随后页面重取（或首屏注入）拿到的才一定是重建后的归属（2026-12-25）。
+            BumpVolGeneration(vol);
+            SnapCache.Clear();
+            SnapPartCache.Clear();
+            Panz.Core.Store.ViewCache.Clear();
+            _lastBoot = null;
             T($"  └ 重建归属 {ids.Count} 份 / {dirs:N0} 目录 · {apps} 应用 @ {sw.ElapsedMilliseconds} ms"
                 + (pendText.Length > 0 ? $" · {pendText}" : " · 待复核未同步"));
 
@@ -3278,7 +3288,34 @@ internal static class Program
         catch (Exception ex)
         {
             ErrorLog.Report("reclassify", ex);
+            if (touched)
+            {
+                BumpVolGeneration(vol);
+                SnapCache.Clear();
+                SnapPartCache.Clear();
+                Panz.Core.Store.ViewCache.Clear();
+                _lastBoot = null;
+            }
             return ("重算失败：" + ex.Message, false);
+        }
+    }
+
+    /// <summary>
+    /// 重建归属完成后、重推首屏之前通知页面：清掉该卷页面侧的按快照/基线缓存并递增页面数据世代。
+    /// 只用现有脚本注入通道（<c>window.__dwDataChanged</c>）；旧页面没有这个函数时静默跳过。
+    /// </summary>
+    private static async Task NotifyPageDataChangedAsync(WebViewHost host, string? vol)
+    {
+        var v = string.IsNullOrWhiteSpace(vol) ? "C" : vol!.Trim().TrimEnd(':', '\\').ToUpperInvariant();
+        if (v.Length == 0) return;
+        try
+        {
+            await host.ExecuteScriptAsync(
+                $"window.__dwDataChanged && window.__dwDataChanged({JsonLiteral(v)})");
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Note("rebuild-notify", ex.Message);
         }
     }
 
@@ -3938,6 +3975,30 @@ internal static class Program
         return null;
     }
 
+    /* 每卷数据世代：重建归属这类「快照 id 不变、内容变了」的操作前后各 +1。
+       快照 / dirs 请求开始时记下当时的世代，结果回来时若已变就整份作废 ——
+       既不推给页面也不写 SnapCache / ViewCache（否则重建前算的旧归属会在清完缓存后写回去）。
+       按卷分开：重建 C 盘时不能把别的盘正在取的快照/目录行一起丢掉。 */
+    private static readonly int[] VolGenerations = new int[26];
+
+    private static string VolGenKey(string? vol)
+    {
+        var v = (vol ?? string.Empty).Trim().TrimEnd(':', '\\').ToUpperInvariant();
+        return v.Length == 1 && v[0] >= 'A' && v[0] <= 'Z' ? v : string.Empty;
+    }
+
+    private static int ReadVolGeneration(string? vol)
+    {
+        var k = VolGenKey(vol);
+        return k.Length == 0 ? 0 : Volatile.Read(ref VolGenerations[k[0] - 'A']);
+    }
+
+    private static void BumpVolGeneration(string? vol)
+    {
+        var k = VolGenKey(vol);
+        if (k.Length > 0) Interlocked.Increment(ref VolGenerations[k[0] - 'A']);
+    }
+
     private static void RememberPart(Panz.Core.Store.SnapshotPart part)
     {
         SnapPartCache.RemoveAll(x => x.SnapshotId == part.SnapshotId);
@@ -4028,13 +4089,18 @@ internal static class Program
     /// 不能拿宿主自己的记忆代替：页面刷新过、切过卷、或者上次推失败，两边就会不一致。
     /// </param>
     private static async Task SendSnapshotAsync(WebViewHost host, string? dbPath, long id, long compareId,
-        long haveId = 0)
+        long haveId = 0, long echoGen = 0, string? vol = null)
     {
+        var genVol = VolGenKey(vol);
+        var gen = ReadVolGeneration(genVol);
+        bool Stale() => genVol.Length > 0 && ReadVolGeneration(genVol) != gen;
+        var echo = echoGen > 0 ? echoGen.ToString() : "0";
+        var volJson = genVol.Length > 0 ? JsonLiteral(genVol) : "null";
         try
         {
             if (id <= 0)
             {
-                await host.ExecuteScriptAsync("window.__dwSnap(0, 0, null)");
+                await host.ExecuteScriptAsync($"window.__dwSnap(0, 0, null, {echo}, {volJson})");
                 return;
             }
 
@@ -4044,10 +4110,14 @@ internal static class Program
             // 整份缓存命中也要传 0.3 MB、让页面重新 parse 一遍（实测 ~300 ms），而这里几毫秒。
             if (haveId == id && CachedPart(id) is { } held)
             {
+                if (Stale()) return;
                 using var diffStore = Store.Open(dbPath ?? DefaultDb());
                 var tail = DashboardExport.BuildTail(diffStore, held, compareId);
+                if (Stale()) return;
                 var patch = "{\"cmp\":" + tail.BaselineId + "," + tail.Json + "}";
-                await host.ExecuteScriptAsync($"window.__dwSnapDiff({id}, {compareId}, {patch})");
+                await host.ExecuteScriptAsync(
+                    $"window.__dwSnapDiff({id}, {compareId}, {patch}, {echo}, {volJson})");
+                if (Stale()) return;   // 重建已开始：不把旧结果写回 SnapCache
 
                 // 顺手把整份拼好放进缓存：用户切到别的快照再切回来时（那时页面上的 have 变了，
                 // 走不到这条短路），能省掉一次 800 ms 的重建 —— 只多一次 0.3 MB 的字符串拼接。
@@ -4072,7 +4142,8 @@ internal static class Program
             {
                 if (hit.Id != id || hit.Cmp != compareId)
                     continue;
-                await host.ExecuteScriptAsync($"window.__dwSnap({id}, {compareId}, {hit.Json})");
+                if (Stale()) return;
+                await host.ExecuteScriptAsync($"window.__dwSnap({id}, {compareId}, {hit.Json}, {echo}, {volJson})");
                 ErrorLog.Note("snap-timing",
                     $"#{id}/{compareId} cache-hit push={sw.ElapsedMilliseconds} ms chars={hit.Json.Length}");
                 return;
@@ -4084,39 +4155,50 @@ internal static class Program
 
             // 剩下的全丢线程池：开库、查存在、查磁盘缓存、建树、算 diff，一路都是几百毫秒，
             // 压在主线程上就是「切个快照卡 1–3 秒」。
-            var (exists, json, built, fromCache) = await Task.Run(() =>
+            var (exists, json, built, fromCache, stale) = await Task.Run(() =>
             {
+                // 重建归属开始 / 完成都会 +1 世代；进来先看一眼，已经变了就别算、别写缓存。
+                if (Stale())
+                    return (false, (string?)null, (Panz.Core.Store.SnapshotPart?)null, false, true);
+
                 using var store = Store.Open(dbPath ?? DefaultDb());
 
                 // 先确认这份存在且已 done：运行中的快照没有完整数据，切过去会是一片空。
                 if (!store.ListDoneSnapshots().Any(s => s.Id == id))
-                    return (false, (string?)null, (Panz.Core.Store.SnapshotPart?)null, false);
+                    return (false, (string?)null, (Panz.Core.Store.SnapshotPart?)null, false, false);
 
                 var key = Panz.Core.Store.ViewCache.Key(
                     store, Panz.Core.Store.ViewCache.Kind.Snap, id, compareId);
                 if (Panz.Core.Store.ViewCache.TryRead(key) is { } cached)
                 {
+                    if (Stale())
+                        return (false, (string?)null, (Panz.Core.Store.SnapshotPart?)null, false, true);
                     Panz.Core.Store.ViewCache.Hits++;
-                    return (true, cached, (Panz.Core.Store.SnapshotPart?)null, true);
+                    return (true, cached, (Panz.Core.Store.SnapshotPart?)null, true, false);
                 }
 
                 Panz.Core.Store.ViewCache.Misses++;
                 var part = warm ?? DashboardExport.BuildPart(store, id);
                 var text = DashboardExport.BuildSnapshot(store, part, compareId);
+                if (Stale())
+                    return (false, (string?)null, (Panz.Core.Store.SnapshotPart?)null, false, true);
                 Panz.Core.Store.ViewCache.Write(key, text);
-                return (true, text, warm is null ? part : null, false);
+                return (true, text, warm is null ? part : null, false, false);
             });
+
+            if (stale || Stale()) return;   // 重建前 / 重建中算的旧数据：不推、不缓存
 
             if (!exists || json is null)
             {
-                await host.ExecuteScriptAsync($"window.__dwSnap({id}, {compareId}, null)");
+                await host.ExecuteScriptAsync($"window.__dwSnap({id}, {compareId}, null, {echo}, {volJson})");
                 return;
             }
 
             if (built is not null)
                 RememberPart(built);
 
-            await host.ExecuteScriptAsync($"window.__dwSnap({id}, {compareId}, {json})");
+            await host.ExecuteScriptAsync($"window.__dwSnap({id}, {compareId}, {json}, {echo}, {volJson})");
+            if (Stale()) return;   // 推的过程中重建开始（缓存刚被清）：别再写回 SnapCache
             ErrorLog.Note("snap-timing",
                 $"#{id}/{compareId} {(fromCache ? "disk-cache" : warm is null ? "build" : "warm-tree")} "
                 + $"push={sw.ElapsedMilliseconds} ms chars={json.Length}");
@@ -4142,12 +4224,16 @@ internal static class Program
     /// 14 MB 的那一份也上磁盘缓存（2026-11-15）：以前每次进这两个视图都要重跑 ViewBuilder
     /// 再序列化一遍（实测 546 ms），而它跟首屏一样只依赖「快照 + 规则表」。
     /// </summary>
-    private static async Task SendDirsAsync(WebViewHost host, string? dbPath, long id)
+    private static async Task SendDirsAsync(WebViewHost host, string? dbPath, long id, string? vol = null)
     {
         if (id <= 0)
         {
             return;
         }
+
+        var genVol = VolGenKey(vol);
+        var gen = ReadVolGeneration(genVol);
+        bool Stale() => genVol.Length > 0 && ReadVolGeneration(genVol) != gen;
 
         try
         {
@@ -4156,8 +4242,11 @@ internal static class Program
             // 内存里那棵树在主线程上取（SnapPartCache 不是线程安全的）
             var part = CachedPart(id);
             long memRead = 0, memBuilt = 0;   // 只在 Task 内部写、await 之后读
-            var (dirs, built, fromCache) = await Task.Run(() =>
+            var (dirs, built, fromCache, stale) = await Task.Run(() =>
             {
+                if (Stale())
+                    return ((string?)null, (Panz.Core.Store.SnapshotPart?)null, false, true);
+
                 using var store = Store.Open(dbPath ?? DefaultDb());
                 var key = Panz.Core.Store.ViewCache.Key(
                     store, Panz.Core.Store.ViewCache.Kind.Dirs, id, compareId: 0);
@@ -4167,19 +4256,25 @@ internal static class Program
                 // 以前存的是 "dirs":[…] 片段，发之前要用 + 重新包一次，那一下就复制 15 MB（2026-11-20）。
                 if (Panz.Core.Store.ViewCache.TryRead(key) is { } cached)
                 {
+                    if (Stale())
+                        return ((string?)null, (Panz.Core.Store.SnapshotPart?)null, false, true);
                     Panz.Core.Store.ViewCache.Hits++;
                     memRead = ErrorLog.MemMb();
                     memBuilt = memRead;   // 没有序列化这一步，报同一个数，别留 0 让人以为没量到
-                    return (cached, (Panz.Core.Store.SnapshotPart?)null, true);
+                    return (cached, (Panz.Core.Store.SnapshotPart?)null, true, false);
                 }
 
                 var view = part ?? DashboardExport.BuildPart(store, id);
                 memRead = ErrorLog.MemMb();
                 var text = DashboardExport.BuildDirsMessage(view.View, id);
                 memBuilt = ErrorLog.MemMb();
+                if (Stale())
+                    return ((string?)null, (Panz.Core.Store.SnapshotPart?)null, false, true);
                 Panz.Core.Store.ViewCache.Write(key, text);
-                return (text, part is null ? view : null, false);
+                return (text, part is null ? view : null, false, false);
             });
+
+            if (stale || Stale() || dirs is null) return;   // 重建前 / 重建中算的旧目录行：不推、不缓存
 
             if (built is not null)
                 RememberPart(built);
@@ -4482,7 +4577,12 @@ internal static class Program
                         {
                             text += "；" + receipt;
                             if (!blocked)
-                                await InjectDashboardAsync(host, dbPath, vol, withVolumes: false);   // 归属变了，页面那份详情已过期
+                            {
+                                // 页面侧也有一份按 (卷|快照|基线) 存的历史快照缓存：先清、递增世代，
+                                // 再推新首屏；否则 __dwBoot 的 keptSnap 会拿旧缓存，历史快照停在旧归属。
+                                await NotifyPageDataChangedAsync(host, vol);
+                                await InjectDashboardAsync(host, dbPath, vol, withVolumes: false);
+                            }
                         }
 
                         // 确认/丢弃会改 pending 数量，标题栏角标和盘符红点跟着变
@@ -4533,7 +4633,10 @@ internal static class Program
                     }
 
                     if (receipt is not null && !blocked)
-                        await InjectDashboardAsync(host, dbPath, vol, withVolumes: false);
+                    {
+                        await NotifyPageDataChangedAsync(host, vol);
+                        await InjectDashboardAsync(host, dbPath, vol, withVolumes: false);   // 归属变了，页面那份详情已过期
+                    }
 
                     await InjectPendingCountAsync(host, dbPath);
                     // 被挡时用 error：这一步什么都没做，走绿色的「已成功」提示会误导。
@@ -4580,7 +4683,9 @@ internal static class Program
                 await SendSnapshotAsync(host, dbPath,
                     msg?["id"]?.GetValue<long>() ?? 0,
                     msg?["cmp"]?.GetValue<long>() ?? 0,
-                    msg?["have"]?.GetValue<long>() ?? 0);
+                    msg?["have"]?.GetValue<long>() ?? 0,
+                    msg?["gen"]?.GetValue<long>() ?? 0,
+                    msg?["vol"]?.GetValue<string>());
             }
             else if (action == "warm")
             {
@@ -4617,7 +4722,8 @@ internal static class Program
             {
                 // 「按主体 / 按类别」要按归属分组求和，拿不到就分不了组 —— 进这两个视图时单独要一次。
                 await SendDirsAsync(host, dbPath,
-                    msg?["id"]?.GetValue<long>() ?? 0);
+                    msg?["id"]?.GetValue<long>() ?? 0,
+                    msg?["vol"]?.GetValue<string>());
             }
             else if (action == "scrim")
             {
