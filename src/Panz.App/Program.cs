@@ -1319,7 +1319,7 @@ internal static class Program
 
 
     /// <summary>
-    /// 四条一致性判据：快照列表 / 趋势区间 / 卷级变化 / 树合计
+    /// 三条一致性判据：快照列表 / 同链基线区间（概述角标） / 目录树根行对卡片
     /// </summary>
     private static async Task SmokeConsistency(SmokeCtx c)
     {
@@ -1361,55 +1361,103 @@ internal static class Program
             + "var out=[];for(var k in m){out.push(k+'='+m[k]);}"
             + "return '快照口径分布 '+(out.join(' ')||'无')+'（筛快照的判据移到「快照面板」段的 cmpMenu 行）';})()")}");
 
-        // 「卷级变化」那张卡的时间区间，起点必须是**同链**上一份（同 root/mode；engine 不参与，
-        // 引擎升级不切断历史，2026-12-07）。
-        // 以前取的是列表里的前一份：跨口径的时候卷级变化和目录树变化落在两个不同的
-        // 时间区间上，而「两者差」拿它们相减 —— 数字看着像账，其实是错位。
+        // 概述角标（#sumTag）显示的「起点 → 终点」必须是**同链**上一份 → 当前这份
+        // （同 root/mode；engine 不参与，引擎升级不切断历史，2026-12-07）。
+        // 原先查 #viewVolume .card 里「卷级变化」那张卡的时间区间 —— 那张卡 2026-11-17 已删
+        // （dashboard.html renderCards 注释），脚本永远取不到卡、打印空串（2026-12-26 残留修复）。
+        // 现在按 snaps（当前 = meta.latestId，上一条 = 同口径里更早且最近的一份）算期望区间，
+        // 与 #sumTag 比；没有上一条（链头）时 #sumTag 只显示终点，同样能验。
+        // 对不上说明概述/差异用的基线与「同链上一份」不一致 —— 跨口径时卷级变化与目录树变化
+        // 会落在两个不同时间区间上，数字看着像账其实是错位。
         var diffChainScript = """
             (function(){
-              var d=window.DASH_DATA,ss=d.snaps||[],cur=null,i,j;
-              for(i=0;i<ss.length;i++){if(ss[i].s===(d.meta||{}).latestStamp){cur=ss[i];}}
-              if(!cur){return 'no-cur';}
+              var d=window.DASH_DATA||{},ss=d.snaps||[],meta=d.meta||{};
+              if(!ss.length){return 'no-snap';}
+              var latestId=Number(meta.latestId)||0,cur=null,i,j;
+              for(i=0;i<ss.length;i++){if(Number(ss[i].i)===latestId){cur=ss[i];break;}}
+              if(!cur){return 'no-snap';}
               var prev=null;
               for(j=0;j<ss.length;j++){var s=ss[j];
-                if(s.m!==cur.m||s.t>=cur.t){continue;}
+                if(Number(s.i)===Number(cur.i)||s.m!==cur.m||s.t>=cur.t){continue;}
                 if(!prev||s.t>prev.t){prev=s;}}
-              if(!prev){return 'no-prev(链头)';}
               var p2=function(n){return n<10?'0'+n:''+n;};
               var fmt=function(iso){var t=new Date(iso);
                 return t.getFullYear()+'-'+p2(t.getMonth()+1)+'-'+p2(t.getDate())
                        +' '+p2(t.getHours())+':'+p2(t.getMinutes());};
-              var want=fmt(prev.t)+' → '+fmt(cur.t),got='';
-              var cards=document.querySelectorAll('#viewVolume .card');
-              for(i=0;i<cards.length;i++){
-                var tx=cards[i].textContent.replace(/\s+/g,' ');
-                if(tx.indexOf('卷级变化')===0){got=(tx.indexOf(want)>0)?'同链':'错位';break;}}
-              return 'mode='+cur.m+' 卷级变化='+got;
+              var want=prev?(fmt(prev.t)+' → '+fmt(cur.t)):fmt(cur.t);
+              var tag=document.getElementById('sumTag');
+              var got=tag?String(tag.textContent||'').trim():'';
+              return 'mode='+cur.m+' 链头='+(prev?'否':'是')+' 角标='+got+' 期望='+want
+                +' '+(got===want?'一致':'**对不上**');
             })()
             """;
-        // 链头（只有一份同口径快照）时这条判据恒真 —— 标 SKIP，别让它冒充「同链」。
         var diffChain = await host.ExecuteScriptAsync(diffChainScript);
-        if (diffChain is not null && diffChain.Contains("no-prev"))
-            c.Skip("diffChain", "当前卷只有一份同口径快照，没有可比的上一条");
+        if (diffChain is null)
+            c.Fail("diffChain", "脚本无返回");
+        else if (diffChain.Contains("no-snap"))
+            c.Skip("diffChain", "当前卷没有可比对的快照");
+        else if (diffChain.Contains("**对不上**"))
+            c.Fail("diffChain", $"概述角标区间与同链上一份不一致：{diffChain.Trim('"')}");
         else
-            Log($"diffChain  = {diffChain}  (expect 卷级变化=同链)");
+            Log($"diffChain  = {diffChain}  (expect 角标=同链区间)");
 
-        // 「按目录」的 C:\ 行必须等于「目录树合计」卡片 —— 两个数来自同一份数据
+        // 「按目录」的 C:\ 根行必须等于「目录树合计」卡片 —— 两个数来自同一份数据
         // （卡片 = Σ 自身占用，行 = 根的 alloc）。对不上就是有人又做了一次 alloc − link：
         // 2026-10-31 实测卡片 102.11 GB、行 87.63 GB，差 14.48 GB 正好等于硬链接量。
+        //
+        // 原先直接取 #exploreBox 里第一条 .tree-row[data-path] 当 C:\ 根行、拿整张卡片的
+        // textContent 读值 —— 2026-12-26 实测：默认按主体视图时第一条是 app:0（Windows 系统组件），
+        // 卡片带「?」按钮导致 textContent 以 '?' 开头，两边都对不上。现在先切到「目录」视图
+        // 找 data-path 恰为盘符根（C:\）的行，卡片主值取 .v 去掉 .dl / small 后的文字，
+        // 再比数字文本与 data-bytes；验完切回原视图。
         var treeVsCardScript = """
             (function(){
-              var card='',cs=document.querySelectorAll('#viewVolume .card');
-              for(var i=0;i<cs.length;i++){
-                var tx=cs[i].textContent.replace(/\s+/g,' ');
-                if(tx.indexOf('目录树合计')===0){
-                  card=tx.split('目录树合计')[1].split('已去重')[0].trim();break;}}
-              var r=document.querySelector('#exploreBox .tree-row[data-path]');
-              var row=r?r.children[2].textContent.trim():'';
-              return '卡片='+card+' C:\\='+row+' '+(card&&card===row?'一致':'**对不上**');
+              var prevTab=document.querySelector('#modeTabs .tab.on');
+              var prevKey=prevTab?String(prevTab.getAttribute('data-mode')||''):'';
+              var tab=document.querySelector('#modeTabs [data-mode="tree"]');
+              if(!tab){return 'no-tab';}
+              tab.click();
+              var root=null,rs=document.querySelectorAll('#exploreBox .tree-row');
+              for(var i=0;i<rs.length;i++){
+                var dp=String(rs[i].getAttribute('data-path')||'');
+                if(/^[A-Za-z]:\\$/.test(dp)){root=rs[i];break;}
+              }
+              var card=null,cs=document.querySelectorAll('#viewVolume .card');
+              for(var j=0;j<cs.length;j++){
+                var k=cs[j].querySelector('.k');
+                if(k&&k.textContent==='目录树合计'){card=cs[j];break;}
+              }
+              var out='';
+              if(!card){out='no-card';}
+              else if(!root){out='no-root';}
+              else {
+                var v=card.querySelector('.v').cloneNode(true);
+                var dl=v.querySelector('.dl'); if(dl){dl.remove();}
+                var sm=v.querySelector('small'); if(sm){sm.remove();}
+                var cv=v.textContent.trim();
+                var rv=root.children[2].textContent.trim();
+                var cb=card.getAttribute('data-bytes'),rb=root.getAttribute('data-bytes');
+                out='卡片='+cv+' 根='+rv+' bytes='+cb+'/'+rb
+                  +' '+(cv&&cv===rv&&cb&&cb===rb?'一致':'**对不上**');
+              }
+              if(prevKey){
+                var back=document.querySelector('#modeTabs [data-mode="'+prevKey+'"]');
+                if(back){back.click();}
+              }
+              return out;
             })()
             """;
-        Log($"treeVsCard = {await host.ExecuteScriptAsync(treeVsCardScript)}  (expect 一致)");
+        var treeVsCard = await host.ExecuteScriptAsync(treeVsCardScript);
+        if (treeVsCard is null)
+            c.Fail("treeVsCard", "脚本无返回");
+        else if (treeVsCard.Contains("no-card"))
+            c.Skip("treeVsCard", "当前没有「目录树合计」卡片（没有占用数据）");
+        else if (treeVsCard.Contains("no-root") || treeVsCard.Contains("no-tab"))
+            c.Skip("treeVsCard", "目录树根行/目录视图入口不可用");
+        else if (treeVsCard.Contains("**对不上**"))
+            c.Fail("treeVsCard", $"目录树根行与卡片不一致：{treeVsCard.Trim('"')}");
+        else
+            Log($"treeVsCard = {treeVsCard}  (expect 一致)");
     }
 
 

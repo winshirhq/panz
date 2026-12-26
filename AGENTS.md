@@ -23,7 +23,7 @@ WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--no-sandbox" Panz.exe --data-dir "$T" --
 | 改 CSS / 小交互 / 量一个数字 | `Panz.exe --data-dir <临时目录> --eval "<js>"` | ~3 s |
 | 单个功能点的回归 | 同一段 `--eval`，或临时写个脚本 | ~5 s |
 | **改推导规则（`Rules/Derive`）** | `dotnet run --project tools/Panz.DeriveCases` | 3 s ~ 1 min |
-| **准备交付** | `Panz.exe --smoke <目录>` 整套 | ~40 s |
+| **准备交付** | `Panz.exe --smoke <目录>` 整套 | ~55 s |
 | **对账门禁** | `Panz.exe --smoke` 里的 `reconDom`（三视图 DOM 求和 + 四卡之和），红了改退出码 | 含在上面 |
 
 推导回归跑的是真实机器：库里的真实目录树与类别表、真实证据索引、真实 exe 版本资源扫描；**用户规则和出厂指纹条目默认都不参与**（见下）。夹具 `tools/Panz.DeriveCases/cases.local.json` 是本机绝对路径，**不进版本库**；换台机器抄 `cases.example.json`，只填 `path`，用 `--emit` 导出一份当前结果，再人工改掉明显不对的行 —— 那些行才是待修的规则。
