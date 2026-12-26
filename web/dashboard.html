@@ -12081,10 +12081,25 @@ function bindNotePopOnce() {
     } catch (e) { }
   }
 
+  /* 标题栏四个弹层（设置 / 高级 / 帮助 / 关于）互斥：任一时刻只开一个。
+     每个 openXxx(true) 先关掉其余三个 —— 以前只在设置 ↔ 高级之间互关，
+     连点菜单会叠出好几层遮罩，底下的窗口还点不到。 */
+  function closeTitlePanels(except) {
+    if (except !== 'settings' && mask && !mask.hidden) { openSettings(false); }
+    if (except !== 'advanced' && advMask && !advMask.hidden) { openAdvanced(false); }
+    if (except !== 'help' && helpMask && !helpMask.hidden) { openHelp(false); }
+    if (except !== 'about' && aboutMask && !aboutMask.hidden) { openAbout(false); }
+  }
+
   function openSettings(open) {
     if (!mask) { return }
-    if (open && advMask && !advMask.hidden) { advMask.hidden = true; }
+    if (open) { closeTitlePanels('settings'); }
     mask.hidden = !open;
+    if (!open && limMask && !limMask.hidden) {
+      // 面板关了，挂在它上面的「改上限」确认框不能留给后面的弹层
+      closeLimit();
+      if (snapInput) { snapInput.value = String(snapSaved) }
+    }
     syncScrim();
     // 打开时问一次「当前几份 / 上限多少」—— 面板里那行说明要显示真实数字
     if (open) {
@@ -12415,6 +12430,7 @@ function bindNotePopOnce() {
 
   function openAbout(on) {
     if (!aboutMask) { return }
+    if (on) { closeTitlePanels('about'); }
     aboutMask.hidden = !on;
     if (on && aboutClose) { aboutClose.focus() }
   }
@@ -12474,6 +12490,7 @@ function bindNotePopOnce() {
 
   function openHelp(on) {
     if (!helpMask) { return }
+    if (on) { closeTitlePanels('help'); }
     helpMask.hidden = !on;
     if (on && helpClose) { helpClose.focus() }
   }
@@ -12797,7 +12814,7 @@ function bindNotePopOnce() {
     if (!advMask) { return }
     // 关闭或重开高级弹层时，待确认的取消激活一并关掉（清掉待确认状态）
     closeAdvDeactConfirm(false);
-    if (on && mask && !mask.hidden) { openSettings(false); }
+    if (on) { closeTitlePanels('advanced'); }
     advMask.hidden = !on;
     syncScrim();
     if (on) {

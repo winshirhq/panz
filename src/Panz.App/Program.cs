@@ -998,6 +998,7 @@ internal static class Program
             await Phase("主题翻转", SmokeThemeFlip);
             await Phase("最大化", SmokeWindow);
             await Phase("高级弹层", SmokeAdvanced);
+            await Phase("标题栏弹层互斥", SmokeMenuPanels);
             await Phase("扫描按钮链路", SmokeScanBridge);
             await Phase("复核确认", SmokeConfirm);
             await Phase("重算归属", SmokeReclassify);
@@ -2735,6 +2736,40 @@ internal static class Program
             + "new MouseEvent('mousedown',{bubbles:true,cancelable:true}))");
         await c.RequireHasAsync("advMaskOutsideClose",
             "String(!document.getElementById('advancedMask').hidden)", "false", 4000);
+    }
+
+
+    /// <summary>
+    /// 标题栏四个弹层互斥：依次点「设置 / 高级 / 帮助 / 关于」时，任一时刻只能有一个遮罩可见。
+    /// 以前只有设置 ↔ 高级互相关，点「帮助」或「关于」会叠在已开的弹层上面。
+    /// </summary>
+    private static async Task SmokeMenuPanels(SmokeCtx c)
+    {
+        var host = c.Host;
+        void Log(string line) => c.Log(line);
+
+        var menus = new[]
+        {
+            ("menuSettings", "settingsMask"), ("menuAdvanced", "advancedMask"),
+            ("menuHelp", "helpMask"), ("menuAbout", "aboutMask")
+        };
+        foreach (var (menu, mask) in menus)
+        {
+            await host.ExecuteScriptAsync($"document.getElementById('{menu}').click()");
+            var visible = await c.RequireHasAsync("menuPanel_" + mask,
+                "String(!document.getElementById('" + mask + "').hidden)", "true", 4000);
+            foreach (var (_, other) in menus)
+            {
+                if (other == mask) continue;
+                await c.RequireHasAsync("menuExclusive_" + mask + "_" + other,
+                    "String(!document.getElementById('" + other + "').hidden)", "false", 4000);
+            }
+            Log($"menu {menu} -> {mask} visible={visible}（其余三个均关闭）");
+        }
+        // 最后停在「关于」上，关掉它，别把遮罩留给下一段
+        await host.ExecuteScriptAsync("document.getElementById('aboutClose').click()");
+        await c.RequireHasAsync("menuPanelsClosed",
+            "String(!document.getElementById('aboutMask').hidden)", "false", 4000);
     }
 
 
