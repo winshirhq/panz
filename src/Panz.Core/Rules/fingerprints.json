@@ -4038,7 +4038,8 @@
     "crossdevice",
     "跨设备",
     "网盘",
-    "夸克网盘"
+    "夸克网盘",
+    "华为云空间"
    ]
   },
   {
@@ -4083,7 +4084,12 @@
     "vigem",
     "ene",
     "驱动",
-    "driver"
+    "driver",
+    "xbox 配件",
+    "winfsp",
+    "虚拟声卡",
+    "英特尔显卡",
+    "senarysmartaudio"
    ]
   },
   {
@@ -4123,7 +4129,15 @@
     "ngrok",
     "surge",
     "quantumult",
-    "v2board"
+    "v2board",
+    "easytier",
+    "组网",
+    "游戏加速",
+    "节点小宝",
+    "catroute",
+    "cat",
+    "乐播",
+    "uu 远程"
    ]
   },
   {
@@ -4145,56 +4159,6 @@
     "雷电模拟器",
     "夜神",
     "android emulator"
-   ]
-  },
-  {
-   "N": "社交与通讯",
-   "K": [
-    "wechat",
-    "weixin",
-    "微信",
-    "wecom",
-    "企业微信",
-    "qq",
-    "qqnt",
-    "tim",
-    "dingtalk",
-    "钉钉",
-    "telegram",
-    "discord",
-    "slack",
-    "feishu",
-    "飞书",
-    "lark",
-    "whatsapp",
-    "zoom",
-    "teams",
-    "skype"
-   ]
-  },
-  {
-   "N": "浏览器与商店",
-   "K": [
-    "chrome",
-    "chromium",
-    "firefox",
-    "microsoft edge",
-    "msedge",
-    "edge",
-    "opera",
-    "brave",
-    "vivaldi",
-    "quark",
-    "夸克",
-    "360安全浏览器",
-    "360极速浏览器",
-    "qq浏览器",
-    "搜狗浏览器",
-    "iexplore",
-    "internet explorer",
-    "qqbrowser",
-    "360se",
-    "360chrome"
    ]
   },
   {
@@ -4245,7 +4209,63 @@
     "视频编辑器",
     "解码扩展",
     "图片解码",
-    "视频解码"
+    "视频解码",
+    "qq 音乐",
+    "优酷",
+    "腾讯视频",
+    "华尔街见闻",
+    "电影和电视"
+   ]
+  },
+  {
+   "N": "社交与通讯",
+   "K": [
+    "wechat",
+    "weixin",
+    "微信",
+    "wecom",
+    "企业微信",
+    "qq",
+    "qqnt",
+    "tim",
+    "dingtalk",
+    "钉钉",
+    "telegram",
+    "discord",
+    "slack",
+    "feishu",
+    "飞书",
+    "lark",
+    "whatsapp",
+    "zoom",
+    "skype"
+   ]
+  },
+  {
+   "N": "浏览器与商店",
+   "K": [
+    "chrome",
+    "chromium",
+    "firefox",
+    "microsoft edge",
+    "msedge",
+    "edge",
+    "opera",
+    "brave",
+    "vivaldi",
+    "quark",
+    "夸克",
+    "360安全浏览器",
+    "360极速浏览器",
+    "qq浏览器",
+    "搜狗浏览器",
+    "iexplore",
+    "internet explorer",
+    "qqbrowser",
+    "360se",
+    "360chrome",
+    "microsoft store",
+    "华为应用市场"
    ]
   },
   {
@@ -4279,7 +4299,32 @@
     "calendar",
     "邮件",
     "mail",
-    "office hub"
+    "office hub",
+    "teams",
+    "microsoft 365 copilot",
+    "人脉",
+    "whiteboard",
+    "记事本",
+    "腾讯会议"
+   ]
+  },
+  {
+   "N": "AI 工具",
+   "K": [
+    "copilot",
+    "workbuddy",
+    "豆包",
+    "chatgpt",
+    "claude",
+    "gemini",
+    "kimi",
+    "deepseek",
+    "通义",
+    "文心",
+    "cursor",
+    "windsurf",
+    "ollama",
+    "dify"
    ]
   },
   {
@@ -4308,7 +4353,10 @@
     "final fantasy",
     "wandering sword",
     "gbfr",
-    "游戏"
+    "游戏",
+    "碧蓝幻想",
+    "逸剑风云诀",
+    "幻世录"
    ]
   },
   {
@@ -4373,16 +4421,18 @@
     "anaconda",
     "miniconda",
     "conda",
-    "powershell",
-    "windows terminal",
-    "terminal",
     "dev home",
     "windows sdk",
     "sdksetup",
     "认证工具包",
     "fontconfig",
     "wasilibs",
-    "uv"
+    "uv",
+    "pip",
+    "reference assemblies",
+    "windbg",
+    "nuget",
+    "inno setup"
    ]
   },
   {
@@ -4421,27 +4471,24 @@
     "输入法",
     "command palette",
     "命令面板",
-    "quick assist",
-    "快速助手",
-    "get help",
-    "获取帮助",
-    "手机连接",
-    "phone link",
-    "yourphone",
     "连接设备平台",
     "小组件",
     "widgets",
-    "反馈中心",
-    "feedback hub",
-    "easytier",
-    "组网",
     "安全中心",
     "截图工具",
     "snipping tool",
     "计算器",
     "calculator",
-    "时钟",
-    "clock"
+    "powershell",
+    "windows terminal",
+    "terminal",
+    "终端",
+    "阿里服务组件",
+    "华为服务组件",
+    "华为移动应用引擎",
+    "cpu-z",
+    "translucenttb",
+    "微软服务组件"
    ]
   },
   {
@@ -4460,7 +4507,6 @@
     "windows app runtime",
     "webview2",
     "directx",
-    "microsoft store",
     "store purchase app",
     "xbox identity provider",
     "nt 组件",
@@ -4471,7 +4517,23 @@
     "winget",
     "应用安装程序",
     "app installer",
-    "windows"
+    "反馈中心",
+    "feedback hub",
+    "快速助手",
+    "quick assist",
+    "手机连接",
+    "phone link",
+    "yourphone",
+    "时钟",
+    "clock",
+    "获取帮助",
+    "get help",
+    "cortana",
+    "microsoft family",
+    "officeplus",
+    "windows 地图",
+    "windows 系统组件",
+    "uwp"
    ]
   }
  ]

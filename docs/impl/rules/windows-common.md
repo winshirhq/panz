@@ -91,7 +91,8 @@
 | `Fonts` | app | Windows 系统组件 | 系统组件 | 实测 |
 | `Boot` | app | Windows 系统组件 | 系统组件 | 实测 |
 | `Vss` | app | Windows 系统组件 | 系统组件 | 实测 |
-| `Web`（壁纸） / `System32\WindowsPowerShell` | app | Windows 系统组件 | 系统组件 | 实测 |
+| `Web`（壁纸） | app | Windows 系统组件 | 系统组件 | 实测 |
+| `System32\WindowsPowerShell` | app | Windows 系统组件 | 系统工具与安全 | 实测（PowerShell / 终端 2026-12-26 口径统一到系统工具与安全） |
 | `Windows Defender` / `Windows Defender Advanced Threat Protection` | app | Windows 安全中心 | 系统工具与安全 | 实测 |
 | `SystemApps` / `SystemResources` / `ShellExperiences` / `ImmersiveControlPanel` | app | Windows 系统组件 | 系统组件 | 实测 |
 | `Globalization` / `Registration` / `schemas` / `PolicyDefinitions` / `appcompat` / `apppatch` | app | Windows 系统组件 | 系统组件 | 实测 |
@@ -100,12 +101,12 @@
 
 ## 3. `C:\Program Files` 下的系统组件
 
-这些是随系统分发的，不装在 `C:\Windows` 下，但永远归「Windows 系统组件 / 系统组件」。两个 Program Files 都可能有对应目录。
+这些是随系统分发的，不装在 `C:\Windows` 下，但永远归「Windows 系统组件 / 系统组件」（PowerShell / 终端按 2026-12-26 口径归系统工具与安全）。两个 Program Files 都可能有对应目录。
 
 | 目录 | 应用 | 类别 | 依据 |
 |---|---|---|---|
 | `Windows NT` / `Internet Explorer` / `Windows Media Player` / `Windows Photo Viewer` | Windows 系统组件 | 系统组件 | 实测 |
-| `WindowsPowerShell` | Windows 系统组件 | 系统组件 | 实测 |
+| `WindowsPowerShell` | Windows 系统组件 | 系统工具与安全 | 实测（PowerShell / 终端口径） |
 | `Windows Mail` | Windows 系统组件 | 系统组件 | 实测 |
 | `Windows Defender` / `Windows Defender Advanced Threat Protection` | Windows 安全中心 | 系统工具与安全 | 实测 |
 | `Common Files\Microsoft Shared` / `Common Files\System` | Windows 系统组件 | 系统组件 | 常见 |

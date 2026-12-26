@@ -88,6 +88,7 @@ internal static class Program
             await T.Run("CORE-08 ReadDirFacts 加 path_hash 条件：新旧结果一致 + EXPLAIN QUERY PLAN 走 idx_dirs_hash", TestCore08ReadDirFactsIndex);
             await T.Run("APP-01 DevTools 仅 DEBUG 构建开、发布分支 false（源码断言）", TestApp01DevToolsRelease);
             await T.Run("规则知识并入指纹库：alias / appCategoryRules 可用，主体名入库前统一规范化", TestAppNamesAndMergedRules);
+            await T.Run("appCategoryRules 与指纹 126 应用名对齐（AI 工具 / 终端 / 新增窄词 / 8 条例外）", TestAppCategoryRulesAlignedWithFingerprint);
         }
         finally
         {
@@ -5248,7 +5249,7 @@ internal static class Program
         // 1) 数据：aliases / appCategoryRules 已在指纹库，别名目标全是指纹库规范名
         var lib = Panz.Core.Rules.Fingerprint.Fingerprints.Shared;
         T.Check(lib.Aliases.Count > 100, "合并后 aliases 条数 > 100");
-        T.Eq(13, lib.AppCategoryGroups.Count, "合并后 appCategoryGroups 13 组");
+        T.Eq(14, lib.AppCategoryGroups.Count, "合并后 appCategoryGroups 14 组（含 AI 工具）");
         T.Eq(0, lib.RuleWarnings.Count, "合并后规则知识无警告");
         var appSet = new HashSet<string>(lib.AppNames, StringComparer.Ordinal);
         var badTargets = lib.Aliases.Where(kv => !appSet.Contains(kv.Value)).Select(kv => kv.Key + "→" + kv.Value).ToArray();
@@ -5327,7 +5328,88 @@ internal static class Program
         var aliasHit = aliasMatcher.Find("vscode");
         T.Eq("Visual Studio Code", aliasHit.Name, "--no-fingerprint 口径下别名仍生效");
         T.Eq("alias-new", aliasHit.Via, "别名命中走 alias-new");
-        T.Eq("系统组件", Panz.Core.Rules.Derive.CategoryResolver.FromApp("Microsoft Store"),
+        T.Eq("浏览器与商店", Panz.Core.Rules.Derive.CategoryResolver.FromApp("Microsoft Store"),
             "--no-fingerprint 口径下 appCategoryRules 仍生效");
+    }
+
+    private static void TestAppCategoryRulesAlignedWithFingerprint()
+    {
+        var lib = Panz.Core.Rules.Fingerprint.Fingerprints.Shared;
+
+        // 1) 组序：AI 工具在办公与文档之后、游戏之前
+        var groupNames = lib.AppCategoryGroups.Select(g => g.Name).ToArray();
+        T.Eq(14, groupNames.Length, "appCategoryGroups 14 组");
+        T.Check(groupNames.Contains("AI 工具"), "AppCategoryGroups 含 AI 工具");
+        var docIdx = Array.IndexOf(groupNames, "办公与文档");
+        var aiIdx = Array.IndexOf(groupNames, "AI 工具");
+        var gameIdx = Array.IndexOf(groupNames, "游戏");
+        T.Check(docIdx >= 0 && aiIdx == docIdx + 1 && aiIdx < gameIdx,
+            "AI 工具紧跟在办公与文档之后、游戏之前");
+
+        // 2) 126 个指纹应用名：FromApp(name) 必须 == 指纹 c，只有既定 8 条允许为空
+        var byApp = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var e in lib.Entries)
+        {
+            if (e.App.Length == 0)
+                continue;
+            if (byApp.TryGetValue(e.App, out var prev))
+                T.Eq(prev, e.Category, "同名指纹应用类别一致：" + e.App);
+            else
+                byApp[e.App] = e.Category;
+        }
+        T.Eq(126, byApp.Count, "指纹库应用名去重后 126 个");
+
+        var allowedEmpty = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "桌面", "下载", "图片", "视频", "系统恢复镜像", "系统还原点（卷影副本）", "天气", "Messaging",
+        };
+        var mismatches = new List<string>();
+        var empty = new List<string>();
+        foreach (var (app, cat) in byApp)
+        {
+            var got = Panz.Core.Rules.Derive.CategoryResolver.FromApp(app);
+            if (got.Length == 0)
+            {
+                empty.Add(app);
+                if (!allowedEmpty.Contains(app))
+                    mismatches.Add($"{app}: 空串 != {cat}");
+            }
+            else if (!got.Equals(cat, StringComparison.Ordinal))
+            {
+                mismatches.Add($"{app}: {got} != {cat}");
+            }
+        }
+        T.Eq(0, mismatches.Count, "FromApp(指纹应用名) 与指纹 c 对齐：" + string.Join("；", mismatches.Take(5)));
+        T.Eq(8, empty.Count, "空串恰好 8 个：" + string.Join(",", empty.OrderBy(x => x, StringComparer.Ordinal)));
+        T.Check(empty.All(allowedEmpty.Contains), "空串名单 = 既定 8 条例外");
+
+        // 3) 关键点
+        string App(string name) => Panz.Core.Rules.Derive.CategoryResolver.FromApp(name);
+        T.Eq("AI 工具", App("Copilot"), "Copilot → AI 工具");
+        T.Eq("AI 工具", App("WorkBuddy"), "WorkBuddy → AI 工具");
+        T.Eq("AI 工具", App("豆包"), "豆包 → AI 工具");
+        T.Eq("办公与文档", App("Microsoft 365 Copilot"),
+            "Microsoft 365 Copilot 先被办公与文档命中（不被 copilot 吃掉）");
+        T.Eq("浏览器与商店", App("Microsoft Store"), "Microsoft Store → 浏览器与商店");
+        T.Eq("系统组件", App("Windows 地图"), "Windows 地图 → 系统组件");
+        T.Eq("硬件驱动", App("XBOX 配件"), "XBOX 配件 → 硬件驱动");
+        T.Eq("办公与文档", App("Microsoft Teams"), "Microsoft Teams → 办公与文档");
+        T.Eq("网络与远程", App("EasyTier 管理器"), "EasyTier 管理器 → 网络与远程");
+        T.Eq("系统工具与安全", App("终端"), "终端 → 系统工具与安全");
+        T.Eq("媒体与资讯", App("QQ 音乐"), "QQ 音乐 → 媒体与资讯（不被社交与通讯的 qq 抢先）");
+        T.Eq("网络与远程", App("Cat"), "Cat → 网络与远程");
+        T.Eq("网络与远程", App("CatRoute"), "catroute → 网络与远程");
+        T.Eq("网络与远程", App("UU 远程"), "UU 远程（带空格名）→ 网络与远程");
+        T.Eq("硬件驱动", App("SenarySmartAudio"), "SenarySmartAudio → 硬件驱动");
+        T.Eq("开发工具", App("pip"), "pip → 开发工具");
+        T.Eq("系统组件", App("uwp"), "uwp → 系统组件");
+        T.Eq("系统工具与安全", App("Windows 终端"), "Windows 终端 → 系统工具与安全");
+        T.Eq("系统组件", App("Windows 系统组件"), "Windows 系统组件 → 系统组件（具体词）");
+        T.Eq("", App("Windows 未知产品"), "删除宽词 windows 后 Windows 未知产品 不再判系统组件");
+
+        // 4) 路径表：shell 路径词移到系统工具与安全
+        var bs = (char)92;
+        T.Eq("系统工具与安全", CategoryTable.FromPath("C:" + bs + "Program Files" + bs + "PowerShell" + bs + "7"),
+            "CategoryTable：\\powershell 从系统组件移到系统工具与安全");
     }
 }
