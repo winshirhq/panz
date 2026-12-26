@@ -9,7 +9,7 @@
 |---|---|---|
 | 单点验证 | `Panz.exe --eval "<js>" --data-dir <临时目录>` | ~3 s |
 | 交互序列 | 开 `--remote-debugging-port`（环境变量 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`），用 CDP 连页面 | 秒级 |
-| 交付前整体回归 | `Panz.exe --smoke <输出目录> --data-dir <临时目录>` | ~75 s |
+| 交付前整体回归 | `Panz.exe --smoke <输出目录> --data-dir <临时目录>` | ~55 s |
 
 **一律带 `--data-dir`**，正式库一个字节都不碰。想验「有数据」的路径，先在这个临时库里扫一次盘。
 
@@ -207,6 +207,13 @@
 | TC-AUTO-02 | `--smoke` 报告 | 每条判据都有明确的 通过 / 失败 / SKIP，不靠人读 |
 | TC-AUTO-03 | `--smoke` 的数据副作用 | 跑完库里不留测试造的快照 / 规则 / 分类 |
 | TC-AUTO-04 | `--smoke` 幂等 | 连跑两次，报告结论相同 |
+| TC-AUTO-05 | 关键等待不成立 | 走 `Require*` 的等待超时要 `Fail`（`RESULT: FAIL`、退出码 1），只打 `[wait]` 不算；数据不足仍走 `SKIP` |
+| TC-AUTO-06 | 快照面板（`--smoke` 的「快照面板」段） | 开下拉 / 点历史快照行切换 / 展开对比并选基线 / 备注 Enter-Esc-清空 / 删除先取消再确认（数量 −1）；数据不足 `SKIP` |
+| TC-AUTO-07 | 扫描 UI 主链路（「全盘扫描」段） | 点 `#scanBtn` → 选「普通权限」→ 点 `#scDerive` → `#scOk` → 「扫描中…」→ 完成框 → `#doneGo` 跳最新且回顶 |
+| TC-AUTO-08 | 高级弹层（「高级弹层」段） | 打开 / 关闭 / 遮罩外点；空激活码与未激活时点规则库更新的本地提示；`#advHelpBtn` 展开收起。**不点**外链（会开系统浏览器），不真激活 |
+| TC-AUTO-09 | 待复核行操作（「待复核」段） | `[data-pedit]` 编辑保存 → `[data-pundo]` 撤回 → `[data-pdel]` 标删 + 保存（pending −1、规则不变）→ 重新造回；`[data-pai]` 未配模型只出提示，已配模型则 `SKIP` |
+| TC-AUTO-10 | 指纹库栏（「指纹库」段） | 切 `[data-tab="fp"]`；点 `[data-fpedit]` 进「提取到规则」弹窗（`#rfKey` 禁用）后取消；有已提取行时 `[data-fpundo]` 撤销；空栏 `SKIP` |
+| TC-AUTO-11 | 平台/环境相关的跳过 | 打包目录缺 `panzcli.exe`、本机已激活、本机已配模型等环境前提不满足时写 `SKIP` + 原因，不冒充通过 |
 
 ## 15. 安装与卸载
 

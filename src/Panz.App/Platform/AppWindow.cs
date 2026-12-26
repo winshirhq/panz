@@ -1099,8 +1099,12 @@ internal sealed unsafe class AppWindow : IDisposable
                 break;
 
             // 没有非客户区就没有可拖的边框，缩放区得自己声明。
-            // 标题栏区域**不**在这里返回 HTCAPTION —— 那一行上面有菜单和窗口按钮，
-            // 交回 CLIENT 才能让页面收到点击；拖动由页面 mousedown 发消息触发（见 BeginDrag）。
+            // 标题栏拖拽区（`.tb-drag` / `#tbDrag`，CSS `app-region: drag`）由下面那段
+            // NonClientRegion() 问 Chromium 拿到 2(CAPTION) 后返回 HTCAPTION —— 拖动、
+            // 双击最大化、右键系统菜单都是系统原生行为。
+            // 页面**不会**发 mousedown → 消息来触发拖动：以前这里写着「由页面 mousedown 发消息
+            // 触发（见 BeginDrag）」，但 dashboard.html 里从来没有 `cmd:'drag'`，那条分支
+            // 与 `BeginDrag()` 都是死的，2026-12-26 一并删掉（审计第 10 条）。
             case Win32Native.WM_NCHITTEST:
             {
                 var x = (short)(lParam.ToInt64() & 0xFFFF);
@@ -1426,18 +1430,6 @@ internal sealed unsafe class AppWindow : IDisposable
 
         Win32Native.RedrawWindow(window.Handle, IntPtr.Zero, IntPtr.Zero,
             Win32Native.RDW_INVALIDATE | Win32Native.RDW_ERASE | Win32Native.RDW_UPDATENOW);
-    }
-
-    /// <summary>开始拖动窗口。页面在标题栏空白处按下鼠标时调这个。</summary>
-    public static void BeginDrag()
-    {
-        var window = _current;
-        if (window is null)
-            return;
-
-        // 交给系统的移动循环：贴靠布局、拖到屏幕边缘吸附都还是原生行为。
-        Win32Native.ReleaseCapture();
-        Win32Native.SendMessageW(window.Handle, Win32Native.WM_NCLBUTTONDOWN, (IntPtr)Win32Native.HTCAPTION, IntPtr.Zero);
     }
 
     public static void Minimize()

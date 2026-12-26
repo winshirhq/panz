@@ -1045,8 +1045,11 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
     }
 
     /// <summary>
-    /// 重新加载当前页面 —— 等同于用户按 Ctrl+R。
+    /// 重新加载当前页面（<c>_webView.Reload()</c>）。
     /// 只给冒烟用：验证「刷新后宿主要把机器级数据重推一遍」这条路径。
+    ///
+    /// **不是用户按 Ctrl+R / F5 的入口**：`AreBrowserAcceleratorKeysEnabled` 关着，
+    /// 仓库里也没有加速键处理，用户按键不会重载（2026-12-26 审计第 6 条）。
     /// </summary>
     public void ReloadPage()
     {

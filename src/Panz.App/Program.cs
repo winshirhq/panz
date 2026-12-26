@@ -763,8 +763,9 @@ internal static class Program
     /// <summary>
     /// 冒烟的执行上下文：报告、分段计时、条件轮询。
     ///
-    /// 冒烟的判据是「打印出来的值 + (expect …) 文案」，不抛异常也不改 exit code ——
-    /// 所以每段都记耗时，报告末尾给一张降序表。改坏哪一段、慢在哪一段，一眼能看出来。
+    /// 判据分两种：**卡门**的走 <see cref="RequireAsync"/> / <see cref="RequireDbAsync"/> / <see cref="Fail"/>
+    /// （不成立就改退出码，`RESULT: FAIL`），只管打印给人看的走 <see cref="Log"/>。
+    /// 每段都记耗时，报告末尾给一张降序表 —— 改坏哪一段、慢在哪一段，一眼能看出来。
     /// </summary>
     private sealed class SmokeCtx
     {
@@ -857,6 +858,33 @@ internal static class Program
         /// <summary>等某个 JS 表达式的返回值包含某段文本（JS 返回的可能是带引号的 JSON）。</summary>
         public Task<bool> WaitHasAsync(string js, string needle, int timeoutMs = 6000)
             => WaitAsync(js, v => v is not null && v.Contains(needle), timeoutMs);
+
+        /* ---- 会卡门的等待 ----
+           超时只打一行 `[wait]` 的话，判据坏了照样 SMOKE_OK（2026-12-26 审计第 7 条）。
+           关键阶段一律走下面这几个：等不到就 Fail（退出码 1），数据不足的走 Skip，不由这里代劳。 */
+        public async Task<bool> RequireAsync(string what, string js, Func<string?, bool> ok,
+            int timeoutMs = 6000, int intervalMs = 60)
+        {
+            if (await WaitAsync(js, ok, timeoutMs, intervalMs))
+                return true;
+            Fail(what, $"等待超时 {timeoutMs} ms，条件没成立");
+            return false;
+        }
+
+        public Task<bool> RequireHasAsync(string what, string js, string needle, int timeoutMs = 6000)
+            => RequireAsync(what, js, v => v is not null && v.Contains(needle), timeoutMs);
+
+        public Task<bool> RequireEqAsync(string what, string js, string want, int timeoutMs = 6000)
+            => RequireAsync(what, js, v => (v ?? string.Empty).Trim().Trim('"') == want, timeoutMs);
+
+        /// <summary>等库里的状态成立；超时按判据不成立处理。</summary>
+        public async Task<bool> RequireDbAsync(string what, Func<Store, bool> ok, int timeoutMs = 10000)
+        {
+            if (await WaitDbAsync(what, ok, timeoutMs))
+                return true;
+            Fail(what, $"等待落库超时 {timeoutMs} ms");
+            return false;
+        }
 
         /// <summary>
         /// 轮询到库里的状态满足条件。
@@ -957,9 +985,11 @@ internal static class Program
             await Phase("一致性", SmokeConsistency);
             await Phase("返回滚动", SmokeBackScroll);
             await Phase("扫描弹框", SmokeScanDialog);
-            await Phase("Ctrl+R", SmokeReload);
+            // 宿主强制刷新（host.ReloadPage）后恢复 —— 不是用户 Ctrl+R：加速键按设计关着
+            await Phase("宿主刷新", SmokeReload);
             await Phase("空态", SmokeEmptyVolume);
             await Phase("切卷视图", SmokeVolumeView);
+            await Phase("快照面板", SmokeSnapshotPanel);
             await Phase("样式", SmokeStyles);
             await Phase("全盘扫描", SmokeScan);
             await Phase("目录树", SmokeTree);
@@ -967,6 +997,7 @@ internal static class Program
             await Phase("设置+浅色", SmokeTheme);
             await Phase("主题翻转", SmokeThemeFlip);
             await Phase("最大化", SmokeWindow);
+            await Phase("高级弹层", SmokeAdvanced);
             await Phase("扫描按钮链路", SmokeScanBridge);
             await Phase("复核确认", SmokeConfirm);
             await Phase("重算归属", SmokeReclassify);
@@ -976,6 +1007,7 @@ internal static class Program
             await Phase("保存删除", SmokeRuleSave);
             await Phase("分类", SmokeCategory);
             await Phase("待复核", SmokePending);
+            await Phase("指纹库", SmokeFingerprint);
             await Phase("规则页盘符", SmokeRulesVolume);
             await Phase("切卷压力", SmokeSwitchStress);
             await Phase("返回导航", SmokeBackNav);
@@ -1046,7 +1078,13 @@ internal static class Program
             var bslash = (char)92;
             clean.DeleteAppMapRule("C", "c:" + bslash + "panzsmoke" + bslash + "testrule", false);
             clean.DeleteAppMapRule("C", "c:" + bslash + "panzsmoke" + bslash + "pendprobe", false);
+            // 「规则编辑」段在空库上塞的两条示例规则（c:////_smoke////seed-1 / seed-2）。
+            // 以前只塞不清，一轮轮攒下来每个临时库都拖着它们（2026-12-26 审计第 12 条）。
+            clean.DeleteAppMapRule("C", "c:////_smoke////seed-1", false);
+            clean.DeleteAppMapRule("C", "c:////_smoke////seed-2", false);
             clean.DeleteAppMapCategory("冒烟分类");
+            // 「待复核」段自造的那条 pending：中途失败会留在库里（确认成功后宿主本来就删了）。
+            clean.DeletePendingByPathInTransaction(null, "C:" + bslash + "PanzSmoke" + bslash + "PendProbe");
         }
         catch (Exception ex)
         {
@@ -1058,7 +1096,8 @@ internal static class Program
         // 差别只来自「有没有缓存」，不是「坏没坏」—— 所以判据是「最终 ready」，
         // 等了多久写进报告备查。
         var wait = System.Diagnostics.Stopwatch.StartNew();
-        var gotReady = await c.WaitAsync("__dwStats()",
+        // 首屏没 ready 后面每一步都是在空壳上点，直接卡门（超时 8 s 比实测 2.9 s 宽三倍）
+        var gotReady = await c.RequireAsync("firstScreenReady", "__dwStats()",
             v => v?.Contains("\"ready\":true") == true, 8000, 100);
         await Task.Delay(300);      // 字体与布局要一帧
         var shot1 = Path.Combine(smokeDir, "01-initial.png");
@@ -1179,7 +1218,8 @@ internal static class Program
             snapBeforeCut = probe.ListDoneSnapshotRoots().Count;
 
         await c.Js("document.getElementById('menuSettings').click()");
-        await c.WaitHasAsync("String(!document.getElementById('settingsMask').hidden)", "true", 4000);
+        await c.RequireHasAsync("snapLimitSettingsOpen",
+            "String(!document.getElementById('settingsMask').hidden)", "true", 4000);
         Log($"snapOpen   = limit={await c.Js("document.getElementById('snapLimit').value")}"
             + $" desc=\"{await c.Js("document.getElementById('snapDesc').textContent")}\"");
 
@@ -1187,7 +1227,8 @@ internal static class Program
             "(function(){var i=document.getElementById('snapLimit');i.value='3';"
             + "i.dispatchEvent(new Event('change'));return 'ok';})()");
         // 弹框是同步渲染的，等它出现就行 —— 原来睡 500 ms 是在赌
-        await c.WaitHasAsync("String(!document.getElementById('limitMask').hidden)", "true", 4000);
+        await c.RequireHasAsync("limitAskOpen",
+            "String(!document.getElementById('limitMask').hidden)", "true", 4000);
         Log($"limitAsk   = hidden={await c.Js("String(document.getElementById('limitMask').hidden)")}"
             + $" lead=\"{await c.Js("document.getElementById('limLead').textContent")}\""
             + $" sub=\"{await c.Js("document.getElementById('limSub').textContent")}\""
@@ -1199,7 +1240,7 @@ internal static class Program
 
         // 立即删除：删快照是宿主做的，等库真的落到上限（原来死等 1.8 s）
         await c.Js("document.getElementById('limNow').click()");
-        await c.WaitDbAsync("快照按上限删到 3 份", p => p.ListDoneSnapshotRoots().Count <= 3, 20000);
+        await c.RequireDbAsync("snapPruneTo3", p => p.ListDoneSnapshotRoots().Count <= 3, 20000);
         int snapAfterCut;
         using (var probe = Store.Open(db))
             snapAfterCut = probe.ListDoneSnapshotRoots().Count;
@@ -1217,25 +1258,33 @@ internal static class Program
             + "i.dispatchEvent(new Event('change'));return 'ok';})()");
         await c.WaitHasAsync("String(!document.getElementById('limitMask').hidden)", "true", 4000);
         await c.Js("document.getElementById('limLater').click()");
-        await c.WaitHasAsync("document.getElementById('snapDesc').textContent", "下次扫描", 6000);
+        await c.RequireHasAsync("snapLimitLaterDesc", "document.getElementById('snapDesc').textContent", "下次扫描", 6000);
         int snapDeferred;
         using (var probe = Store.Open(db))
             snapDeferred = probe.ListDoneSnapshotRoots().Count;
         Log($"snapLater  = db={snapAfterCut}→{snapDeferred}  (expect 不变)  desc=\"{await c.Js(
             "document.getElementById('snapDesc').textContent")}\"");
+        if (snapDeferred != snapAfterCut)
+            c.Fail("snapLater", $"「下次扫描再删」不该立刻删：{snapAfterCut}→{snapDeferred}");
+
+        Log($"limitAsk2  = hidden={await c.Js("String(document.getElementById('limitMask').hidden)")}"
+            + "  (expect true：点了「下次扫描再删」后确认框已关)");
 
         // 改回「不限」：不弹窗、不删
         await c.Js(
             "(function(){var i=document.getElementById('snapLimit');i.value='0';"
             + "i.dispatchEvent(new Event('change'));return 'ok';})()");
-        await c.WaitHasAsync("document.getElementById('snapDesc').textContent", "不限", 6000);
+        await c.RequireHasAsync("snapLimitUnlimitedDesc", "document.getElementById('snapDesc').textContent", "不限", 6000);
         int snapReset;
         using (var probe = Store.Open(db))
             snapReset = probe.ListDoneSnapshotRoots().Count;
         Log($"snapReset  = db={snapDeferred}→{snapReset}  (expect 不变)  desc=\"{await c.Js(
             "document.getElementById('snapDesc').textContent")}\"");
+        if (snapReset != snapDeferred)
+            c.Fail("snapReset", $"改回不限不该删快照：{snapDeferred}→{snapReset}");
         await c.Js("document.getElementById('setClose').click()");
-        await c.WaitHasAsync("String(!document.getElementById('settingsMask').hidden)", "false", 4000);
+        await c.RequireHasAsync("snapLimitSettingsClose",
+            "String(!document.getElementById('settingsMask').hidden)", "false", 4000);
     }
 
 
@@ -1301,17 +1350,16 @@ internal static class Program
         await host.ExecuteScriptAsync("document.body.scrollTop = 0");
         await Task.Delay(100);
 
-        // 趋势区间只能列「跟当前快照同口径」的快照。混着列之后，一份 normal 夹在
-        // 两份 elevated 中间，折线上的「区间内已用」就是两个口径相减的假数。
+        // 趋势口径那条判据原来查 `#rangeFromList button` —— 区间下拉 2026 年已删，
+        // 选择器永远命中 0 个，「越界=0」恒真（2026-12-26 审计第 4 条）。
+        // 现在唯一按「同口径 + 更早」筛快照的地方是快照面板的对比下拉（#cmpMenu），
+        // 那条判据挪到「快照面板」段去量（`SmokeSnapshotPanel` 里的 cmpList 检查），
+        // 这里只把当前快照的口径打出来备查。
         Log($"trendScope = {await host.ExecuteScriptAsync(
-            "(function(){"
-            + "var ss=window.DASH_DATA.snaps||[],latest=(window.DASH_DATA.meta||{}).latestStamp||'';"
-            + "function modeOf(st){for(var i=0;i<ss.length;i++){if(ss[i].s===st){return ss[i].m||'';}}return '';}"
-            + "var cur=modeOf(latest),bad=[],bs=document.querySelectorAll('#rangeFromList button');"
-            + "for(var j=0;j<bs.length;j++){var st=bs[j].getAttribute('data-stamp'),mm=modeOf(st);"
-            + "if(mm&&cur&&mm!==cur){bad.push(st);}}"
-            + "return 'mode='+cur+' 选项='+bs.length+' 越界='+bad.length;})()")}"
-            + "  (expect 越界=0)");
+            "(function(){var ss=window.DASH_DATA.snaps||[],m={};"
+            + "for(var i=0;i<ss.length;i++){var k=ss[i].m||'(空)';m[k]=(m[k]||0)+1;}"
+            + "var out=[];for(var k in m){out.push(k+'='+m[k]);}"
+            + "return '快照口径分布 '+(out.join(' ')||'无')+'（筛快照的判据移到「快照面板」段的 cmpMenu 行）';})()")}");
 
         // 「卷级变化」那张卡的时间区间，起点必须是**同链**上一份（同 root/mode；engine 不参与，
         // 引擎升级不切断历史，2026-12-07）。
@@ -1398,92 +1446,206 @@ internal static class Program
     /// <summary>
     /// 扫描按钮的二选一弹框（总览页不显示扫描按钮）
     /// </summary>
+    /// <summary>
+    /// 扫描按钮的显隐 / 文案 + 扫描确认弹框（管理员 / 普通二选一）
+    ///
+    /// 旧判据「总览页隐藏扫描按钮」在 2026-11-17 之后就不成立了（`syncScanBtn` 恒 `hidden=false`），
+    /// 那条 `onOverview` 让报告每轮都恒打印「不对」（2026-12-26 审计第 2 条）。
+    /// 现在的判据是真实行为：**两个视图都显示**、文案跟着盘符走、弹框默认档与选项数。
+    /// </summary>
     private static async Task SmokeScanDialog(SmokeCtx c)
     {
         var host = c.Host;
         void Log(string line) => c.Log(line);
 
-        // 总览页不显示扫描按钮（那是「全部卷」的视图），单卷页必须有；
-        // 点它先弹「管理员 / 普通」二选一，不能直接开扫。
-        var scanDlgScript = """
-            (function(){
-              var ov=document.querySelector('.vol-pill[data-vol=""]');
-              var btn=document.getElementById('scanBtn');
-              if(!ov||!btn){return 'no-dom';}
-              ov.click();
-              var onOverview=btn.hidden;
-              document.querySelector('.vol-pill[data-vol="C"]').click();
-              var onVolume=!btn.hidden;
-              btn.click();
-              var dlg=!document.getElementById('scanMask').hidden;
-              var opts=document.querySelectorAll('#scOpts .rb-opt').length;
-              var on=document.querySelector('#scOpts .rb-opt.is-on');
-              var defElevated=!!on&&on.getAttribute('data-sc')==='elevated';
-              document.getElementById('scCancel').click();
-              return '总览隐藏='+onOverview+' 单卷显示='+onVolume+' 弹框='+dlg
-                +' 选项='+opts+' 默认提权='+defElevated
-                +' '+((onOverview&&onVolume&&dlg&&opts===2&&defElevated)?'ok':'**不对**');
-            })()
-            """;
-        Log($"scanDlg    = {await host.ExecuteScriptAsync(scanDlgScript)}  (expect ok)");
+        // 总览页：按钮必须显示，且文案跟着选中的卷卡片变（卡片点一下 → syncScanBtn(盘符)）
+        var overview = ParseJsJson(await host.ExecuteScriptAsync(
+            "(function(){var ov=document.querySelector('.vol-pill[data-vol=\"\"]');"
+            + "var btn=document.getElementById('scanBtn');"
+            + "if(!ov||!btn){return JSON.stringify({dom:false});}"
+            + "ov.click();"
+            + "var r={dom:true,shown:!btn.hidden,text:String(btn.textContent||'').trim(),"
+            + "  card:null,afterCard:null};"
+            + "var card=document.querySelector('#ovGrid [data-vol=\"D\"]');"
+            + "if(card){card.click(); r.card='D'; r.afterCard=String(btn.textContent||'').trim();}"
+            + "return JSON.stringify(r);})()"));
+
+        if (overview is null || overview["dom"]?.GetValue<bool>() != true)
+        {
+            c.Skip("scanDialog", "页面上找不到卷切换条或扫描按钮");
+            return;
+        }
+
+        var ovShown = overview["shown"]?.GetValue<bool>() == true;
+        var ovText = overview["text"]?.GetValue<string>() ?? "";
+        Log($"scanBtnOv  = shown={ovShown} text=\"{ovText}\""
+            + $" afterCardD=\"{overview["afterCard"]?.GetValue<string>() ?? "-"}\""
+            + "  (expect 总览页也显示 / 文案=扫描 X 盘 / 点 D 卡片后=扫描 D 盘)");
+        if (!ovShown)
+            c.Fail("scanBtnOverview", "总览页的扫描按钮被藏了（syncScanBtn 现在恒 hidden=false）");
+        if (!System.Text.RegularExpressions.Regex.IsMatch(ovText, "^扫描 [A-Z]:? 盘$"))
+            c.Fail("scanBtnOverviewText", $"总览页按钮文案不是「扫描 X 盘」：{ovText}");
+        if (overview["card"]?.GetValue<string>() == "D"
+            && overview["afterCard"]?.GetValue<string>() != "扫描 D 盘")
+            c.Fail("scanBtnFollowCard", $"点 D 卡片后按钮文案没跟着变：{overview["afterCard"]}");
+
+        // 单卷页：显示 + 文案=当前盘，点它先弹框（不许直接开扫）
+        await host.ExecuteScriptAsync(
+            "document.querySelector('.vol-pill[data-vol=\"C\"]').click()");
+        await c.RequireEqAsync("scanDialogOnVolume", "String(window.__dwView)", "volume", 6000);
+        await c.RequireEqAsync("scanBtnVolumeText",
+            "String(document.getElementById('scanBtn').textContent).trim()", "扫描 C 盘", 6000);
+        Log($"scanBtnVol = hidden={await host.ExecuteScriptAsync(
+            "String(document.getElementById('scanBtn').hidden)")}"
+            + $" text=\"{await host.ExecuteScriptAsync("document.getElementById('scanBtn').textContent")}\""
+            + "  (expect false / 扫描 C 盘)");
+
+        await host.ExecuteScriptAsync("document.getElementById('scanBtn').click()");
+        await c.RequireHasAsync("scanDialogOpen",
+            "String(!document.getElementById('scanMask').hidden)", "true", 4000);
+        var dlg = ParseJsJson(await host.ExecuteScriptAsync(
+            "(function(){var opts=document.querySelectorAll('#scOpts .rb-opt');"
+            + "var on=document.querySelector('#scOpts .rb-opt.is-on');"
+            + "return JSON.stringify({title:String(document.getElementById('scTitle').textContent||'').trim(),"
+            + "  opts:opts.length, on:on?on.getAttribute('data-sc'):'',"
+            + "  derive:!!document.getElementById('scDerive')});})()"));
+        var dlgTitle = dlg?["title"]?.GetValue<string>() ?? "";
+        var dlgOpts = dlg?["opts"]?.GetValue<int>() ?? -1;
+        var dlgOn = dlg?["on"]?.GetValue<string>() ?? "";
+        Log($"scanDlg    = title=\"{dlgTitle}\" 选项={dlgOpts} 默认={dlgOn}"
+            + "  (expect 扫描 C 盘 / 2 / elevated)");
+        if (dlgTitle != "扫描 C 盘")
+            c.Fail("scanDialogTitle", $"弹框标题不对：{dlgTitle}");
+        if (dlgOpts != 2)
+            c.Fail("scanDialogOpts", $"权限选项数不对：{dlgOpts}（expect 2）");
+        if (dlgOn != "elevated")
+            c.Fail("scanDialogDefault", $"弹框默认档不对：{dlgOn}（expect elevated）");
+        if (dlg?["derive"]?.GetValue<bool>() != true)
+            c.Fail("scanDialogDerive", "弹框缺 #scDerive 复选框");
+
+        await host.ExecuteScriptAsync("document.getElementById('scCancel').click()");
+        await c.RequireHasAsync("scanDialogCancel",
+            "String(!document.getElementById('scanMask').hidden)", "false", 4000);
     }
 
 
     /// <summary>
-    /// 模拟用户按 Ctrl+R：宿主必须在第二次 painted 时重推状态
+    /// 宿主强制刷新（<c>host.ReloadPage()</c>）后必须把状态重推一遍。
+    ///
+    /// **不是用户按 Ctrl+R / F5**：`WebViewHost` 把 <c>AreBrowserAcceleratorKeysEnabled</c> 关着，
+    /// 仓库里也没有加速键处理，用户按了不会重载。这条走的是宿主自己调 `_webView.Reload()`
+    /// （外部脚本 / 冒烟才触达）—— 段名与注释以前写成「Ctrl+R」，名不副实（2026-12-26 审计第 6 条）。
     /// </summary>
     private static async Task SmokeReload(SmokeCtx c)
     {
         var host = c.Host;
         void Log(string line) => c.Log(line);
 
-        // ---- 模拟用户在应用里按 Ctrl+R ----
+        // 启动页由 settings.json 决定（用户可以把启动页设成某个盘），所以期望视图要按
+        // `window.__dwStartPage` 算，不能写死 overview（2026-12-26 审计第 11 条）。
+        var startPage = (await host.ExecuteScriptAsync("String(window.__dwStartPage||'')"))
+            ?.Trim('"') ?? "";
+        var wantOverview = startPage.Length == 0
+            || string.Equals(startPage, "overview", StringComparison.OrdinalIgnoreCase);
+        Log($"startPage  = \"{startPage}\" → 刷新后期望视图 {(wantOverview ? "overview" : startPage)}"
+            + "  (启动页来自 settings.json；冒烟结束会原样还回去)");
+
         // 刷新会把页面打回空壳（主题、窗口图标、卷清单全没了），宿主必须在页面
         // 第二次发 painted 时把这些重推一遍，否则就是一个「正在读取磁盘…」的假空态，
         // 用户得切一次盘才能恢复。
         var volsBeforeReload = await host.ExecuteScriptAsync("String((window.DW_VOLUMES||[]).length)");
         host.ReloadPage();
-        // 等重推真的完成，不睡 2.8 s：卷清单、总览行、视图三者都到位才算成功，
-        // 缺一个就是「正在读取磁盘…」的假空态（用户得再切一次盘才能恢复）。
-        var reloadOk = await c.WaitAsync(
-            "String((window.DW_VOLUMES||[]).length>0"
-            + " && document.querySelectorAll('#ovRows tr').length>0"
-            + " && window.__dwView==='overview')",
+
+        // 等重推真的完成，不睡 2.8 s：卷清单 + 首屏行 + 视图三者都到位才算成功。
+        var viewCond = wantOverview
+            ? " && document.querySelectorAll('#ovRows tr').length>0 && window.__dwView==='overview'"
+            : " && window.__dwView==='volume' && String(window.__dwVol||'').toUpperCase()==='"
+              + startPage.Replace(":", "").ToUpperInvariant() + "'";
+        var reloadOk = await c.RequireAsync("hostReloadRestore",
+            "String((window.DW_VOLUMES||[]).length>0" + viewCond + ")",
             v => v?.Contains("true") == true, 12000, 100);
-        Log($"userReload  = vols {volsBeforeReload}→{await host.ExecuteScriptAsync(
+        Log($"hostReload  = vols {volsBeforeReload}→{await host.ExecuteScriptAsync(
             "String((window.DW_VOLUMES||[]).length)")}"
             + $" rows={await host.ExecuteScriptAsync(
                 "String(document.querySelectorAll('#ovRows tr').length)")}"
             + $" view={await host.ExecuteScriptAsync("String(window.__dwView)")}"
             + $" theme={await host.ExecuteScriptAsync(
                 "String(document.documentElement.getAttribute('data-theme-mode')||'-')")}"
-            + $"  (expect 4→4 / 4 行 / overview；重推到位={reloadOk})");
+            + $"  (expect 卷清单不变 / 视图按启动页 / 重推到位={reloadOk})");
     }
 
 
     /// <summary>
-    /// 点一张没扫过的卷：不能闪出上一个卷的内容
+    /// 点一张没扫过的卷进单卷页：必须走空态，不能闪出别的卷的数据
     /// </summary>
     private static async Task SmokeEmptyVolume(SmokeCtx c)
     {
         var host = c.Host;
+        var db = c.Db;
         var smokeDir = c.OutDir;
         void Log(string line) => c.Log(line);
 
-        // 点一张没扫过的卷卡片。两个判据：
-        // ① 点击那一瞬间不能还露着上一个卷的内容（否则就是「点 F 闪出 C」）
-        // ② 数据回来之后要走空态
-        Log($"clickSync   = {await host.ExecuteScriptAsync(
+        // 旧脚本点的是总览页的卷卡片（`#ovGrid [data-vol]`），而卡片点击走
+        // `selectTrendVolume` → `openVolume(letter, true)`，keepView=true **不切单卷页**，
+        // `#volEmpty` 根本不会显 —— 那条等待每轮吃满 6 秒超时（2026-12-26 审计第 1 条）。
+        // 真正的「进单卷页看空态」入口是卷切换条的 pill。挑哪一张卷：库里没有 done 快照的那张。
+        var withSnaps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var probe = Store.Open(db))
+        {
+            foreach (var r in probe.ListDoneSnapshotRoots())
+            {
+                if (r.Root.Length >= 1 && r.Root[1] == ':')
+                    withSnaps.Add(r.Root[..1]);
+            }
+        }
+
+        var letters = new List<string>();
+        var rawLetters = (await host.ExecuteScriptAsync(
+            "(window.DW_VOLUMES||[]).map(function(v){return v.letter;}).join(',')"))?.Trim('"') ?? "";
+        foreach (var l in rawLetters.Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var u = l.Trim().TrimEnd(':').ToUpperInvariant();
+            if (u.Length > 0)
+                letters.Add(u);
+        }
+
+        var emptyLetter = letters.FirstOrDefault(l => !withSnaps.Contains(l));
+        Log($"emptyPick  = 有快照的卷=[{string.Join(",", withSnaps)}] 全部卷=[{string.Join(",", letters)}]"
+            + $" 选中={(emptyLetter ?? "(无)")}");
+        if (emptyLetter is null)
+        {
+            c.Skip("emptyVolume", "每个卷都有 done 快照，单卷空态无从验");
+            return;
+        }
+
+        // 点卡片那条交互本身也是真行为（必须不切视图），顺手记一条；只记不判 —— 它不属于空态判据
+        Log($"cardClick  = {await host.ExecuteScriptAsync(
             "(function(){var c=document.querySelector('#ovGrid [data-vol=\\\"D\\\"]');"
             + "if(!c)return 'no-card';c.click();"
             + "var b=document.getElementById('viewVolume'),vis=0;"
             + "for(var i=0;i<b.children.length;i++){if(b.children[i].offsetParent!==null)vis++;}"
-            + "return 'is-blank='+b.classList.contains('is-blank')+' visibleKids='+vis;})()")}");
-        await c.WaitHasAsync("String(!document.getElementById('volEmpty').hidden)", "true", 6000);
+            + "return 'is-blank='+b.classList.contains('is-blank')+' visibleKids='+vis"
+            + "+' view='+String(window.__dwView);})()")}");
+
+        if (await host.ExecuteScriptAsync(
+            "document.querySelector('#volSwitch [data-vol=\"" + emptyLetter + "\"]') ? '1' : '0'")
+            is not null)
+        {
+            await host.ExecuteScriptAsync(
+                "(function(){var b=document.querySelector('#volSwitch [data-vol=\\\""
+                + emptyLetter + "\\\"]');if(b)b.click();return 'ok';})()");
+        }
+
+        // 要同时成立：视图=volume、卷=该盘、空态块真的显出来
+        var emptyOk = await c.RequireAsync("emptyVolume",
+            "String(window.__dwView==='volume' && String(window.__dwVol||'').toUpperCase()==='"
+            + emptyLetter + "' && !document.getElementById('volEmpty').hidden)",
+            v => v?.Contains("true") == true, 6000);
         Log($"emptyView   = view={await host.ExecuteScriptAsync("String(window.__dwView)")}"
             + $" vol={await host.ExecuteScriptAsync("String(window.__dwVol)")}"
             + $" emptyHidden={await host.ExecuteScriptAsync("String(document.getElementById('volEmpty').hidden)")}"
-            + $" is-blank={await host.ExecuteScriptAsync("String(document.getElementById('viewVolume').classList.contains('is-blank'))")}");
+            + $" is-blank={await host.ExecuteScriptAsync("String(document.getElementById('viewVolume').classList.contains('is-blank'))")}"
+            + $"  (expect view=volume / vol={emptyLetter} / emptyHidden=false；到位={emptyOk})");
         Log($"emptyText   = {await host.ExecuteScriptAsync(
             "(document.getElementById('volEmpty').textContent||'').replace(/\\s+/g,' ').slice(0,50)")}");
         var shotEmpty = Path.Combine(smokeDir, "01c-empty.png");
@@ -1508,9 +1670,9 @@ internal static class Program
             "(function(){var b=document.querySelector('#volSwitch [data-vol=\\\"C\\\"]');"
             + "if(!b)return 'no-pill';b.click();return 'ok';})()");
         // 等真的切过去（视图 + 卷 + 按钮文案三件都对），不睡 900 ms
-        await c.WaitAsync("String(window.__dwVol)",
-            v => v is not null && v.Contains("C"), 6000);
-        await c.WaitHasAsync("document.getElementById('scanBtn').textContent", "扫描 C 盘", 6000);
+        await c.RequireEqAsync("volumeViewSwitch", "String(window.__dwVol||'').toUpperCase()", "C", 6000);
+        await c.RequireHasAsync("volumeViewScanBtn",
+            "document.getElementById('scanBtn').textContent", "扫描 C 盘", 6000);
         var shotVol = Path.Combine(smokeDir, "01b-volume.png");
         await host.CapturePreviewAsync(shotVol);
         Log($"shot1b  = {shotVol} ({new FileInfo(shotVol).Length} B)");
@@ -1521,36 +1683,421 @@ internal static class Program
 
 
     /// <summary>
+    /// 快照面板（审计 P1 的 C 组，四块原本零点击）：
+    /// ① `#snapBtn` 开下拉 + 点历史快照行切过去（`#snapTxt` 跟着变）
+    /// ② `#cmpBtn` 展开对比 + `#cmpPickBtn` / `#cmpMenu tr[data-list="cmp"]` 选基线
+    /// ③ `[data-note-edit]` 备注：Enter 保存、Esc 取消、`#noteClear` 清空
+    /// ④ `[data-sdel]` → `#snapDelCancel` 数量不变 → 再 `[data-sdel]` → `#snapDelOk` 数量 −1
+    ///
+    /// 数据不足（只有 1 份可用快照 / 没有更早的同口径快照）一律 Skip，不拿残缺数据当通过。
+    /// 删除只删**最老的那一份**，当前最新的那份必须留着 —— 后面几段还要用它。
+    /// </summary>
+    private static async Task SmokeSnapshotPanel(SmokeCtx c)
+    {
+        var host = c.Host;
+        var db = c.Db;
+        void Log(string line) => c.Log(line);
+
+        // 备注写库读库：按快照 id 找回它的那一行（root 从库里查，别写死）
+        static bool NoteIs(Store p, long id, string want)
+        {
+            var root = p.RootOf(id);
+            if (string.IsNullOrEmpty(root)) return false;
+            foreach (var r in p.ListSnapshotRows(root))
+                if (r.Id == id) return r.Note == want;
+            return false;
+        }
+
+        int CountC(Store p) => p.ListDoneSnapshotRoots()
+            .Count(r => r.Root.StartsWith("C:", StringComparison.OrdinalIgnoreCase));
+
+        // 前置：C 盘单卷页（这一段所有控件都在这一页上）
+        await host.ExecuteScriptAsync(
+            "(function(){var b=document.querySelector('#volSwitch [data-vol=\\\"C\\\"]');"
+            + "if(b)b.click();return 'ok';})()");
+        await c.RequireEqAsync("snapPanelView", "String(window.__dwView)", "volume", 6000);
+        await c.RequireEqAsync("snapPanelVol", "String(window.__dwVol||'').toUpperCase()", "C", 6000);
+
+        var snapTxt0 = ((await host.ExecuteScriptAsync(
+            "(document.getElementById('snapTxt')||{}).textContent||''")) ?? "").Trim('"');
+
+        // ---------- ① 开下拉 ----------
+        await host.ExecuteScriptAsync("document.getElementById('snapBtn').click()");
+        await c.RequireHasAsync("snapMenuOpen",
+            "String(!document.getElementById('snapMenu').hidden)", "true", 4000);
+        Log($"snapOpen   = menu.hidden=false aria-expanded={await host.ExecuteScriptAsync(
+            "String(document.getElementById('snapBtn').getAttribute('aria-expanded'))")}"
+            + "  (expect false 的 hidden / true)");
+
+        // 行：idx / 时间 / 能不能点（.off）/ 是不是当前（.sel）/ 快照 id（删除按钮上带 id）
+        const string rowsJs =            "(function(){var out=[];"
+            + "var trs=document.querySelectorAll('#snapMenu tbody tr[data-idx]');"
+            + "for(var i=0;i<trs.length;i++){var t=trs[i].querySelector('.snap-time');"
+            + "var d=trs[i].querySelector('[data-sdel]');"
+            + "out.push({idx:Number(trs[i].getAttribute('data-idx')),"
+            + "  time:t?String(t.textContent||'').trim():'',"
+            + "  off:trs[i].classList.contains('off'),"
+            + "  sel:trs[i].classList.contains('sel'),"
+            + "  id:d?Number(d.getAttribute('data-sdel')):0});}"
+            + "return JSON.stringify({rows:out});})()";
+
+        var rowsNode = ParseJsJson(await host.ExecuteScriptAsync(rowsJs));
+        var allRows = new List<(int Idx, string Time, bool Off, bool Sel, long Id)>();
+        if (rowsNode?["rows"] is JsonArray arr)
+        {
+            foreach (var r in arr)
+            {
+                allRows.Add((
+                    r?["idx"]?.GetValue<int>() ?? -1,
+                    r?["time"]?.GetValue<string>() ?? "",
+                    r?["off"]?.GetValue<bool>() == true,
+                    r?["sel"]?.GetValue<bool>() == true,
+                    r?["id"]?.GetValue<long>() ?? 0));
+            }
+        }
+
+        var usable = allRows.Where(r => !r.Off && r.Idx >= 0 && r.Id > 0).ToList();
+        Log($"snapRows   = 全部 {allRows.Count} 行 / 可点 {usable.Count} 份 / 当前={usable.FirstOrDefault(r => r.Sel).Time}"
+            + $"  (当前快照按钮：\"{snapTxt0}\")");
+        if (usable.Count == 0)
+        {
+            c.Skip("snapPanel", "该卷没有可点的快照行（下拉是空的），整段跳过");
+            return;
+        }
+
+        // ---------- ② 点历史快照行切过去 ----------
+        if (usable.Count >= 2)
+        {
+            var pick = usable[1];
+            await host.ExecuteScriptAsync(
+                "document.querySelector('#snapMenu tbody tr[data-idx=\"" + pick.Idx + "\"]').click()");
+            await c.RequireHasAsync("snapSwitchClosed",
+                "String(!document.getElementById('snapMenu').hidden)", "false", 4000);
+            await c.RequireAsync("snapSwitchText",
+                "String((document.querySelector('#snapTxt b')||{}).textContent||'')",
+                v => v is not null && v.Contains(pick.Time), 8000);
+            Log($"snapSwitch = 切到「{pick.Time}」→ snapTxt=\"{await host.ExecuteScriptAsync(
+                "(document.getElementById('snapTxt')||{}).textContent||''")}\"");
+
+            // 切回最新那一份，后面的判据按「最新」走
+            await host.ExecuteScriptAsync("document.getElementById('snapBtn').click()");
+            await c.RequireHasAsync("snapSwitchBackOpen",
+                "String(!document.getElementById('snapMenu').hidden)", "true", 4000);
+            await host.ExecuteScriptAsync(
+                "document.querySelector('#snapMenu tbody tr[data-idx=\"" + usable[0].Idx + "\"]').click()");
+            await c.RequireAsync("snapSwitchBack",
+                "String((document.querySelector('#snapTxt b')||{}).textContent||'')",
+                v => v is not null && v.Contains(usable[0].Time), 8000);
+        }
+        else
+        {
+            c.Skip("snapSwitch", $"该卷只有 {usable.Count} 份可用快照，切历史快照无从验");
+        }
+
+        // ---------- ③ 对比：展开 → 选基线 ----------
+        var cmpDisabled = ((await host.ExecuteScriptAsync(
+            "String(!!document.getElementById('cmpBtn').disabled)")) ?? "").Trim('"');
+        if (cmpDisabled == "true")
+        {
+            c.Skip("snapCompare", "当前快照没有更早的同口径快照，「对比」按钮是灰的，无从展开");
+        }
+        else
+        {
+            await host.ExecuteScriptAsync("document.getElementById('cmpBtn').click()");
+            await c.RequireHasAsync("cmpWrapOpen",
+                "String(!document.getElementById('cmpWrap').hidden)", "true", 4000);
+            await c.RequireEqAsync("cmpBtnLabel",
+                "String(document.getElementById('cmpBtn').textContent).trim()", "收起", 2000);
+            Log($"cmpOpen    = cmpWrap.hidden=false cmpBtn=\"{await host.ExecuteScriptAsync(
+                "document.getElementById('cmpBtn').textContent")}\" title=\"{await host.ExecuteScriptAsync(
+                "document.getElementById('cmpBtn').title")}\"");
+
+            await host.ExecuteScriptAsync("document.getElementById('cmpPickBtn').click()");
+            await c.RequireHasAsync("cmpMenuOpen",
+                "String(!document.getElementById('cmpMenu').hidden)", "true", 4000);
+
+            // 基线列表逐行核对：同口径 + 更早（库端权威值：FindDoneSnapshot 拿 mode / started_at）
+            var cmpNode = ParseJsJson(await host.ExecuteScriptAsync(
+                "(function(){var cur=document.querySelector('#snapMenu tbody tr.sel [data-sdel]');"
+                + "var curId=cur?Number(cur.getAttribute('data-sdel')):0;"
+                + "var rows=document.querySelectorAll('#cmpMenu tbody tr[data-list=\"cmp\"]');"
+                + "var out=[];"
+                + "for(var i=0;i<rows.length;i++){var t=rows[i].querySelector('.snap-time');"
+                + "var idx=Number(rows[i].getAttribute('data-idx'));"
+                + "var main=document.querySelector('#snapMenu tbody tr[data-idx=\"'+idx+'\"] [data-sdel]');"
+                + "out.push({idx:idx,time:t?String(t.textContent||'').trim():'',"
+                + "  id:main?Number(main.getAttribute('data-sdel')):0});}"
+                + "return JSON.stringify({curId:curId, rows:out});})()"));
+            var curId = cmpNode?["curId"]?.GetValue<long>() ?? 0;
+            var cmpRows = new List<(int Idx, string Time, long Id)>();
+            if (cmpNode?["rows"] is JsonArray carr)
+            {
+                foreach (var r in carr)
+                    cmpRows.Add((r?["idx"]?.GetValue<int>() ?? -1,
+                        r?["time"]?.GetValue<string>() ?? "",
+                        r?["id"]?.GetValue<long>() ?? 0));
+            }
+
+            Log($"cmpList    = curId={curId} 行数={cmpRows.Count} 时间=["
+                + string.Join(" ", cmpRows.Select(r => r.Time)) + "]");
+            if (cmpRows.Count == 0)
+            {
+                c.Fail("cmpListEmpty", "对比下拉展开了却一行都没有");
+            }
+            else
+            {
+                using var probe = Store.Open(db);
+                var curH = curId > 0 ? probe.FindDoneSnapshot(curId) : null;
+                if (curH is null)
+                {
+                    c.Fail("cmpCur", $"找不到当前快照 id={curId} 的库记录");
+                }
+                else
+                {
+                    var bad = new List<string>();
+                    foreach (var r in cmpRows)
+                    {
+                        var h = probe.FindDoneSnapshot(r.Id);
+                        if (h is null) { bad.Add($"{r.Time}=无此快照"); continue; }
+                        if (!string.Equals(h.Value.Mode, curH.Value.Mode, StringComparison.Ordinal))
+                            bad.Add($"{r.Time}=口径{h.Value.Mode}≠{curH.Value.Mode}");
+                        if (string.CompareOrdinal(h.Value.StartedAt, curH.Value.StartedAt) >= 0)
+                            bad.Add($"{r.Time}=不比当前更早");
+                    }
+
+                    if (bad.Count > 0)
+                        c.Fail("cmpList", "对比下拉列了不该比的快照：" + string.Join("；", bad));
+                    else
+                        c.Log($"cmpScope   = OK  口径={curH.Value.Mode}、{cmpRows.Count} 行全部同口径且更早"
+                            + "  (审计第 4 条：这条原来查已删的 #rangeFromList，恒真)");
+                }
+            }
+
+            // 选一份基线：有第 2 行就点第 2 行（换个基线才看得出 #cmpTxt 真的跟着变）
+            var basePick = cmpRows.Count >= 2 ? cmpRows[1] : cmpRows[0];
+            await host.ExecuteScriptAsync(
+                "document.querySelector('#cmpMenu tbody tr[data-idx=\"" + basePick.Idx + "\"]').click()");
+            await c.RequireHasAsync("cmpPicked",
+                "String((document.getElementById('cmpTxt')||{}).textContent||'')", basePick.Time, 8000);
+            await c.RequireHasAsync("cmpMenuClosedAfterPick",
+                "String(!document.getElementById('cmpMenu').hidden)", "false", 4000);
+            Log($"cmpPick    = 基线「{basePick.Time}」→ cmpTxt=\"{await host.ExecuteScriptAsync(
+                "(document.getElementById('cmpTxt')||{}).textContent||''")}\"");
+
+            // 收起对比框（不丢基线，只是藏第二行）
+            await host.ExecuteScriptAsync("document.getElementById('cmpBtn').click()");
+            await c.RequireHasAsync("cmpWrapClosed",
+                "String(!document.getElementById('cmpWrap').hidden)", "false", 4000);
+            await c.RequireEqAsync("cmpBtnLabelBack",
+                "String(document.getElementById('cmpBtn').textContent).trim()", "对比", 2000);
+        }
+
+        // ---------- ④ 备注：Enter 保存 / Esc 取消 / 清空 ----------
+        var noteRow = usable[0];
+        var hasNoteBtn = ((await host.ExecuteScriptAsync(
+            "String(!!document.querySelector('#snapMenu [data-note-edit=\"" + noteRow.Id + "\"]'))")) ?? "");
+        if (!hasNoteBtn.Contains("true"))
+        {
+            c.Skip("snapNote", $"找不到快照 {noteRow.Id} 的备注入口（[data-note-edit]）");
+        }
+        else
+        {
+            const string noteText = "冒烟备注A";
+            // 打开下拉（可能被上一步收起）→ 点备注入口
+            await host.ExecuteScriptAsync(
+                "(function(){if(document.getElementById('snapMenu').hidden)"
+                + "document.getElementById('snapBtn').click();return 'ok';})()");
+            await c.RequireHasAsync("noteMenuOpen",
+                "String(!document.getElementById('snapMenu').hidden)", "true", 4000);
+            await host.ExecuteScriptAsync(
+                "document.querySelector('#snapMenu [data-note-edit=\"" + noteRow.Id + "\"]').click()");
+            await c.RequireHasAsync("notePopOpen",
+                "String(!document.getElementById('notePop').hidden)", "true", 4000);
+
+            // Enter 保存
+            await host.ExecuteScriptAsync(
+                "(function(){var i=document.getElementById('noteInput');i.value=" + JsonText.Quote(noteText) + ";"
+                + "i.dispatchEvent(new Event('input',{bubbles:true}));"
+                + "i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));return 'ok';})()");
+            await c.RequireHasAsync("noteEnterClosed",
+                "String(!document.getElementById('notePop').hidden)", "false", 4000);
+            var noteSaved = await c.RequireDbAsync("noteEnterSaved",
+                p => NoteIs(p, noteRow.Id, noteText), 8000);
+            await c.RequireAsync("noteRowShowsNote",
+                "(function(){var b=document.querySelector('#snapMenu [data-note-edit=\"" + noteRow.Id + "\"]');"
+                + "if(!b)return String(false);var tr=b;while(tr&&tr.tagName!=='TR')tr=tr.parentNode;"
+                + "var n=tr?tr.querySelector('.snap-note'):null;"
+                + "return String(!!n&&String(n.textContent||'').indexOf(" + JsonText.Quote(noteText) + ")>=0);})()",
+                v => v is not null && v.Contains("true"), 6000);
+            Log($"noteEnter  = 写入「{noteText}」→ 落库={noteSaved}，列表行出现 .snap-note");
+
+            // Esc 取消：输入框改了但不许写进去
+            await host.ExecuteScriptAsync(
+                "(function(){if(document.getElementById('snapMenu').hidden)"
+                + "document.getElementById('snapBtn').click();return 'ok';})()");
+            await c.RequireHasAsync("noteReOpenMenu",
+                "String(!document.getElementById('snapMenu').hidden)", "true", 4000);
+            await host.ExecuteScriptAsync(
+                "document.querySelector('#snapMenu [data-note-edit=\"" + noteRow.Id + "\"]').click()");
+            await c.RequireHasAsync("noteReOpenPop",
+                "String(!document.getElementById('notePop').hidden)", "true", 4000);
+            await c.RequireHasAsync("notePreFilled", "String(document.getElementById('noteInput').value)",
+                noteText, 2000);
+            var clearVisible = await host.ExecuteScriptAsync(
+                "String(!document.getElementById('noteClear').hidden)");
+            if (!(clearVisible ?? "").Contains("true"))
+                c.Fail("noteClearVisible", "已有备注时「清除」按钮没显示出来");
+            await host.ExecuteScriptAsync(
+                "(function(){var i=document.getElementById('noteInput');i.value='冒烟不该写入';"
+                + "i.dispatchEvent(new Event('input',{bubbles:true}));"
+                + "i.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));return 'ok';})()");
+            await c.RequireHasAsync("noteEscClosed",
+                "String(!document.getElementById('notePop').hidden)", "false", 4000);
+            await Task.Delay(200);      // Esc 只在页面侧关框，不发消息；给一点时间确认「确实没发」
+            using (var probe = Store.Open(db))
+            {
+                if (!NoteIs(probe, noteRow.Id, noteText))
+                    c.Fail("noteEscCancel", "按 Esc 取消后库里的备注被改了");
+            }
+
+            // 清空：点「清除」→ 库里的 note 变空串
+            await host.ExecuteScriptAsync(
+                "(function(){if(document.getElementById('snapMenu').hidden)"
+                + "document.getElementById('snapBtn').click();return 'ok';})()");
+            await c.RequireHasAsync("noteClearMenu",
+                "String(!document.getElementById('snapMenu').hidden)", "true", 4000);
+            await host.ExecuteScriptAsync(
+                "document.querySelector('#snapMenu [data-note-edit=\"" + noteRow.Id + "\"]').click()");
+            await c.RequireHasAsync("noteClearPop",
+                "String(!document.getElementById('notePop').hidden)", "true", 4000);
+            await host.ExecuteScriptAsync("document.getElementById('noteClear').click()");
+            await c.RequireHasAsync("noteClearClosed",
+                "String(!document.getElementById('notePop').hidden)", "false", 4000);
+            var cleared = await c.RequireDbAsync("noteClearSaved",
+                p => NoteIs(p, noteRow.Id, ""), 8000);
+            await c.RequireAsync("noteRowNoteGone",
+                "(function(){var b=document.querySelector('#snapMenu [data-note-edit=\"" + noteRow.Id + "\"]');"
+                + "if(!b)return String(false);var tr=b;while(tr&&tr.tagName!=='TR')tr=tr.parentNode;"
+                + "return String(!!tr&&!tr.querySelector('.snap-note'));})()",
+                v => v is not null && v.Contains("true"), 6000);
+            Log($"noteClear  = 清除备注 → 落库={cleared}，列表行不再有 .snap-note");
+        }
+
+        // ---------- ⑤ 删除快照：取消 → 确认 ----------
+        // 重新取一遍行（备注保存后清单重画过）
+        var rows2 = ParseJsJson(await host.ExecuteScriptAsync(rowsJs));
+        var usable2 = new List<(int Idx, string Time, bool Off, bool Sel, long Id)>();
+        if (rows2?["rows"] is JsonArray arr2)
+        {
+            foreach (var r in arr2)
+            {
+                usable2.Add((r?["idx"]?.GetValue<int>() ?? -1,
+                    r?["time"]?.GetValue<string>() ?? "",
+                    r?["off"]?.GetValue<bool>() == true,
+                    r?["sel"]?.GetValue<bool>() == true,
+                    r?["id"]?.GetValue<long>() ?? 0));
+            }
+        }
+
+        var delCand = usable2.Where(r => !r.Off && r.Id > 0).ToList();
+        if (delCand.Count < 2)
+        {
+            c.Skip("snapDelete", $"该卷只有 {delCand.Count} 份可用快照，删除不可逆，不删");
+        }
+        else
+        {
+            var victim = delCand[^1];      // 最老的那一份；最新的那份留着给后面几段用
+            int before;
+            using (var probe = Store.Open(db)) before = CountC(probe);
+
+            await host.ExecuteScriptAsync(
+                "(function(){if(document.getElementById('snapMenu').hidden)"
+                + "document.getElementById('snapBtn').click();return 'ok';})()");
+            await c.RequireHasAsync("delMenuOpen",
+                "String(!document.getElementById('snapMenu').hidden)", "true", 4000);
+            await host.ExecuteScriptAsync(
+                "document.querySelector('#snapMenu [data-sdel=\"" + victim.Id + "\"]').click()");
+            await c.RequireHasAsync("delMaskOpen",
+                "String(!document.getElementById('snapDelMask').hidden)", "true", 4000);
+            await c.RequireHasAsync("delMaskLead",
+                "String(document.getElementById('snapDelLead').textContent)", victim.Time, 2000);
+            Log($"delOpen    = lead=\"{await host.ExecuteScriptAsync(
+                "document.getElementById('snapDelLead').textContent")}\"");
+
+            // 先取消：库里一份都不能少
+            await host.ExecuteScriptAsync("document.getElementById('snapDelCancel').click()");
+            await c.RequireHasAsync("delMaskCancelClosed",
+                "String(!document.getElementById('snapDelMask').hidden)", "false", 4000);
+            int afterCancel;
+            using (var probe = Store.Open(db)) afterCancel = CountC(probe);
+            if (afterCancel != before)
+                c.Fail("delCancelKeeps", $"点「取消」却删掉了快照：{before}→{afterCancel}");
+
+            // 再删：确认 → 库里少一份、遮罩关掉
+            await host.ExecuteScriptAsync(
+                "(function(){if(document.getElementById('snapMenu').hidden)"
+                + "document.getElementById('snapBtn').click();return 'ok';})()");
+            await c.RequireHasAsync("delMenuOpen2",
+                "String(!document.getElementById('snapMenu').hidden)", "true", 4000);
+            await host.ExecuteScriptAsync(
+                "document.querySelector('#snapMenu [data-sdel=\"" + victim.Id + "\"]').click()");
+            await c.RequireHasAsync("delMaskOpen2",
+                "String(!document.getElementById('snapDelMask').hidden)", "true", 4000);
+            await host.ExecuteScriptAsync("document.getElementById('snapDelOk').click()");
+            await c.RequireDbAsync("delSnapGone",
+                p => CountC(p) == before - 1 && !p.ListDoneSnapshotRoots().Any(r => r.Id == victim.Id), 25000);
+            await c.RequireHasAsync("delMaskClosedAfterOk",
+                "String(!document.getElementById('snapDelMask').hidden)", "false", 4000);
+            Log($"delDone    = 快照 {before}→{before - 1}（删掉「{victim.Time}」 id={victim.Id}）"
+                + $" busy={await host.ExecuteScriptAsync("String(!document.getElementById('busyMask').hidden)")}");
+
+            // 删完宿主会重新注入一遍数据：等页面回到可用状态，再回到 C 盘单卷页
+            await c.RequireAsync("delReinjected",
+                "String(window.__dwStats && (window.DW_VOLUMES||[]).length>0)",
+                v => v is not null && v.Contains("true"), 15000);
+            await host.ExecuteScriptAsync(
+                "(function(){var b=document.querySelector('#volSwitch [data-vol=\\\"C\\\"]');"
+                + "if(b)b.click();return 'ok';})()");
+            await c.RequireEqAsync("delBackToVolume", "String(window.__dwVol||'').toUpperCase()", "C", 8000);
+        }
+    }
+
+
+    /// <summary>
     /// 选择条底色 / 滚动条宽度 / 卷详情页滚动结构
+    ///
+    /// 这里原来还有两条量 `#rangeBtn` 的判据 —— 区间下拉 2026 年已删，`getComputedStyle(null)`
+    /// 直接抛错被脚本异常吞掉，两条都失去意义（2026-12-26 审计第 3 条）。
+    /// 现在改成量现存的**两条选择条**：当前快照（`#snapBtn`）与对比快照（`#cmpPickBtn`），
+    /// 它们同属 `.snap-btn`，底色 / 边框必须一致（原判据的用意）。
     /// </summary>
     private static async Task SmokeStyles(SmokeCtx c)
     {
         var host = c.Host;
         void Log(string line) => c.Log(line);
 
-        // 「当前快照」和「区间范围」是同一类下拉选择条，底色/边框必须一致。
-        // 原来一个 var(--solid) 一个 var(--gray-bg)：深色下差 4 个色阶看不出来，
-        // 浅色下白 vs 浅灰一眼两种。
-        Log($"selBarBg   = {await host.ExecuteScriptAsync(
-            "(function(){var a=getComputedStyle(document.getElementById('snapBtn'));"
-            + "var b=getComputedStyle(document.getElementById('rangeBtn'));"
-            + "return 'snap='+a.backgroundColor+' range='+b.backgroundColor"
-            + "+' same='+(a.backgroundColor===b.backgroundColor)"
-            + "+' border='+a.borderTopColor+'/'+b.borderTopColor;})()")}"
-            + "  (expect same=true；深色 rgb(39, 43, 51))");
+        var selBar = await BarCompareAsync(host);
+        if (selBar.StartsWith("FAIL|", StringComparison.Ordinal))
+            c.Fail("selBarBg", selBar[5..]);
+        else if (selBar.StartsWith("SKIP|", StringComparison.Ordinal))
+            c.Skip("selBarBg", selBar[5..]);
+        else
+            c.Log($"selBarBg   = {selBar}  (expect OK|same=true；深色 rgb(39, 43, 51))");
 
         // 滚动条样式：三个视图必须同一个细条（6px）。取不到实际视图里的容器 ——
         // 藏着的那两个 offsetWidth 是 0 —— 所以插一个离屏探针，量「盒子宽 - 可视宽」，
         // 也就是滚动条真正占掉的横向像素。全局 ::-webkit-scrollbar 生效这里就会是 6。
-        Log($"scrollbar  = {await host.ExecuteScriptAsync(
+        var barW = (await host.ExecuteScriptAsync(
             "(function(){var d=document.createElement('div');"
             + "d.style.cssText='position:fixed;left:-9999px;top:0;width:120px;height:60px;overflow:scroll';"
             + "d.innerHTML='<div style=\"width:600px;height:600px\"></div>';"
             + "document.body.appendChild(d);"
             + "var w=d.offsetWidth-d.clientWidth;"
             + "d.remove();"
-            + "return 'w='+w;})()")
-            }  (expect w=6：Chromium 默认是 15 左右)");
+            + "return String(w);})()"))?.Trim('"');
+        Log($"scrollbar  = w={barW}  (expect 6：Chromium 默认是 15 左右)");
+        if (barW != "6")
+            c.Fail("scrollbarWidth", $"全局滚动条宽度不是 6px：w={barW}");
 
         // 盘详情页：快照列表钉住，只有它下面那块滚
         Log($"scrollVol  = {await host.ExecuteScriptAsync(
@@ -1569,23 +2116,146 @@ internal static class Program
 
 
     /// <summary>
-    /// 真扫一遍（进程内扫描，不经消息桥）
+    /// 全盘扫描：**走真实 UI 链路**（扫描按钮 → 权限弹框 → #scOk → 扫描中 → 完成框 → #doneGo）。
+    ///
+    /// 原来这一段在进程内直接调 `RunScanInProcessAsync`，绕开页面 ——
+    /// 于是「点 #scOpts 选权限 → #scDerive → #scOk 组装 elevate/derive → 消息桥 → 完成框」
+    /// 这条主链路从来没被点过（2026-12-26 审计 P1-5 / P1-6）。现在复用**这同一次**全盘扫描
+    /// 改走 UI，不额外多扫一整盘，总耗时跟原来同一量级。
+    ///
+    /// 权限选「普通」：冒烟里 `_allowElevate=false`，本来就不会提权，选普通也不会弹 UAC。
+    /// 「扫描后整理归属」按真实点击取消勾选（derive=false）：跳过自动归类（那会往库里写规则），
+    /// 完成框还会把「这次没有整理归属」写出来，正好当判据。
     /// </summary>
     private static async Task SmokeScan(SmokeCtx c)
     {
         var host = c.Host;
         var db = c.Db;
-        var root = c.Root;
         var smokeDir = c.OutDir;
         void Log(string line) => c.Log(line);
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        await RunScanInProcessAsync(host, db, root);
-        sw.Stop();
-        Log($"scan    = {sw.ElapsedMilliseconds} ms (scan + build + reinject)");
+        long snapCountBefore, snapIdBefore;
+        using (var probe = Store.Open(db))
+        {
+            var roots = probe.ListDoneSnapshotRoots();
+            snapCountBefore = roots.Count;
+            snapIdBefore = roots.Count == 0 ? 0 : roots.Max(r => r.Id);
+        }
 
-        // 这条路径扫完**不刷界面**（屏幕要不要切新快照由用户点，见 RunScanCoreAsync），
-        // 所以这里只是等一帧重绘，原来睡 1.5 s 是纯白等 —— 报告里 stats2 一直等于 stats1。
+        // 进扫描前必须在「C 盘单卷页」上：按钮文案 / 弹框扫描目标都取当前选中的盘
+        await host.ExecuteScriptAsync(
+            "(function(){var b=document.querySelector('#volSwitch [data-vol=\\\"C\\\"]');"
+            + "if(b)b.click();return 'ok';})()");
+        await c.RequireEqAsync("scanViewReady", "String(window.__dwView)", "volume", 6000);
+        await c.RequireEqAsync("scanVolReady", "String(window.__dwVol||'').toUpperCase()", "C", 6000);
+        var snapTxtBefore = (await host.ExecuteScriptAsync(
+            "(document.getElementById('snapTxt')||{}).textContent||''"))?.Trim('"') ?? "";
+
+        // ① 点扫描按钮 → 弹框
+        await host.ExecuteScriptAsync("document.getElementById('scanBtn').click()");
+        await c.RequireHasAsync("scanDialogOpen",
+            "String(!document.getElementById('scanMask').hidden)", "true", 4000);
+
+        // ② 选「普通权限」：选中态必须跟手切过去（不然 elevate 还是 true）
+        await host.ExecuteScriptAsync(
+            "(function(){var b=document.querySelector('#scOpts [data-sc=\"normal\"]');"
+            + "if(b)b.click();return 'ok';})()");
+        var picked = ParseJsJson(await host.ExecuteScriptAsync(
+            "(function(){var n=document.querySelector('#scOpts .rb-opt[data-sc=\"normal\"]');"
+            + "var e=document.querySelector('#scOpts .rb-opt[data-sc=\"elevated\"]');"
+            + "return JSON.stringify({nOn:!!n&&n.classList.contains('is-on'),"
+            + "  nChk:n?n.getAttribute('aria-checked'):'',"
+            + "  eOn:!!e&&e.classList.contains('is-on'),"
+            + "  eChk:e?e.getAttribute('aria-checked'):''});})()"));
+        Log($"scOpts     = normal.is-on={picked?["nOn"]} aria={picked?["nChk"]}"
+            + $" elevated.is-on={picked?["eOn"]} aria={picked?["eChk"]}"
+            + "  (expect True/true/False/false)");
+        if (picked?["nOn"]?.GetValue<bool>() != true || picked?["nChk"]?.GetValue<string>() != "true"
+            || picked?["eOn"]?.GetValue<bool>() != false)
+            c.Fail("scanOptNormal", "点「普通权限」后选中态没切过去");
+
+        // ③ 「扫描后整理归属」：点一下必须翻转，再点回未勾选（derive=false）
+        var deriveBefore = ((await host.ExecuteScriptAsync(
+            "String(!!document.getElementById('scDerive').checked)")) ?? "").Trim('"');
+        await host.ExecuteScriptAsync("document.getElementById('scDerive').click()");
+        var deriveAfterClick = ((await host.ExecuteScriptAsync(
+            "String(!!document.getElementById('scDerive').checked)")) ?? "").Trim('"');
+        Log($"scDerive   = 初值 {deriveBefore} → 点击后 {deriveAfterClick}  (expect 翻转)"
+            + "  → 再置回未勾选（derive=false：跳过自动归类写规则）");
+        if (deriveBefore == deriveAfterClick)
+            c.Fail("scanDeriveToggle", $"点 #scDerive 复选框状态没变：{deriveBefore}");
+        if (deriveAfterClick == "true")
+            await host.ExecuteScriptAsync("document.getElementById('scDerive').click()");
+        await c.RequireAsync("scanDeriveUnchecked",
+            "String(!!document.getElementById('scDerive').checked)",
+            v => v?.Contains("false") == true, 2000);
+
+        // ④ 点「开始扫描」：弹框关、按钮变「扫描中…」
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        await host.ExecuteScriptAsync("document.getElementById('scOk').click()");
+        await c.RequireHasAsync("scanMaskClosedAfterOk",
+            "String(!document.getElementById('scanMask').hidden)", "false", 4000);
+        await c.RequireHasAsync("scanStarted", "document.getElementById('scanBtn').textContent", "扫描中", 10000);
+
+        // ⑤ 等完成框（扫描 + build + 回推新数据，全盘约 30 s）
+        await c.RequireHasAsync("scanDoneDialog",
+            "String(!document.getElementById('doneMask').hidden)", "true", 180000);
+        sw.Stop();
+        Log($"scan       = {sw.ElapsedMilliseconds} ms（UI 链路：点 #scOk → 完成框）");
+
+        var done = ParseJsJson(await host.ExecuteScriptAsync(
+            "(function(){return JSON.stringify({"
+            + "lead:String((document.getElementById('doneLead')||{}).textContent||'').trim(),"
+            + "sub:String((document.getElementById('doneSub')||{}).textContent||'').trim(),"
+            + "btn:String(document.getElementById('scanBtn').textContent||'').trim(),"
+            + "view:String(window.__dwView),vol:String(window.__dwVol||''),"
+            + "snapTxt:String((document.getElementById('snapTxt')||{}).textContent||'')});})()"));
+        var doneLead = done?["lead"]?.GetValue<string>() ?? "";
+        var doneSub = done?["sub"]?.GetValue<string>() ?? "";
+        Log($"doneDialog = lead=\"{doneLead}\"  sub=\"{doneSub}\"");
+        if (doneLead != "C 盘扫描完成")
+            c.Fail("scanDoneLead", $"完成框标题不对：{doneLead}");
+        if (!doneSub.Contains("这次没有整理归属"))
+            c.Fail("scanDoneDerive", $"取消勾选后完成框没写「这次没有整理归属」：{doneSub}");
+        if (done?["view"]?.GetValue<string>() != "volume" || done?["vol"]?.GetValue<string>() != "C")
+            c.Fail("scanDoneStayView", "扫描期间视图 / 卷被切走了");
+
+        // 新快照必须真的落库（数量 +1、id 更大）
+        var grew = await c.RequireDbAsync("scanNewSnapshot", p =>
+        {
+            var roots = p.ListDoneSnapshotRoots();
+            return roots.Count > snapCountBefore && roots.Any(r => r.Id > snapIdBefore);
+        }, 20000);
+        long snapCountAfter = 0, snapMaxIdAfter = 0;
+        using (var probe = Store.Open(db))
+        {
+            var roots = probe.ListDoneSnapshotRoots();
+            snapCountAfter = roots.Count;
+            snapMaxIdAfter = roots.Count == 0 ? 0 : roots.Max(r => r.Id);
+        }
+        Log($"scanSnap   = 库里快照 {snapCountBefore}→{snapCountAfter}"
+            + $" 最新 id {snapIdBefore}→{snapMaxIdAfter}  落库={grew}");
+
+        // ⑥ 点「查看最新快照」：跳最新 + 回顶
+        await host.ExecuteScriptAsync("document.getElementById('doneGo').click()");
+        await c.RequireHasAsync("doneGoClosed",
+            "String(!document.getElementById('doneMask').hidden)", "false", 4000);
+        await c.RequireAsync("doneGoLatest",
+            "(function(){var t=document.getElementById('snapTxt');"
+            + "var top=document.querySelector('#snapMenu tbody tr[data-idx] .snap-time');"
+            + "return String(window.__dwView==='volume'"
+            + " && String(window.__dwVol||'').toUpperCase()==='C'"
+            + " && !!t && t.textContent.indexOf('最新')>=0"
+            + " && !!top && t.textContent.indexOf(String(top.textContent).trim())>=0);})()",
+            v => v?.Contains("true") == true, 20000, 100);
+        await c.RequireAsync("doneGoTop",
+            "String(document.querySelector('#viewVolume .vol-scroll').scrollTop===0)",
+            v => v?.Contains("true") == true, 6000);
+        var snapTxtAfter = (await host.ExecuteScriptAsync(
+            "(document.getElementById('snapTxt')||{}).textContent||''"))?.Trim('"') ?? "";
+        Log($"doneGo     = snapTxt \"{snapTxtBefore}\" → \"{snapTxtAfter}\""
+            + "  (expect 含「最新」+ 与下拉首行时间一致 + scrollTop=0)");
+
         await Task.Delay(300);
         var shot2 = Path.Combine(smokeDir, "02-after-scan.png");
         await host.CapturePreviewAsync(shot2);
@@ -1607,7 +2277,8 @@ internal static class Program
         // 否则截图只能拍到标题栏，看不出内容对不对。
         await host.ExecuteScriptAsync(
             "(function(){var hs=document.querySelectorAll('section.sec.collapsed .sec-head');for(var i=0;i<hs.length;i++)hs[i].click();return hs.length;})()");
-        await c.WaitAsync("String(document.querySelectorAll('section.sec.collapsed').length)",
+        await c.RequireAsync("treeSectionsExpanded",
+            "String(document.querySelectorAll('section.sec.collapsed').length)",
             v => v is not null && v.Contains("\"0\""), 5000);
 
         // 明细区在首屏之下。滚过去，验证目录树真的渲染了行。
@@ -1625,7 +2296,8 @@ internal static class Program
         var clicked = (await host.ExecuteScriptAsync(
             "(function(){var t=document.querySelector('.tree-row .tw[data-toggle]:not(.leaf)');if(!t)return 'none';t.click();return (t.parentElement.textContent||'').slice(0,60);})()"))?.Trim('"');
         // 等子行真的插进来（打开是增量的，几十毫秒），别睡 700 ms
-        var grew = await c.WaitAsync("String(document.querySelectorAll('.tree-row').length)",
+        var grew = await c.RequireAsync("treeExpand",
+            "String(document.querySelectorAll('.tree-row').length)",
             v => v is not null && rowsBefore is not null && v != rowsBefore, 5000);
         var shot4 = Path.Combine(smokeDir, "04-expanded.png");
         await host.CapturePreviewAsync(shot4);
@@ -1669,8 +2341,7 @@ internal static class Program
         try
         {
             // ExecuteScriptAsync 回的是 JSON 字符串字面量（里面还套着转义），要解两层
-            var rectText = JsonNode.Parse(rectRaw ?? "\"\"")?.GetValue<string>() ?? "{}";
-            var r = JsonNode.Parse(rectText)!.AsObject();
+            var r = ParseJsJson(rectRaw)?.AsObject() ?? throw new InvalidOperationException("tbDrag 矩形解不出来");
             var rx = r["x"]!.GetValue<int>();
             var ry = r["y"]!.GetValue<int>();
             var rw = r["w"]!.GetValue<int>();
@@ -1683,8 +2354,19 @@ internal static class Program
             await Task.Delay(300);
             Log($"winAtDrag = {AppWindow.DescribeWindowAt(rx + rw / 2, my)}");
             Log($"winAtMenu = {AppWindow.DescribeWindowAt(mx, my)}");
-            Log($"hitDrag   = {AppWindow.ProbeChildHitTest(rx + rw / 2, my)}  (expect 2 = HTCAPTION)");
-            Log($"hitMenu   = {AppWindow.ProbeChildHitTest(mx, my)}  (expect 1 = HTCLIENT)");
+
+            // 命中码逐项断言（2026-12-26 审计第 9 条：以前只拼进一条日志，坏了要靠人读报告）。
+            // 拖拽区必须 2 = HTCAPTION（页面靠 app-region:drag 报给 Chromium，宿主按它返回），
+            // 菜单按钮区必须 1 = HTCLIENT（不然菜单点不动）。
+            void Hit(string what, int got, int want, string note)
+            {
+                c.Log($"{what,-11}= {got}   (expect {want} = {note})");
+                if (got != want)
+                    c.Fail(what.Trim(), $"命中码 {got}，期望 {want}（{note}）");
+            }
+
+            Hit("hitDrag", AppWindow.ProbeChildHitTest(rx + rw / 2, my), 2, "HTCAPTION");
+            Hit("hitMenu", AppWindow.ProbeChildHitTest(mx, my), 1, "HTCLIENT");
 
             // 左右上下那圈是父窗口的缩放区，10/11/12/15 分别是左右上下，
             // 13-17 是四角 —— 这几个数不对，说明 WebView 又把边框盖回去了。
@@ -1694,16 +2376,19 @@ internal static class Program
             // SetWindowPlacement 显示过窗口又藏回去，要确认最大化状态没被 SW_HIDE 弄丢
             Log($"classIcon = 0x{AppWindow.ClassIcon():X}   (0 = 没挂上，任务栏会是默认图标)");
             Log($"zoomed    = {AppWindow.IsMaximized()}   (settings.json 里 max=1 时应为 True)");
-            Log($"hitEdgeL  = {AppWindow.ProbeChildHitTest(3, chh / 2)}   (expect 10 = HTLEFT)");
-            Log($"hitEdgeR  = {AppWindow.ProbeChildHitTest(cw - 4, chh / 2)}   (expect 11 = HTRIGHT)");
-            Log($"hitCornerRT = {AppWindow.ProbeChildHitTest(cw - 4, 3)}   (expect 14 = HTTOPRIGHT)");
-            Log($"hitEdgeT  = {AppWindow.ProbeChildHitTest(cw / 2, 3)}   (expect 12 = HTTOP)");
-            Log($"hitEdgeB  = {AppWindow.ProbeChildHitTest(cw / 2, chh - 4)}   (expect 15 = HTBOTTOM)");
-            Log($"hitCorner = {AppWindow.ProbeChildHitTest(3, chh - 4)}   (expect 16 = HTBOTTOMLEFT)");
+            if (AppWindow.ClassIcon() == 0)
+                c.Fail("classIcon", "窗口图标没挂上（任务栏会是默认图标）");
+
+            Hit("hitEdgeL", AppWindow.ProbeChildHitTest(3, chh / 2), 10, "HTLEFT");
+            Hit("hitEdgeR", AppWindow.ProbeChildHitTest(cw - 4, chh / 2), 11, "HTRIGHT");
+            Hit("hitCornerRT", AppWindow.ProbeChildHitTest(cw - 4, 3), 14, "HTTOPRIGHT");
+            Hit("hitEdgeT", AppWindow.ProbeChildHitTest(cw / 2, 3), 12, "HTTOP");
+            Hit("hitEdgeB", AppWindow.ProbeChildHitTest(cw / 2, chh - 4), 15, "HTBOTTOM");
+            Hit("hitCorner", AppWindow.ProbeChildHitTest(3, chh - 4), 16, "HTBOTTOMLEFT");
         }
         catch (Exception ex)
         {
-            Log($"hitTest FAILED: {ex.Message}");
+            c.Fail("hitTest", "标题栏命中测试抛异常：" + ex.Message);
         }
     }
 
@@ -1718,7 +2403,8 @@ internal static class Program
         void Log(string line) => c.Log(line);
 
         await host.ExecuteScriptAsync("document.getElementById('menuSettings').click()");
-        await c.WaitHasAsync("String(!document.getElementById('settingsMask').hidden)", "true", 4000);
+        await c.RequireHasAsync("themeSettingsOpen",
+            "String(!document.getElementById('settingsMask').hidden)", "true", 4000);
         var shotSet = Path.Combine(smokeDir, "07-settings.png");
         await host.CapturePreviewAsync(shotSet);
         Log($"shot7   = {shotSet} ({new FileInfo(shotSet).Length} B)");
@@ -1730,12 +2416,14 @@ internal static class Program
         var winSaveInit = (await host.ExecuteScriptAsync(
             "document.getElementById('winSaveSw').getAttribute('aria-checked')"))?.Trim('"');
         await host.ExecuteScriptAsync("document.getElementById('winSaveSw').click()");
-        await c.WaitAsync("document.getElementById('winSaveSw').getAttribute('aria-checked')",
+        await c.RequireAsync("winSaveFlip",
+            "document.getElementById('winSaveSw').getAttribute('aria-checked')",
             v => v is not null && v.Trim('"') != winSaveInit, 3000);
         var winSaveFlip = (await host.ExecuteScriptAsync(
             "document.getElementById('winSaveSw').getAttribute('aria-checked')"))?.Trim('"');
         await host.ExecuteScriptAsync("document.getElementById('winSaveSw').click()");
-        await c.WaitAsync("document.getElementById('winSaveSw').getAttribute('aria-checked')",
+        await c.RequireAsync("winSaveRestore",
+            "document.getElementById('winSaveSw').getAttribute('aria-checked')",
             v => v is not null && v.Trim('"') == winSaveInit, 3000);
         var winSaveBack = (await host.ExecuteScriptAsync(
             "document.getElementById('winSaveSw').getAttribute('aria-checked')"))?.Trim('"');
@@ -1745,7 +2433,8 @@ internal static class Program
         Log($"themeBefore = {await host.ExecuteScriptAsync("document.documentElement.getAttribute('data-theme')")}");
         await host.ExecuteScriptAsync(
             "(function(){var b=document.querySelector('#themeSeg [data-mode=\\\"light\\\"]');if(!b)return 'no-btn';b.click();return 'ok';})()");
-        await c.WaitHasAsync("String(document.documentElement.getAttribute('data-theme'))", "light", 8000);
+        await c.RequireHasAsync("themeLight",
+            "String(document.documentElement.getAttribute('data-theme'))", "light", 8000);
         var shotLight = Path.Combine(smokeDir, "08-light.png");
         await host.CapturePreviewAsync(shotLight);
         Log($"shot8   = {shotLight} ({new FileInfo(shotLight).Length} B)");
@@ -1764,17 +2453,25 @@ internal static class Program
         // 浅色下的输入框：用户反馈「看着像禁用态」。截一张编辑弹窗（灰色底的输入框
         // 配几乎看不见的边框），量一下背景与边框，别只看判据。
         await host.ExecuteScriptAsync("document.getElementById('setClose').click()");
-        await c.WaitHasAsync("String(!document.getElementById('settingsMask').hidden)", "false", 4000);
+        await c.RequireHasAsync("themeSettingsClose",
+            "String(!document.getElementById('settingsMask').hidden)", "false", 4000);
         await host.ExecuteScriptAsync("document.getElementById('menuRules').click()");
-        await c.WaitHasAsync("String(window.__dwView)", "rules", 6000);
-        await host.ExecuteScriptAsync("document.getElementById('rlAddRule').click()");
-        // 编辑弹窗：只等元素出现（隐藏状态下原来也能填值），顺便把「可不可见」写进报告 ——
-        // 实测它一直是隐藏的，而旧脚本不等待，所以这条判据从来没暴露过。
-        await c.WaitHasAsync("String(!!document.getElementById('rfKey'))", "true", 4000);
-        var rfVisible = await host.ExecuteScriptAsync(
-            "String(!!document.getElementById('rfKey') && document.getElementById('rfKey').offsetParent!==null)");
-        if (rfVisible is not null && rfVisible.Contains("false"))
-            Log("rfEdit     = 编辑弹窗不可见（rlAddRule 没把它打开），后续靠元素存在直接填值");
+        await c.RequireHasAsync("themeRulesView", "String(window.__dwView)", "rules", 6000);
+        // 编辑弹窗：**等它真的可见**（老判据只等 `#rfKey` 存在 —— 那是静态节点，恒真；
+        // 实测有的轮次弹窗根本没打开却照样往下填值，2026-12-26 审计第 8 条）。
+        // 点「新增规则」可能被 `openEditor` 的 saving 守卫吞掉，所以重试几次再等。
+        var editorUp = false;
+        for (var attempt = 0; attempt < 20 && !editorUp; attempt++)
+        {
+            await host.ExecuteScriptAsync("document.getElementById('rlAddRule').click()");
+            editorUp = await c.WaitAsync(
+                "String(!document.getElementById('ruleMask').hidden"
+                + " && document.getElementById('rfKey').offsetParent!==null)",
+                v => v?.Contains("true") == true, 500, 60);
+        }
+
+        if (!editorUp)
+            c.Fail("themeRuleEditor", "点了「新增规则」但编辑弹窗没打开（或不可见）");
         var shotLightInput = Path.Combine(smokeDir, "09-light-input.png");
         await host.CapturePreviewAsync(shotLightInput);
         Log($"shot9b  = {shotLightInput} ({new FileInfo(shotLightInput).Length} B)");
@@ -1783,29 +2480,34 @@ internal static class Program
             + "return 'bg='+s.backgroundColor+' border='+s.borderTopWidth+' '+s.borderTopColor;})()")}"
             + "  (expect bg=rgb(255, 255, 255) border≈1px rgb(198, 204, 215)；"
             + "150% 缩放下 Chromium 会把 1px 取整成 1 物理像素，读数是 0.667px)");
-        // 浅色下这两条也得一致（深色那边在 selBarBg 里量过）
-        Log($"lightSelBar = {await host.ExecuteScriptAsync(
-            "(function(){var a=getComputedStyle(document.getElementById('snapBtn'));"
-            + "var b=getComputedStyle(document.getElementById('rangeBtn'));"
-            + "return 'snap='+a.backgroundColor+' range='+b.backgroundColor"
-            + "+' same='+(a.backgroundColor===b.backgroundColor);})()")}"
-            + "  (expect 都是 rgb(255, 255, 255))");
+        // 浅色下两条选择条的底色也得一致（深色那边在 selBarBg 里量过）
+        var lightBar = await BarCompareAsync(host);
+        if (lightBar.StartsWith("FAIL|", StringComparison.Ordinal))
+            c.Fail("lightSelBar", lightBar[5..]);
+        else if (lightBar.StartsWith("SKIP|", StringComparison.Ordinal))
+            c.Skip("lightSelBar", lightBar[5..]);
+        else
+            c.Log($"lightSelBar = {lightBar}  (expect OK|same=true，浅色都是 rgb(255, 255, 255))");
 
+        // 取消必须真的把弹窗关掉（老脚本点完 #rfCancel 只睡 200 ms，从不断言 —— 审计 G 组「部分」）
         await host.ExecuteScriptAsync("document.getElementById('rfCancel').click()");
-        await Task.Delay(200);
+        await c.RequireHasAsync("ruleEditorCancel",
+            "String(!document.getElementById('ruleMask').hidden)", "false", 4000);
         await host.ExecuteScriptAsync(
             "(function(){window.__dwBackFromRules&&window.__dwBackFromRules();return 'ok';})()");
-        await c.WaitAsync("String(window.__dwView)",
+        await c.RequireAsync("themeBackFromRules", "String(window.__dwView)",
             v => v is not null && !v.Contains("rules"), 6000);
         // 后面的步骤要继续在设置面板里点主题，重新打开
         await host.ExecuteScriptAsync("document.getElementById('menuSettings').click()");
-        await c.WaitHasAsync("String(!document.getElementById('settingsMask').hidden)", "true", 4000);
+        await c.RequireHasAsync("themeSettingsReopen",
+            "String(!document.getElementById('settingsMask').hidden)", "true", 4000);
 
         // 切回深色并关面板，后面截图保持用户默认状态
         await host.ExecuteScriptAsync(
             "(function(){var b=document.querySelector('#themeSeg [data-mode=\\\"dark\\\"]');if(b)b.click();" +
             "var x=document.getElementById('setClose');if(x)x.click();return 'ok';})()");
-        await Task.Delay(400);
+        await c.RequireHasAsync("themeBackToDark",
+            "String(document.documentElement.getAttribute('data-theme'))", "dark", 8000);
     }
 
 
@@ -1831,7 +2533,7 @@ internal static class Program
                 "if(b)b.click();return 'ok';})()");
             // 量到页面**真的**切过去为止。以前量的是「发脚本到返回」，实测恒为 0 ms ——
             // 当年 82→153→297→582 的递增它一个都抓不到，那条判据等于没写。
-            var switched = await c.WaitHasAsync(
+            var switched = await c.RequireHasAsync("themeFlip" + i,
                 "String(document.documentElement.getAttribute('data-theme'))", mode, 8000);
             swFlip.Stop();
             Log($"flip {i} -> {mode}  switched={switched}  {swFlip.ElapsedMilliseconds} ms"
@@ -1854,43 +2556,164 @@ internal static class Program
         // 回来时宿主还要把状态写回页面（data-winmax 决定图标是方块还是叠框）。
         var winBefore = await StatsAsync(host);
         await host.ExecuteScriptAsync("document.getElementById('winMax').click()");
-        await c.WaitHasAsync("String(document.documentElement.getAttribute('data-winmax'))", "1", 6000);
+        await c.RequireHasAsync("winMaximize",
+            "String(document.documentElement.getAttribute('data-winmax'))", "1", 6000);
         var shotMax = Path.Combine(smokeDir, "09-maximized.png");
         await host.CapturePreviewAsync(shotMax);
         Log($"shot9   = {shotMax} ({new FileInfo(shotMax).Length} B)");
         Log($"winmax  = {await host.ExecuteScriptAsync("document.documentElement.getAttribute('data-winmax')")}");
         Log($"statsMax= {await StatsAsync(host)}");
         await host.ExecuteScriptAsync("document.getElementById('winMax').click()");
-        await c.WaitHasAsync("String(document.documentElement.getAttribute('data-winmax'))", "0", 6000);
+        await c.RequireHasAsync("winRestore",
+            "String(document.documentElement.getAttribute('data-winmax'))", "0", 6000);
         Log($"winmax2 = {await host.ExecuteScriptAsync("document.documentElement.getAttribute('data-winmax')")}");
         Log($"statsBack = {await StatsAsync(host)}  (before: {winBefore})");
     }
 
 
     /// <summary>
-    /// 扫描按钮 → 弹框 → 消息桥 → 真扫（本次改造重点）
+    /// 高级弹层（`#advancedMask`，审计 I 组整组零点击）。
+    ///
+    /// 只做**不联网、不真激活**的那几条：打开 / 关闭 / 遮罩外点、空激活码提交的本地提示、
+    /// 未激活时点「规则库更新」的本地拒绝提示、`#advHelpBtn` 展开收起。
+    /// `#advGet` / `#advIntroUrl` / `#advRulesMsg` 里的跳转链接**不点** —— 点了会把用户的
+    /// 系统浏览器拉起来。已激活时的取消确认只在真已激活的环境里验（否则 Skip）。
+    /// </summary>
+    private static async Task SmokeAdvanced(SmokeCtx c)
+    {
+        var host = c.Host;
+        void Log(string line) => c.Log(line);
+
+        await host.ExecuteScriptAsync("document.getElementById('menuAdvanced').click()");
+        await c.RequireHasAsync("advMaskOpen",
+            "String(!document.getElementById('advancedMask').hidden)", "true", 4000);
+        // 打开只推本地状态（`panzcli status --json`，不联网）；状态到了按钮才可点
+        await c.RequireAsync("advStateArrived",
+            "String(!document.getElementById('advRulesUpgrade').disabled)",
+            v => v?.Contains("true") == true, 10000, 120);
+
+        var pill = ((await host.ExecuteScriptAsync(
+            "String((document.getElementById('advLicPill')||{}).textContent||'').trim()")) ?? "").Trim('"');
+        Log($"advOpen    = licPill=\"{pill}\"  (临时数据根里没有许可 → 期望「未激活」)");
+
+        var actDisabled = ((await host.ExecuteScriptAsync(
+            "String(!!document.getElementById('advActivate').disabled)")) ?? "").Trim('"');
+        if (pill == "未激活" && actDisabled == "true")
+        {
+            // 找不到随包 panzcli.exe 时激活按钮是灰的（点了也不会有反应），这一分支无从验
+            c.Skip("advActivateEmpty", "本机没找到随包 panzcli.exe，激活按钮是灰的（要在发布目录里跑）");
+            c.Skip("advRulesUpgradeReject", "本机没找到随包 panzcli.exe，规则库更新的未激活拒绝分支同样无从验");
+            Log($"advDisabled= 激活按钮 disabled=true，licMsg=\"{await host.ExecuteScriptAsync(
+                "String((document.getElementById('advLicMsg')||{}).textContent||'')")}\"");
+        }
+        else if (pill == "未激活")
+        {
+            // ① 空激活码提交：本地校验直接给提示，一个请求都不发
+            await host.ExecuteScriptAsync("document.getElementById('advActivate').click()");
+            await c.RequireAsync("advEmptyCodeMsg",
+                "(function(){var m=document.getElementById('advLicMsg');"
+                + "return String(!!m&&!m.hidden&&String(m.textContent||'').indexOf('请先填激活码')>=0);})()",
+                v => v?.Contains("true") == true, 3000);
+            Log($"advActivate= 空码提交 → \"{await host.ExecuteScriptAsync(
+                "document.getElementById('advLicMsg').textContent")}\"");
+
+            // ② 未激活点「规则库更新」：本地拒绝（先判 cli 在不在，再判激活态）
+            await host.ExecuteScriptAsync("document.getElementById('advRulesUpgrade').click()");
+            await c.RequireAsync("advRulesReject",
+                "(function(){var m=document.getElementById('advRulesMsg');"
+                + "return String(!!m&&!m.hidden&&String(m.textContent||'').length>0);})()",
+                v => v?.Contains("true") == true, 3000);
+            var rulesMsg = ((await host.ExecuteScriptAsync(
+                "String(document.getElementById('advRulesMsg').textContent||'')")) ?? "").Trim('"');
+            Log($"advRulesUp = \"{rulesMsg}\"");
+            if (rulesMsg.Contains("未找到 panzcli.exe"))
+                c.Skip("advRulesUpgradeReject", "本机没找到随包 panzcli.exe（不在发布目录？），未激活拒绝分支无从验");
+            else if (!rulesMsg.Contains("请先激活高级功能"))
+                c.Fail("advRulesRejectText", $"未激活时点规则库更新的提示不对：{rulesMsg}");
+        }
+        else
+        {
+            c.Skip("advActivateEmpty", $"本机许可状态是「{pill}」，空码提示分支不适用（冒烟不真的激活 / 取消激活）");
+        }
+
+        // ③ 取消激活确认框：只在真已激活时验「暂不取消」——**不点**确认，不发 deactivate
+        if (pill.StartsWith("已激活", StringComparison.Ordinal))
+        {
+            await host.ExecuteScriptAsync("document.getElementById('advActivate').click()");
+            await c.RequireHasAsync("advDeactMaskOpen",
+                "String(!document.getElementById('advDeactMask').hidden)", "true", 3000);
+            await host.ExecuteScriptAsync("document.getElementById('advDeactCancel').click()");
+            await c.RequireHasAsync("advDeactCancelled",
+                "String(!document.getElementById('advDeactMask').hidden)", "false", 3000);
+            Log("advDeact   = 已激活 → 点取消激活弹确认 → 暂不取消（没发 deactivate）");
+        }
+        else
+        {
+            c.Skip("advDeactConfirm", $"许可状态「{pill}」没有可取消的激活，确认框无从验");
+        }
+
+        // ④ 「功能介绍」展开 / 收起
+        await host.ExecuteScriptAsync("document.getElementById('advHelpBtn').click()");
+        await c.RequireAsync("advHelpOpen",
+            "(function(){return String(!document.getElementById('advHelpPanel').hidden"
+            + "&& document.getElementById('advHelpBtn').getAttribute('aria-expanded')==='true');})()",
+            v => v?.Contains("true") == true, 3000);
+        await host.ExecuteScriptAsync("document.getElementById('advHelpBtn').click()");
+        await c.RequireAsync("advHelpClose",
+            "String(document.getElementById('advHelpPanel').hidden)", v => v?.Contains("true") == true, 3000);
+
+        // ⑤ 外链只断言存在与文案，**不点**（点了会拉起系统浏览器）
+        var links = ParseJsJson(await host.ExecuteScriptAsync(
+            "(function(){var g=document.getElementById('advGet'),u=document.getElementById('advIntroUrl');"
+            + "return JSON.stringify({get:g?String(g.textContent||'').trim():null,"
+            + "  intro:u?String(u.textContent||'').trim():null});})()"));
+        var getText = links?["get"]?.GetValue<string>();
+        var introText = links?["intro"]?.GetValue<string>();
+        Log($"advLinks   = advGet=\"{getText}\" advIntroUrl=\"{introText}\"  (只读，不点：外链会开系统浏览器)");
+        if (string.IsNullOrEmpty(getText) || string.IsNullOrEmpty(introText))
+            c.Fail("advLinks", "高级弹层里的外链入口文字取不到（控件没了？）");
+
+        // ⑥ #advClose 关闭
+        await host.ExecuteScriptAsync("document.getElementById('advClose').click()");
+        await c.RequireHasAsync("advMaskClosed",
+            "String(!document.getElementById('advancedMask').hidden)", "false", 4000);
+
+        // ⑦ 再开一次 → 遮罩外点（监听的是 mousedown，只能派发 mousedown）
+        await host.ExecuteScriptAsync("document.getElementById('menuAdvanced').click()");
+        await c.RequireHasAsync("advMaskReopen",
+            "String(!document.getElementById('advancedMask').hidden)", "true", 4000);
+        await host.ExecuteScriptAsync(
+            "document.getElementById('advancedMask').dispatchEvent("
+            + "new MouseEvent('mousedown',{bubbles:true,cancelable:true}))");
+        await c.RequireHasAsync("advMaskOutsideClose",
+            "String(!document.getElementById('advancedMask').hidden)", "false", 4000);
+    }
+
+
+    /// <summary>
+    /// 扫描按钮 → 弹框 → 消息桥 → 小目录真扫 → 完成框「留在此页」
+    ///
+    /// 全盘扫描那一次已经在「全盘扫描」段走真实 UI 了（`#scOk` + `#doneGo`），
+    /// 这里用小目录（C:\Windows\Fonts）验「postMessage 直连 + 跨卷互斥被拒」，
+    /// 完成框这一轮点 `#doneStay`：**不跳转**、屏幕上的快照一像素不动。
     /// </summary>
     private static async Task SmokeScanBridge(SmokeCtx c)
     {
         var host = c.Host;
-        var smokeDir = c.OutDir;
         void Log(string line) => c.Log(line);
 
         // 点「扫描」按钮 —— 这一段只验「按钮 → 弹框」。真正发扫描要再点一次「确定」。
-        //
-        // 原脚本点到按钮就去轮询「按钮文案变成扫描中…」，可弹框挡着、消息根本没发出去：
-        // 实测每轮都是 scanBtn2 = "扫描 C 盘"、stats6 == statsBtn、截图跟 01b 一模一样。
-        // 从加二选一弹框那天起这段就是空转 —— 白等 3.4 s，还占了一张截图的坑。
         await host.ExecuteScriptAsync(
             "(function(){document.body.scrollTop=0;var b=document.getElementById('scanBtn');if(!b)return 'no-btn';b.click();return 'clicked';})()");
-        var dlgUp = await c.WaitHasAsync(
+        var dlgUp = await c.RequireHasAsync("bridgeDlgUp",
             "String(!document.getElementById('scanMask').hidden)", "true", 4000);
         Log($"scanBtn    = \"{await host.ExecuteScriptAsync("document.getElementById('scanBtn').textContent")}\""
             + $"  dlg={dlgUp}  (expect 弹框出现、按钮文案此时还没变)");
 
         // 取消：不能因为点了按钮就把整盘扫一遍
         await host.ExecuteScriptAsync("document.getElementById('scCancel').click()");
-        await c.WaitHasAsync("String(!document.getElementById('scanMask').hidden)", "false", 4000);
+        await c.RequireHasAsync("bridgeDlgCancel",
+            "String(!document.getElementById('scanMask').hidden)", "false", 4000);
 
         // 后半条链（postMessage → 宿主扫描 → 完成回推）用小目录走一遍：
         // 全盘上面已经扫过了，这里只验链路通不通，不重复花十几秒。
@@ -1905,25 +2728,42 @@ internal static class Program
             "window.chrome.webview.postMessage({action:'scan',root:"
             + JsonText.Quote(smallRoot) + ",elevate:false})");
 
-        var started = await c.WaitHasAsync(
+        var started = await c.RequireHasAsync("bridgeScanStarted",
             "document.getElementById('scanBtn').textContent", "扫描中", 10000);
-        var finished = await c.WaitAsync(
+        var finished = await c.RequireAsync("bridgeScanFinished",
             "document.getElementById('scanBtn').textContent",
-            v => v is not null && v.Contains("扫描") && !v.Contains("扫描中"), 90000);
+            v => v is not null && v.Contains("扫描") && !v.Contains("扫描中"), 90000, 200);
 
-        // 扫完会弹「扫描完成」框（state:'done' 带 prompt），不关掉后面所有点击都被它挡着
-        var doneDlg = await c.WaitHasAsync(
+        // 扫完会弹「扫描完成」框（state:'done' 带 prompt）：点「留在此页」——
+        // 视图和屏幕上的快照都不许动（新快照只进下拉，等用户自己点）。
+        await c.RequireHasAsync("bridgeDoneDialog",
             "String(!document.getElementById('doneMask').hidden)", "true", 6000);
-        if (doneDlg)
-        {
-            await host.ExecuteScriptAsync("document.getElementById('doneClose').click()");
-            await c.WaitHasAsync("String(!document.getElementById('doneMask').hidden)", "false", 4000);
-        }
+
+        // 判据的基准取在**弹框已经出来之后**：弹框弹出那一刻清单已经刷新过
+        //（`syncSnapListAfterScan` 让新快照先出现在下拉里，这是设计行为）。
+        // 这里量的是「点『留在此页』这个动作本身」不许换画面。
+        // 注意：这一轮扫的是子目录（Fonts），清单换成子目录那一条，屏幕上那份快照
+        // 本来就可能被重贴标签 —— 那是冒烟用子目录探针的副作用，不是这个按钮的行为。
+        var beforeView = ((await host.ExecuteScriptAsync("String(window.__dwView)")) ?? "").Trim('"');
+        var beforeSnapTxt = ((await host.ExecuteScriptAsync(
+            "(document.getElementById('snapTxt')||{}).textContent||''")) ?? "").Trim('"');
+        await host.ExecuteScriptAsync("document.getElementById('doneStay').click()");
+        await c.RequireHasAsync("bridgeDoneStayClosed",
+            "String(!document.getElementById('doneMask').hidden)", "false", 4000);
+        var afterView = ((await host.ExecuteScriptAsync("String(window.__dwView)")) ?? "").Trim('"');
+        var afterSnapTxt = ((await host.ExecuteScriptAsync(
+            "(document.getElementById('snapTxt')||{}).textContent||''")) ?? "").Trim('"');
+        if (afterView != beforeView || afterSnapTxt != beforeSnapTxt)
+            c.Fail("doneStayKeepsScreen",
+                $"点「留在此页」却切了画面：view {beforeView}→{afterView}，snapTxt「{beforeSnapTxt}」→「{afterSnapTxt}」");
+        Log($"doneStay   = view {beforeView}→{afterView}，snapTxt 未变={afterSnapTxt == beforeSnapTxt}"
+            + "  (expect 不跳转)");
 
         var rejected = c.LogTail(logMark).Contains("被拒");
+        if (!rejected)
+            c.Fail("scanBridgeReject", "第二条扫描请求没被拒（跨卷互斥失灵，日志里没有「被拒」）");
         Log($"scanBridge = dlg={dlgUp} started={started} finished={finished}"
-            + $" rejected={rejected} doneDlg={doneDlg}"
-            + $"  (expect 全 True：按钮→弹框→消息桥→扫描→完成→互斥)");
+            + $" rejected={rejected}  (expect 全 True：按钮→弹框→消息桥→扫描→完成→互斥)");
     }
 
 
@@ -1982,7 +2822,7 @@ internal static class Program
                 + JsonText.Quote(pendingPath)
                 + ",app:'性能日志',cat:'系统组件',form:'app'})");
             // 等事务真的落了库（pending 减一条），不睡 900 ms
-            await c.WaitDbAsync("复核确认落库（pending 减一条）", p => p.CountPending() < pendingBefore, 10000);
+            await c.RequireDbAsync("confirmTx", p => p.CountPending() < pendingBefore, 10000);
         }
 
         using (var probe = Store.Open(db))
@@ -2160,10 +3000,16 @@ internal static class Program
         }
 
         await host.ExecuteScriptAsync("document.getElementById('menuRules').click()");
-        await c.WaitHasAsync("String(window.__dwView)", "rules", 6000);
+        await c.RequireHasAsync("rulesViewOpen", "String(window.__dwView)", "rules", 6000);
         // rows/cats 不在这里量：默认落在「待复核」时，藏着的那两张表按脏标记延后渲染
+        // 说明文案（`#rlTitle` / `#rlDesc`）以前读的是 `#rlScope` —— 那个 id 早就不存在了
+        // （2026-12-26 审计第 5 条），现在读真节点并纳入比对。
+        var rlTitle = ((await host.ExecuteScriptAsync(
+            "String((document.getElementById('rlTitle')||{}).textContent||'').trim()")) ?? "").Trim('"');
+        var rlDesc = ((await host.ExecuteScriptAsync(
+            "String((document.getElementById('rlDesc')||{}).textContent||'').trim()")) ?? "").Trim('"');
         Log($"rulesView  = view={await host.ExecuteScriptAsync("String(window.__dwView)")}"
-            + $" scope={await host.ExecuteScriptAsync("String((document.getElementById('rlScope')||{}).textContent||'')")}"
+            + $" title=\"{rlTitle}\" desc=\"{rlDesc}\""
             // 规则页也要有那排盘符（没有「全部卷」），返回按钮只在这一页露出
             + $" pills={await host.ExecuteScriptAsync(
                 "String(document.querySelectorAll('#volSwitch .vol-pill').length)")}"
@@ -2171,7 +3017,9 @@ internal static class Program
                 "String(document.querySelectorAll('#volSwitch [data-vol=\"\"]').length)")}"
             + $" back={await host.ExecuteScriptAsync(
                 "String(!document.getElementById('rlBack').hidden)")}"
-            + "  (expect pills>0 / 0 / true)");
+            + "  (expect 标题属于四栏之一 / 描述非空 / pills>0 / 0 / true)");
+        if (rlTitle.Length == 0 || rlDesc.Length == 0)
+            c.Fail("rulesPageMeta", $"规则页标题或栏说明是空的：title=\"{rlTitle}\" desc=\"{rlDesc}\"");
         var shotRules = Path.Combine(smokeDir, "10-rules.png");
         await host.CapturePreviewAsync(shotRules);
         Log($"shot10  = {shotRules} ({new FileInfo(shotRules).Length} B)");
@@ -2197,10 +3045,15 @@ internal static class Program
             "document.querySelector('#rlTabs [data-tab=\"rules\"]').click()");
         // 空库时表里本来就没行，别白等 —— 只有库里有规则才值得等渲染
         if (c.RuleBase > 0)
-            await c.WaitAsync("String(document.querySelectorAll('#rlRows tr').length)",
+            await c.RequireAsync("rulesTabRows", "String(document.querySelectorAll('#rlRows tr').length)",
                 v => v is not null && v.Trim('"') != "0", 6000);
         else
             await Task.Delay(200);
+        // 「规则」栏切过去之后，标题 / 说明要跟着栏走（同一份 TAB_META 渲染）
+        var rulesTabTitle = ((await host.ExecuteScriptAsync(
+            "String((document.getElementById('rlTitle')||{}).textContent||'').trim()")) ?? "").Trim('"');
+        if (rulesTabTitle != "规则")
+            c.Fail("rulesTabTitle", $"切到「规则」栏后 #rlTitle 是「{rulesTabTitle}」");
         // 判据是「表里的行数 == 库里的条数」。原来写死 expect 273（那是某次全盘的数），
         // 冒烟库只有几条，这条永远不成立 —— 等于没判。
         Log($"tabRules   = rows={await host.ExecuteScriptAsync(
@@ -2208,11 +3061,15 @@ internal static class Program
             + $" db={c.RuleBase}  (expect 相等)");
         await host.ExecuteScriptAsync(
             "document.querySelector('#rlTabs [data-tab=\"cats\"]').click()");
-        await c.WaitAsync("String(document.querySelectorAll('#rlCats li').length)",
+        await c.RequireAsync("catsTabRows", "String(document.querySelectorAll('#rlCats li').length)",
             v => v is not null && v.Trim('"') != "0", 6000);
+        var catsTabTitle = ((await host.ExecuteScriptAsync(
+            "String((document.getElementById('rlTitle')||{}).textContent||'').trim()")) ?? "").Trim('"');
         Log($"tabCats    = cats={await host.ExecuteScriptAsync(
             "String(document.querySelectorAll('#rlCats li').length)")}"
-            + $" db={c.CatBase}  (expect 相等)");
+            + $" db={c.CatBase}  title=\"{catsTabTitle}\"  (expect 相等 / 分类)");
+        if (catsTabTitle != "分类")
+            c.Fail("catsTabTitle", $"切到「分类」栏后 #rlTitle 是「{catsTabTitle}」");
         await host.ExecuteScriptAsync(
             "document.querySelector('#rlTabs [data-tab=\"rules\"]').click()");
         await Task.Delay(200);
@@ -2278,7 +3135,8 @@ internal static class Program
         Log($"buildBtn   = \"{await host.ExecuteScriptAsync(
             "document.getElementById('scanBtn').textContent")}\"  (expect 重建 C 盘)");
         await host.ExecuteScriptAsync("document.getElementById('scanBtn').click()");
-        await c.WaitHasAsync("String(!document.getElementById('rebuildMask').hidden)", "true", 4000);
+        await c.RequireHasAsync("buildDialogOpen",
+            "String(!document.getElementById('rebuildMask').hidden)", "true", 4000);
         Log($"buildDlg   = hidden={await host.ExecuteScriptAsync(
             "String(document.getElementById('rebuildMask').hidden)")}"
             + $" mode={await host.ExecuteScriptAsync(
@@ -2302,7 +3160,7 @@ internal static class Program
 
         await host.ExecuteScriptAsync("document.getElementById('rbOk').click()");
         // 重建只重算归属、不写规则：等 toast 出来就算跑完了（原来睡 1.8 s）
-        await c.WaitAsync("String((document.getElementById('appToast')||{}).textContent||'')",
+        await c.RequireAsync("buildRunToast", "String((document.getElementById('appToast')||{}).textContent||'')",
             v => v is not null && v.Trim('"').Length > 0, 20000);
         long rulesAfterBuild;
         using (var probe = Store.Open(db))
@@ -2310,9 +3168,12 @@ internal static class Program
         Log($"buildRun   = rules {rulesBeforeBuild}→{rulesAfterBuild}  (expect 不变)  "
             + $"toast={await host.ExecuteScriptAsync(
                 "String((document.getElementById('appToast')||{}).textContent||'')")}");
+        if (rulesAfterBuild != rulesBeforeBuild)
+            c.Fail("buildRunRules", $"「重建」不该写规则：{rulesBeforeBuild}→{rulesAfterBuild}");
 
         // 弹框必须真的关掉再点「新增」—— 遮罩还在时点是点在遮罩上，编辑弹窗不会打开。
-        await c.WaitHasAsync("String(!document.getElementById('rebuildMask').hidden)", "false", 15000);
+        await c.RequireHasAsync("buildDlgClosed",
+            "String(!document.getElementById('rebuildMask').hidden)", "false", 15000);
 
         // ①-a 新增：路径故意用正斜杠，让宿主那边做归一化（/ → \、转小写、去尾反斜杠）
         //
@@ -2327,40 +3188,69 @@ internal static class Program
             // 这里不走 WaitHasAsync：重试期间的「没打开」是正常现象，
             // 走那条路径会往报告里刷一串 400 ms 超时噪声。
             editorOpen = (await host.ExecuteScriptAsync(
-                "String(!document.getElementById('ruleMask').hidden)"))?.Contains("true") == true;
+                "String(!document.getElementById('ruleMask').hidden &&"
+                + " document.getElementById('rfKey').offsetParent!==null)"))?.Contains("true") == true;
             if (!editorOpen)
                 await Task.Delay(200);
         }
 
+        if (!editorOpen)
+            c.Fail("ruleEditorOpen", "点了「新增规则」但编辑弹窗没打开 / 不可见（重建一直没收尾？）");
+        else
+            Log($"rfEdit     = 编辑弹窗已打开（可见），重试 {attempt} 次  (expect True)");
+
         await host.ExecuteScriptAsync(
             "(function(){document.getElementById('rfKey').value='C:/PanzSmoke/TestRule';"
             + "document.getElementById('rfApp').value='冒烟测试应用';return 'ok';})()");
-        if (!editorOpen)
-            Log("rfEdit     = 编辑弹窗没打开（重建一直没收尾？）");
-        else
-            Log($"rfEdit     = 编辑弹窗已打开，重试 {attempt} 次  (expect True)");
 
-        // 主体名选择框：列出已有主体（跨卷去重）、输入筛选、点选、添加新主体
-        Log($"appCombo   = {await host.ExecuteScriptAsync(
+        // 主体名选择框：列出已有主体（跨卷去重）、输入筛选、点选、添加新主体。
+        // 以前这一整串只拼进一条日志（`(expect …)` 靠人读），坏了不卡门（2026-12-26 审计第 9 条）：
+        // 现在每一步都是一个可判定的断言。
+        var combo = ParseJsJson(await host.ExecuteScriptAsync(
             "(function(){var i=document.getElementById('rfApp');"
             + "i.focus(); i.value=''; i.dispatchEvent(new Event('input'));"
             + "var all=document.querySelectorAll('#rfAppList .rl-combo-item').length;"
             + "i.value='微'; i.dispatchEvent(new Event('input'));"
             + "var filtered=document.querySelectorAll('#rfAppList .rl-combo-item').length;"
             + "var first=document.querySelector('#rfAppList .rl-combo-item');"
-            + "var firstTxt=first?first.textContent:'-';"
+            + "var firstTxt=first?String(first.textContent||'').trim():'-';"
             + "if(first){first.click();}"
-            + "var picked=i.value;"
+            + "var picked=String(i.value||'');"
             + "var reOpen=!document.getElementById('rfAppList').hidden;"
             + "i.value='冒烟新应用'; document.getElementById('rfAppAdd').click();"
-            + "var added=i.value;"
+            + "var added=String(i.value||'');"
             + "i.value='冒烟新应用'; i.dispatchEvent(new Event('input'));"
             + "var hasNew=!!document.querySelector('#rfAppList .rl-combo-item[data-name=\"冒烟新应用\"]');"
-            + "i.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));"
+            + "i.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));"
+            + "var reOpenAfterEsc=!document.getElementById('rfAppList').hidden;"
             + "i.value='冒烟测试应用';"
-            + "return 'all='+all+' filtered='+filtered+' first='+firstTxt+' picked='+picked"
-            + "+' reOpen='+reOpen+' added='+added+' hasNew='+hasNew;})()")}"
-            + "  (expect all>0 / filtered>=1 / picked=微信 / reOpen=false / added=冒烟新应用 / hasNew=true)");
+            + "return JSON.stringify({all:all,filtered:filtered,first:firstTxt,picked:picked,"
+            + "  reOpen:reOpen,added:added,hasNew:hasNew,reOpenAfterEsc:reOpenAfterEsc});})()"));
+        var comboAll = combo?["all"]?.GetValue<int>() ?? -1;
+        var comboFiltered = combo?["filtered"]?.GetValue<int>() ?? -1;
+        var comboFirst = combo?["first"]?.GetValue<string>() ?? "";
+        var comboPicked = combo?["picked"]?.GetValue<string>() ?? "";
+        var comboReOpen = combo?["reOpen"]?.GetValue<bool>() == true;
+        var comboAdded = combo?["added"]?.GetValue<string>() ?? "";
+        var comboHasNew = combo?["hasNew"]?.GetValue<bool>() == true;
+        var comboReOpenAfterEsc = combo?["reOpenAfterEsc"]?.GetValue<bool>() == true;
+        Log($"appCombo   = all={comboAll} filtered={comboFiltered} first=\"{comboFirst}\" picked=\"{comboPicked}\""
+            + $" reOpen={comboReOpen} added=\"{comboAdded}\" hasNew={comboHasNew}"
+            + $" escClosed={!comboReOpenAfterEsc}");
+        if (comboAll <= 0)
+            c.Fail("rfAppListAll", $"主体下拉一个候选项都没有：all={comboAll}");
+        if (comboFiltered < 1)
+            c.Fail("rfAppListFilter", $"输入「微」之后下拉没有筛选项：filtered={comboFiltered}");
+        if (comboPicked.Length == 0 || comboPicked != comboFirst)
+            c.Fail("rfAppListPick", $"点选第一个候选项后输入框是「{comboPicked}」，候选项文案是「{comboFirst}」");
+        if (comboReOpen)
+            c.Fail("rfAppListPickClose", "点选候选项之后下拉没收起");
+        if (comboAdded != "冒烟新应用")
+            c.Fail("rfAppListAdd", $"点「添加」之后输入框是「{comboAdded}」");
+        if (!comboHasNew)
+            c.Fail("rfAppListHasNew", "添加的新主体没出现在下拉里");
+        if (comboReOpenAfterEsc)
+            c.Fail("rfAppListEsc", "按 Esc 之后主体下拉还开着");
 
         // 再来一次，这次把下拉展开截图。原值要还回去 —— 上面那步之后输入框里
         // 是「冒烟测试应用」，截图需要清空才能看到全量列表，清完不还就是后面保存报「必须填应用名」
@@ -2368,7 +3258,8 @@ internal static class Program
             "(function(){var i=document.getElementById('rfApp');"
             + "i.dataset.keep=i.value; i.focus();i.value='';"
             + "i.dispatchEvent(new Event('input'));return 'ok';})()");
-        await c.WaitAsync("String(document.querySelectorAll('#rfAppList .rl-combo-item').length)",
+        await c.RequireAsync("rfAppListOpenForShot",
+            "String(document.querySelectorAll('#rfAppList .rl-combo-item').length)",
             v => v is not null && v.Trim('"') != "0", 5000);
         var shotCombo = Path.Combine(smokeDir, "16-app-combo.png");
         await host.CapturePreviewAsync(shotCombo);
@@ -2379,19 +3270,23 @@ internal static class Program
             + "i.value=i.dataset.keep||'';delete i.dataset.keep;return 'ok';})()");
 
         // 编辑弹窗的形态分段必须有选中态（aria-checked=true 的那格要变色）
-        Log($"rfForm     = checked={await host.ExecuteScriptAsync(
-            "String(document.querySelectorAll('#rfForm .seg-item[aria-checked=\"true\"]').length)")}"
-            + $" form={await host.ExecuteScriptAsync(
-                "String((document.querySelector('#rfForm .seg-item[aria-checked=\"true\"]')||{dataset:{}}).dataset.form)")}"
-            + "  (expect 1 / app)");
+        var formChecked = ParseJsJson(await host.ExecuteScriptAsync(
+            "(function(){var on=document.querySelectorAll('#rfForm .seg-item[aria-checked=\"true\"]');"
+            + "var one=document.querySelector('#rfForm .seg-item[aria-checked=\"true\"]');"
+            + "return JSON.stringify({checked:on.length, form:one&&one.dataset?one.dataset.form:''});})()"));
+        Log($"rfForm     = checked={formChecked?["checked"]} form=\"{formChecked?["form"]}\"  (expect 1 / app)");
+        if (formChecked?["checked"]?.GetValue<int>() != 1)
+            c.Fail("rfFormChecked", $"形态分段选中格数不对：{formChecked?["checked"]}");
+        if (formChecked?["form"]?.GetValue<string>() != "app")
+            c.Fail("rfFormDefault", $"形态分段默认不是 app：{formChecked?["form"]}");
 
         // 键盘：方向键在组内挪一格并立刻选中（role=radio 的 div 没有原生语义）
         await host.ExecuteScriptAsync(
             "(function(){document.getElementById('rfForm').dispatchEvent("
             + "new KeyboardEvent('keydown',{key:'ArrowRight'}));return 'ok';})()");
-        await c.WaitAsync(
+        await c.RequireHasAsync("rfFormArrowRight",
             "String((document.querySelector('#rfForm .seg-item[aria-checked=\"true\"]')||{dataset:{}}).dataset.form)",
-            v => v is not null && v.Contains("wide"), 3000);
+            "wide", 3000);
         Log($"rfFormKey  = {await host.ExecuteScriptAsync(
             "String((document.querySelector('#rfForm .seg-item[aria-checked=\"true\"]')||{dataset:{}}).dataset.form)")}"
             + "  (expect wide：方向键右移一格)");
@@ -2399,9 +3294,9 @@ internal static class Program
         await host.ExecuteScriptAsync(
             "(function(){document.getElementById('rfForm').dispatchEvent("
             + "new KeyboardEvent('keydown',{key:'ArrowLeft'}));return 'ok';})()");
-        await c.WaitAsync(
+        await c.RequireHasAsync("rfFormArrowLeft",
             "String((document.querySelector('#rfForm .seg-item[aria-checked=\"true\"]')||{dataset:{}}).dataset.form)",
-            v => v is not null && v.Contains("app"), 3000);
+            "app", 3000);
         Log($"rfFormKey2 = {await host.ExecuteScriptAsync(
             "String((document.querySelector('#rfForm .seg-item[aria-checked=\"true\"]')||{dataset:{}}).dataset.form)")}"
             + "  (expect app：左移回来)");
@@ -2424,7 +3319,7 @@ internal static class Program
 
         await host.ExecuteScriptAsync("document.getElementById('rfSave').click()");
         // 暂存后「保存」按钮是唯一会变的 —— 等它亮起来（原来睡 400 ms）
-        await c.WaitAsync("String(document.getElementById('rlSave').disabled)",
+        await c.RequireAsync("ruleSaveEnabled", "String(document.getElementById('rlSave').disabled)",
             v => v is not null && v.Contains("false"), 5000);
 
         long stagedAdd;
@@ -2444,7 +3339,7 @@ internal static class Program
             + "var n=document.getElementById('rfNote');"
             + "n.value=(n.value||'')+' 冒烟';"
             + "document.getElementById('rfSave').click();return 'ok';})()");
-        await c.WaitAsync("String(document.querySelectorAll('#rlRows tr.is-edit').length)",
+        await c.RequireAsync("ruleEditStaged", "String(document.querySelectorAll('#rlRows tr.is-edit').length)",
             v => v is not null && v.Trim('"') != "0", 5000);
 
         // ①-c 删一条已有的（第 3 行）—— 标记成删除，还留在表里可以撤销
@@ -2454,10 +3349,14 @@ internal static class Program
             + "trs[2].querySelector('[data-del]').click();return 'ok';})()");
         // 删除标记：表格第 3 行要能拿到删除按钮。拿不到（行数不够 / 结构变了）就是没验到，
         // 别让它冒充「del=0 通过」—— 旧脚本一直这样，报告里 del 恒为 0 没人发现。
+        var rowCount = int.TryParse(((await host.ExecuteScriptAsync(
+            "String(document.querySelectorAll('#rlRows tr').length)")) ?? "").Trim('"'), out var rc) ? rc : 0;
         var delMarked = await c.WaitAsync("String(document.querySelectorAll('#rlRows tr.is-del').length)",
             v => v is not null && v.Trim('"') != "0", 800);
-        if (!delMarked)
-            c.Skip("ruleDelMark", "第 3 行没有删除按钮，删除态没被验到");
+        if (!delMarked && rowCount < 3)
+            c.Skip("ruleDelMark", $"规则表只有 {rowCount} 行，第 3 行的删除态无从验");
+        else if (!delMarked)
+            c.Fail("ruleDelMark", $"规则表有 {rowCount} 行，点第 3 行的删除按钮后没进删除态");
 
         long stagedAll;
         using (var probe = Store.Open(db))
@@ -2478,9 +3377,9 @@ internal static class Program
             + "var tr=document.querySelector('#rlRows tr.is-new');"
             + "if(tr){tr.querySelector('[data-del]').click();n++;}"
             + "return 'undone='+n;})()");
-        await c.WaitAsync(
+        await c.RequireEqAsync("ruleUndoAll",
             "String(document.querySelectorAll('#rlRows tr.is-new,#rlRows tr.is-edit,#rlRows tr.is-del').length)",
-            v => v is not null && v.Trim('"') == "0", 5000);
+            "0", 5000);
         long ruleRevert;
         using (var probe = Store.Open(db))
             ruleRevert = probe.CountAppMapRules("C");
@@ -2510,7 +3409,8 @@ internal static class Program
             + "document.getElementById('rfApp').value='冒烟测试应用';"
             + "document.getElementById('rfSave').click();"
             + "document.getElementById('rlSave').click();return 'ok';})()");
-        await c.WaitHasAsync("String(!document.getElementById('rebuildMask').hidden)", "true", 5000);
+        await c.RequireHasAsync("saveDialogOpen",
+            "String(!document.getElementById('rebuildMask').hidden)", "true", 5000);
         Log($"saveDialog = hidden={await host.ExecuteScriptAsync(
             "String(document.getElementById('rebuildMask').hidden)")}"
             + $" opts={await host.ExecuteScriptAsync(
@@ -2529,7 +3429,7 @@ internal static class Program
         await host.ExecuteScriptAsync(
             "(function(){document.getElementById('rbOk').click();return 'ok';})()");
         // 保存 → 写库 → 重算是宿主的活，等库里真的多一条（原来睡 2.2 s）
-        await c.WaitDbAsync("规则保存落库（+1）", p => p.CountAppMapRules("C") > c.RuleBase, 20000);
+        await c.RequireDbAsync("ruleSaveLanded", p => p.CountAppMapRules("C") > c.RuleBase, 20000);
 
         long ruleAdded;
         using (var probe = Store.Open(db))
@@ -2553,7 +3453,7 @@ internal static class Program
             + "document.querySelector('#rbOpts [data-rb=\"none\"]').click();"
             + "document.getElementById('rbOk').click();return 'ok';})()");
         // 等它真的删回去。原来写死 1.2 s —— 慢机器上会导致 ruleDel 读到中间值。
-        await c.WaitDbAsync("规则删除落库（回到基准）", p => p.CountAppMapRules("C") <= c.RuleBase, 20000);
+        await c.RequireDbAsync("ruleDeleteLanded", p => p.CountAppMapRules("C") <= c.RuleBase, 20000);
 
         long ruleDeleted;
         using (var probe = Store.Open(db))
@@ -2578,13 +3478,13 @@ internal static class Program
         // ③ 分类：加一个 → 暂存不落库 → 保存才落库 → 删掉 → 保存才删
         await host.ExecuteScriptAsync(
             "document.querySelector('#rlTabs [data-tab=\"cats\"]').click()");
-        await c.WaitAsync("String(document.querySelectorAll('#rlCats li').length)",
+        await c.RequireAsync("catTabRows", "String(document.querySelectorAll('#rlCats li').length)",
             v => v is not null && v.Trim('"') != "0", 6000);
 
         await host.ExecuteScriptAsync(
             "(function(){document.getElementById('rlNewCat').value='冒烟分类';"
             + "document.getElementById('rlAddCat').click();return 'ok';})()");
-        await c.WaitAsync(
+        await c.RequireAsync("catAddStaged",
             "String(!!document.querySelector('#rlCats li[data-cat=\"冒烟分类\"]'))",
             v => v is not null && v.Contains("true"), 5000);
         int catStaged;
@@ -2602,7 +3502,7 @@ internal static class Program
             "(function(){document.getElementById('rlSave').click();"
             + "document.querySelector('#rbOpts [data-rb=\"none\"]').click();"
             + "document.getElementById('rbOk').click();return 'ok';})()");
-        await c.WaitDbAsync("分类保存落库", p => p.ReadAppMapCategories().Count > c.CatBase, 10000);
+        await c.RequireDbAsync("catSaveLanded", p => p.ReadAppMapCategories().Count > c.CatBase, 10000);
         int catAdded;
         using (var probe = Store.Open(db))
             catAdded = probe.ReadAppMapCategories().Count(x => x == "冒烟分类");
@@ -2610,7 +3510,8 @@ internal static class Program
 
         // 等页面把那一行的 is-new 标记清掉再去删。库先写、页面后清状态，
         // 抢在中间点「删除」会被当成「取消新增」—— 行没了、库里还在（实测 catDel 一直 x1）。
-        await c.WaitAsync("String((document.querySelector('#rlCats li[data-cat=\"冒烟分类\"]')||{className:''}).className)",
+        await c.RequireAsync("catNewFlagCleared",
+            "String((document.querySelector('#rlCats li[data-cat=\"冒烟分类\"]')||{className:''}).className)",
             v => v is not null && !v.Contains("is-new"), 6000);
 
         var catDelRet = await host.ExecuteScriptAsync(
@@ -2619,7 +3520,7 @@ internal static class Program
             + "document.getElementById('rlSave').click();"
             + "document.querySelector('#rbOpts [data-rb=\"none\"]').click();"
             + "document.getElementById('rbOk').click();return 'ok';})()");
-        await c.WaitDbAsync("分类删除落库", p => p.ReadAppMapCategories().Count <= c.CatBase, 10000);
+        await c.RequireDbAsync("catDeleteLanded", p => p.ReadAppMapCategories().Count <= c.CatBase, 10000);
         int catLeft;
         using (var probe = Store.Open(db))
             catLeft = probe.ReadAppMapCategories().Count(x => x == "冒烟分类");
@@ -2678,9 +3579,9 @@ internal static class Program
             "window.chrome.webview.postMessage({action:'rules',op:'list',volume:'C'})");
         await host.ExecuteScriptAsync(
             "document.querySelector('#rlTabs [data-tab=\"pending\"]').click()");
-        await c.WaitAsync("String(document.querySelectorAll('#rlPendRows tr').length)",
+        await c.RequireAsync("pendRowsRendered", "String(document.querySelectorAll('#rlPendRows tr').length)",
             v => v is not null && v.Trim('"') != "0", 8000);
-        await c.WaitHasAsync(
+        await c.RequireHasAsync("pendTabOn",
             "String((document.querySelector('#rlTabs .rl-tab.is-on')||{dataset:{}}).dataset.tab)",
             "pending", 5000);
         Log($"pendView   = seeded={pendSeeded} rows={await host.ExecuteScriptAsync(
@@ -2716,18 +3617,118 @@ internal static class Program
             "(function(){var q=document.getElementById('rlFilter');q.value='pendprobe';"
             + "q.dispatchEvent(new Event('input'));return 'ok';})()");
         // 库里存的路径保留原大小写（C:\PanzSmoke\PendProbe），比对不能按小写写死
-        await c.WaitAsync("String((document.querySelector('#rlPendRows .rl-key')||{}).textContent||'')",
+        await c.RequireAsync("pendRowFiltered",
+            "String((document.querySelector('#rlPendRows .rl-key')||{}).textContent||'')",
             v => v is not null && v.Contains("PendProbe", StringComparison.OrdinalIgnoreCase), 5000);
         Log($"pendHit    = {await host.ExecuteScriptAsync(
             "(function(){var r=document.querySelector('#rlPendRows .rl-key');"
             + "var b=document.querySelector('#rlPendRows [data-pok]');"
             + "return 'row='+((r&&r.textContent)||'none')+' hasBtn='+!!b;})()")}");
 
+        // ---- 待复核行的 编辑 / 撤销 / 删除 / 取证（审计 P1-8：这四颗按钮零点击） ----
+        // ① [data-pedit] → 编辑弹窗（标题「编辑规则」、预填主体名）→ 改备注保存 → 行变「已修改」
+        await host.ExecuteScriptAsync(
+            "(function(){var b=document.querySelector('#rlPendRows [data-pedit]');"
+            + "if(b)b.click();return 'ok';})()");
+        await c.RequireAsync("pendEditDialog",
+            "String(!document.getElementById('ruleMask').hidden"
+            + " && String(document.getElementById('ruleTitle').textContent).trim()==='编辑规则')",
+            v => v?.Contains("true") == true, 4000);
+        await c.RequireHasAsync("pendEditPrefill", "String(document.getElementById('rfApp').value)",
+            "冒烟确认应用", 2000);
+        await host.ExecuteScriptAsync(
+            "(function(){var n=document.getElementById('rfNote');"
+            + "n.value='冒烟：待复核行编辑';"
+            + "document.getElementById('rfSave').click();return 'ok';})()");
+        await c.RequireHasAsync("pendEditMarked",
+            "String((document.querySelector('#rlPendRows tr')||{}).className||'')", "is-edit", 5000);
+        Log($"pendEdit   = 点「编辑」→ 弹窗「编辑规则」预填主体 → 改备注保存 → cls=\"{await host.ExecuteScriptAsync(
+            "(document.querySelector('#rlPendRows tr')||{}).className||''")}\"  (expect is-edit)");
+
+        // ② [data-pundo] → 撤回这一行的改动（「已修改」消失，回到未处理，四颗按钮回来）
+        await host.ExecuteScriptAsync(
+            "(function(){var b=document.querySelector('#rlPendRows [data-pundo]');"
+            + "if(b)b.click();return 'ok';})()");
+        await c.RequireAsync("pendUndoAfterEdit",
+            "(function(){var t=document.querySelector('#rlPendRows tr');"
+            + "return String(!!t && !t.classList.contains('is-edit') && !!t.querySelector('[data-pdel]'));})()",
+            v => v?.Contains("true") == true, 4000);
+        Log($"pendUndo   = 点「撤销」→ 行回到未处理（is-edit 消失、删除按钮回来）");
+
+        // ③ [data-pdel] → 标记删除 → 保存（选「先不重建」）→ 库里 pending 少一条、规则数不变
+        await host.ExecuteScriptAsync(
+            "(function(){var b=document.querySelector('#rlPendRows [data-pdel]');"
+            + "if(b)b.click();return 'ok';})()");
+        await c.RequireHasAsync("pendDelMarked",
+            "String((document.querySelector('#rlPendRows tr')||{}).className||'')", "is-del", 4000);
+        await host.ExecuteScriptAsync("document.getElementById('rlSave').click()");
+        await c.RequireHasAsync("pendDelSaveDialog",
+            "String(!document.getElementById('rebuildMask').hidden)", "true", 5000);
+        await host.ExecuteScriptAsync(
+            "(function(){document.querySelector('#rbOpts [data-rb=\"none\"]').click();"
+            + "document.getElementById('rbOk').click();return 'ok';})()");
+        await c.RequireDbAsync("pendDeleteLanded", p =>
+            p.CountPending() == pendBefore - 1
+            && p.ReadPendingAll().All(x => !string.Equals(x.Path, pendProbe, StringComparison.OrdinalIgnoreCase)),
+            15000);
+        int ruleAfterPendDel;
+        using (var probe = Store.Open(db))
+            ruleAfterPendDel = probe.CountAppMapRules("C");
+        Log($"pendDel    = 标记删除 + 保存 → pending {pendBefore}→{pendBefore - 1}"
+            + $" rules {ruleBeforePend}→{ruleAfterPendDel}  (expect pending 减 1 / rules 不变)");
+        if (ruleAfterPendDel != ruleBeforePend)
+            c.Fail("pendDeleteRules", $"删一条待复核不该动规则表：{ruleBeforePend}→{ruleAfterPendDel}");
+
+        // 还原：把自造的那条待复核重新塞回库里，后面「确认 → 落规则」还要用它
+        try
+        {
+            using var reseed = Store.Open(db);
+            reseed.UpsertPending(new[]
+            {
+                new PendingRow(pendProbe, 10L << 20, 10L << 20, 10L << 20, 3,
+                    "其他", string.Empty, string.Empty, "冒烟：自造的一条待复核",
+                    "app", "冒烟确认应用", "其他", null)
+            });
+            await host.ExecuteScriptAsync(
+                "window.chrome.webview.postMessage({action:'rules',op:'list',volume:'C'})");
+            await c.RequireAsync("pendReseeded", "String(document.querySelectorAll('#rlPendRows tr').length)",
+                v => v is not null && v.Trim('"') != "0", 8000);
+            Log("pendReseed = 已把自造的待复核重新写回临时库并重拉列表");
+        }
+        catch (Exception ex)
+        {
+            Log($"pendReseed FAILED: {ex.Message}");
+        }
+
+        // ④ [data-pai] 取证：没配模型时只该弹一句提示，不许真去调模型
+        var modelReady = ((await host.ExecuteScriptAsync("String(!!window.__dwModelReady)")) ?? "").Trim('"');
+        if (modelReady == "true")
+        {
+            c.Skip("pendAi", "本机已配模型：不点「取证」（会真发模型请求）");
+        }
+        else
+        {
+            await host.ExecuteScriptAsync(
+                "(function(){var b=document.querySelector('#rlPendRows [data-pai]');"
+                + "if(b)b.click();return 'ok';})()");
+            await c.RequireAsync("pendAiToast",
+                "(function(){var t=document.getElementById('appToast');"
+                + "return String(!!t&&!t.hidden&&String(t.textContent||'').indexOf('还没配模型')>=0);})()",
+                v => v?.Contains("true") == true, 3000);
+            var aiMaskHidden = ((await host.ExecuteScriptAsync(
+                "String(!document.getElementById('aiMask')||document.getElementById('aiMask').hidden)")) ?? "")
+                .Trim('"');
+            if (aiMaskHidden != "true")
+                c.Fail("pendAiDialog", "没配模型却打开了 AI 取证弹窗（应该只 toast 一句）");
+            Log($"pendAi     = 未配模型点「取证」→ toast=\"{await host.ExecuteScriptAsync(
+                "String((document.getElementById('appToast')||{}).textContent||'')")}\"  (没开 AI 弹窗)");
+        }
+
         await host.ExecuteScriptAsync(
             "(function(){var b=document.querySelector('#rlPendRows [data-pok]');"
             + "if(!b)return 'no-btn';b.click();return 'ok';})()");
-        await c.WaitAsync("String((document.querySelector('#rlPendRows tr')||{}).className||'')",
-            v => v is not null && v.Contains("is-confirm"), 5000);
+        await c.RequireHasAsync("pendConfirmMarked",
+            "String((document.querySelector('#rlPendRows tr')||{}).className||'')", "is-confirm", 5000);
         Log($"pendMark   = {await host.ExecuteScriptAsync(
             "(function(){var t=document.querySelector('#rlPendRows tr');"
             + "return 'cls='+(t?t.className:'-')+' save='+document.getElementById('rlSave').textContent;})()")}"
@@ -2739,12 +3740,13 @@ internal static class Program
 
         // 保存（选「先不重建」：这一轮只验「确认 → 落规则 → 抹掉 pending」）
         await host.ExecuteScriptAsync("document.getElementById('rlSave').click()");
-        await c.WaitHasAsync("String(!document.getElementById('rebuildMask').hidden)", "true", 5000);
+        await c.RequireHasAsync("pendConfirmSaveDialog",
+            "String(!document.getElementById('rebuildMask').hidden)", "true", 5000);
         await host.ExecuteScriptAsync(
             "(function(){document.querySelector('#rbOpts [data-rb=\"none\"]').click();"
             + "document.getElementById('rbOk').click();return 'ok';})()");
         // 等「确认 → 落规则 → 抹 pending」真的落库（原来睡 2.5 s）
-        await c.WaitDbAsync("待复核确认落库", p => p.CountPending() < pendBefore, 20000);
+        await c.RequireDbAsync("pendConfirmLanded", p => p.CountPending() < pendBefore, 20000);
 
         int pendAfter, ruleAfterPend;
         bool hasPendRule;
@@ -2771,6 +3773,131 @@ internal static class Program
         await host.ExecuteScriptAsync(
             "(function(){var q=document.getElementById('rlFilter');q.value='';"
             + "q.dispatchEvent(new Event('input'));return 'ok';})()");
+    }
+
+
+    /// <summary>
+    /// 指纹库栏（`[data-tab="fp"]`，审计 P1-9：整栏零点击）。
+    ///
+    /// ① 点页签切过去（`#rlFpPane` 显出来、页签 is-on）
+    /// ② 有行就点首行 `[data-fpedit]`：走的是「提取到规则」锁路径入口 ——
+    ///    标题必须是「提取到规则」、`#rfKey` 必须 disabled（路径来自指纹库不可改）；
+    ///    然后 `#rfCancel` 取消，**不落库**。
+    /// ③ 有已提取行（带 `[data-fpundo]`）就点一次撤销，看它退回「未提取」；
+    ///    撤销会顺手把那条规则标成待删，随后点规则行的「撤销」还原，不留未保存改动。
+    ///
+    /// 这一栏的数据来自宿主现算的指纹命中（`rules op=fp`）；没扫过 / 没命中就是空的，
+    /// 空的时候一律 Skip（不拿空列表冒充通过）。
+    /// </summary>
+    private static async Task SmokeFingerprint(SmokeCtx c)
+    {
+        var host = c.Host;
+        var db = c.Db;
+        void Log(string line) => c.Log(line);
+
+        await host.ExecuteScriptAsync(
+            "document.querySelector('#rlTabs [data-tab=\"fp\"]').click()");
+        await c.RequireAsync("fpTabOn",
+            "String((document.querySelector('#rlTabs .rl-tab.is-on')||{dataset:{}}).dataset.tab)",
+            v => v?.Contains("fp") == true, 5000);
+        await c.RequireAsync("fpPaneShown",
+            "String(!document.getElementById('rlFpPane').hidden)",
+            v => v?.Contains("true") == true, 4000);
+
+        // 指纹命中是宿主现算后推回来的：等行出现（空了就看空态文案）
+        var gotRows = await c.WaitAsync(
+            "String(document.querySelectorAll('#rlFpRows tr').length)",
+            v => int.TryParse(v?.Trim('"'), out var n) && n > 0, 8000, 100);
+        if (!gotRows)
+        {
+            var emptyText = ((await host.ExecuteScriptAsync(
+                "String((document.getElementById('rlFpEmpty')||{}).textContent||'')")) ?? "").Trim('"');
+            c.Skip("fingerprint", $"指纹库这一栏没有命中行（{emptyText}）");
+            await host.ExecuteScriptAsync(
+                "document.querySelector('#rlTabs [data-tab=\"rules\"]').click()");
+            return;
+        }
+
+        var fpCount = ((await host.ExecuteScriptAsync(
+            "String(document.querySelectorAll('#rlFpRows tr').length)")) ?? "").Trim('"');
+        Log($"fpRows     = #{fpCount} 行（指纹库命中）");
+
+        // ② 「提取到规则」锁路径弹窗：标题 + #rfKey 禁用
+        await host.ExecuteScriptAsync(
+            "(function(){var b=document.querySelector('#rlFpRows [data-fpedit]');"
+            + "if(b)b.click();return 'ok';})()");
+        await c.RequireAsync("fpEditDialog",
+            "(function(){return String(!document.getElementById('ruleMask').hidden"
+            + " && String(document.getElementById('ruleTitle').textContent).trim()==='提取到规则');})()",
+            v => v?.Contains("true") == true, 4000);
+        var fpLock = ParseJsJson(await host.ExecuteScriptAsync(
+            "(function(){var k=document.getElementById('rfKey');"
+            + "return JSON.stringify({disabled:!!k.disabled, value:String(k.value||''),"
+            + "  sub:!document.getElementById('ruleSub').hidden,"
+            + "  hint:String(document.getElementById('rfKeyHint').textContent||'')});})()"));
+        Log($"fpEdit     = 首行「提取到规则」→ 弹窗 title=提取到规则 key.disabled={fpLock?["disabled"]}"
+            + $" sub={fpLock?["sub"]} key=\"{fpLock?["value"]}\"");
+        if (fpLock?["disabled"]?.GetValue<bool>() != true)
+            c.Fail("fpEditLockKey", "从指纹库进来的路径没被锁住（#rfKey 应该 disabled）");
+        if (string.IsNullOrWhiteSpace(fpLock?["value"]?.GetValue<string>()))
+            c.Fail("fpEditKeyValue", "提取到规则的弹窗里路径是空的");
+
+        long rulesBeforeCancel;
+        using (var probe = Store.Open(db)) rulesBeforeCancel = probe.CountAppMapRules("C");
+        await host.ExecuteScriptAsync("document.getElementById('rfCancel').click()");
+        await c.RequireHasAsync("fpEditCancel",
+            "String(!document.getElementById('ruleMask').hidden)", "false", 4000);
+        await host.ExecuteScriptAsync(
+            "document.querySelector('#rlTabs [data-tab=\"fp\"]').click()");
+        await c.RequireAsync("fpTabBack",
+            "String((document.querySelector('#rlTabs .rl-tab.is-on')||{dataset:{}}).dataset.tab)",
+            v => v?.Contains("fp") == true, 5000);
+        long rulesAfterCancel;
+        using (var probe = Store.Open(db)) rulesAfterCancel = probe.CountAppMapRules("C");
+        if (rulesAfterCancel != rulesBeforeCancel)
+            c.Fail("fpCancelNoWrite", $"只是打开弹窗又取消，规则却从 {rulesBeforeCancel} 变成 {rulesAfterCancel}");
+
+        // ③ 已提取的行才有「撤销」：点一次看它退回未提取
+        var undoCount = 0;
+        if (int.TryParse(((await host.ExecuteScriptAsync(
+            "String(document.querySelectorAll('#rlFpRows [data-fpundo]').length)")) ?? "").Trim('"'),
+            out var uc)) undoCount = uc;
+        if (undoCount == 0)
+        {
+            c.Skip("fpUndo", "这一栏没有已提取的指纹行（没有 [data-fpundo]），撤销无从验");
+        }
+        else
+        {
+            await host.ExecuteScriptAsync(
+                "(function(){var b=document.querySelector('#rlFpRows [data-fpundo]');"
+                + "if(b)b.click();return 'ok';})()");
+            await c.RequireEqAsync("fpUndoBack",
+                "String(document.querySelectorAll('#rlFpRows [data-fpundo]').length)",
+                (undoCount - 1).ToString(), 4000);
+
+            // 撤销把那条规则标成待删（页面上多了一处未保存改动）—— 点规则行的「撤销」还原
+            var undoRow = await host.ExecuteScriptAsync(
+                "String(!!document.querySelector('#rlRows [data-undo]'))");
+            if ((undoRow ?? "").Contains("true"))
+            {
+                await host.ExecuteScriptAsync(
+                    "(function(){var b=document.querySelector('#rlRows [data-undo]');"
+                    + "if(b)b.click();return 'ok';})()");
+            }
+
+            await c.RequireHasAsync("fpUndoNoDirty",
+                "String(!!document.getElementById('rlSave') && document.getElementById('rlSave').disabled)",
+                "true", 4000);
+            Log($"fpUndo     = 已提取 {undoCount} 行 → 点撤销后剩 {undoCount - 1} 行（退回未提取），"
+                + "并已把连带标删的规则撤销回原样");
+        }
+
+        // 回到「规则」栏，后面几段按规则页走
+        await host.ExecuteScriptAsync(
+            "document.querySelector('#rlTabs [data-tab=\"rules\"]').click()");
+        await c.RequireHasAsync("fpBackToRules",
+            "String((document.querySelector('#rlTabs .rl-tab.is-on')||{dataset:{}}).dataset.tab)",
+            "rules", 5000);
     }
 
 
@@ -2816,21 +3943,22 @@ internal static class Program
         var host = c.Host;
         void Log(string line) => c.Log(line);
 
-        // ---- 复现用户报的「切卷卡顿」：Ctrl+R 之后在 C/D 之间来回切 ----
-        // 用户给的路径：进规则页规则栏 → Ctrl+R → 再进规则页 → 切 C/D 会卡。
+        // ---- 复现用户报的「切卷卡顿」：宿主刷新之后在 C/D 之间来回切 ----
+        // 用户给的路径：进规则页规则栏 → 刷新 → 再进规则页 → 切 C/D 会卡。
         // 判据看 window.__dwSwitch（页面侧从点击到渲染完的毫秒数）是否递增。
-        // 注意顺序：用户是**先在规则页规则栏**再按 Ctrl+R —— reload 前 tab 要停在 rules。
+        // 注意顺序：用户是**先在规则页规则栏**再刷新 —— reload 前 tab 要停在 rules。
+        // （这里的「刷新」是宿主 `host.ReloadPage()`，不是用户按 Ctrl+R：加速键按设计关着。）
         await host.ExecuteScriptAsync(
             "document.querySelector('#rlTabs [data-tab=\"rules\"]').click()");
         await Task.Delay(200);
         host.ReloadPage();
-        await c.WaitAsync("String((window.DW_VOLUMES||[]).length)",
+        await c.RequireAsync("stressVolumesBack", "String((window.DW_VOLUMES||[]).length)",
             v => v is not null && v.Trim('"') != "0", 12000);
         await host.ExecuteScriptAsync("document.getElementById('menuRules').click()");
-        await c.WaitHasAsync("String(window.__dwView)", "rules", 8000);
+        await c.RequireHasAsync("stressRulesView", "String(window.__dwView)", "rules", 8000);
         await host.ExecuteScriptAsync(
             "document.querySelector('#rlTabs [data-tab=\"rules\"]').click()");
-        await c.WaitAsync("String(document.querySelectorAll('#rlRows tr').length)",
+        await c.RequireAsync("stressRulesRows", "String(document.querySelectorAll('#rlRows tr').length)",
             v => v is not null && v.Trim('"') != "0", 6000);
         await host.ExecuteScriptAsync("window.__dwSwitch=[]");
 
@@ -2845,7 +3973,8 @@ internal static class Program
         // 三个来回就够看递增了 —— 当年 82 → 153 → 297 → 582 精确翻倍，两轮就露馅。
         // 原来跑 10 轮、每轮死等 1.8 s，光这一段就 18 秒，占整轮的五分之一。
         // 现在等页面自己 push 完耗时再点下一次：正常一次几十毫秒，等的是真信号不是固定时长。
-        async Task<bool> WaitSwitch(int want) => await c.WaitAsync(
+        async Task<bool> WaitSwitch(int want) => await c.RequireAsync(
+            "switchStress" + want,
             "String((window.__dwSwitch||[]).length)",
             v => int.TryParse(v?.Trim('"'), out var n) && n >= want, 5000, 40);
 
@@ -2867,10 +3996,12 @@ internal static class Program
             "(function(){return 'pills='+document.querySelectorAll('#volSwitch .vol-pill').length"
             + "+' rows='+document.querySelectorAll('#rlRows tr').length"
             + "+' hand='+document.querySelectorAll('#volSwitch').length;})()")}");
-        Log($"pillKeep   = {await host.ExecuteScriptAsync(
+        var pillKeep = ((await host.ExecuteScriptAsync(
             "String(!!window.__pillD && window.__pillD === "
-            + "document.querySelector('#volSwitch [data-vol=\"D\"]'))")}"
-            + "  (expect true：切卷只改 class，不重建按钮)");
+            + "document.querySelector('#volSwitch [data-vol=\"D\"]'))")) ?? "").Trim('"');
+        Log($"pillKeep   = {pillKeep}  (expect true：切卷只改 class，不重建按钮)");
+        if (pillKeep != "true")
+            c.Fail("pillKeep", "切卷把盘符按钮重建了（节点不是同一个对象）");
         Log($"switchMax  = {await host.ExecuteScriptAsync(
             "String(Math.max.apply(null,(window.__dwSwitch||[0])))")} ms  (expect < 100)");
     }
@@ -2886,7 +4017,7 @@ internal static class Program
 
         // 左上角返回：回「进来之前那一页」—— 这里是从 C 盘监控页进来的，就该回 C 盘
         await host.ExecuteScriptAsync("document.getElementById('rlBack').click()");
-        await c.WaitAsync("String(window.__dwView)",
+        await c.RequireAsync("backNavLeavesRules", "String(window.__dwView)",
             v => v is not null && !v.Contains("rules"), 6000);
         Log($"menuBack   = view={await host.ExecuteScriptAsync("String(window.__dwView)")}"
             + $" vol={await host.ExecuteScriptAsync("String(window.__dwVol)")}"
@@ -2901,11 +4032,11 @@ internal static class Program
         // 从总览进规则页 → 返回要回总览。返回记的是「进来之前那一页」，不是每次都跳到同一个页
         await host.ExecuteScriptAsync(
             "(function(){document.querySelector('#volSwitch [data-vol=\"\"]').click();return 'ok';})()");
-        await c.WaitHasAsync("String(window.__dwView)", "overview", 6000);
+        await c.RequireHasAsync("backNavToOverview", "String(window.__dwView)", "overview", 6000);
         await host.ExecuteScriptAsync("document.getElementById('menuRules').click()");
-        await c.WaitHasAsync("String(window.__dwView)", "rules", 6000);
+        await c.RequireHasAsync("backNavToRules", "String(window.__dwView)", "rules", 6000);
         await host.ExecuteScriptAsync("document.getElementById('rlBack').click()");
-        await c.WaitHasAsync("String(window.__dwView)", "overview", 6000);
+        await c.RequireHasAsync("backNavBackToOverview", "String(window.__dwView)", "overview", 6000);
         Log($"menuBack2  = view={await host.ExecuteScriptAsync("String(window.__dwView)")}"
             + $" rulesHidden={await host.ExecuteScriptAsync(
                 "String(document.getElementById('viewRules').hidden)")}"
@@ -2915,6 +4046,44 @@ internal static class Program
 
     private static async Task<string> StatsAsync(WebViewHost host)
         => (await host.ExecuteScriptAsync("__dwStats()")) ?? "<null>";
+
+    /// <summary>
+    /// `ExecuteScriptAsync` 的返回值是**带引号的 JSON 字面量**（里面还套着转义），
+    /// 想读结构化结果就得解两层。解不出来返回 null（调用方按「取不到」处理）。
+    /// </summary>
+    private static JsonNode? ParseJsJson(string? raw)
+    {
+        try
+        {
+            var inner = JsonNode.Parse(raw ?? "\"\"")?.GetValue<string>() ?? string.Empty;
+            return inner.Length == 0 ? null : JsonNode.Parse(inner);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 量两条「下拉选择条」的底色 / 边框是不是同一个值（当前快照 vs 对比快照）。
+    /// 返回 `OK|…` / `FAIL|…` / `SKIP|…`，由调用方决定记日志还是卡门。
+    ///
+    /// 这两条以前是拿 `#rangeBtn`（区间下拉）比的 —— 那个控件 2026 年就删了，
+    /// `getComputedStyle(null)` 抛错被吞，判据成了摆设（2026-12-26 审计第 3 条）。
+    /// </summary>
+    private static async Task<string> BarCompareAsync(WebViewHost host)
+    {
+        var raw = await host.ExecuteScriptAsync(
+            "(function(){var a=document.getElementById('snapBtn'),b=document.getElementById('cmpPickBtn');"
+            + "if(!a||!b)return 'SKIP|找不到 snapBtn 或 cmpPickBtn';"
+            + "var sa=getComputedStyle(a),sb=getComputedStyle(b);"
+            + "if(!sa.backgroundColor||sa.backgroundColor==='rgba(0, 0, 0, 0)')return 'SKIP|取不到底色';"
+            + "if(!sb.backgroundColor||sb.backgroundColor==='rgba(0, 0, 0, 0)')return 'SKIP|cmpPickBtn 底色读不出来';"
+            + "var same=sa.backgroundColor===sb.backgroundColor&&sa.borderTopColor===sb.borderTopColor;"
+            + "return (same?'OK|':'FAIL|')+'snap='+sa.backgroundColor+' cmp='+sb.backgroundColor"
+            + "+' border='+sa.borderTopColor+'/'+sb.borderTopColor;})()");
+        return (raw ?? string.Empty).Trim().Trim('"');
+    }
 
     private static string DefaultDb() => AppPaths.Db;
 
@@ -4314,7 +5483,12 @@ internal static class Program
     /// localStorage 不保留，不发这一下页面就回默认色。
     /// </summary>
     /// <summary>
-    /// 页面被用户自己刷新（Ctrl+R / F5 / DevTools 里 reload）之后，把它回到「可用」状态。
+    /// 页面被**宿主强制重新加载**（`WebViewHost.ReloadPage()` → `_webView.Reload()`）之后，
+    /// 把它回到「可用」状态。
+    ///
+    /// 注意：这条路**不是**用户的 Ctrl+R / F5 —— `WebViewHost` 把
+    /// `AreBrowserAcceleratorKeysEnabled` 关着，也没有加速键处理，用户按键不会重载
+    /// （2026-12-26 审计第 6 条）。实际只有宿主自己调 `ReloadPage()`（冒烟 / 排查脚本）才走到这里。
     ///
     /// 刷新后 <c>_pendingBoot</c> 已经是 null（那份 JSON 在启动时就用掉了），所以上面那条
     /// 首帧分支什么都不推 —— 页面就停在空壳上。这里把机器级的那几样补回去：主题、窗口状态
@@ -4477,8 +5651,9 @@ internal static class Program
                 }
                 else
                 {
-                    // 首帧又来了一次 —— 说明页面是被重新加载的（用户在应用里按了 Ctrl+R / F5，
-                    // 或者 DevTools 里点了刷新）。WebView2 刷新会把页面打回干净的空壳：
+                    // 首帧又来了一次 —— 说明页面是被重新加载的（宿主 `ReloadPage()`：
+                    // 冒烟 / 排查脚本；用户按 Ctrl+R / F5 不会走到这里，加速键关着）。
+                    // WebView2 刷新会把页面打回干净的空壳：
                     // 主题回到默认深色、窗口按钮图标回到「最大化」、卷清单没了，
                     // 结果就是「正在读取磁盘…」的假空态，切一次盘才恢复。
                     //
@@ -5137,11 +6312,15 @@ internal static class Program
             }
             else if (action == "window")
             {
-                // 自绘标题栏：拖拽 / 最小化 / 最大化 / 关闭都从这里走。
-                // 没有系统标题栏按钮，这些全归页面。
+                // 自绘标题栏：最小化 / 最大化 / 关闭从这里走（没有系统标题栏按钮，这些全归页面）。
+                //
+                // **没有 "drag"**：标题栏拖动不是页面发消息触发的 —— `.tb-drag` 标了
+                // `app-region: drag`，Chromium 把它报成 Caption，宿主在 WM_NCHITTEST 里
+                // 据此返回 HTCAPTION，拖动 / 双击最大化 / 右键系统菜单都是系统原生行为。
+                // 原来那条 `case "drag"` 与 `AppWindow.BeginDrag` 没有页面发过（dashboard.html
+                // 里没有 `cmd:'drag'`），是死分支，2026-12-26 删掉。
                 switch (msg?["cmd"]?.GetValue<string>())
                 {
-                    case "drag": AppWindow.BeginDrag(); break;
                     case "min": AppWindow.Minimize(); break;
                     case "max": AppWindow.ToggleMaximize(); break;
                     case "close": AppWindow.Close(); break;
@@ -6184,7 +7363,7 @@ internal static class Program
     /// 脚本里（首屏第一帧之前），等导航完成再下发就已经晚了 —— 用户会看到区块先按 HTML
     /// 里的默认态画出来，再跳成他上次的折叠状态。
     /// </summary>
-    /// <summary>折叠状态数组的 JSON（settings.json 里记的那份；导航注入与 F5 重载恢复共用）。</summary>
+    /// <summary>折叠状态数组的 JSON（settings.json 里记的那份；导航注入与宿主重载恢复共用）。</summary>
     private static string BuildSectionsJson()
     {
         var sb = new System.Text.StringBuilder("[");
@@ -6199,7 +7378,7 @@ internal static class Program
     }
 
     /// <summary>
-    /// 把宿主记着的折叠状态下发给已加载的页面。只在页面被用户手动刷新（Ctrl+R / F5）后
+    /// 把宿主记着的折叠状态下发给已加载的页面。只在页面被宿主强制重载（`ReloadPage()`）后
     /// 恢复时用：那次新文档里的 <c>__dwSectionsInit</c> 不是最新值；正常切盘 / 注入走
     /// 页面自己的 <c>reportCollapsedSections()</c> 同步，不经过这里。
     /// </summary>
