@@ -5411,5 +5411,11 @@ internal static class Program
         var bs = (char)92;
         T.Eq("系统工具与安全", CategoryTable.FromPath("C:" + bs + "Program Files" + bs + "PowerShell" + bs + "7"),
             "CategoryTable：\\powershell 从系统组件移到系统工具与安全");
+        T.Eq("系统工具与安全", CategoryTable.FromPath("C:" + bs + "Windows" + bs + "System32" + bs + "WindowsPowerShell" + bs + "v1.0"),
+            "CategoryTable：System32\\WindowsPowerShell 归系统工具与安全（先于系统组件的 \\system32）");
+        T.Eq("系统工具与安全", CategoryTable.FromPath("C:" + bs + "Program Files" + bs + "WindowsPowerShell" + bs + "Modules"),
+            "CategoryTable：Program Files\\WindowsPowerShell 归系统工具与安全（先于系统组件的 windows）");
+        T.Eq("系统组件", CategoryTable.FromPath("C:" + bs + "Windows" + bs + "System32" + bs + "cmd.exe"),
+            "CategoryTable：System32 其他路径仍由 \\system32 判系统组件");
     }
 }

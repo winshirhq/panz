@@ -6,7 +6,7 @@ namespace Panz.Core.Rules;
 /// 动一个字所有历史快照的类别都会变（那边原话）。
 ///
 /// 例外（用户 2026-12-26 定，PowerShell / 终端口径统一到「系统工具与安全」）：
-/// `\powershell` 从「系统组件」挪到「系统工具与安全」，其余键与顺序保持 PS 基线不变。
+/// `\powershell` / `\windowspowershell` 从「系统组件」挪到「系统工具与安全」，其余键与顺序保持 PS 基线不变。
 ///
 /// 只搬了 ① 路径关键词 → 类别。「非应用目录 → 子分类」（音乐 / 视频 / 代码仓库…）
 /// 那套 2026-11-02 整个删掉了 —— 那些目录现在可以建成正式主体（比如一个「数据仓」），
@@ -41,7 +41,7 @@ public static class CategoryTable
         ("游戏", ["\\steam", "\\epic games", "\\riot", "\\battlenet", "\\ubisoft", "\\gameviewer", "\\gbfr", "wandering_sword"]),
         ("浏览器与商店", ["\\chrome", "\\edge", "\\firefox", "chromium", "\\quark", "\\qqbrowser", "\\360se", "\\360chrome", "\\sogouexplorer"]),
         ("开发工具", ["\\microsoft visual studio", "\\visualstudio", "\\node_modules", "\\npm", "\\.m2", "\\.gradle", "\\go\\pkg", "\\cargo\\", "\\python", "\\jdk", "\\git", "\\jetbrains", "\\docker", "\\wsl", "\\dotnet", "\\neovim", "\\nvim"]),
-        ("系统工具与安全", ["\\defender", "\\antivirus", "\\powershell", "\\powertoys", "\\cpuid", "\\hwinfo", "process lasso", "\\sysinternals", "\\usoshared", "\\usoprivate", "pc manager", "windows master"]),
+        ("系统工具与安全", ["\\defender", "\\antivirus", "\\powershell", "\\windowspowershell", "\\powertoys", "\\cpuid", "\\hwinfo", "process lasso", "\\sysinternals", "\\usoshared", "\\usoprivate", "pc manager", "windows master"]),
         ("系统组件", ["\\winsxs", "\\system32", "\\syswow64", "\\assembly", "\\servicing", "\\connecteddevicesplatform", "windows"]),
     ];
 
