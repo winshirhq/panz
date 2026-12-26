@@ -990,6 +990,7 @@ internal static class Program
             await Phase("空态", SmokeEmptyVolume);
             await Phase("切卷视图", SmokeVolumeView);
             await Phase("快照面板", SmokeSnapshotPanel);
+            await Phase("趋势口径", SmokeTrendScope);
             await Phase("样式", SmokeStyles);
             await Phase("全盘扫描", SmokeScan);
             await Phase("目录树", SmokeTree);
@@ -2109,6 +2110,173 @@ internal static class Program
                 + "if(b)b.click();return 'ok';})()");
             await c.RequireEqAsync("delBackToVolume", "String(window.__dwVol||'').toUpperCase()", "C", 8000);
         }
+    }
+
+
+    /// <summary>
+    /// 趋势口径分段（审计 B3–B4）：`#trendScope` 两档真实点击 + 键盘。
+    ///
+    /// ① `click()` 另一档 → `aria-checked` 跟着换、`#chart` 按新口径重画：另一档有同口径
+    ///    全盘快照就断折线 / 标签，没有就断空态文案，且不留旧图（`.ln-u` 必须消失）；
+    /// ② 点回原档，`aria-checked` 与图表回到初态；
+    /// ③ 键盘 ArrowRight / ArrowLeft / ArrowDown / ArrowUp 从选中项冒泡到 `#trendScope`，
+    ///    选中档与图表跟着走，最后回到原位。
+    /// 整卷没数据（`.seg-item.off`）、找不到两档或初始就没有折线时 `Skip`，不硬凑。
+    /// </summary>
+    private static async Task SmokeTrendScope(SmokeCtx c)
+    {
+        var host = c.Host;
+        var db = c.Db;
+        void Log(string line) => c.Log(line);
+
+        // #trendScope / #chart 都在总览页上；前置是 C 盘数据已加载（上一段结束时停在 C 盘单卷页）。
+        await host.ExecuteScriptAsync(
+            "(function(){var b=document.querySelector('#volSwitch [data-vol=\"\"]');"
+            + "if(b)b.click();return 'ok';})()");
+        if (!await c.RequireHasAsync("trendOverviewView", "String(window.__dwView)", "overview", 6000))
+            return;
+        if (!await c.RequireEqAsync("trendVolC", "String(window.__dwVol||'').toUpperCase()", "C", 6000))
+            return;
+
+        const string chartBrief =
+            "(function(){var ch=document.getElementById('chart');if(!ch)return 'no-chart';"
+            + "var m=ch.querySelector('.el-main');"
+            + "var aria=[];var its=document.querySelectorAll('#trendScope .seg-item');"
+            + "for(var i=0;i<its.length;i++){aria.push(its[i].getAttribute('data-scope')+':'+its[i].getAttribute('aria-checked'));}"
+            + "return 'aria='+aria.join(',')+' lines='+ch.querySelectorAll('.ln-u').length"
+            + " +' plot='+(ch.querySelectorAll('svg[role=img]').length>0)"
+            + " +' empty='+(m?String(m.textContent||'').trim():'-')"
+            + " +' tag='+String((document.getElementById('trendTag')||{}).textContent||'').trim();})()";
+
+        var st = ParseJsJson(await host.ExecuteScriptAsync(
+            "(function(){var box=document.getElementById('trendScope');var chart=document.getElementById('chart');"
+            + "if(!box||!chart)return JSON.stringify({dom:false});"
+            + "var items=box.querySelectorAll('.seg-item');var off=0,checked='';"
+            + "for(var i=0;i<items.length;i++){"
+            + "if(items[i].classList.contains('off'))off++;"
+            + "if(items[i].getAttribute('aria-checked')==='true')checked=String(items[i].getAttribute('data-scope')||'');}"
+            + "return JSON.stringify({dom:true,n:items.length,off:off,checked:checked,"
+            + "  hasPlot:chart.querySelectorAll('.ln-u').length>0,"
+            + "  wired:!!(window.__dwApi&&window.__dwApi.trendScopePick)});})()"));
+        if (st?["dom"]?.GetValue<bool>() != true)
+        {
+            c.Skip("trendScope", "页面上找不到 #trendScope 或 #chart");
+            return;
+        }
+
+        var n = st["n"]?.GetValue<int>() ?? 0;
+        var off = st["off"]?.GetValue<int>() ?? 0;
+        var cur = st["checked"]?.GetValue<string>() ?? "";
+        var hasPlot = st["hasPlot"]?.GetValue<bool>() == true;
+        var wired = st["wired"]?.GetValue<bool>() == true;
+        Log($"trendScope = 档位 {n} 个 / 停用 {off} 个 / 当前=\"{cur}\" 有折线={hasPlot} 接线={wired}");
+        if (n < 2 || cur.Length == 0 || off > 0 || !hasPlot)
+        {
+            c.Skip("trendScope", $"没有可切换的趋势数据（档位 {n}、停用 {off}、当前「{cur}」、有折线 {hasPlot}）");
+            return;
+        }
+        if (!wired)
+        {
+            c.Fail("trendScopeWired", "口径两档都亮着，但 __dwApi.trendScopePick 没挂上（bindTrendScope 没跑到）");
+            return;
+        }
+
+        var other = cur == "normal" ? "elevated" : "normal";
+        var curTxt = cur == "normal" ? "普通权限" : "管理员权限";
+        var otherTxt = other == "normal" ? "普通权限" : "管理员权限";
+
+        // 另一档在库里有没有同口径的全盘快照 —— 决定该断数据点还是空态文案
+        var otherHasData = false;
+        using (var probe = Store.Open(db))
+        {
+            foreach (var r in probe.ListDoneSnapshotRoots())
+            {
+                if (!string.Equals(r.Root, c.Root, StringComparison.OrdinalIgnoreCase)) continue;
+                if (string.Equals(probe.FindDoneSnapshot(r.Id)?.Mode, other, StringComparison.Ordinal))
+                {
+                    otherHasData = true;
+                    break;
+                }
+            }
+        }
+        Log($"trendScope2 = 当前「{cur}」→ 另一档「{other}」库里有全盘快照={otherHasData}");
+
+        // 选中态 + 图表一起断：有数据断折线（.ln-u + svg[role=img] + 标签口径），
+        // 没数据断空态文案，且旧折线 / 旧图必须没了（不是旧图残留）。
+        async Task<bool> CheckScopeAsync(string what, string scope, bool expectData, int timeoutMs = 4000)
+        {
+            var okAria = await c.RequireAsync(what + "Aria",
+                "(function(){var box=document.getElementById('trendScope');"
+                + "var on=box.querySelector('.seg-item[data-scope=\"" + scope + "\"]');"
+                + "var onCount=box.querySelectorAll('.seg-item[aria-checked=\"true\"]').length;"
+                + "return String(!!on && on.getAttribute('aria-checked')==='true' && onCount===1);})()",
+                v => v is not null && v.Contains("true"), timeoutMs);
+            if (!okAria) return false;
+            if (expectData)
+            {
+                var scopeTxt = scope == "normal" ? "普通权限" : "管理员权限";
+                return await c.RequireAsync(what + "Chart",
+                    "(function(){var ch=document.getElementById('chart');"
+                    + "var tag=String((document.getElementById('trendTag')||{}).textContent||'');"
+                    + "return String(!!ch && ch.querySelectorAll('.ln-u').length>0"
+                    + " && ch.querySelectorAll('svg[role=img]').length>0"
+                    + " && !ch.querySelector('.trend-empty')"
+                    + " && tag.indexOf(\"" + scopeTxt + "\")>=0);})()",
+                    v => v is not null && v.Contains("true"), timeoutMs);
+            }
+            var wantEmpty = scope == "normal"
+                ? "这一卷没有普通权限下采集的快照。"
+                : "这一卷没有管理员权限下采集的快照。";
+            return await c.RequireAsync(what + "Empty",
+                "(function(){var ch=document.getElementById('chart');"
+                + "var m=ch?ch.querySelector('.el-main'):null;"
+                + "var tag=String((document.getElementById('trendTag')||{}).textContent||'').trim();"
+                + "return String(!!ch && !!ch.querySelector('.trend-empty') && !!m"
+                + " && String(m.textContent||'').trim()===" + JsonText.Quote(wantEmpty)
+                + " && ch.querySelectorAll('.ln-u').length===0"
+                + " && ch.querySelectorAll('svg[role=img]').length===0"
+                + " && tag==='—');})()",
+                v => v is not null && v.Contains("true"), timeoutMs);
+        }
+
+        // ① 真实点击另一档
+        await host.ExecuteScriptAsync(
+            "(function(){var b=document.querySelector('#trendScope .seg-item[data-scope=\"" + other + "\"]');"
+            + "if(b)b.click();return 'ok';})()");
+        var otherOk = await CheckScopeAsync("trendScopeClickOther", other, otherHasData);
+        Log($"trendScopeClick = 点「{otherTxt}」→ {await c.Js(chartBrief)}  ok={otherOk}");
+
+        // ② 点回原档
+        await host.ExecuteScriptAsync(
+            "(function(){var b=document.querySelector('#trendScope .seg-item[data-scope=\"" + cur + "\"]');"
+            + "if(b)b.click();return 'ok';})()");
+        var backOk = await CheckScopeAsync("trendScopeClickBack", cur, true);
+        Log($"trendScopeBack = 点回「{curTxt}」→ {await c.Js(chartBrief)}  ok={backOk}");
+
+        // ③ 键盘：监听挂在 #trendScope 上，事件从「当前选中项」冒泡过去
+        async Task<bool> KeyStepAsync(string what, string key, string wantScope, bool wantData)
+        {
+            await host.ExecuteScriptAsync(
+                "(function(){var on=document.querySelector('#trendScope .seg-item[aria-checked=\"true\"]');"
+                + "if(!on)return 'no-on';"
+                + "on.dispatchEvent(new KeyboardEvent('keydown',{key:" + JsonText.Quote(key)
+                + ",bubbles:true,cancelable:true}));return 'ok';})()");
+            return await CheckScopeAsync(what, wantScope, wantData);
+        }
+
+        var kRight = await KeyStepAsync("trendScopeKeyRight", "ArrowRight", other, otherHasData);
+        var kLeft = await KeyStepAsync("trendScopeKeyLeft", "ArrowLeft", cur, true);
+        var kDown = await KeyStepAsync("trendScopeKeyDown", "ArrowDown", other, otherHasData);
+        var kUp = await KeyStepAsync("trendScopeKeyUp", "ArrowUp", cur, true);
+        Log($"trendKeys  = ArrowRight→{other}:{kRight} / ArrowLeft→{cur}:{kLeft}"
+            + $" / ArrowDown→{other}:{kDown} / ArrowUp→{cur}:{kUp}"
+            + $"  末态 {await c.Js(chartBrief)}");
+
+        // 回 C 盘单卷页（后面「样式」段按单卷页量滚动结构）
+        await host.ExecuteScriptAsync(
+            "(function(){var b=document.querySelector('#volSwitch [data-vol=\\\"C\\\"]');"
+            + "if(b)b.click();return 'ok';})()");
+        await c.RequireHasAsync("trendBackVolume", "String(window.__dwView)", "volume", 6000);
     }
 
 
@@ -3411,6 +3579,237 @@ internal static class Program
             "String((document.querySelector('#rfForm .seg-item[aria-checked=\"true\"]')||{dataset:{}}).dataset.form)")}"
             + "  (expect app：左移回来)");
 
+        // ---- G6 #rfErr 校验错误：空路径 / 空主体名 / 空分类都点 #rfSave ----
+        // 三个分支都在同一个弹窗里挨个点：断言 #rfErr 显出来且文案对、弹窗不关、库里规则数不变。
+        // 每次验完把输入还原；全段临走把 rfErr 藏回去、三个值复原（下一段「暂存」直接点 #rfSave 能提交）。
+        long rulesBeforeErr;
+        using (var probe = Store.Open(db))
+            rulesBeforeErr = probe.CountAppMapRules("C");
+        var rfVals = ParseJsJson(await host.ExecuteScriptAsync(
+            "(function(){return JSON.stringify({key:document.getElementById('rfKey').value,"
+            + "app:document.getElementById('rfApp').value,cat:document.getElementById('rfCat').value});})()"));
+        var rfKeyOrig = rfVals?["key"]?.GetValue<string>() ?? "";
+        var rfAppOrig = rfVals?["app"]?.GetValue<string>() ?? "";
+        var rfCatOrig = rfVals?["cat"]?.GetValue<string>() ?? "";
+        if (rfKeyOrig.Length == 0 || rfAppOrig.Length == 0 || rfCatOrig.Length == 0)
+        {
+            c.Fail("rfErrBase", $"进 G6 校验前编辑弹窗的值不齐：key=\"{rfKeyOrig}\" app=\"{rfAppOrig}\" cat=\"{rfCatOrig}\"");
+        }
+        else
+        {
+            async Task CheckRfErrAsync(string what, string setJs, string restoreJs, string wantText)
+            {
+                await host.ExecuteScriptAsync(
+                    "(function(){" + setJs + ";document.getElementById('rfSave').click();return 'ok';})()");
+                await c.RequireHasAsync(what, "(function(){var e=document.getElementById('rfErr');"
+                    + "return String(!!e && !e.hidden && String(e.textContent||''));})()", wantText, 3000);
+                var modalOpen = ((await host.ExecuteScriptAsync(
+                    "String(!document.getElementById('ruleMask').hidden &&"
+                    + " !!document.getElementById('rfKey').offsetParent)")) ?? "").Trim('"');
+                if (modalOpen != "true")
+                    c.Fail(what + "Modal", "校验失败后编辑弹窗被关掉了");
+                long nowRules;
+                using (var probe = Store.Open(db))
+                    nowRules = probe.CountAppMapRules("C");
+                if (nowRules != rulesBeforeErr)
+                    c.Fail(what + "Db", $"校验失败不该写库：规则数 {rulesBeforeErr}→{nowRules}");
+                await host.ExecuteScriptAsync("(function(){" + restoreJs + ";return 'ok';})()");
+                Log($"{what} = rfErr 非空「{wantText}」/ 弹窗未关 / 库规则数不变({nowRules})");
+            }
+
+            await CheckRfErrAsync("rfErrKeyEmpty",
+                "document.getElementById('rfKey').value=''",
+                "document.getElementById('rfKey').value=" + JsonText.Quote(rfKeyOrig),
+                "路径 / 模式不能为空");
+            await CheckRfErrAsync("rfErrAppEmpty",
+                "document.getElementById('rfApp').value=''",
+                "document.getElementById('rfApp').value=" + JsonText.Quote(rfAppOrig),
+                "主体形态必须填主体名");
+            await CheckRfErrAsync("rfErrCatEmpty",
+                "document.getElementById('rfCat').value=''",
+                "document.getElementById('rfCat').value=" + JsonText.Quote(rfCatOrig),
+                "先建一个分类再选");
+
+            // ---- G16 #rfApp 失焦 change 带出分类 ----
+            // 从库里挑一条「主体名 + 分类」都齐、且分类在当前分类表里的规则（取不到就 Skip）。
+            string changeApp = "", changeCat = "";
+            using (var probe = Store.Open(db))
+            {
+                var catsAlive = new HashSet<string>(probe.ReadAppMapCategories(), StringComparer.Ordinal);
+                foreach (var r in probe.ReadAppMapRules("C"))
+                {
+                    if (!string.IsNullOrWhiteSpace(r.App) && !string.IsNullOrWhiteSpace(r.Cat)
+                        && catsAlive.Contains(r.Cat!))
+                    {
+                        changeApp = r.App!;
+                        changeCat = r.Cat!;
+                        break;
+                    }
+                }
+            }
+            if (changeApp.Length == 0)
+            {
+                c.Skip("rfAppChange", "库里找不到「主体名 + 分类」都齐的规则，change 带出分类无从验");
+            }
+            else
+            {
+                await host.ExecuteScriptAsync(
+                    "(function(){document.getElementById('rfCat').value='';"
+                    + "var a=document.getElementById('rfApp');a.value=" + JsonText.Quote(changeApp) + ";"
+                    + "a.dispatchEvent(new Event('change',{bubbles:true}));return 'ok';})()");
+                await c.RequireEqAsync("rfAppChangeCat",
+                    "String(document.getElementById('rfCat').value)", changeCat, 3000);
+                Log($"rfAppChange= 主体「{changeApp}」派发 change → rfCat=\""
+                    + await host.ExecuteScriptAsync("String(document.getElementById('rfCat').value)")
+                    + $"\"  (expect {changeCat})");
+                await host.ExecuteScriptAsync(
+                    "(function(){document.getElementById('rfApp').value=" + JsonText.Quote(rfAppOrig) + ";"
+                    + "document.getElementById('rfCat').value=" + JsonText.Quote(rfCatOrig) + ";return 'ok';})()");
+            }
+
+            // ---- G17–G20 #rfCat 自绘分类下拉：展开 / 点选 / 键盘 / Esc / 点外关闭 ----
+            await c.RequireHasAsync("rfCatInitClosed",
+                "String(document.getElementById('rfCatList').hidden)", "true", 3000);
+
+            // ① mousedown 展开
+            await host.ExecuteScriptAsync(
+                "(function(){document.getElementById('rfCat').dispatchEvent("
+                + "new MouseEvent('mousedown',{bubbles:true,cancelable:true}));return 'ok';})()");
+            await c.RequireAsync("rfCatOpen",
+                "(function(){var b=document.getElementById('rfCatList');var i=document.getElementById('rfCat');"
+                + "return String(!!b && !b.hidden && b.querySelectorAll('.rl-combo-item').length>=1"
+                + " && i.getAttribute('aria-expanded')==='true');})()",
+                v => v is not null && v.Contains("true"), 3000);
+            Log($"rfCatOpen  = 行数 {await c.Js("String(document.querySelectorAll('#rfCatList .rl-combo-item').length)")}"
+                + $" aria-expanded={await c.Js("String(document.getElementById('rfCat').getAttribute('aria-expanded'))")}");
+
+            // ② 点一行非当前值 → rfCat 跟手改、列表收起
+            var pickName = ((await host.ExecuteScriptAsync(
+                "(function(){var b=document.getElementById('rfCatList');var cur=document.getElementById('rfCat').value;"
+                + "var rows=b.querySelectorAll('.rl-combo-item');"
+                + "for(var i=0;i<rows.length;i++){var n=rows[i].getAttribute('data-name');if(n!==cur)return n;}"
+                + "return '';})()")) ?? "").Trim('"');
+            if (pickName.Length == 0)
+            {
+                c.Skip("rfCatPick", "分类下拉里找不到与当前值不同的一行（只有 1 个分类）");
+            }
+            else
+            {
+                await host.ExecuteScriptAsync(
+                    "(function(){var b=document.getElementById('rfCatList');"
+                    + "var rows=b.querySelectorAll('.rl-combo-item');"
+                    + "for(var i=0;i<rows.length;i++){"
+                    + "if(rows[i].getAttribute('data-name')===" + JsonText.Quote(pickName) + "){"
+                    + "rows[i].dispatchEvent(new MouseEvent('mousedown',{bubbles:true,cancelable:true}));break;}}"
+                    + "return 'ok';})()");
+                await c.RequireEqAsync("rfCatPick",
+                    "String(document.getElementById('rfCat').value)", pickName, 3000);
+                await c.RequireHasAsync("rfCatPickClose",
+                    "String(document.getElementById('rfCatList').hidden)", "true", 3000);
+                Log($"rfCatPick  = 点「{pickName}」→ rfCat 跟手改、列表收起");
+
+                // ③ 再展开：ArrowDown / ArrowUp 挪高亮 → Esc 只收下拉、不关整个弹窗
+                await host.ExecuteScriptAsync(
+                    "(function(){document.getElementById('rfCat').dispatchEvent("
+                    + "new MouseEvent('mousedown',{bubbles:true,cancelable:true}));return 'ok';})()");
+                await c.RequireHasAsync("rfCatReopen1",
+                    "String(document.getElementById('rfCatList').hidden)", "false", 3000);
+                await host.ExecuteScriptAsync(
+                    "(function(){document.getElementById('rfCat').dispatchEvent("
+                    + "new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));return 'ok';})()");
+                await c.RequireAsync("rfCatKeyDown",
+                    "(function(){var a=document.querySelector('#rfCatList .rl-combo-item.is-active');"
+                    + "return String(!!a && a.getAttribute('data-name')!==" + JsonText.Quote(pickName) + ");})()",
+                    v => v is not null && v.Contains("true"), 3000);
+                await host.ExecuteScriptAsync(
+                    "(function(){document.getElementById('rfCat').dispatchEvent("
+                    + "new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true,cancelable:true}));return 'ok';})()");
+                await c.RequireEqAsync("rfCatKeyUp",
+                    "(function(){var a=document.querySelector('#rfCatList .rl-combo-item.is-active');"
+                    + "return a ? String(a.getAttribute('data-name')) : '';})()", pickName, 3000);
+                Log($"rfCatKeys  = ArrowDown 高亮移走、ArrowUp 回到「{pickName}」");
+
+                await host.ExecuteScriptAsync(
+                    "(function(){document.getElementById('rfCat').dispatchEvent("
+                    + "new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));return 'ok';})()");
+                await c.RequireHasAsync("rfCatEscClose",
+                    "String(document.getElementById('rfCatList').hidden)", "true", 3000);
+                var escModal = ((await host.ExecuteScriptAsync(
+                    "String(!document.getElementById('ruleMask').hidden)")) ?? "").Trim('"');
+                if (escModal != "true")
+                    c.Fail("rfCatEscMask", "分类下拉按 Esc 把整个规则编辑弹窗也关了（stopPropagation 没生效）");
+                Log($"rfCatEsc   = 列表收起、弹窗仍开={escModal}");
+
+                // ④ 再展开 → ArrowDown 挪高亮 → Enter 选中当前高亮并收起
+                await host.ExecuteScriptAsync(
+                    "(function(){document.getElementById('rfCat').dispatchEvent("
+                    + "new MouseEvent('mousedown',{bubbles:true,cancelable:true}));return 'ok';})()");
+                await c.RequireHasAsync("rfCatReopen2",
+                    "String(document.getElementById('rfCatList').hidden)", "false", 3000);
+                await host.ExecuteScriptAsync(
+                    "(function(){document.getElementById('rfCat').dispatchEvent("
+                    + "new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));return 'ok';})()");
+                var enterPick = ((await host.ExecuteScriptAsync(
+                    "(function(){var a=document.querySelector('#rfCatList .rl-combo-item.is-active');"
+                    + "return a ? String(a.getAttribute('data-name')) : '';})()")) ?? "").Trim('"');
+                await host.ExecuteScriptAsync(
+                    "(function(){document.getElementById('rfCat').dispatchEvent("
+                    + "new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));return 'ok';})()");
+                await c.RequireEqAsync("rfCatEnterPick",
+                    "String(document.getElementById('rfCat').value)", enterPick, 3000);
+                await c.RequireHasAsync("rfCatEnterClose",
+                    "String(document.getElementById('rfCatList').hidden)", "true", 3000);
+                Log($"rfCatEnter = 高亮「{enterPick}」按 Enter → rfCat.value 跟手改、列表收起");
+
+                // 空格提交路径（跟 Enter 同段 handler，顺带覆盖）
+                await host.ExecuteScriptAsync(
+                    "(function(){document.getElementById('rfCat').dispatchEvent("
+                    + "new MouseEvent('mousedown',{bubbles:true,cancelable:true}));return 'ok';})()");
+                await c.RequireHasAsync("rfCatReopen3",
+                    "String(document.getElementById('rfCatList').hidden)", "false", 3000);
+                await host.ExecuteScriptAsync(
+                    "(function(){document.getElementById('rfCat').dispatchEvent("
+                    + "new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));return 'ok';})()");
+                var spacePick = ((await host.ExecuteScriptAsync(
+                    "(function(){var a=document.querySelector('#rfCatList .rl-combo-item.is-active');"
+                    + "return a ? String(a.getAttribute('data-name')) : '';})()")) ?? "").Trim('"');
+                await host.ExecuteScriptAsync(
+                    "(function(){document.getElementById('rfCat').dispatchEvent("
+                    + "new KeyboardEvent('keydown',{key:' ',bubbles:true,cancelable:true}));return 'ok';})()");
+                await c.RequireEqAsync("rfCatSpacePick",
+                    "String(document.getElementById('rfCat').value)", spacePick, 3000);
+                await c.RequireHasAsync("rfCatSpaceClose",
+                    "String(document.getElementById('rfCatList').hidden)", "true", 3000);
+                Log($"rfCatSpace = 高亮「{spacePick}」按空格 → rfCat.value 跟手改、列表收起");
+
+                // ⑤ 展开后点别处（#ruleTitle）→ 列表收起、弹窗还在
+                await host.ExecuteScriptAsync(
+                    "(function(){document.getElementById('rfCat').dispatchEvent("
+                    + "new MouseEvent('mousedown',{bubbles:true,cancelable:true}));return 'ok';})()");
+                await c.RequireHasAsync("rfCatReopen4",
+                    "String(document.getElementById('rfCatList').hidden)", "false", 3000);
+                await host.ExecuteScriptAsync(
+                    "(function(){document.getElementById('ruleTitle').dispatchEvent("
+                    + "new MouseEvent('mousedown',{bubbles:true,cancelable:true}));return 'ok';})()");
+                await c.RequireHasAsync("rfCatOutsideClose",
+                    "String(document.getElementById('rfCatList').hidden)", "true", 3000);
+                var outModal = ((await host.ExecuteScriptAsync(
+                    "String(!document.getElementById('ruleMask').hidden)")) ?? "").Trim('"');
+                if (outModal != "true")
+                    c.Fail("rfCatOutsideMask", "点别处收起分类下拉时把编辑弹窗也关了");
+                Log($"rfCatOutside = 点 #ruleTitle 收起下拉、弹窗仍开={outModal}");
+            }
+
+            // 收尾：三个值复原（进编辑器时那份）+ 把 G6 留下的 #rfErr 藏回去，
+            // 让「暂存」段直接点 #rfSave 能正常提交。
+            await host.ExecuteScriptAsync(
+                "(function(){document.getElementById('rfKey').value=" + JsonText.Quote(rfKeyOrig) + ";"
+                + "document.getElementById('rfApp').value=" + JsonText.Quote(rfAppOrig) + ";"
+                + "document.getElementById('rfCat').value=" + JsonText.Quote(rfCatOrig) + ";"
+                + "document.getElementById('rfErr').hidden=true;return 'ok';})()");
+            Log($"rfRestore  = key=\"{rfKeyOrig}\" app=\"{rfAppOrig}\" cat=\"{rfCatOrig}\"（弹窗仍开）");
+        }
+
         var shotEdit = Path.Combine(smokeDir, "12-rule-edit.png");
         await host.CapturePreviewAsync(shotEdit);
         Log($"shot12  = {shotEdit} ({new FileInfo(shotEdit).Length} B)");
@@ -3624,17 +4023,240 @@ internal static class Program
             "String((document.querySelector('#rlCats li[data-cat=\"冒烟分类\"]')||{className:''}).className)",
             v => v is not null && !v.Contains("is-new"), 6000);
 
-        var catDelRet = await host.ExecuteScriptAsync(
+        // ---- F27 分类行 [data-ren] 改名：行内输入框 Esc / 取消 / Enter / 确定 + 落库 ----
+        // 拿刚保存进库的「冒烟分类」走完整条链路；顺带造一条引用它的规则，
+        // 验 rewriteRuleCats（改名后暂存行的分类跟着改）和落库一致。收尾一起删回基准。
+        long rulesBeforeRename;
+        using (var probe = Store.Open(db))
+            rulesBeforeRename = probe.CountAppMapRules("C");
+        const string renRuleApp = "冒烟改名主体";
+        var renRuleStaged = false;
+
+        // ① 造一条分类为「冒烟分类」的规则（只暂存，不落库）
+        await host.ExecuteScriptAsync(
+            "document.querySelector('#rlTabs [data-tab=\"rules\"]').click()");
+        await c.RequireHasAsync("renRuleTab",
+            "String((document.querySelector('#rlTabs .rl-tab.is-on')||{dataset:{}}).dataset.tab)",
+            "rules", 5000);
+        var renEditorOpen = false;
+        for (var i = 0; i < 20 && !renEditorOpen; i++)
+        {
+            await host.ExecuteScriptAsync("document.getElementById('rlAddRule').click()");
+            renEditorOpen = ((await host.ExecuteScriptAsync(
+                "String(!document.getElementById('ruleMask').hidden && !!document.getElementById('rfKey').offsetParent)"))
+                ?? "").Contains("true");
+            if (!renEditorOpen) await Task.Delay(150);
+        }
+        if (!renEditorOpen)
+        {
+            c.Skip("renRuleRewrite", "点「新增规则」编辑弹窗没打开，改名连带规则引用这一项跳过");
+        }
+        else
+        {
+            await host.ExecuteScriptAsync(
+                "(function(){document.getElementById('rfKey').value='C:/PanzSmoke/RenRule';"
+                + "document.getElementById('rfApp').value=" + JsonText.Quote(renRuleApp) + ";"
+                + "document.getElementById('rfCat').dispatchEvent("
+                + "new MouseEvent('mousedown',{bubbles:true,cancelable:true}));return 'ok';})()");
+            await c.RequireHasAsync("renRuleCatOpen",
+                "String(document.getElementById('rfCatList').hidden)", "false", 3000);
+            await host.ExecuteScriptAsync(
+                "(function(){var b=document.getElementById('rfCatList');var rows=b.querySelectorAll('.rl-combo-item');"
+                + "for(var i=0;i<rows.length;i++){if(rows[i].getAttribute('data-name')==='冒烟分类'){"
+                + "rows[i].dispatchEvent(new MouseEvent('mousedown',{bubbles:true,cancelable:true}));break;}}"
+                + "return 'ok';})()");
+            await c.RequireEqAsync("renRuleCatPicked",
+                "String(document.getElementById('rfCat').value)", "冒烟分类", 3000);
+            await host.ExecuteScriptAsync("document.getElementById('rfSave').click()");
+            await c.RequireHasAsync("renRuleStaged",
+                "(function(){var trs=document.querySelectorAll('#rlRows tr');"
+                + "for(var i=0;i<trs.length;i++){var tds=trs[i].querySelectorAll('td');"
+                + "if(tds.length>=4 && String(tds[2].textContent||'').trim()===" + JsonText.Quote(renRuleApp) + "){"
+                + "if(!trs[i].classList.contains('is-new'))return 'no-new';"
+                + "return String(tds[3].textContent||'').trim()==='冒烟分类' ? 'yes' : 'cat=X';}}"
+                + "return 'no-row';})()",
+                "yes", 5000);
+            renRuleStaged = true;
+            Log($"renRule    = 暂存一条分类为「冒烟分类」的规则（app={renRuleApp}）");
+        }
+
+        await host.ExecuteScriptAsync(
+            "document.querySelector('#rlTabs [data-tab=\"cats\"]').click()");
+        await c.RequireHasAsync("renCatTab",
+            "String((document.querySelector('#rlTabs .rl-tab.is-on')||{dataset:{}}).dataset.tab)",
+            "cats", 5000);
+        await c.RequireAsync("renCatRow",
+            "String(!!document.querySelector('#rlCats li[data-cat=\"冒烟分类\"]'))",
+            v => v is not null && v.Contains("true"), 3000);
+
+        // ② 点 [data-ren] → 整行变 input + 确定 + 取消
+        await host.ExecuteScriptAsync(
             "(function(){var li=document.querySelector('#rlCats li[data-cat=\"冒烟分类\"]');"
+            + "if(!li)return 'no-row';li.querySelector('[data-ren]').click();return 'ok';})()");
+        await c.RequireAsync("catRenInline",
+            "(function(){var li=document.querySelector('#rlCats li[data-cat=\"冒烟分类\"]');"
+            + "if(!li)return String(false);"
+            + "return String(!!li.querySelector('input') && !!li.querySelector('[data-ok]')"
+            + " && !!li.querySelector('[data-cancel]'));})()",
+            v => v is not null && v.Contains("true"), 3000);
+
+        // ③ 输入新名按 Esc → 行恢复、名字不变
+        await host.ExecuteScriptAsync(
+            "(function(){var li=document.querySelector('#rlCats li[data-cat=\"冒烟分类\"]');"
+            + "if(!li)return 'no-row';var inp=li.querySelector('input');if(!inp)return 'no-input';"
+            + "inp.value='冒烟分类改1';"
+            + "inp.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));return 'ok';})()");
+        await c.RequireAsync("catRenEsc",
+            "(function(){var li=document.querySelector('#rlCats li[data-cat=\"冒烟分类\"]');"
+            + "var bad=document.querySelector('#rlCats li[data-cat=\"冒烟分类改1\"]');"
+            + "return String(!!li && !li.querySelector('input') && !bad);})()",
+            v => v is not null && v.Contains("true"), 3000);
+        Log("catRenEsc  = 输入新名按 Esc → 行恢复、名字仍是「冒烟分类」");
+
+        // ④ 再点 [data-ren]，输入新名点 [data-cancel] → 名字不变
+        await host.ExecuteScriptAsync(
+            "(function(){var li=document.querySelector('#rlCats li[data-cat=\"冒烟分类\"]');"
+            + "if(!li)return 'no-row';li.querySelector('[data-ren]').click();"
+            + "var li2=document.querySelector('#rlCats li[data-cat=\"冒烟分类\"]');"
+            + "var inp=li2?li2.querySelector('input'):null;if(!inp)return 'no-input';"
+            + "inp.value='冒烟分类改2';var b=li2.querySelector('[data-cancel]');"
+            + "if(!b)return 'no-cancel';b.click();return 'ok';})()");
+        await c.RequireAsync("catRenCancel",
+            "(function(){var li=document.querySelector('#rlCats li[data-cat=\"冒烟分类\"]');"
+            + "var bad=document.querySelector('#rlCats li[data-cat=\"冒烟分类改2\"]');"
+            + "return String(!!li && !li.querySelector('input') && !bad);})()",
+            v => v is not null && v.Contains("true"), 3000);
+        Log("catRenCancel = 输入新名点「取消」→ 行恢复、名字仍是「冒烟分类」");
+
+        // ⑤ 再点 [data-ren]，输入新名按 Enter（提交路径一）→ 行改名 + 带 is-edit
+        await host.ExecuteScriptAsync(
+            "(function(){var li=document.querySelector('#rlCats li[data-cat=\"冒烟分类\"]');"
+            + "if(!li)return 'no-row';li.querySelector('[data-ren]').click();"
+            + "var li2=document.querySelector('#rlCats li[data-cat=\"冒烟分类\"]');"
+            + "var inp=li2?li2.querySelector('input'):null;if(!inp)return 'no-input';"
+            + "inp.value='冒烟分类乙';"
+            + "inp.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));return 'ok';})()");
+        await c.RequireAsync("catRenEnter",
+            "(function(){var li=document.querySelector('#rlCats li[data-cat=\"冒烟分类乙\"]');"
+            + "var old=document.querySelector('#rlCats li[data-cat=\"冒烟分类\"]');"
+            + "return String(!!li && !old && li.classList.contains('is-edit')"
+            + " && !!li.querySelector('.rl-st.edit'));})()",
+            v => v is not null && v.Contains("true"), 3000);
+        Log("catRenEnter = Enter 提交 → data-cat=\"冒烟分类乙\"、带 is-edit（改名标记）");
+
+        // ⑥ 再点 [data-ren]，输入新名点 [data-ok]（提交路径二）→ 行改名、仍带 is-edit
+        await host.ExecuteScriptAsync(
+            "(function(){var li=document.querySelector('#rlCats li[data-cat=\"冒烟分类乙\"]');"
+            + "if(!li)return 'no-row';li.querySelector('[data-ren]').click();"
+            + "var li2=document.querySelector('#rlCats li[data-cat=\"冒烟分类乙\"]');"
+            + "var inp=li2?li2.querySelector('input'):null;if(!inp)return 'no-input';"
+            + "inp.value='冒烟分类丙';var ok=li2.querySelector('[data-ok]');"
+            + "if(!ok)return 'no-ok';ok.click();return 'ok';})()");
+        await c.RequireAsync("catRenOk",
+            "(function(){var li=document.querySelector('#rlCats li[data-cat=\"冒烟分类丙\"]');"
+            + "var mid=document.querySelector('#rlCats li[data-cat=\"冒烟分类乙\"]');"
+            + "return String(!!li && !mid && li.classList.contains('is-edit'));})()",
+            v => v is not null && v.Contains("true"), 3000);
+        Log("catRenOk   = 点「确定」→ data-cat=\"冒烟分类丙\"、仍是 is-edit");
+
+        // ⑦ 连带改写：暂存规则行的分类要跟着变成新名（rewriteRuleCats）
+        if (renRuleStaged)
+        {
+            await host.ExecuteScriptAsync(
+                "document.querySelector('#rlTabs [data-tab=\"rules\"]').click()");
+            await c.RequireHasAsync("renRuleTabBack",
+                "String((document.querySelector('#rlTabs .rl-tab.is-on')||{dataset:{}}).dataset.tab)",
+                "rules", 5000);
+            await c.RequireAsync("catRenRewriteRule",
+                "(function(){var trs=document.querySelectorAll('#rlRows tr');"
+                + "for(var i=0;i<trs.length;i++){var tds=trs[i].querySelectorAll('td');"
+                + "if(tds.length>=4 && String(tds[2].textContent||'').trim()===" + JsonText.Quote(renRuleApp) + "){"
+                + "return String(String(tds[3].textContent||'').trim()==='冒烟分类丙');}}"
+                + "return String(false);})()",
+                v => v is not null && v.Contains("true"), 3000);
+            Log("catRenRule = 暂存规则行的分类跟着改成「冒烟分类丙」（rewriteRuleCats）");
+            await host.ExecuteScriptAsync(
+                "document.querySelector('#rlTabs [data-tab=\"cats\"]').click()");
+            await c.RequireHasAsync("catTabBackForSave",
+                "String((document.querySelector('#rlTabs .rl-tab.is-on')||{dataset:{}}).dataset.tab)",
+                "cats", 5000);
+        }
+
+        // ⑧ 保存 → 落库：分类表出现新名、旧名没了；规则引用也一并落库
+        await host.ExecuteScriptAsync(
+            "(function(){document.getElementById('rlSave').click();"
+            + "document.querySelector('#rbOpts [data-rb=\"none\"]').click();"
+            + "document.getElementById('rbOk').click();return 'ok';})()");
+        await c.RequireDbAsync("catRenameSaved", p =>
+        {
+            var catsNow = p.ReadAppMapCategories();
+            if (!catsNow.Contains("冒烟分类丙") || catsNow.Contains("冒烟分类")) return false;
+            if (!renRuleStaged) return true;
+            return p.CountAppMapRules("C") == rulesBeforeRename + 1
+                && p.ReadAppMapRules("C").Any(r => r.App == renRuleApp && r.Cat == "冒烟分类丙");
+        }, 15000);
+        int catRenLeft, renRuleRows;
+        using (var probe = Store.Open(db))
+        {
+            catRenLeft = probe.ReadAppMapCategories().Count(x => x == "冒烟分类丙");
+            renRuleRows = probe.ReadAppMapRules("C").Count(r => r.App == renRuleApp && r.Cat == "冒烟分类丙");
+        }
+        Log($"catRename  = 保存落库：冒烟分类丙 x{catRenLeft}、旧名「冒烟分类」已消失、规则改写 {renRuleRows} 条");
+
+        // 等页面把改名标记清掉再删（库先写、页面后清状态）
+        await c.RequireAsync("catRenameFlagCleared",
+            "(function(){var li=document.querySelector('#rlCats li[data-cat=\"冒烟分类丙\"]');"
+            + "if(!li)return String(false);"
+            + "return String(!li.classList.contains('is-new') && !li.classList.contains('is-edit')"
+            + " && !li.classList.contains('is-del'));})()",
+            v => v is not null && v.Contains("true"), 8000);
+
+        // ⑨ 收尾：删掉引用规则（如造过）→ 删改名后的分类 → 保存 → 回到基准
+        if (renRuleStaged)
+        {
+            await host.ExecuteScriptAsync(
+                "document.querySelector('#rlTabs [data-tab=\"rules\"]').click()");
+            await c.RequireHasAsync("renRuleTabCleanup",
+                "String((document.querySelector('#rlTabs .rl-tab.is-on')||{dataset:{}}).dataset.tab)",
+                "rules", 5000);
+            await host.ExecuteScriptAsync(
+                "(function(){var trs=document.querySelectorAll('#rlRows tr');"
+                + "for(var i=0;i<trs.length;i++){var tds=trs[i].querySelectorAll('td');"
+                + "if(tds.length>=3 && String(tds[2].textContent||'').trim()===" + JsonText.Quote(renRuleApp) + "){"
+                + "var b=trs[i].querySelector('[data-del]');if(b){b.click();return 'ok';}}}"
+                + "return 'no-row';})()");
+            await c.RequireHasAsync("renRuleDelMarked",
+                "(function(){var trs=document.querySelectorAll('#rlRows tr.is-del');"
+                + "for(var i=0;i<trs.length;i++){var tds=trs[i].querySelectorAll('td');"
+                + "if(tds.length>=3 && String(tds[2].textContent||'').trim()===" + JsonText.Quote(renRuleApp) + ")"
+                + "return String(true);}return String(false);})()",
+                "true", 3000);
+            await host.ExecuteScriptAsync(
+                "document.querySelector('#rlTabs [data-tab=\"cats\"]').click()");
+            await c.RequireHasAsync("catTabCleanup",
+                "String((document.querySelector('#rlTabs .rl-tab.is-on')||{dataset:{}}).dataset.tab)",
+                "cats", 5000);
+        }
+
+        var catDelRet = await host.ExecuteScriptAsync(
+            "(function(){var li=document.querySelector('#rlCats li[data-cat=\"冒烟分类丙\"]');"
             + "if(!li)return 'no-row';li.querySelector('[data-rm]').click();"
             + "document.getElementById('rlSave').click();"
             + "document.querySelector('#rbOpts [data-rb=\"none\"]').click();"
             + "document.getElementById('rbOk').click();return 'ok';})()");
-        await c.RequireDbAsync("catDeleteLanded", p => p.ReadAppMapCategories().Count <= c.CatBase, 10000);
-        int catLeft;
+        await c.RequireDbAsync("catDeleteLanded", p =>
+            p.ReadAppMapCategories().Count <= c.CatBase
+            && !p.ReadAppMapCategories().Contains("冒烟分类丙")
+            && p.CountAppMapRules("C") == rulesBeforeRename
+            && !p.ReadAppMapRules("C").Any(r => r.App == renRuleApp), 15000);
+        int catLeft, rulesAfter;
         using (var probe = Store.Open(db))
-            catLeft = probe.ReadAppMapCategories().Count(x => x == "冒烟分类");
-        Log($"catDel     = 冒烟分类 x{catLeft}  (expect 0)  click={catDelRet}"
+        {
+            catLeft = probe.ReadAppMapCategories().Count(x => x == "冒烟分类丙");
+            rulesAfter = probe.CountAppMapRules("C");
+        }
+        Log($"catDel     = 冒烟分类丙 x{catLeft}  (expect 0)  click={catDelRet}"
+            + $" rules={rulesAfter} (expect {rulesBeforeRename})"
             + $" total={await host.ExecuteScriptAsync(
                 "String(document.querySelectorAll('#rlCats li').length)")}");
     }

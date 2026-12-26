@@ -215,6 +215,7 @@
 | TC-AUTO-10 | 指纹库栏（「指纹库」段） | 切 `[data-tab="fp"]`；点 `[data-fpedit]` 进「提取到规则」弹窗（`#rfKey` 禁用）后取消；有已提取行时 `[data-fpundo]` 撤销；空栏 `SKIP` |
 | TC-AUTO-11 | 平台/环境相关的跳过 | 打包目录缺 `panzcli.exe`、本机已激活、本机已配模型等环境前提不满足时写 `SKIP` + 原因，不冒充通过 |
 | TC-AUTO-12 | 完成框的三个出口（「扫描按钮链路」段） | 点「留在此页」`#doneStay` 与右上角 X `#doneClose` 都关框、视图与 `snapTxt` 不变；`#doneGo` 由 TC-AUTO-07 验 |
+| TC-AUTO-13 | 趋势口径 / 编辑器校验与分类下拉 / 分类改名（「趋势口径」「规则编辑」「分类」段） | ① `#trendScope` 两档：真实 `click()` 另一档 → `aria-checked` 切换、`#chart` 按新口径重画（另一档有同口径全盘快照断折线+标签，没有断空态文案且旧折线消失）；点回原档回初态；方向键（`ArrowRight`/`ArrowLeft`/`ArrowDown`/`ArrowUp` 从选中项冒泡）同样切换并回原位；整卷无数据（`.seg-item.off`）或初始无折线时 `SKIP`。② `#rfErr`：空路径 / 空主体名 / 空分类点 `#rfSave` → 报对应文案、弹窗不关、库规则数不变。③ `#rfApp`：填库里已有分类的主体名后派发 `change` → `#rfCat.value` 带出该分类（库里取不到成对主体/分类时 `SKIP`）。④ `#rfCat` 自绘下拉：`mousedown` 展开（行数 ≥ 1、`aria-expanded=true`）→ 点非当前行改值并收起 → `ArrowDown`/`ArrowUp` 移 `.is-active` → `Esc` 只收下拉不关弹窗 → `Enter` / 空格选中高亮并收起 → 点 `#ruleTitle` 收起下拉。⑤ 分类行 `[data-ren]`：行内输入框 `Esc` / `取消` 名字不变、`Enter` 与 `[data-ok]` 两条提交路径改写 `data-cat` 并带 `is-edit`；保存后 `ReadAppMapCategories()` 出现新名旧名消失；引用该分类的暂存规则分类跟着改（`rewriteRuleCats`）且落库一致；收尾删规则 + 删改名后分类并保存，分类数回到基准 |
 
 ## 15. 安装与卸载
 
