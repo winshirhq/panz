@@ -253,11 +253,12 @@ internal static class Program
         var evalScript = OptionValue(args, "--eval");
         var scanRoot = OptionValue(args, "--scan-root");
 
-        // 冒烟默认写自己的临时库 —— 回归会扫盘、写规则、生成快照，
-        // 写到用户正式库里就是「跑一次回归，历史多三份」，而且删不掉。
-        // 显式传 --db 时才用指定的库（排查问题偶尔需要）。
+        // 冒烟默认写自己的临时库：没传 --data-dir 时数据根就是 %TEMP%\panz-smoke，库落在
+        // %TEMP%\panz-smoke\panz.db（跨轮复用，第二轮能验「已有数据」的路径）。
+        // 传了 --data-dir 就用那个数据根下的库（AppPaths.Db），一套临时目录即全部隔离，
+        // 不再往固定的 %TEMP%\panz-smoke 里写。显式传 --db 时仍以 --db 为准（排查问题偶尔需要）。
         if (smokeDir is not null && string.IsNullOrEmpty(dbPath))
-            dbPath = SmokeDbPath();
+            dbPath = DefaultDb();
 
         _allowElevate = smokeDir is null
             && !args.Contains("--no-elevate", StringComparer.OrdinalIgnoreCase);
@@ -1097,15 +1098,24 @@ internal static class Program
         // 缓存命中时 0.8 s 就画完；冷启动（刚扫完 / 清了缓存）要在首帧之后现建，实测 2.9 s。
         // 差别只来自「有没有缓存」，不是「坏没坏」—— 所以判据是「最终 ready」，
         // 等了多久写进报告备查。
+        // 空库（首轮用法：--data-dir 指向全新目录）没有 latest，__dwStats().ready 永远 false：
+        // 这时等的是 __dwBoot 的空态分支真的跑过（__dwBootSeen=true，页面露出空态，2026-12-26）。
         var wait = System.Diagnostics.Stopwatch.StartNew();
+        bool emptyDb;
+        using (var probe = Store.Open(db))
+            emptyDb = probe.ListDoneSnapshotRoots().Count == 0;
         // 首屏没 ready 后面每一步都是在空壳上点，直接卡门（超时 8 s 比实测 2.9 s 宽三倍）
-        var gotReady = await c.RequireAsync("firstScreenReady", "__dwStats()",
-            v => v?.Contains("\"ready\":true") == true, 8000, 100);
+        var gotReady = emptyDb
+            ? await c.RequireAsync("firstScreenEmptyBoot", "String(window.__dwBootSeen===true)",
+                v => v?.Contains("true") == true, 8000, 100)
+            : await c.RequireAsync("firstScreenReady", "__dwStats()",
+                v => v?.Contains("\"ready\":true") == true, 8000, 100);
         await Task.Delay(300);      // 字体与布局要一帧
         var shot1 = Path.Combine(smokeDir, "01-initial.png");
         await host.CapturePreviewAsync(shot1);
         Log($"shot1   = {shot1} ({new FileInfo(shot1).Length} B)");
-        Log($"stats1  = {await StatsAsync(host)}  (等首屏 {wait.ElapsedMilliseconds} ms ready={gotReady})");
+        Log($"stats1  = {await StatsAsync(host)}  (等首屏 {wait.ElapsedMilliseconds} ms"
+            + $" {(emptyDb ? "空库首屏 __dwBootSeen" : "ready")}={gotReady})");
     }
 
 
@@ -1225,8 +1235,21 @@ internal static class Program
         Log($"snapOpen   = limit={await c.Js("document.getElementById('snapLimit').value")}"
             + $" desc=\"{await c.Js("document.getElementById('snapDesc').textContent")}\"");
 
+        // 改小到会删才有确认框。空库首轮 / 只有 1 份时没有可改小的目标，整段跳过（不伪造「会删」）。
+        if (snapBeforeCut < 2)
+        {
+            await c.Js("document.getElementById('setClose').click()");
+            await c.RequireHasAsync("snapLimitSettingsClose",
+                "String(!document.getElementById('settingsMask').hidden)", "false", 4000);
+            c.Skip("snapLimit", $"库里只有 {snapBeforeCut} 份快照（空库首轮），没有「改小到会删」的目标，上限三段无从验");
+            return;
+        }
+        // 目标档：库里有 ≥4 份时取 3（与历史行为一致），否则取 当前-1（保证确实会删）。
+        var cutTo = Math.Min(3, snapBeforeCut - 1);
+        var laterTo = Math.Max(1, cutTo - 1);
+
         await c.Js(
-            "(function(){var i=document.getElementById('snapLimit');i.value='3';"
+            "(function(){var i=document.getElementById('snapLimit');i.value='" + cutTo + "';"
             + "i.dispatchEvent(new Event('change'));return 'ok';})()");
         // 弹框是同步渲染的，等它出现就行 —— 原来睡 500 ms 是在赌
         await c.RequireHasAsync("limitAskOpen",
@@ -1234,7 +1257,7 @@ internal static class Program
         Log($"limitAsk   = hidden={await c.Js("String(document.getElementById('limitMask').hidden)")}"
             + $" lead=\"{await c.Js("document.getElementById('limLead').textContent")}\""
             + $" sub=\"{await c.Js("document.getElementById('limSub').textContent")}\""
-            + "  (expect false / 上限改成 3 份 / 会删掉 N 份)");
+            + $"  (expect false / 上限改成 {cutTo} 份 / 会删掉 N 份)");
 
         var shotLimit = Path.Combine(smokeDir, "19-limit-confirm.png");
         await c.Host.CapturePreviewAsync(shotLimit);
@@ -1242,12 +1265,12 @@ internal static class Program
 
         // 立即删除：删快照是宿主做的，等库真的落到上限（原来死等 1.8 s）
         await c.Js("document.getElementById('limNow').click()");
-        await c.RequireDbAsync("snapPruneTo3", p => p.ListDoneSnapshotRoots().Count <= 3, 20000);
+        await c.RequireDbAsync("snapPruneTo3", p => p.ListDoneSnapshotRoots().Count <= cutTo, 20000);
         int snapAfterCut;
         using (var probe = Store.Open(db))
             snapAfterCut = probe.ListDoneSnapshotRoots().Count;
         Log($"snapCut    = db={snapBeforeCut}→{snapAfterCut}"
-            + $"  (expect {Math.Min(snapBeforeCut, 3)}：上限改到 3 就该剩 3)"
+            + $"  (expect {cutTo}：上限改到 {cutTo} 就该剩 {cutTo})"
             + $"  desc=\"{await c.Js("document.getElementById('snapDesc').textContent")}\"");
 
         var shotSettings = Path.Combine(smokeDir, "18-snapshot-limit.png");
@@ -1256,9 +1279,9 @@ internal static class Program
 
         // 下次扫描再删：设置存下来，但一份都不删
         await c.Js(
-            "(function(){var i=document.getElementById('snapLimit');i.value='2';"
+            "(function(){var i=document.getElementById('snapLimit');i.value='" + laterTo + "';"
             + "i.dispatchEvent(new Event('change'));return 'ok';})()");
-        await c.WaitHasAsync("String(!document.getElementById('limitMask').hidden)", "true", 4000);
+        await c.RequireHasAsync("limitAsk2Open", "String(!document.getElementById('limitMask').hidden)", "true", 4000);
         await c.Js("document.getElementById('limLater').click()");
         await c.RequireHasAsync("snapLimitLaterDesc", "document.getElementById('snapDesc').textContent", "下次扫描", 6000);
         int snapDeferred;
@@ -1767,6 +1790,17 @@ internal static class Program
             + "if(b)b.click();return 'ok';})()");
         await c.RequireEqAsync("snapPanelView", "String(window.__dwView)", "volume", 6000);
         await c.RequireEqAsync("snapPanelVol", "String(window.__dwVol||'').toUpperCase()", "C", 6000);
+
+        // 空库首轮（--data-dir 指向全新目录）此时还没有任何快照：页面上没有可点的快照面板，
+        // 等全盘扫描那一段建出第一份之后，后续轮次（或下一轮 --smoke）再验这一块。
+        int snapDbBefore;
+        using (var probe = Store.Open(db))
+            snapDbBefore = probe.ListDoneSnapshotRoots().Count;
+        if (snapDbBefore == 0)
+        {
+            c.Skip("snapPanel", "库里还没有快照（空库首轮），快照面板整段跳过");
+            return;
+        }
 
         var snapTxt0 = ((await host.ExecuteScriptAsync(
             "(document.getElementById('snapTxt')||{}).textContent||''")) ?? "").Trim('"');
@@ -4818,14 +4852,6 @@ internal static class Program
     }
 
     private static string DefaultDb() => AppPaths.Db;
-
-    /// <summary>
-    /// 冒烟专用库：<c>%TEMP%\panz-smoke\panz.db</c>。跨轮复用（这样第二次跑还能验「已有数据」的路径），
-    /// 每轮开头收到 <see cref="SmokeSnapshotCap"/> 份，不至于越跑越大。
-    /// 想重头来就删掉这个目录。
-    /// </summary>
-    private static string SmokeDbPath() => Path.Combine(
-        Path.GetTempPath(), "panz-smoke", "panz.db");
 
     /// <summary>冒烟库的快照上限。一轮回归会新增 2–3 份，留 30 份够验历史，也不至于撑爆。</summary>
     private const int SmokeSnapshotCap = 30;

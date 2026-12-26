@@ -64,7 +64,7 @@ export PANZ_DATA_DIR="$TEMP/panz-test"
 
 这不是洁癖：2026-11-01 用 `--db` 指向库副本跑 `store prune`，它按副本的快照列表清孤儿概述，而概述目录是写死的全局路径——正式库里当天生成的概述被当成孤儿删了。
 
-`--smoke` 自带这一条：不传 `--data-dir` 时它写 `%TEMP%\panz-smoke\panz.db`，跨轮复用（第二轮能验「已有数据」的路径），每轮裁到 30 份。`~/.panz/model.json` 是例外，放家目录，因此永不进版本库。
+`--smoke` 自带这一条：不传 `--data-dir` 时它写 `%TEMP%\panz-smoke\panz.db`，跨轮复用（第二轮能验「已有数据」的路径），每轮裁到 30 份；传了 `--data-dir` 就用 `<data-dir>\panz.db`（一轮一库，不碰固定的 `%TEMP%\panz-smoke`）。`~/.panz/model.json` 是例外，放家目录，因此永不进版本库。
 
 ### 2.1 临时产物一律进 `%TEMP%`
 
