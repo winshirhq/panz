@@ -214,6 +214,7 @@
 | TC-AUTO-09 | 待复核行操作（「待复核」段） | `[data-pedit]` 编辑保存 → `[data-pundo]` 撤回 → `[data-pdel]` 标删 + 保存（pending −1、规则不变）→ 重新造回；`[data-pai]` 未配模型只出提示，已配模型则 `SKIP` |
 | TC-AUTO-10 | 指纹库栏（「指纹库」段） | 切 `[data-tab="fp"]`；点 `[data-fpedit]` 进「提取到规则」弹窗（`#rfKey` 禁用）后取消；有已提取行时 `[data-fpundo]` 撤销；空栏 `SKIP` |
 | TC-AUTO-11 | 平台/环境相关的跳过 | 打包目录缺 `panzcli.exe`、本机已激活、本机已配模型等环境前提不满足时写 `SKIP` + 原因，不冒充通过 |
+| TC-AUTO-12 | 完成框的三个出口（「扫描按钮链路」段） | 点「留在此页」`#doneStay` 与右上角 X `#doneClose` 都关框、视图与 `snapTxt` 不变；`#doneGo` 由 TC-AUTO-07 验 |
 
 ## 15. 安装与卸载
 

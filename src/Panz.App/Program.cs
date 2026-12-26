@@ -2778,7 +2778,7 @@ internal static class Program
     ///
     /// 全盘扫描那一次已经在「全盘扫描」段走真实 UI 了（`#scOk` + `#doneGo`），
     /// 这里用小目录（C:\Windows\Fonts）验「postMessage 直连 + 跨卷互斥被拒」，
-    /// 完成框这一轮点 `#doneStay`：**不跳转**、屏幕上的快照一像素不动。
+    /// 完成框这一轮先后点 `#doneStay` 与右上角 X `#doneClose`：**不跳转**、屏幕上的快照一像素不动。
     /// </summary>
     private static async Task SmokeScanBridge(SmokeCtx c)
     {
@@ -2841,6 +2841,33 @@ internal static class Program
                 $"点「留在此页」却切了画面：view {beforeView}→{afterView}，snapTxt「{beforeSnapTxt}」→「{afterSnapTxt}」");
         Log($"doneStay   = view {beforeView}→{afterView}，snapTxt 未变={afterSnapTxt == beforeSnapTxt}"
             + "  (expect 不跳转)");
+
+        // 完成框右上角 X（#doneClose）：与「留在此页」调的是同一个 closeDoneDialog，
+        // 但绑定是单独一条 —— 再扫一次小目录，弹出完成框后点 X，断言框关掉且画面不动。
+        await host.ExecuteScriptAsync(
+            "window.chrome.webview.postMessage({action:'scan',root:"
+            + JsonText.Quote(smallRoot) + ",elevate:false})");
+        await c.RequireHasAsync("bridgeXScanStarted",
+            "document.getElementById('scanBtn').textContent", "扫描中", 10000);
+        await c.RequireAsync("bridgeXScanFinished",
+            "document.getElementById('scanBtn').textContent",
+            v => v is not null && v.Contains("扫描") && !v.Contains("扫描中"), 90000, 200);
+        await c.RequireHasAsync("bridgeXDoneDialog",
+            "String(!document.getElementById('doneMask').hidden)", "true", 6000);
+        var beforeXView = ((await host.ExecuteScriptAsync("String(window.__dwView)")) ?? "").Trim('"');
+        var beforeXSnapTxt = ((await host.ExecuteScriptAsync(
+            "(document.getElementById('snapTxt')||{}).textContent||''")) ?? "").Trim('"');
+        await host.ExecuteScriptAsync("document.getElementById('doneClose').click()");
+        await c.RequireHasAsync("bridgeDoneXClosed",
+            "String(!document.getElementById('doneMask').hidden)", "false", 4000);
+        var afterXView = ((await host.ExecuteScriptAsync("String(window.__dwView)")) ?? "").Trim('"');
+        var afterXSnapTxt = ((await host.ExecuteScriptAsync(
+            "(document.getElementById('snapTxt')||{}).textContent||''")) ?? "").Trim('"');
+        if (afterXView != beforeXView || afterXSnapTxt != beforeXSnapTxt)
+            c.Fail("doneXKeepsScreen",
+                $"点完成框 X 却切了画面：view {beforeXView}→{afterXView}，snapTxt「{beforeXSnapTxt}」→「{afterXSnapTxt}」");
+        Log($"doneClose  = view {beforeXView}→{afterXView}，snapTxt 未变={afterXSnapTxt == beforeXSnapTxt}"
+            + "  (expect 框关掉 / 不跳转)");
 
         var rejected = c.LogTail(logMark).Contains("被拒");
         if (!rejected)
