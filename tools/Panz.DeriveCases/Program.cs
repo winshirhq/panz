@@ -124,7 +124,7 @@ internal static class Program
             return 2;
         }
 
-        // ---- 证据：机器级一份，过期才重采 ----
+        // ---- 证据：机器级一份，每次重采（夹具测当前机器；--no-collect 才吃缓存）----
         var evidenceNote = noCollect ? "未刷新（--no-collect）" : RefreshEvidence(evidenceDir);
         var evidence = EvidenceIndex.Load(evidenceDir);
 
@@ -586,7 +586,9 @@ internal static class Program
     {
         try
         {
-            var refresh = EvidenceCollector.EnsureFresh(dir, forceRefresh: false);
+            // 夹具每次重采：7 天 TTL 缓存会在「刚装/刚卸应用」后给出过期的卸载项与 AppX
+            // （真实扫描 pending 非空时也是 forceRefresh: true；夹具测的就是当前机器。）
+            var refresh = EvidenceCollector.EnsureFresh(dir, forceRefresh: true);
             return refresh.Describe();
         }
         catch (Exception ex)
@@ -782,7 +784,7 @@ internal static class Program
               --fingerprint      启用出厂指纹条目。默认禁用 —— 那批条目会让「推导判出来」
                                  和「指纹直接给答案」混在一起
               --evidence <dir>   证据目录，默认隔离目录下的 evidence（生产库那份不碰）
-              --no-collect       不刷新证据缓存，只用现有三个 json
+              --no-collect       不重采证据，只用现有三个 json（默认每次重采：卸载项 / AppX / 快捷方式）
               --print all|fail|none   打印粒度，默认 all
               --emit <file>      把当前实际结果导成夹具骨架（不给则正常比对）
               --help
