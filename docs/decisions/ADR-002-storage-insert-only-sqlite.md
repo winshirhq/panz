@@ -244,8 +244,9 @@ CREATE TABLE hardlinks (
   所有读归属的 SQL 一行没改
 - 路径唯一性从 `UNIQUE(path)` 换成 `(path_hash, path)` 双条件查找：
   索引从「整条路径再来一份」缩成 8 字节整数，哈希撞了也不会串行
-- 迁移跑在 `MigrationRunner` 的一个事务里，失败整条回滚；期间关外键，
-  结束后 `PRAGMA foreign_key_check` 兜底，有孤儿行直接抛异常拒绝启动
+- 迁移逐个版本执行，**每个版本在自己的事务里**（失败只回滚当前版本，已应用的版本不回滚）；
+  整个迁移期间关外键，全部版本跑完后重开外键并用 `PRAGMA foreign_key_check` 兜底，有孤儿行
+  直接抛异常拒绝启动（外键由 `Store.Configure` 在连接上开）
 - 迁移后一次性 `VACUUM`：不 VACUUM 的话 SQLite 只会复用空闲页，文件不会变小。
   实测 1 KB 门槛本机库 31.4 MB → 19.8 MB（−37%）
 
