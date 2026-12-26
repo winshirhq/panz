@@ -88,7 +88,7 @@ internal static class Program
             await T.Run("CORE-08 ReadDirFacts 加 path_hash 条件：新旧结果一致 + EXPLAIN QUERY PLAN 走 idx_dirs_hash", TestCore08ReadDirFactsIndex);
             await T.Run("APP-01 DevTools 仅 DEBUG 构建开、发布分支 false（源码断言）", TestApp01DevToolsRelease);
             await T.Run("规则知识并入指纹库：alias / appCategoryRules 可用，主体名入库前统一规范化", TestAppNamesAndMergedRules);
-            await T.Run("appCategoryRules 与指纹 126 应用名对齐（AI 工具 / 终端 / 新增窄词 / 8 条例外）", TestAppCategoryRulesAlignedWithFingerprint);
+            await T.Run("appCategoryRules 与指纹 126 应用名对齐（AI 工具 / 终端 / 新增窄词 / 9 条例外）", TestAppCategoryRulesAlignedWithFingerprint);
         }
         finally
         {
@@ -5346,7 +5346,7 @@ internal static class Program
         T.Check(docIdx >= 0 && aiIdx == docIdx + 1 && aiIdx < gameIdx,
             "AI 工具紧跟在办公与文档之后、游戏之前");
 
-        // 2) 126 个指纹应用名：FromApp(name) 必须 == 指纹 c，只有既定 8 条允许为空
+        // 2) 126 个指纹应用名：FromApp(name) 必须 == 指纹 c，只有既定 9 条允许为空
         var byApp = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var e in lib.Entries)
         {
@@ -5361,7 +5361,7 @@ internal static class Program
 
         var allowedEmpty = new HashSet<string>(StringComparer.Ordinal)
         {
-            "桌面", "下载", "图片", "视频", "系统恢复镜像", "系统还原点（卷影副本）", "天气", "Messaging",
+            "桌面", "下载", "图片", "视频", "系统恢复镜像", "系统还原点（卷影副本）", "天气", "Messaging", "Cat",
         };
         var mismatches = new List<string>();
         var empty = new List<string>();
@@ -5380,8 +5380,8 @@ internal static class Program
             }
         }
         T.Eq(0, mismatches.Count, "FromApp(指纹应用名) 与指纹 c 对齐：" + string.Join("；", mismatches.Take(5)));
-        T.Eq(8, empty.Count, "空串恰好 8 个：" + string.Join(",", empty.OrderBy(x => x, StringComparer.Ordinal)));
-        T.Check(empty.All(allowedEmpty.Contains), "空串名单 = 既定 8 条例外");
+        T.Eq(9, empty.Count, "空串恰好 9 个：" + string.Join(",", empty.OrderBy(x => x, StringComparer.Ordinal)));
+        T.Check(empty.All(allowedEmpty.Contains), "空串名单 = 既定 9 条例外");
 
         // 3) 关键点
         string App(string name) => Panz.Core.Rules.Derive.CategoryResolver.FromApp(name);
@@ -5397,7 +5397,7 @@ internal static class Program
         T.Eq("网络与远程", App("EasyTier 管理器"), "EasyTier 管理器 → 网络与远程");
         T.Eq("系统工具与安全", App("终端"), "终端 → 系统工具与安全");
         T.Eq("媒体与资讯", App("QQ 音乐"), "QQ 音乐 → 媒体与资讯（不被社交与通讯的 qq 抢先）");
-        T.Eq("网络与远程", App("Cat"), "Cat → 网络与远程");
+        T.Eq("", App("Cat"), "删除 cat 关键词后 Cat 不再命中（归其他比把别的归错好，靠路径/其他兜底）");
         T.Eq("网络与远程", App("CatRoute"), "catroute → 网络与远程");
         T.Eq("网络与远程", App("UU 远程"), "UU 远程（带空格名）→ 网络与远程");
         T.Eq("硬件驱动", App("SenarySmartAudio"), "SenarySmartAudio → 硬件驱动");
