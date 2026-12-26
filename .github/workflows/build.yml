@@ -41,6 +41,10 @@ jobs:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
+    # Signing credentials live in this Environment, not at repository level,
+    # so they are only visible to this job. The name has to match the one
+    # created under Settings > Environments.
+    environment: release-sign
     # Creating a release writes to the repository, and the default token is
     # read-only on some repository settings.
     permissions:
