@@ -511,9 +511,13 @@ public sealed class Store : IDisposable
         Confidence = 4,
     }
 
-    /// <summary>短串 → 字典 id。没有就新增（id = 该维度当前最大值 + 1）。</summary>
+    /// <summary>短串 → 字典 id。没有就新增（id = 该维度当前最大值 + 1）。
+    /// 主体名在落库前统一走 <see cref="AppNames.Normalize"/>（中英文空格 + 指纹库规范名）。
+    /// </summary>
     private int AttrRef(AttrKind kind, string name)
     {
+        if (kind == AttrKind.App)
+            name = AppNames.Normalize(name);
         if (_attrRefs.TryGetValue(((int)kind, name), out var known))
             return known;
 
@@ -1619,6 +1623,9 @@ public sealed class Store : IDisposable
     /// </summary>
     public int SyncAppCategoryInTransaction(SqliteTransaction? transaction, string app, string cat)
     {
+        // 主体名按入库口径规范化后再比 —— 否则手输「Xbox配件」写进库是「XBOX 配件」，
+        // 这里拿原文去 UPDATE 会一条都匹配不上，同名主体在别的规则行上的分类就不同步。
+        app = AppNames.Normalize(app);
         using var command = _connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
@@ -1664,6 +1671,10 @@ public sealed class Store : IDisposable
         string? app, string? cat, string? note, string source = "manual")
         => UpsertAppMapRuleInTransaction(null, volume, key, isPattern, form, app, cat, note, source);
 
+    /// <summary>主体名入库前的唯一出口：空值原样，非空统一显示规范化。</summary>
+    private static string? NormalizeStoredApp(string? app)
+        => string.IsNullOrEmpty(app) ? app : Panz.Core.Rules.AppNames.Normalize(app);
+
     /// <summary>
     /// 带事务的版本：批量导入时整批一个事务，别每条提交一次。
     ///
@@ -1690,7 +1701,7 @@ public sealed class Store : IDisposable
         command.Parameters.AddWithValue("$k", key);
         command.Parameters.AddWithValue("$p", isPattern ? 1 : 0);
         command.Parameters.AddWithValue("$f", form);
-        command.Parameters.AddWithValue("$a", (object?)app ?? DBNull.Value);
+        command.Parameters.AddWithValue("$a", (object?)NormalizeStoredApp(app) ?? DBNull.Value);
         command.Parameters.AddWithValue("$c", (object?)cat ?? DBNull.Value);
         command.Parameters.AddWithValue("$n", (object?)note ?? DBNull.Value);
         command.Parameters.AddWithValue("$s", source);
@@ -1781,7 +1792,7 @@ public sealed class Store : IDisposable
         {
             pKey.Value = NormalizePendingKey(row.Path);
             pForm.Value = row.Form;
-            pApp.Value = (object?)row.App ?? DBNull.Value;
+            pApp.Value = (object?)NormalizeStoredApp(row.App) ?? DBNull.Value;
             pCat.Value = (object?)row.Cat ?? DBNull.Value;
             pNote.Value = (object?)row.Note ?? DBNull.Value;
             var n = command.ExecuteNonQuery();
@@ -2539,7 +2550,7 @@ public sealed class Store : IDisposable
             wide.Value = row.WideParent;
             reason.Value = row.Reason;
             form.Value = (object?)row.Form ?? DBNull.Value;
-            app.Value = (object?)row.App ?? DBNull.Value;
+            app.Value = (object?)NormalizeStoredApp(row.App) ?? DBNull.Value;
             cat.Value = (object?)row.Cat ?? DBNull.Value;
             note.Value = (object?)row.Note ?? DBNull.Value;
             conf.Value = row.Confidence;

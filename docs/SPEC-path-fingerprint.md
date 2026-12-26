@@ -493,7 +493,7 @@ program files (x86)\ccbcomponents
 日志里留一条 `fingerprint 外部指纹库不可用，回落内置（路径）：原因`，否则「换了没生效」查不出来。
 显式传路径（`panzcli --file`）仍按原口径抛异常 —— 那是点名要的。
 
-两个文件（`fingerprints.json` / `rule-tables.json`）都放 `rules\` 子目录，不散在数据根：
+规则知识文件 `fingerprints.json`（2026-12-26 起 `rule-tables.json` 的 `aliases` / `appCategoryRules` 已并入，只剩这一份）放 `rules\` 子目录，不散在数据根：
 它们是**一整份可替换的东西** —— 一个目录对应一个规则包，删掉目录就回到内置基线。
 平铺在根上的 `settings.json` / `client.json` 都是单份单例，
 替换语义是「改这个文件」，不是「换一整套」。

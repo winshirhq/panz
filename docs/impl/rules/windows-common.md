@@ -2,7 +2,7 @@
 
 > 用途：目录归属判定的公共基线。换台 Windows 机器仍成立的部分才写进来。
 > 与脚本版 `common_rules.md`（293 行，不在本仓库内）的关系：那份是 AI 复核的第一参考，这份是**扩展版**，多了系统目录全表、官方自带应用清单、第三方应用安装路径。
-> **当前不参与运行时** —— `Deriver` 用的是 `VolumeAxioms` + `rule-tables.json`，这份表是给人看和给规则层补数据用的。
+> **当前不参与运行时** —— `Deriver` 用的是 `VolumeAxioms` + `fingerprints.json`（含 `appCategoryRules`），这份表是给人看和给规则层补数据用的。
 > 生成时间 2026-11-01。
 
 ## 0. 依据等级

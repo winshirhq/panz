@@ -1144,12 +1144,13 @@ internal static class Program
 
         var pending = PendingDocument.Load(Path.GetFullPath(pendingPath));
         Console.WriteLine($"pending = {pending.Count}  ({Path.GetFullPath(pendingPath)})");
-        Console.WriteLine($"tables  = aliases {RuleTables.AliasCount} / category groups {RuleTables.GroupCount}"
-                          + $"  [来源 {RuleTables.Source} / 版本 {RuleTables.Pkg}]");
+        var ruleLib = Panz.Core.Rules.Fingerprint.Fingerprints.Shared;
+        Console.WriteLine($"tables  = aliases {ruleLib.Aliases.Count} / category groups {ruleLib.AppCategoryGroups.Count}"
+                          + $"  [来源 {ruleLib.Source} / 版本 {ruleLib.Pkg}]");
 
         // 类别组名跟内置类别对不上时，这一组关键词全部退化成「其他」——
         // 打出来，别让人靠猜为什么某个应用判不出类别。
-        foreach (var warning in RuleTables.Warnings)
+        foreach (var warning in ruleLib.RuleWarnings)
             Console.WriteLine($"warning = {warning}");
 
         // 数据目录画像的警告在指纹库那边（它已经挪过去了）：类别写错 / 正则写错 / 整段缺失

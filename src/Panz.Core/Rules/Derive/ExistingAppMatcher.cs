@@ -49,7 +49,7 @@ public sealed class ExistingAppMatcher
     /// <summary>别名命中且目标确实存在。</summary>
     public bool TryGetAliasTarget(string key, out string appName)
     {
-        if (RuleTables.Aliases.TryGetValue(key, out var target) && _apps.Contains(target))
+        if (Fingerprint.Fingerprints.Aliases.TryGetValue(key, out var target) && _apps.Contains(target))
         {
             appName = target;
             return true;
@@ -64,7 +64,7 @@ public sealed class ExistingAppMatcher
         if (key.Length == 0)
             return new AppMatch(string.Empty, 0.0, "none");
 
-        if (RuleTables.Aliases.TryGetValue(key, out var aliasTarget) && _apps.Contains(aliasTarget))
+        if (Fingerprint.Fingerprints.Aliases.TryGetValue(key, out var aliasTarget) && _apps.Contains(aliasTarget))
             return new AppMatch(aliasTarget, 0.98, "alias");
 
         if (_byKey.TryGetValue(key, out var exact))
@@ -79,7 +79,7 @@ public sealed class ExistingAppMatcher
         //
         // 放在 key 之后、相似度之前：能归并到既有应用就归并（用户可能自己改过名字），
         // 归并不了才用列表里的规范名。别名是人工维护的精确知识，比相似度可信。
-        if (RuleTables.Aliases.TryGetValue(key, out var newName))
+        if (Fingerprint.Fingerprints.Aliases.TryGetValue(key, out var newName))
             return new AppMatch(newName, 0.90, "alias-new");
 
         var bestName = string.Empty;

@@ -16,7 +16,7 @@ namespace Panz.Core.Rules;
 ///
 /// 但**内置类别必须逐字对齐**：类别名从「云同步占位」改成「云盘与同步」时这里漏改，
 /// `\onedrive\` 就恒返回一个不存在的类别，上层一路退化成「其他」。
-/// `src/Panz.Core/Rules/Derive/rule-tables.json` 的 `appCategoryRules` 也在 `RuleTables` 里做了同样的校验。
+/// `src/Panz.Core/Rules/fingerprints.json` 的 `appCategoryRules` 由 `FingerprintDb` 加载时做同样的校验。
 /// </summary>
 public static class CategoryTable
 {

@@ -50,7 +50,7 @@ public static class AppMapSeed
     ///     靠 `dir_attr_dict` 的 name 显示，改 name 不改 id 就自动跟着变，不用重扫。
     ///   · `CategoryTable.cs` 的 `PathRules`。**只在该类别有路径关键词时才需要**：
     ///     浏览器有 10 个关键词，回收站没有。
-    ///   · `Derive/rule-tables.json` 的 `appCategoryRules` 改 `N`（`K` 里的关键词保留）。
+    ///   · `fingerprints.json` 的 `appCategoryRules` 改 `N`（`K` 里的关键词保留）。
     ///   · `fingerprints.json` 里所有 `c` 等于旧名的条目（`a` 是主体名，**不要一起改**）。
     ///   · `docs/impl/rules/windows-common.md` 里类别列。
     ///
@@ -69,7 +69,7 @@ public static class AppMapSeed
     /// `pending_items` 0 条、`dir_attr_dict`（真正用过的类别）里根本没有它。而且结构上用不上：
     /// 能命中它关键词的（`\temp\`、`\cache`、`\crashdumps\`）要么已经有主体，要么判成 nonapp，
     /// 而 nonapp 按定义不带类别。删类别必须**同时删掉它的判据**（`CategoryTable` 的路径规则、
-    /// `rule-tables.json` 的关键词组），否则判据会指向一个不存在的类别、静默退化成「其他」。
+    /// `fingerprints.json` 的 `appCategoryRules` 关键词组），否则判据会指向一个不存在的类别、静默退化成「其他」。
     /// 判据是否还有人用，删之前先查这三处：规则表、待复核表、`dir_attr_dict` 的分类字典。
     /// </summary>
     public static bool IsBuiltinCategory(string name)

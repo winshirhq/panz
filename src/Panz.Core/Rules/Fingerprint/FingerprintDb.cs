@@ -48,7 +48,7 @@ public sealed class FingerprintLoadException(string message) : Exception(message
 /// 但 AppX 那 61 条和几条兜底仍然是通配，服务端下发还会继续加。
 ///
 /// **加载失败直接抛异常，不静默用空库。** 空库等于 <c>c:\windows</c> 都判不出来，
-/// 比崩溃更难发现。跟 <see cref="RuleTables"/> 同一条纪律。
+/// 比崩溃更难发现。跟规则知识同一条纪律（2026-12-26 起别名 / 类别关键词也在这一份文件里）。
 /// </summary>
 public sealed class FingerprintDb
 {
@@ -94,6 +94,10 @@ public sealed class FingerprintDb
     private readonly string _systemDrive;
     private readonly Dictionary<string, DataDirProfile> _dataDirs;
     private readonly IReadOnlyList<string> _dataDirWarnings;
+    private readonly IReadOnlyDictionary<string, string> _aliases;
+    private readonly IReadOnlyList<(string Name, string[] Keys)> _appCategoryGroups;
+    private readonly IReadOnlyList<string> _ruleWarnings;
+    private readonly IReadOnlyList<string> _appNames;
 
     private FingerprintDb(
         Dictionary<string, FingerprintEntry> exact,
@@ -102,6 +106,9 @@ public sealed class FingerprintDb
         FingerprintTraits traits,
         Dictionary<string, DataDirProfile> dataDirs,
         IReadOnlyList<string> dataDirWarnings,
+        IReadOnlyDictionary<string, string> aliases,
+        IReadOnlyList<(string Name, string[] Keys)> appCategoryGroups,
+        IReadOnlyList<string> ruleWarnings,
         string systemDrive,
         string source,
         string pkg,
@@ -112,6 +119,11 @@ public sealed class FingerprintDb
         _all = all;
         _dataDirs = dataDirs;
         _dataDirWarnings = dataDirWarnings;
+        _aliases = aliases;
+        _appCategoryGroups = appCategoryGroups;
+        _ruleWarnings = ruleWarnings;
+        _appNames = all.Select(static e => e.App).Where(static a => a.Length > 0)
+            .Distinct(StringComparer.Ordinal).OrderBy(static a => a, StringComparer.Ordinal).ToArray();
         Traits = traits;
         _systemDrive = systemDrive;
         Source = source;
@@ -174,6 +186,22 @@ public sealed class FingerprintDb
 
     /// <summary>数据目录段加载时的问题（类别不在内置表里 / 正则写错）。跟 <see cref="Entries"/> 的警告分开放。</summary>
     public IReadOnlyList<string> DataDirWarnings => _dataDirWarnings;
+
+    /// <summary>
+    /// 别名表：别名写法 → 规范应用名（必须是 <see cref="AppNames"/> 里的名字）。
+    /// 2026-12-26 从 rule-tables.json 并入指纹库；<c>--no-fingerprint</c> 只关 <see cref="Entries"/> 的匹配，
+    /// 这张表（和 <see cref="AppCategoryGroups"/>）照常生效。
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Aliases => _aliases;
+
+    /// <summary>应用名关键词 → 类别。顺序即优先级；组名必须在内置类别里（对不上的进 <see cref="RuleWarnings"/>）。</summary>
+    public IReadOnlyList<(string Name, string[] Keys)> AppCategoryGroups => _appCategoryGroups;
+
+    /// <summary>aliases / appCategoryRules 两段的数据问题（目前只有类别组名不在内置类别里）。</summary>
+    public IReadOnlyList<string> RuleWarnings => _ruleWarnings;
+
+    /// <summary>库里出现过的全部主体名（去空去重，按字典序）。名称归一化用它做规范名候选。</summary>
+    public IReadOnlyList<string> AppNames => _appNames;
 
     /// <summary>这份库从哪来的（日志 / CLI 用）：<c>embedded</c> 或文件路径。</summary>
     public string Source { get; }
@@ -434,8 +462,15 @@ public sealed class FingerprintDb
                 + (dataDirWarnings.Count > 0 ? $" | 警告 {dataDirWarnings.Count}：{string.Join("；", dataDirWarnings)}" : string.Empty));
 
             var traits = ReadTraits(root);
+            var aliases = ReadAliases(root, out var aliasWarnings);
+            var groups = ReadAppCategoryGroups(root, out var groupWarnings);
+            var ruleWarnings = new List<string>(aliasWarnings);
+            ruleWarnings.AddRange(groupWarnings);
+            if (ruleWarnings.Count > 0)
+                Core.Diagnostics.ErrorLog.Note("fingerprint",
+                    $"规则知识警告 {ruleWarnings.Count}：{string.Join("；", ruleWarnings)}（{source}）");
             return new FingerprintDb(exact, wildcard, all, traits, dataDirs, dataDirWarnings,
-                NormalizeDrive(systemDrive), source, pkg, entryVersion);
+                aliases, groups, ruleWarnings, NormalizeDrive(systemDrive), source, pkg, entryVersion);
         }
     }
 
@@ -590,6 +625,69 @@ public sealed class FingerprintDb
         // 走到这里还不带盘符说明调用方给的东西不对，但没必要为此抛异常。
         return volume.Length == 0 || _systemDrive.Length == 0
             || volume.Equals(_systemDrive, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// 读 <c>aliases</c> 段：别名写法 → 规范应用名。缺失不算错（外部旧库可能没有这段）。
+    /// 只丢空键 / 非字符串值；目标是哪个应用由使用方与本库的 <see cref="Entries"/> 对照。
+    /// </summary>
+    private static Dictionary<string, string> ReadAliases(JsonElement root, out IReadOnlyList<string> warnings)
+    {
+        var list = new List<string>();
+        warnings = list;
+        var aliases = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (!root.TryGetProperty("aliases", out var element) || element.ValueKind != JsonValueKind.Object)
+        {
+            list.Add("指纹库没有 aliases 段：手输的大小写 / 空格变体不会被纠正到规范应用名");
+            return aliases;
+        }
+        foreach (var prop in element.EnumerateObject())
+        {
+            var key = prop.Name.Trim();
+            if (key.Length == 0 || prop.Value.ValueKind != JsonValueKind.String)
+                continue;
+            var target = prop.Value.GetString();
+            if (string.IsNullOrWhiteSpace(target))
+                continue;
+            aliases[key] = target.Trim();
+        }
+        return aliases;
+    }
+
+    /// <summary>
+    /// 读 <c>appCategoryRules</c> 段：组名（必须是内置类别）+ 关键词表，数组顺序即优先级。
+    /// 组名对不上内置类别时整组关键词都会退化成「其他」，记警告不抛（与旧 RuleTables 同口径）。
+    /// </summary>
+    private static List<(string Name, string[] Keys)> ReadAppCategoryGroups(
+        JsonElement root, out IReadOnlyList<string> warnings)
+    {
+        var list = new List<string>();
+        warnings = list;
+        var groups = new List<(string Name, string[] Keys)>();
+        if (!root.TryGetProperty("appCategoryRules", out var element) || element.ValueKind != JsonValueKind.Array)
+        {
+            list.Add("指纹库没有 appCategoryRules 段：新应用按名字判不出类别，只能靠路径词或落到其他");
+            return groups;
+        }
+        foreach (var group in element.EnumerateArray())
+        {
+            if (group.ValueKind != JsonValueKind.Object)
+                continue;
+            var name = group.TryGetProperty("N", out var n) && n.ValueKind == JsonValueKind.String
+                ? n.GetString() ?? string.Empty : string.Empty;
+            if (name.Length == 0)
+                continue;
+            var keys = new List<string>();
+            if (group.TryGetProperty("K", out var k) && k.ValueKind == JsonValueKind.Array)
+                foreach (var key in k.EnumerateArray())
+                    if (key.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(key.GetString()))
+                        keys.Add(key.GetString()!);
+            if (!AppMapSeed.IsBuiltinCategory(name))
+                list.Add($"类别组「{name}」不在内置类别里 —— 这 {keys.Count} 个关键词会全部退化成" +
+                         $"「{AppMap.CategoryOther}」（fingerprints.json 的 appCategoryRules.N 要跟类别表逐字一致）");
+            groups.Add((name, keys.ToArray()));
+        }
+        return groups;
     }
 
     private static FingerprintEntry ReadEntry(JsonElement item, int index, string source)

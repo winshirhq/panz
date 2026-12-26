@@ -100,7 +100,7 @@ internal static class RulesUpdateCore
         if (RulePack.Install(rulesDir, downloads) is { } installError)
             return RulesUpdateResult.Fail("INSTALL_FAILED", installError);
 
-        RuleTables.Invalidate();
+        Panz.Core.Rules.Fingerprint.Fingerprints.Invalidate();
 
         // 记住已应用到哪一版清单：自动检查靠它和 /rules/manifest.json 的 version 比「有没有新版」
         cfg.RulesAppliedVersion = manifest.Version;

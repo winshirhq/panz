@@ -37,7 +37,7 @@
 
 | 层 | 内容 | 存储 | 变了要做什么 |
 |---|---|---|---|
-| **知识层** | 路径 → 结论；路径 → 性质 | `fingerprints.json` + `rule-tables.json`；嵌入资源，`%LOCALAPPDATA%\Winshir\Panz\rules\` 下同名文件优先 | 换文件（重启生效）/ 发版 |
+| **知识层** | 路径 → 结论；路径 → 性质；别名 / 名称→类别 | `fingerprints.json`（`entries` + `dataDirs` + `traits` + `aliases` + `appCategoryRules`；原 `rule-tables.json` 2026-12-26 并入）；嵌入资源，`%LOCALAPPDATA%\Winshir\Panz\rules\` 下同名文件优先 | 换文件（重启生效）/ 发版 |
 | **证据层** | 卸载项、AppX 清单、exe 版本资源、快捷方式 | 采集后缓存 7 天 | 重新采集 |
 | **启发层** | 容器判定、路径段 → 既有应用 | 代码 | 发版 |
 
@@ -894,12 +894,12 @@ P2 的 ② 会直接拿到 exe 结论并 `return`，③ 的多族守卫根本跑
 
 三处一起改：
 
-1. **数据**：组名改成「云盘与同步」，`rule-tables.json` 与 `CategoryTable.PathRules` **两处都要改**。
+1. **数据**：组名改成「云盘与同步」，`fingerprints.json` 的 `appCategoryRules` 与 `CategoryTable.PathRules` **两处都要改**。
    类别名改过一次（「云同步占位」→「云盘与同步」），漏改的只有这两处 —— 一处让 OneDrive 判不出，
    另一处让 `\onedrive\` 路径恒返回一个不存在的类别。
 2. **代码**：`CategoryResolver.Resolve` 加 `pinned` 参数，调用方传 `map.CategoryOfApp(应用名)`。
    **有值就用它，不再猜**；类别表里已经没有这个名字（用户删过类别）时才退回猜。
-3. **守卫**：`RuleTables` 加载时校验每个类别组名 ∈ 内置类别，对不上的记 `Warnings` ——
+3. **守卫**：`FingerprintDb` 加载时校验 `appCategoryRules` 每个类别组名 ∈ 内置类别，对不上的记 `RuleWarnings` ——
    启动写日志、`panzcli derive` 打出来。**不抛异常**：一个字拼错不该让整个扫描失败。
 
 判据一句话：**「同一应用只能有一个类别」既然是硬约束，那类别来源就必须先问「这个应用已有类别是什么」，
@@ -1102,7 +1102,7 @@ wide（子目录 AppData 是容器），`Program Files (x86)` / `CPUID` 从 conf
 | 内置失败即报错 | 嵌入资源解析失败 / 通配超限 / 缺必要段 → **拒绝扫描并报错**，不许静默降级成空库 |
 | 外部失败回落内置 | 外部文件解析失败 → 记日志 + 回落内置，客户端照常启动（2026-12-10 修：这个文件是给人手改的，一份写坏的 JSON 不该让客户端起不来）；显式 `--file` 仍按原口径报错 |
 
-第三条是关键。现在的 `RuleTables` 已经是「内置表加载失败抛异常，不静默用空表」（`RuleTables.cs` 的类注释写了理由：空表意味着所有应用都判不出类别）。指纹库要沿用同一条纪律，**而且比它更严** —— 空指纹库等于 `c:\windows` 判不出来。第四条只放松「外部文件」这一路，内置那一路一条都不松。
+第三条是关键。现在的 `FingerprintDb` 已经是「内置表加载失败抛异常，不静默用空表」（`FingerprintDb.cs` 的类注释写了理由：空表意味着所有应用都判不出类别；`aliases` / `appCategoryRules` 与其同文件，2026-12-26 起由它一起加载）。指纹库要沿用同一条纪律，**而且比它更严** —— 空指纹库等于 `c:\windows` 判不出来。第四条只放松「外部文件」这一路，内置那一路一条都不松。
 
 ---
 
@@ -1185,7 +1185,7 @@ wide（子目录 AppData 是容器），`Program Files (x86)` / `CPUID` 从 conf
 
 - ❌ 删卸载项 / AppX / exe / 快捷方式四层 —— 证据层是机器事实，数据文件存不下
 - ❌ 删容器层 / 路径词层 —— 依赖运行时状态，存不下
-- ❌ 把 `rule-tables.json`（别名表 + 类别关键词）也并进来 —— 那是 derive 的**语义辅助**（目录名像不像某个应用），跟指纹库的「路径 → 结论」不是一类东西。合并会让加载失败的影响面从「归类不准」扩大到「完全判不出」
+- ~~❌ 把 `rule-tables.json`（别名表 + 类别关键词）也并进来~~ —— 2026-12-26 用户决定并入 `fingerprints.json`（一份文件维护；`--no-fingerprint` 仍只关 `entries` 匹配，`aliases` / `appCategoryRules` 照常生效）。原顾虑由「同一文件加载、entries 单独开关、外部文件 pkg 旧于内置回落」消化
   - 分界线是「**产不产出归属**」，不是「在不在规则表文件里」。`dataDirs` 直接给 app + category，2026-12-10 已挪进 `fingerprints.json` 的 `dataDirs` 段；`aliases` 只是把目录名映射到已有应用名，`appCategoryRules` 只是关键词 → 类别，两个都留在规则表
 - ❌ 让用户编辑指纹库 —— 它能被服务端覆盖，用户在 UI 里改的会被冲掉。用户要改就写精确规则（优先级更高）
 - ❌ **父目录判 wide 后「子目录候选一次铺开」**（2026-11-04 定）—— 等于把一个容器下的整层目录一次性塞进待复核。本机 `Program Files` 一层 28 条、加上 `PF(x86)`/`ProgramData`/`Users` 就是 100+ 条，跟「首扫别打扰人」正好相反。逐轮剥只在真判了 wide 时才发生，实测最贵一轮 152 次 exe 扫描、余量 24%（`SPEC-firstscan-autoclassify.md` §9.5），不需要靠铺开来省时间

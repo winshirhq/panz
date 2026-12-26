@@ -63,7 +63,7 @@ public sealed record RulePackManifest(
 
 /// <summary>
 /// 规则包装载能力：清单解析、下载、sha256 校验、原子替换
-/// <c>&lt;数据根&gt;\rules\rule-tables.json</c> 与 <c>fingerprints.json</c>。
+/// <c>&lt;数据根&gt;\rules\fingerprints.json</c>（条目 + aliases + appCategoryRules 同一份；2026-12-26 起原 <c>rule-tables.json</c> 已并入）。
 ///
 /// **授权判断不在这里**：本类不读激活码、不含任何密钥、不持设备标识。一期由闭源
 /// <c>panzcli rules update</c> 在外层做「本地规范化 → 服务端清单 / 到期 / 激活登记 / 设备校验」
@@ -76,7 +76,7 @@ public static class RulePack
 
     /// <summary>允许写进 <c>rules\</c> 的文件名白名单。清单里冒出来的其它名字一律拒绝 ——
     /// 不能让它把文件写到 rules 目录以外，也不该随手增删客户端不认识的文件。</summary>
-    public static readonly IReadOnlyList<string> InstallableNames = ["rule-tables.json", "fingerprints.json"];
+    public static readonly IReadOnlyList<string> InstallableNames = ["fingerprints.json"];
 
     /// <summary>小写十六进制 sha256。</summary>
     public static string Sha256Hex(ReadOnlySpan<byte> bytes)

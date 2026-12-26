@@ -87,6 +87,7 @@ internal static class Program
             await T.Run("CORE-07 LoadDirRecs 顺序=ORDER BY d.path 字典序；注释与 Store/Labeler 实现对上", TestCore07ReclassifyComment);
             await T.Run("CORE-08 ReadDirFacts 加 path_hash 条件：新旧结果一致 + EXPLAIN QUERY PLAN 走 idx_dirs_hash", TestCore08ReadDirFactsIndex);
             await T.Run("APP-01 DevTools 仅 DEBUG 构建开、发布分支 false（源码断言）", TestApp01DevToolsRelease);
+            await T.Run("规则知识并入指纹库：alias / appCategoryRules 可用，主体名入库前统一规范化", TestAppNamesAndMergedRules);
         }
         finally
         {
@@ -467,7 +468,7 @@ internal static class Program
     {
         var sha = new string('a', 64);
         var ok = "{\"version\":\"1\",\"pkg\":\"rules-1\",\"v\":7,\"minClient\":\"0.1.0\",\"files\":[" +
-                 "{\"name\":\"rule-tables.json\",\"sha256\":\"" + sha + "\",\"url\":\"https://panz.winshir.com/rules/2026-12-17/rule-tables.json\"}]}";
+                 "{\"name\":\"fingerprints.json\",\"sha256\":\"" + sha + "\",\"url\":\"https://panz.winshir.com/rules/2026-12-17/fingerprints.json\"}]}";
         var err = RulePack.TryParseManifest(ok, out var manifest);
         T.Check(err is null && manifest is not null, "合法清单解析");
         T.Eq("rules-1", manifest?.Pkg, "清单 pkg");
@@ -484,10 +485,10 @@ internal static class Program
             ["缺 minClient"] = "{\"version\":\"1\",\"pkg\":\"p\",\"v\":1,\"files\":[]}",
             ["v 非整数"] = "{\"version\":\"1\",\"pkg\":\"p\",\"v\":\"7\",\"minClient\":\"0.1.0\",\"files\":[]}",
             ["files 空"] = "{\"version\":\"1\",\"pkg\":\"p\",\"v\":1,\"minClient\":\"0.1.0\",\"files\":[]}",
-            ["sha 非法"] = "{\"version\":\"1\",\"pkg\":\"p\",\"v\":1,\"minClient\":\"0.1.0\",\"files\":[{\"name\":\"rule-tables.json\",\"sha256\":\"xyz\",\"url\":\"https://x\"}]}",
+            ["sha 非法"] = "{\"version\":\"1\",\"pkg\":\"p\",\"v\":1,\"minClient\":\"0.1.0\",\"files\":[{\"name\":\"fingerprints.json\",\"sha256\":\"xyz\",\"url\":\"https://x\"}]}",
             ["重复文件名"] = "{\"version\":\"1\",\"pkg\":\"p\",\"v\":1,\"minClient\":\"0.1.0\",\"files\":[" +
-                           "{\"name\":\"rule-tables.json\",\"sha256\":\"" + sha + "\",\"url\":\"https://x\"}," +
-                           "{\"name\":\"rule-tables.json\",\"sha256\":\"" + sha + "\",\"url\":\"https://y\"}]}",
+                           "{\"name\":\"fingerprints.json\",\"sha256\":\"" + sha + "\",\"url\":\"https://x\"}," +
+                           "{\"name\":\"fingerprints.json\",\"sha256\":\"" + sha + "\",\"url\":\"https://y\"}]}",
         };
         foreach (var (name, json) in bads)
             T.Check(RulePack.TryParseManifest(json, out _) is not null, $"坏清单被拒：{name}");
@@ -497,35 +498,32 @@ internal static class Program
     {
         var dir = Path.Combine(_tempRoot, "rules-install");
         Directory.CreateDirectory(dir);
-        File.WriteAllText(Path.Combine(dir, "rule-tables.json"), "OLD-TABLES");
         File.WriteAllText(Path.Combine(dir, "fingerprints.json"), "OLD-FP");
 
-        var tables = Encoding.UTF8.GetBytes("{\"new\":\"tables\"}");
         var fp = Encoding.UTF8.GetBytes("{\"new\":\"fp\"}");
-        var goodTables = new RulePackFile("rule-tables.json", RulePack.Sha256Hex(tables), "https://x/t");
         var goodFp = new RulePackFile("fingerprints.json", RulePack.Sha256Hex(fp), "https://x/f");
 
-        // 白名单外文件名被拒，现有文件不动
+        // 白名单外文件名被拒，现有文件不动（2026-12-26 起旧 rule-tables.json 也不在白名单里）
         var evilBytes = Encoding.UTF8.GetBytes("x");
         var evilFile = new RulePackFile("..\\evil.json", RulePack.Sha256Hex(evilBytes), "https://x/e");
         var evil = RulePack.Install(dir, [(evilFile, evilBytes)]);
         T.Contains("白名单", evil, "白名单外文件名被拒");
-        T.Eq("OLD-TABLES", File.ReadAllText(Path.Combine(dir, "rule-tables.json")), "拒绝后现有文件不变");
+        T.Eq("OLD-FP", File.ReadAllText(Path.Combine(dir, "fingerprints.json")), "拒绝后现有文件不变");
+        var legacy = RulePack.Install(dir, [(new RulePackFile("rule-tables.json", RulePack.Sha256Hex(evilBytes), "https://x/t"), evilBytes)]);
+        T.Contains("白名单", legacy, "旧 rule-tables.json 不再接受");
 
-        // sha 不匹配：一个文件都不写
-        var badSha = new RulePackFile("rule-tables.json", new string('0', 64), "https://x/t");
-        var errSha = RulePack.Install(dir, [(badSha, tables), (goodFp, fp)]);
+        // sha 不匹配：不写
+        var badSha = new RulePackFile("fingerprints.json", new string('0', 64), "https://x/f");
+        var errSha = RulePack.Install(dir, [(badSha, fp)]);
         T.Contains("sha256", errSha, "sha256 不匹配被拒");
-        T.Eq("OLD-TABLES", File.ReadAllText(Path.Combine(dir, "rule-tables.json")), "sha 失败后 tables 不变");
-        T.Eq("OLD-FP", File.ReadAllText(Path.Combine(dir, "fingerprints.json")), "sha 失败后 fp 也不变");
+        T.Eq("OLD-FP", File.ReadAllText(Path.Combine(dir, "fingerprints.json")), "sha 失败后 fp 不变");
 
-        // 成功：原子替换两个文件
-        var errOk = RulePack.Install(dir, [(goodTables, tables), (goodFp, fp)]);
+        // 成功：原子替换
+        var errOk = RulePack.Install(dir, [(goodFp, fp)]);
         T.Check(errOk is null, "合法规则包安装成功：" + errOk);
-        T.Eq("{\"new\":\"tables\"}", File.ReadAllText(Path.Combine(dir, "rule-tables.json")), "tables 已替换");
         T.Eq("{\"new\":\"fp\"}", File.ReadAllText(Path.Combine(dir, "fingerprints.json")), "fp 已替换");
         var leftovers = Directory.GetFiles(dir).Select(Path.GetFileName).OrderBy(x => x).ToArray();
-        T.Eq("fingerprints.json,rule-tables.json", string.Join(",", leftovers), "没有残留临时文件 / 备份");
+        T.Eq("fingerprints.json", string.Join(",", leftovers), "没有残留临时文件 / 备份");
 
         // FileReplace：客户端更新 exe 也走这里 —— 哈希不符不覆盖，成功才换名
         var fr = Path.Combine(_tempRoot, "file-replace.bin");
@@ -751,9 +749,7 @@ internal static class Program
     {
         const string today = "20261215";   // P 码许可 2027-12-16 未到期；R 码许可 2026-12-16 明天到期
         const string manifestPath = "/rules/manifest.json";
-        const string tablesUrl = "https://panz.winshir.com/rules/2026-12-17/rule-tables.json";
         const string fpUrl = "https://panz.winshir.com/rules/2026-12-17/fingerprints.json";
-        const string tablesPath = "/rules/2026-12-17/rule-tables.json";
         const string fpPath = "/rules/2026-12-17/fingerprints.json";
         var handler = new FakeHandler();
         var api = new PanzApi(new HttpClient(handler), "https://panzapi.test");
@@ -824,7 +820,7 @@ internal static class Program
         // ③b 到期次日：本地就拒（LICENSE_EXPIRED），新文案含「已过期」「已回到试用档」，不发请求、不清许可
         {
             var expiredDir = FreshRulesDir("expired");
-            File.WriteAllText(Path.Combine(expiredDir, "rule-tables.json"), "OLD");
+            File.WriteAllText(Path.Combine(expiredDir, "fingerprints.json"), "OLD");
             var expiredCfg = CfgFor("2026-12-16", VecDisplayR);
             expiredCfg.RulesAppliedVersion = "0";
             handler.Requests.Clear();
@@ -832,7 +828,7 @@ internal static class Program
             T.Check(!r.Ok && r.Code == "LICENSE_EXPIRED", "到期次日拒规则更新");
             T.Eq("激活码已过期（到期日 2026-12-16）：已回到试用档，续期或重新激活后再运行 rules update。",
                 r.Message, "到期 rules update 新文案");
-            T.Eq("OLD", File.ReadAllText(Path.Combine(expiredDir, "rule-tables.json")), "过期不写文件");
+            T.Eq("OLD", File.ReadAllText(Path.Combine(expiredDir, "fingerprints.json")), "过期不写文件");
             T.Eq("0", expiredCfg.RulesAppliedVersion, "失败的 rules update 不改 appliedVersion");
             T.Eq(0, handler.Requests.Count, "过期在本地就拒，不发请求");
             T.Check(expiredCfg.License is not null, "过期不清本地许可");
@@ -911,13 +907,13 @@ internal static class Program
 
         // ⑤d 下载规则包阶段遇到失效类错误码也清本地许可
         {
-            var tables = Encoding.UTF8.GetBytes("{\"tables\":1}");
-            var manifest = ManifestJson("0.1.0", ("rule-tables.json", tablesUrl, RulePack.Sha256Hex(tables)));
+            var packClearBytes = Encoding.UTF8.GetBytes("{\"fp\":1}");
+            var manifest = ManifestJson("0.1.0", ("fingerprints.json", fpUrl, RulePack.Sha256Hex(packClearBytes)));
             handler.Requests.Clear();
             handler.Responder = req => req.RequestUri!.AbsolutePath switch
             {
                 manifestPath => FakeHandler.Json(manifest),
-                tablesPath => FakeHandler.Error(HttpStatusCode.Forbidden, "LICENSE_DEVICE_MISMATCH", "激活码在当前设备已失效"),
+                fpPath => FakeHandler.Error(HttpStatusCode.Forbidden, "LICENSE_DEVICE_MISMATCH", "激活码在当前设备已失效"),
                 _ => new HttpResponseMessage(HttpStatusCode.NotFound),
             };
             var cfg = CfgFor("2027-12-16");
@@ -939,34 +935,30 @@ internal static class Program
         // ⑦ 客户端版本低于 minClient
         {
             var oldDir = FreshRulesDir("oldclient");
-            File.WriteAllText(Path.Combine(oldDir, "rule-tables.json"), "OLD");
+            File.WriteAllText(Path.Combine(oldDir, "fingerprints.json"), "OLD");
             handler.Requests.Clear();
             handler.Responder = req => req.RequestUri!.AbsolutePath == manifestPath
-                ? FakeHandler.Json(ManifestJson("0.1.0", ("rule-tables.json", tablesUrl, new string('a', 64))))
+                ? FakeHandler.Json(ManifestJson("0.1.0", ("fingerprints.json", fpUrl, new string('a', 64))))
                 : new HttpResponseMessage(HttpStatusCode.NotFound);
             var (r, _) = await RunUpdateAsync(CfgFor("2027-12-16"), today, oldDir, api, client: () => ("0.0.5", null));
             T.Check(!r.Ok && r.Code == "CLIENT_TOO_OLD", "旧客户端被 minClient 拦住");
-            T.Eq("OLD", File.ReadAllText(Path.Combine(oldDir, "rule-tables.json")), "旧客户端不写文件");
-            T.Check(handler.Requests.All(x => x.RequestUri!.AbsolutePath != tablesPath), "版本不足不下载包");
+            T.Eq("OLD", File.ReadAllText(Path.Combine(oldDir, "fingerprints.json")), "旧客户端不写文件");
+            T.Check(handler.Requests.All(x => x.RequestUri!.AbsolutePath != fpPath), "版本不足不下载包");
             T.Check(HasBothHeaders(handler, VecDisplayP, DeviceA), "清单请求带双头");
         }
 
         // ⑧ 下载包失败（RULES_PACK_NOT_FOUND：不清类）
-        var tablesBytes = Encoding.UTF8.GetBytes("{\"tables\":1}");
         var fpBytes = Encoding.UTF8.GetBytes("{\"fp\":1}");
-        var shaT = RulePack.Sha256Hex(tablesBytes);
         var shaF = RulePack.Sha256Hex(fpBytes);
         var fullManifest = ManifestJson("0.1.0",
-            ("rule-tables.json", tablesUrl, shaT),
             ("fingerprints.json", fpUrl, shaF));
         {
             var packDir = FreshRulesDir("packfail");
-            File.WriteAllText(Path.Combine(packDir, "rule-tables.json"), "OLD");
+            File.WriteAllText(Path.Combine(packDir, "fingerprints.json"), "OLD");
             handler.Requests.Clear();
             handler.Responder = req => req.RequestUri!.AbsolutePath switch
             {
                 manifestPath => FakeHandler.Json(fullManifest),
-                tablesPath => FakeHandler.Bytes(tablesBytes),
                 fpPath => FakeHandler.Error(HttpStatusCode.NotFound, "RULES_PACK_NOT_FOUND", "规则包不在清单里"),
                 _ => new HttpResponseMessage(HttpStatusCode.NotFound),
             };
@@ -974,32 +966,29 @@ internal static class Program
             var (r, _) = await RunUpdateAsync(cfg, today, packDir, api);
             T.Check(!r.Ok && r.Code == "RULES_PACK_NOT_FOUND", "包下载错误码透传");
             T.Check(!r.Cleared && cfg.License is not null, "包不存在不清本地许可");
-            T.Eq("OLD", File.ReadAllText(Path.Combine(packDir, "rule-tables.json")), "包下载失败不落盘");
-            T.Check(!File.Exists(Path.Combine(packDir, "fingerprints.json")), "包下载失败不产生新文件");
+            T.Eq("OLD", File.ReadAllText(Path.Combine(packDir, "fingerprints.json")), "包下载失败不落盘");
+            T.Check(Directory.GetFiles(packDir).Length == 1, "包下载失败不产生新文件");
             T.Check(handler.Requests.All(x => x.RequestUri!.Host == "panz.winshir.com"), "清单与包请求都只发 panz.winshir.com");
-            T.Check(handler.Requests.All(x => x.RequestUri!.AbsolutePath is manifestPath or tablesPath or fpPath), "请求路径为静态站清单 / 包地址");
+            T.Check(handler.Requests.All(x => x.RequestUri!.AbsolutePath is manifestPath or fpPath), "请求路径为静态站清单 / 包地址");
             T.Check(HasBothHeaders(handler, VecDisplayP, DeviceA), "清单与包请求都带双头");
         }
 
         // ⑨ sha 不匹配：一个都不写
         {
-            var shaBad = ManifestJson("0.1.0",
-                ("rule-tables.json", tablesUrl, new string('b', 64)),
-                ("fingerprints.json", fpUrl, shaF));
+            var shaBad = ManifestJson("0.1.0", ("fingerprints.json", fpUrl, new string('b', 64)));
             var shaDir = FreshRulesDir("shafail");
-            File.WriteAllText(Path.Combine(shaDir, "rule-tables.json"), "OLD");
+            File.WriteAllText(Path.Combine(shaDir, "fingerprints.json"), "OLD");
             handler.Requests.Clear();
             handler.Responder = req => req.RequestUri!.AbsolutePath switch
             {
                 manifestPath => FakeHandler.Json(shaBad),
-                tablesPath => FakeHandler.Bytes(tablesBytes),
                 fpPath => FakeHandler.Bytes(fpBytes),
                 _ => new HttpResponseMessage(HttpStatusCode.NotFound),
             };
             var (r, _) = await RunUpdateAsync(CfgFor("2027-12-16"), today, shaDir, api);
             T.Check(!r.Ok && r.Code == "INSTALL_FAILED", "sha 不匹配被拒");
             T.Contains("sha256", r.Message, "sha 错误说明");
-            T.Eq("OLD", File.ReadAllText(Path.Combine(shaDir, "rule-tables.json")), "sha 失败旧文件不变");
+            T.Eq("OLD", File.ReadAllText(Path.Combine(shaDir, "fingerprints.json")), "sha 失败旧文件不变");
         }
 
         // ⑩ 成功：带凭据 + 设备头请求、清单 → 包 → 写入；提示语只提示 reclassify
@@ -1009,7 +998,6 @@ internal static class Program
             handler.Responder = req => req.RequestUri!.AbsolutePath switch
             {
                 manifestPath => FakeHandler.Json(fullManifest),
-                tablesPath => FakeHandler.Bytes(tablesBytes),
                 fpPath => FakeHandler.Bytes(fpBytes),
                 _ => new HttpResponseMessage(HttpStatusCode.NotFound),
             };
@@ -1019,37 +1007,34 @@ internal static class Program
             T.Eq("rules-test", r.Manifest?.Pkg, "结果里的清单 pkg");
             T.Eq("1", okCfg.RulesAppliedVersion, "rules update 成功后记住清单 appliedVersion");
             T.Check(okCfg.License is not null, "成功后本地许可仍在");
-            T.Eq("{\"tables\":1}", File.ReadAllText(Path.Combine(okDir, "rule-tables.json")), "写入 rule-tables.json");
             T.Eq("{\"fp\":1}", File.ReadAllText(Path.Combine(okDir, "fingerprints.json")), "写入 fingerprints.json");
             T.Eq(RulesUpdateCore.Reminder, "请运行 panzcli reclassify --all", "提示语固定");
-            T.Eq(3, handler.Requests.Count, "成功时共 3 条请求（清单 + 两个包）");
+            T.Eq(2, handler.Requests.Count, "成功时共 2 条请求（清单 + 包）");
             T.Check(handler.Requests.All(x => x.RequestUri!.Host == "panz.winshir.com"), "成功路径全部访问 panz.winshir.com");
-            T.Check(HasBothHeaders(handler, VecDisplayP, DeviceA), "清单与两个包都带 X-Panz-License + X-Panz-Device");
+            T.Check(HasBothHeaders(handler, VecDisplayP, DeviceA), "清单与包都带 X-Panz-License + X-Panz-Device");
         }
 
         // ⑪ 清单 files[].url 不是 https://panz.winshir.com/ 前缀：BAD_MANIFEST，且只请求过清单本身
         {
             var evilUrls = new[]
             {
-                "https://evil.example/rules/rule-tables.json",
-                "https://panz.winshir.com.evil.example/rules/rule-tables.json",
-                "https://panz.winshir.com@evil.example/rules/rule-tables.json",
-                "https://panzapi.winshir.com/rules/pack/rule-tables.json",   // 旧主机
-                "http://panz.winshir.com/rules/rule-tables.json",
-                "/rules/rule-tables.json",
-                "//evil.example/rule-tables.json",
+                "https://evil.example/rules/fingerprints.json",
+                "https://panz.winshir.com.evil.example/rules/fingerprints.json",
+                "https://panz.winshir.com@evil.example/rules/fingerprints.json",
+                "https://panzapi.winshir.com/rules/pack/fingerprints.json",   // 旧主机
+                "http://panz.winshir.com/rules/fingerprints.json",
+                "/rules/fingerprints.json",
+                "//evil.example/fingerprints.json",
             };
             foreach (var badUrl in evilUrls)
             {
                 handler.Requests.Clear();
-                var badManifest = ManifestJson("0.1.0",
-                    ("rule-tables.json", tablesUrl, shaT),
-                    ("fingerprints.json", badUrl, shaF));
+                var badManifest = ManifestJson("0.1.0", ("fingerprints.json", badUrl, shaF));
                 handler.Responder = req => req.RequestUri!.AbsolutePath == manifestPath
                     ? FakeHandler.Json(badManifest)
                     : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(fpBytes) };
                 var badDir = FreshRulesDir("badurl");
-                File.WriteAllText(Path.Combine(badDir, "rule-tables.json"), "OLD");
+                File.WriteAllText(Path.Combine(badDir, "fingerprints.json"), "OLD");
                 var cfg = CfgFor("2027-12-16");
                 var (r, _) = await RunUpdateAsync(cfg, today, badDir, api);
                 T.Check(!r.Ok && r.Code == "BAD_MANIFEST", $"外域/相对 files[].url 被拒（BAD_MANIFEST）：{badUrl}");
@@ -1060,7 +1045,7 @@ internal static class Program
                                                  && x.RequestUri!.AbsolutePath == manifestPath),
                     $"未把激活码发去别的主机 / 未下载任何包：{badUrl}");
                 T.Check(HasBothHeaders(handler, VecDisplayP, DeviceA), $"清单请求带双头：{badUrl}");
-                T.Eq("OLD", File.ReadAllText(Path.Combine(badDir, "rule-tables.json")), $"files[].url 非法不写文件：{badUrl}");
+                T.Eq("OLD", File.ReadAllText(Path.Combine(badDir, "fingerprints.json")), $"files[].url 非法不写文件：{badUrl}");
             }
         }
     }
@@ -4237,10 +4222,10 @@ internal static class Program
         T.Check(!AutoCheck.HasMachineOutput(["snapshots"]), "普通文本模式不算机器输出");
 
         var manifestV1 = ManifestJson("0.1.0",
-            ("rule-tables.json", "https://panz.winshir.com/rules/2026-12-17/rule-tables.json", new string('a', 64)));
+            ("fingerprints.json", "https://panz.winshir.com/rules/2026-12-17/fingerprints.json", new string('a', 64)));
         var manifestV2 = manifestV1.Replace("\"version\":\"1\"", "\"version\":\"2\"");
         var manifestEvilUrl = ManifestJson("0.1.0",
-            ("rule-tables.json", "https://evil.example/rules/2026-12-17/rule-tables.json", new string('a', 64)));
+            ("fingerprints.json", "https://evil.example/rules/2026-12-17/fingerprints.json", new string('a', 64)));
         const string today = "20261215";   // P 码许可 2027-12-16 有效且规则权益未过期
         const long now = 2000000000;
 
@@ -4960,39 +4945,34 @@ internal static class Program
 
     private static void TestCore06RulePackBackupRollback()
     {
+        // 2026-12-26 起安装白名单只剩 fingerprints.json 一个文件；本用例改成锁住唯一目标，
+        // 验备份阶段失败时原文件仍在原位、不留 .bak / .new 残留，解锁后安装成功。
         var dir = Path.Combine(_tempRoot, "rules-bak-" + Guid.NewGuid().ToString("N")[..6]);
         Directory.CreateDirectory(dir);
-        var first = Path.Combine(dir, "rule-tables.json");
-        var second = Path.Combine(dir, "fingerprints.json");
-        File.WriteAllText(first, "OLD-TABLES");
-        File.WriteAllText(second, "OLD-FP");
+        var target = Path.Combine(dir, "fingerprints.json");
+        File.WriteAllText(target, "OLD-FP");
 
-        var tables = Encoding.UTF8.GetBytes("{\"new\":\"tables\"}");
         var fp = Encoding.UTF8.GetBytes("{\"new\":\"fp\"}");
-        var goodTables = new RulePackFile("rule-tables.json", RulePack.Sha256Hex(tables), "https://x/t");
         var goodFp = new RulePackFile("fingerprints.json", RulePack.Sha256Hex(fp), "https://x/f");
 
-        // 锁住第 2 个目标文件：备份阶段第 1 个已挪成 .bak，第 2 个 File.Move 会抛 IOException
         string? error;
-        using (var hold = new FileStream(second, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
-            error = RulePack.Install(dir, [(goodTables, tables), (goodFp, fp)]);
+        using (var hold = new FileStream(target, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            error = RulePack.Install(dir, [(goodFp, fp)]);
 
-        T.Check(error is not null, "CORE-06 第 2 个目标被独占占用时 Install 返回错误");
+        T.Check(error is not null, "CORE-06 目标被独占占用时 Install 返回错误");
         T.Check(error is null || error.Contains("失败", StringComparison.Ordinal), "CORE-06 错误文案：" + error);
-        T.Check(File.Exists(first), "CORE-06 失败后第 1 个原文件仍在原位");
-        T.Eq("OLD-TABLES", File.Exists(first) ? File.ReadAllText(first) : "<缺失>", "CORE-06 第 1 个原文件内容未被换掉");
-        T.Eq("OLD-FP", File.ReadAllText(second), "CORE-06 被锁的第 2 个原文件未动");
+        T.Check(File.Exists(target), "CORE-06 失败后原文件仍在原位");
+        T.Eq("OLD-FP", File.Exists(target) ? File.ReadAllText(target) : "<缺失>", "CORE-06 原文件内容未被换掉");
         var leftovers = Directory.GetFiles(dir).Select(Path.GetFileName).OrderBy(x => x, StringComparer.Ordinal).ToArray();
-        T.Eq("fingerprints.json,rule-tables.json", string.Join(",", leftovers),
+        T.Eq("fingerprints.json", string.Join(",", leftovers),
             "CORE-06 备份失败后不留 .bak-<pid> / .new-<pid> 残留");
 
         // 正常路径不变：解锁后安装成功并清理备份
-        var ok = RulePack.Install(dir, [(goodTables, tables), (goodFp, fp)]);
+        var ok = RulePack.Install(dir, [(goodFp, fp)]);
         T.Check(ok is null, "CORE-06 解锁后正常安装成功：" + ok);
-        T.Eq("{\"new\":\"tables\"}", File.ReadAllText(first), "CORE-06 正常安装 tables 已替换");
-        T.Eq("{\"new\":\"fp\"}", File.ReadAllText(second), "CORE-06 正常安装 fp 已替换");
+        T.Eq("{\"new\":\"fp\"}", File.ReadAllText(target), "CORE-06 正常安装 fp 已替换");
         leftovers = Directory.GetFiles(dir).Select(Path.GetFileName).OrderBy(x => x, StringComparer.Ordinal).ToArray();
-        T.Eq("fingerprints.json,rule-tables.json", string.Join(",", leftovers), "CORE-06 正常安装后无临时文件 / 备份残留");
+        T.Eq("fingerprints.json", string.Join(",", leftovers), "CORE-06 正常安装后无临时文件 / 备份残留");
     }
 
     private static async Task TestCli01VerifySnapshot()
@@ -5261,5 +5241,93 @@ internal static class Program
         var errTask = p.StandardError.ReadToEndAsync();
         await p.WaitForExitAsync();
         return (p.ExitCode, await outTask, await errTask);
+    }
+
+    private static void TestAppNamesAndMergedRules()
+    {
+        // 1) 数据：aliases / appCategoryRules 已在指纹库，别名目标全是指纹库规范名
+        var lib = Panz.Core.Rules.Fingerprint.Fingerprints.Shared;
+        T.Check(lib.Aliases.Count > 100, "合并后 aliases 条数 > 100");
+        T.Eq(13, lib.AppCategoryGroups.Count, "合并后 appCategoryGroups 13 组");
+        T.Eq(0, lib.RuleWarnings.Count, "合并后规则知识无警告");
+        var appSet = new HashSet<string>(lib.AppNames, StringComparer.Ordinal);
+        var badTargets = lib.Aliases.Where(kv => !appSet.Contains(kv.Value)).Select(kv => kv.Key + "→" + kv.Value).ToArray();
+        T.Eq(0, badTargets.Length, "别名目标全是规范应用名：" + string.Join(",", badTargets.Take(3)));
+        T.Check(appSet.Contains("QQ 音乐") && appSet.Contains("UU 远程") && appSet.Contains("中国建设银行 E 路护航网银安全组件"),
+            "指纹库三个中英文相邻名称已补空格");
+
+        // 2) 显示规范化：大小写 / 少空格 / 多空格 -> 指纹库规范名；未知名称只补中英文空格
+        T.Eq("XBOX 配件", AppNames.Normalize("Xbox 配件"), "Xbox 配件 -> XBOX 配件");
+        T.Eq("XBOX 配件", AppNames.Normalize("XBOX配件"), "XBOX配件 -> XBOX 配件");
+        T.Eq("XBOX 配件", AppNames.Normalize("Xbox配件"), "Xbox配件 -> XBOX 配件");
+        T.Eq("XBOX 配件", AppNames.Normalize("  xbox   配件 "), "多空格/小写 -> XBOX 配件");
+        T.Eq("Visual Studio Code", AppNames.Normalize("vscode"), "vscode -> Visual Studio Code");
+        T.Eq("Visual Studio Code", AppNames.Normalize("VS Code"), "VS Code -> Visual Studio Code");
+        T.Eq("QQ 音乐", AppNames.Normalize("QQ音乐"), "QQ音乐 -> QQ 音乐");
+        T.Eq("QQ 音乐", AppNames.Normalize("qq音乐"), "qq音乐 -> QQ 音乐");
+        T.Eq("UU 远程", AppNames.Normalize("UU远程"), "UU远程 -> UU 远程");
+        T.Eq("中国建设银行 E 路护航网银安全组件", AppNames.Normalize("中国建设银行E路护航网银安全组件"),
+            "中英文相邻补空格（建行）");
+        T.Eq("不存在应用 App", AppNames.Normalize("不存在应用App"), "未知名称只补中英文空格");
+        T.Eq("Unknown App", AppNames.Normalize("  Unknown   App  "), "未知名称压空白");
+
+        // 3) 入库前统一规范化：规则 / 自动归档 / 待复核 / 归属字典四条写路径
+        var bs = (char)92;
+        var db = NewDbPath("app-names");
+        using (var store = Store.Open(db))
+        {
+            var k1 = "c:" + bs + "norm1";
+            store.UpsertAppMapRule("C", k1, false, "app", "xbox配件", "其他", null);
+            T.Eq("XBOX 配件", store.ReadAppMapRules("C").Single(r => r.Key == k1).App ?? "",
+                "手写规则入库规范化");
+
+            var k2 = "c:" + bs + "norm2";
+            store.ApplyAutoClassifiedRules("C",
+            [
+                new AutoClassify.RuleWrite(k2, false, "app", "QQ音乐", "其他", null, "C:" + bs + "norm2", 95)
+            ]);
+            T.Eq("QQ 音乐", store.ReadAppMapRules("C").Single(r => r.Key == k2).App ?? "",
+                "自动归档规则入库规范化");
+
+            var p3 = "C:" + bs + "norm3";
+            store.UpsertPending([
+                new PendingRow(p3, 1024, 1024, 1024, 1, "", "", "", "r", Form: "app", App: "UU远程", Cat: "其他")
+            ]);
+            T.Eq("UU 远程", store.ReadPendingAll().Single(r => r.Path == p3).App ?? "",
+                "待复核写入规范化");
+            var updated = store.UpdatePendingConclusions([
+                (p3, "app", "Xbox配件", "其他", null)
+            ]);
+            T.Eq(1, updated, "UpdatePendingConclusions 成功");
+            T.Eq("XBOX 配件", store.ReadPendingAll().Single(r => r.Path == p3).App ?? "",
+                "待复核结论写入规范化");
+
+            var rootPath = "C:" + bs;
+            var p4 = "C:" + bs + "Norm4";
+            var snap = store.BeginSnapshot(rootPath, "normal", "ntfs", 4, "rev", "{}", DateTimeOffset.Parse("2026-12-26T12:00:00Z"));
+            var root = store.GetOrCreateDir(rootPath, null, 0);
+            var dir = store.GetOrCreateDir(p4, root, 1);
+            store.InsertMetrics([new MetricRow(snap, dir, 1024, 0, 1024, 1, 0, 0)]);
+            store.InsertAttribution(snap, dir, "vs code", "其他", "app_cat", "rule");
+            T.Eq("Visual Studio Code", store.AttributionAppOf(snap, p4) ?? "",
+                "归属字典落库规范化");
+            store.FinishSnapshot(snap, "done", 1);
+        }
+
+        // 4) --no-fingerprint 只管 entries：传 null 时条目匹配关掉，别名与类别关键词照常生效
+        using (var store = Store.Open(db))
+        {
+            var steamPath = "C:" + bs + "Program Files (x86)" + bs + "Steam";
+            var withFp = AppMap.Load(store, "C");
+            var noFp = AppMap.Load(store, "C", null);
+            T.Check(withFp.Match(steamPath) is not null, "默认指纹条目匹配生效");
+            T.Check(noFp.Match(steamPath) is null, "--no-fingerprint 时指纹条目不参与匹配");
+        }
+        var aliasMatcher = new Panz.Core.Rules.Derive.ExistingAppMatcher([]);
+        var aliasHit = aliasMatcher.Find("vscode");
+        T.Eq("Visual Studio Code", aliasHit.Name, "--no-fingerprint 口径下别名仍生效");
+        T.Eq("alias-new", aliasHit.Via, "别名命中走 alias-new");
+        T.Eq("系统组件", Panz.Core.Rules.Derive.CategoryResolver.FromApp("Microsoft Store"),
+            "--no-fingerprint 口径下 appCategoryRules 仍生效");
     }
 }

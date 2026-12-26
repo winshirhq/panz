@@ -5,7 +5,7 @@ namespace Panz.Core.Rules;
 /// <summary>
 /// 规则库内容版本 <c>pkg</c> 的比较：决定数据根 <c>rules\</c> 下的外部文件还能不能压住内置。
 ///
-/// 背景：外部规则文件（<c>rules\rule-tables.json</c> / <c>rules\fingerprints.json</c>）整份替换内置。
+/// 背景：外部规则文件（<c>rules\fingerprints.json</c>，含 entries / aliases / appCategoryRules）整份替换内置。
 /// 订阅到期后停更的旧规则会一直生效 —— 哪怕客户端升级带了更新的内置规则，也穿不过去。
 /// 口径（2026-12-20）：外部 <c>pkg</c> **严格旧于**内置 → 忽略外部、回落内置（文件保留，日志记一行）；
 /// 相同 / 外部更新 / 任一方读不出 → 仍用外部（保留手改规则文件临时覆盖的能力，手改不必改 <c>pkg</c>）。

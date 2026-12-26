@@ -16,11 +16,9 @@ internal sealed record RulesState(string Source, int V, string Pkg)
     {
         try
         {
-            var tables = RuleTables.Source;
             var fp = Fingerprints.Shared;
-            var external = !string.Equals(tables, "embedded", StringComparison.OrdinalIgnoreCase)
-                           || !string.Equals(fp.Source, "embedded", StringComparison.OrdinalIgnoreCase);
-            var pkg = !string.IsNullOrWhiteSpace(fp.Pkg) ? fp.Pkg : RuleTables.Pkg;
+            var external = !string.Equals(fp.Source, "embedded", StringComparison.OrdinalIgnoreCase);
+            var pkg = string.IsNullOrWhiteSpace(fp.Pkg) ? "unknown" : fp.Pkg;
             return new RulesState(external ? "external" : "builtin", fp.EntryVersion, pkg);
         }
         catch (Exception ex) when (ex is FingerprintLoadException or InvalidOperationException)
@@ -34,7 +32,7 @@ internal sealed record RulesState(string Source, int V, string Pkg)
 /// <summary><c>rules status</c>：本地规则文件落点与来源（不联网）。</summary>
 internal static class RulesStatus
 {
-    public static readonly string[] Files = ["rule-tables.json", "fingerprints.json"];
+    public static readonly string[] Files = ["fingerprints.json"];
 
     public sealed record FileEntry(string Name, bool Exists, long Bytes);
 

@@ -167,7 +167,7 @@ internal static class HelpRegistry
     private static readonly string[] RulesStatusJsonFields =
     [
         "source 规则库来源（builtin / external）；v 规则库版本号；pkg 规则包标识；dir 规则目录（默认 <数据根>\\rules）。",
-        "files[]{name,exists,bytes}：规则文件清单。name 文件名（rule-tables.json / fingerprints.json）；exists 文件是否存在；bytes 文件字节数（不存在为 0）。",
+        "files[]{name,exists,bytes}：规则文件清单。name 文件名（fingerprints.json）；exists 文件是否存在；bytes 文件字节数（不存在为 0）。",
         "错误（参数 / 用法错误）走 stderr 文本 + exit 2，不输出 JSON。",
     ];
 

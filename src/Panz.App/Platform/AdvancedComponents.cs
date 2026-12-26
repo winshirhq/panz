@@ -65,7 +65,7 @@ internal static class AdvancedComponents
         /// </summary>
         public bool Trial = true;
         /// <summary>当前规则库 pkg（<c>panzcli status --json</c> 的 <c>rules.pkg</c>；缺省回落内置 pkg）。</summary>
-        public string RulesPkg = Panz.Core.Rules.Derive.RuleTables.Pkg;
+        public string RulesPkg = Panz.Core.Rules.Fingerprint.Fingerprints.Shared.Pkg;
         public string? Message;
         public string MessageKind = "";
         /// <summary>提示属于哪张卡片（lic / rules；空 = 无卡片归属）。</summary>

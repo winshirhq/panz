@@ -308,11 +308,11 @@ internal static class Program
             // 最后翻进程命令行才看到 --no-fingerprint。它是开发对照开关，不是用户偏好，
             // 但不该只存在于命令行里。
             if (_noFingerprint)
-                ErrorLog.Note("rules", "启动参数 --no-fingerprint：出厂指纹库不参与匹配，只用规则表 + 推导");
+                ErrorLog.Note("rules", "启动参数 --no-fingerprint：出厂指纹条目不参与匹配（别名 / 类别关键词照常生效），只用规则表 + 推导");
 
             // 类别组名跟内置类别对不上的话，那一组关键词会静默退化成「其他」，
             // 再撞上「同一应用已固定类别」就整条候选被丢（OneDrive 就是这么丢的）。
-            foreach (var warning in Panz.Core.Rules.Derive.RuleTables.Warnings)
+            foreach (var warning in Panz.Core.Rules.Fingerprint.Fingerprints.RuleWarnings)
                 ErrorLog.Note("rules", "WARN " + warning);
 
             // 原生库先于一切业务准备好。e_sqlite3.dll 不再内嵌：三宿主共用安装目录里

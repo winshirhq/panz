@@ -36,7 +36,7 @@ public static partial class CategoryResolver
         raw = NoiseRegex().Replace(raw, " ");
         var hay = " " + WhitespaceRegex().Replace(raw, " ").Trim() + " ";
 
-        foreach (var (category, keys) in RuleTables.AppCategoryGroups)
+        foreach (var (category, keys) in Fingerprint.Fingerprints.AppCategoryGroups)
         {
             foreach (var key in keys)
             {
