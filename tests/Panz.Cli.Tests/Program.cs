@@ -78,6 +78,12 @@ internal static class Program
             await T.RunAsync("CLI help 体系：主 help / 危险区 / 逐命令 --help 纯帮助且全命令覆盖", TestHelpSystem);
             await T.RunAsync("CLI help JSON 字段段：11 个 --json 命令有段/次序/字段覆盖，无 --json 命令没有", TestHelpJsonFields);
             await T.RunAsync("危险命令确认门：无 -y 拦下（stderr 一行 + exit 1，不建库不写 --out 不联网）/ 带 -y 照旧 / 许可优先 / help 不提", TestDangerConfirm);
+            await T.Run("CORE-01 外键：连接级开关生效 / 子表拒孤儿 / 迁移后 foreign_key_check 与声明式文案", TestCore01ForeignKeys);
+            await T.Run("CORE-02 boot 缓存分组：PrefixOf 按卷归组、Gc 同卷只留最新 1 份 / 各卷各 1 / snap 留 3", TestCore02BootCacheGrouping);
+            await T.Run("CORE-03 BuildDiff 走 StartedAtOf：fromT/toT 与快照开始时间一致，源码不再调 ListSnapshots", TestCore03BuildDiffStartedAt);
+            await T.Run("CORE-05 dry-run 不删规则、removed>0 且 writes==0 也触发 Reclassify", TestCore05DryRunRemoved);
+            await T.Run("CORE-06 RulePack 备份阶段失败把已挪走的原文件移回原位、不留 .bak，正常安装仍成功", TestCore06RulePackBackupRollback);
+            await T.RunAsync("CLI-01 verify --snapshot 显式校验（非正整数 / 不存在 / 非 done → exit 2 + stderr）/ 缺省验最新 / --all 不变", TestCli01VerifySnapshot);
         }
         finally
         {
@@ -2769,6 +2775,12 @@ internal static class Program
         (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(["model", "set", "--help"]));
         T.Eq(0, exit, "model set --help exit 0");
         T.Contains("--api-key", outText, "model set --help 列 --api-key");
+        (exit, outText, err) = await CaptureAsync(() => Panz.Cli.Program.Main(["verify", "--help"]));
+        T.Eq(0, exit, "verify --help exit 0");
+        T.Eq(string.Empty, err, "verify --help 无 stderr");
+        T.Contains("0  全部 OK 或 SKIP", outText, "verify --help 保留退出码 0 行");
+        T.Contains("2  参数错误 / 快照不存在或不是 done", outText,
+            "verify --help 退出码补 2 参数错误 / 快照不存在或不是 done（CLI-01）");
 
         // 7) 未激活 / 已过期也放行 help（纯帮助在 gate 之前返回）
         ResetLocalConfig();
@@ -4622,6 +4634,418 @@ internal static class Program
         var accepted = tools.Call("decide",
             "{\"form\":\"app\",\"app\":\"PanzProTestApp\",\"cat\":\"测试类A\",\"note\":\"校验运行时类别表\"}");
         T.Check(accepted.Ok, "decide 接受运行时类别表的新类别：" + (accepted.Error ?? accepted.Json));
+    }
+
+    // ---------------- 1.0.0 巡检 Wave 1（CORE-01/02/03/05/06、CLI-01） ----------------
+
+    /// <summary>从测试输出目录往上找到 client 仓库根（同 TestCliDocs / TestHelpSystem）。</summary>
+    private static string RepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Panz.sln")))
+            dir = dir.Parent;
+        return dir?.FullName ?? string.Empty;
+    }
+
+    private static void TestCore01ForeignKeys()
+    {
+        // 1) 连接级开关：内存库 / 文件库都应为 1
+        using (var mem = Store.OpenInMemory())
+        {
+            using var cmd = mem.Connection.CreateCommand();
+            cmd.CommandText = "PRAGMA foreign_keys";
+            T.Eq(1L, Convert.ToInt64(cmd.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture),
+                "CORE-01 OpenInMemory：PRAGMA foreign_keys = 1");
+        }
+
+        var db = NewDbPath("core01-fk");
+        using (var file = Store.Open(db))
+        {
+            using var cmd = file.Connection.CreateCommand();
+            cmd.CommandText = "PRAGMA foreign_keys";
+            T.Eq(1L, Convert.ToInt64(cmd.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture),
+                "CORE-01 文件库：PRAGMA foreign_keys = 1");
+
+            // 2) 子表指向不存在的父键被拒（dir_id / snapshot_id 两列各验一次）
+            var snap = file.BeginSnapshot("C:\\", "normal", "ntfs", 4, "rev", "{}");
+            var validDir = file.GetOrCreateDir("C:\\Core01Probe", null, 1);
+
+            var errDir = string.Empty;
+            try
+            {
+                file.InsertMetrics([new MetricRow(snap, 999999, 100, 0, 100, 1, 0)]);
+            }
+            catch (Exception ex)
+            {
+                errDir = ex.Message;
+            }
+            T.Contains("FOREIGN KEY constraint failed", errDir, "CORE-01 dir_metrics 指向不存在的 dirs 行被外键拒绝");
+
+            var errSnap = string.Empty;
+            try
+            {
+                file.InsertMetrics([new MetricRow(999999, validDir, 100, 0, 100, 1, 0)]);
+            }
+            catch (Exception ex)
+            {
+                errSnap = ex.Message;
+            }
+            T.Contains("FOREIGN KEY constraint failed", errSnap, "CORE-01 dir_metrics 指向不存在的 snapshots 行被外键拒绝");
+        }
+
+        // 3) 迁移：基线 v20 库带孤儿行 → 迁移期间关外键、完成后 foreign_key_check 抛错，文案是事实
+        SqliteRuntime.EnsureInitialized();
+
+        void MakeBaselineDb(string path, bool withOrphan)
+        {
+            using var conn = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + path);
+            conn.Open();
+            using (var off = conn.CreateCommand())
+            {
+                off.CommandText = "PRAGMA foreign_keys = OFF;";
+                off.ExecuteNonQuery();
+            }
+
+            using (var stream = typeof(Store).Assembly.GetManifestResourceStream("store/schema.sql"))
+            {
+                T.Check(stream is not null, "CORE-01 内嵌 store/schema.sql 可取");
+                string schema;
+                using (var reader = new StreamReader(stream!)) schema = reader.ReadToEnd();
+                using var create = conn.CreateCommand();
+                create.CommandText = schema;
+                create.ExecuteNonQuery();
+            }
+
+            using var seed = conn.CreateCommand();
+            seed.CommandText = """
+                INSERT INTO snapshots (id, started_at, root, mode, engine, status, totals_json)
+                VALUES (1, '2026-12-19T00:00:00.0000000+00:00', 'C:\', 'normal', 'ntfs', 'done', '{}');
+                INSERT INTO schema_version (version, applied_at, description)
+                VALUES (20, '2026-12-19T00:00:00Z', 'baseline');
+                PRAGMA user_version = 20;
+                """;
+            seed.ExecuteNonQuery();
+
+            if (!withOrphan)
+                return;
+
+            using var orphan = conn.CreateCommand();
+            orphan.CommandText = """
+                INSERT INTO dir_metrics (snapshot_id, dir_id, alloc, link, self_alloc, file_count, cloud_count)
+                VALUES (1, 999999, 100, 0, 100, 1, 0);
+                """;
+            orphan.ExecuteNonQuery();
+        }
+
+        var migOrphanDb = NewDbPath("core01-mig-orphan");
+        MakeBaselineDb(migOrphanDb, withOrphan: true);
+        var migErr = string.Empty;
+        try
+        {
+            using var s = Store.Open(migOrphanDb);
+        }
+        catch (Exception ex)
+        {
+            migErr = ex.Message;
+        }
+        T.Contains("外键校验失败", migErr, "CORE-01 迁移后孤儿行触发 foreign_key_check 抛错");
+        T.Contains("不会回滚", migErr, "CORE-01 外键校验失败文案说明已应用的版本不会回滚");
+        T.NotContains("已回滚到迁移前状态", migErr, "CORE-01 不实的「库已回滚到迁移前状态」文案已去掉");
+
+        // 无孤儿行：迁移照常完成，完成后外键保持打开
+        var migCleanDb = NewDbPath("core01-mig-clean");
+        MakeBaselineDb(migCleanDb, withOrphan: false);
+        using (var ok = Store.Open(migCleanDb))
+        {
+            using var cmd = ok.Connection.CreateCommand();
+            cmd.CommandText = "PRAGMA foreign_keys";
+            T.Eq(1L, Convert.ToInt64(cmd.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture),
+                "CORE-01 迁移完成后外键开回");
+            cmd.CommandText = "PRAGMA user_version";
+            T.Eq((long)MigrationRunner.LatestVersion,
+                Convert.ToInt64(cmd.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture),
+                "CORE-01 基线后增量脚本全部应用");
+        }
+    }
+
+    private static void TestCore02BootCacheGrouping()
+    {
+        // PrefixOf：分组键到卷字母为止；老格式统一 "boot"
+        T.Eq("boot-C", ViewCache.PrefixOf("boot-C-70-abcdef1234567890.cache"), "CORE-02 PrefixOf boot-C-<id>-… → boot-C");
+        T.Eq("boot-C", ViewCache.PrefixOf("boot-C-71-deadbeef.cache"), "CORE-02 同卷不同快照 id 属同一组 boot-C");
+        T.Eq("boot-D", ViewCache.PrefixOf("boot-D-70-abcdef.cache"), "CORE-02 不同卷各自成组 boot-D");
+        T.Eq("boot", ViewCache.PrefixOf("boot-42-deadbeef.cache"), "CORE-02 老格式 boot-<id>-… → boot");
+        T.Eq("snap", ViewCache.PrefixOf("snap-70-abcd.cache"), "CORE-02 snap-<id>-… → snap");
+        T.Eq("dirs", ViewCache.PrefixOf("dirs-70-abcd.cache"), "CORE-02 dirs-<id>-… → dirs");
+
+        // Gc：每个 boot-<卷> 组只留最新 1 份；snap 留 3 份
+        var dir = ViewCache.Dir;
+        Directory.CreateDirectory(dir);
+        var baseTime = new DateTime(2026, 12, 20, 0, 0, 0, DateTimeKind.Utc);
+        void Touch(string name, int minute)
+        {
+            var p = Path.Combine(dir, name);
+            File.WriteAllText(p, "x");
+            File.SetLastWriteTimeUtc(p, baseTime.AddMinutes(minute));
+        }
+
+        Touch("boot-C-70-aaaa.cache", 1);
+        Touch("boot-C-71-bbbb.cache", 2);
+        Touch("boot-D-80-cccc.cache", 3);
+        Touch("boot-D-81-dddd.cache", 4);
+        Touch("snap-70-s1.cache", 5);
+        Touch("snap-71-s2.cache", 6);
+        Touch("snap-72-s3.cache", 7);
+        Touch("snap-73-s4.cache", 8);
+
+        ViewCache.Gc();
+
+        T.Check(!File.Exists(Path.Combine(dir, "boot-C-70-aaaa.cache")), "CORE-02 Gc：同卷旧快照的 boot 缓存被回收");
+        T.Check(File.Exists(Path.Combine(dir, "boot-C-71-bbbb.cache")), "CORE-02 Gc：同卷最新快照的 boot 缓存保留");
+        T.Check(!File.Exists(Path.Combine(dir, "boot-D-80-cccc.cache")), "CORE-02 Gc：D 卷旧快照 boot 被回收");
+        T.Check(File.Exists(Path.Combine(dir, "boot-D-81-dddd.cache")), "CORE-02 Gc：D 卷最新 boot 保留（各卷互不挤占）");
+        T.Check(File.Exists(Path.Combine(dir, "snap-71-s2.cache"))
+                && File.Exists(Path.Combine(dir, "snap-72-s3.cache"))
+                && File.Exists(Path.Combine(dir, "snap-73-s4.cache")),
+            "CORE-02 Gc：snap 归一组留最新 3 份");
+        T.Check(!File.Exists(Path.Combine(dir, "snap-70-s1.cache")), "CORE-02 Gc：snap 第 4 份（最旧）被回收");
+    }
+
+    private static string LocalIso(string iso)
+    {
+        if (DateTimeOffset.TryParse(iso, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal,
+                out var dto))
+        {
+            var local = dto.ToLocalTime();
+            return local.ToString("yyyy-MM-dd'T'HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)
+                 + local.ToString("zzz", System.Globalization.CultureInfo.InvariantCulture);
+        }
+        return iso;
+    }
+
+    private static void TestCore03BuildDiffStartedAt()
+    {
+        const long mb = 1024 * 1024;
+        var db = NewDbPath("core03-diff");
+        long s1, s2;
+        using (var store = Store.Open(db))
+        {
+            var root = store.GetOrCreateDir("C:\\", null, 0);
+            s1 = store.BeginSnapshot("C:\\", "normal", "ntfs", 4, "rev",
+                "{\"total\":104857600,\"used\":52428800,\"avail\":52428800}", DateTimeOffset.Parse("2026-12-19T16:43:00Z"));
+            store.InsertMetrics([new MetricRow(s1, root, 50 * mb, 0, 50 * mb, 1, 0, 0)]);
+            store.FinishSnapshot(s1, "done", 10);
+
+            s2 = store.BeginSnapshot("C:\\", "normal", "ntfs", 4, "rev",
+                "{\"total\":104857600,\"used\":57671680,\"avail\":47185920}", DateTimeOffset.Parse("2026-12-19T18:00:00Z"));
+            store.InsertMetrics([new MetricRow(s2, root, 55 * mb, 0, 55 * mb, 1, 0, 5 * mb)]);
+            store.FinishSnapshot(s2, "done", 10);
+        }
+
+        using (var store = Store.Open(db))
+        {
+            var fromExpected = LocalIso(store.StartedAtOf(s1) ?? string.Empty);
+            var toExpected = LocalIso(store.StartedAtOf(s2) ?? string.Empty);
+
+            var json = DashboardExport.BuildSnapshot(store, s2, fillVolume: false, compareId: s1);
+            using var doc = JsonDocument.Parse(json);
+            var diff = doc.RootElement.GetProperty("diff");
+            T.Eq(fromExpected, diff.GetProperty("fromT").GetString(), "CORE-03 BuildDiff fromT 与基线 startedAt 一致");
+            T.Eq(toExpected, diff.GetProperty("toT").GetString(), "CORE-03 BuildDiff toT 与当前快照 startedAt 一致");
+
+            var autoJson = DashboardExport.BuildSnapshot(store, s2);
+            using var autoDoc = JsonDocument.Parse(autoJson);
+            var autoDiff = autoDoc.RootElement.GetProperty("diff");
+            T.Eq(fromExpected, autoDiff.GetProperty("fromT").GetString(), "CORE-03 缺省基线（同链上一份）fromT 一致");
+            T.Eq(toExpected, autoDiff.GetProperty("toT").GetString(), "CORE-03 缺省基线 toT 一致");
+        }
+
+        // 源码断言：BuildDiff 不再用 ListSnapshots（那张表带 raw_json）
+        var rootDir = RepoRoot();
+        T.Check(rootDir.Length > 0, "CORE-03 能找到 client 仓库根");
+        var source = rootDir.Length == 0
+            ? string.Empty
+            : File.ReadAllText(Path.Combine(rootDir, "src", "Panz.Core", "Store", "DashboardExport.cs"));
+        T.Check(!source.Contains("store.ListSnapshots()", StringComparison.Ordinal),
+            "CORE-03 DashboardExport 源码里不再调用 ListSnapshots()");
+        T.Check(source.Contains("store.StartedAtOf(snapshotId) ?? string.Empty", StringComparison.Ordinal),
+            "CORE-03 DashboardExport 用 StartedAtOf(snapshotId) 取开始时间");
+    }
+
+    private static bool HasExactRule(Store store, string volume, string key)
+    {
+        foreach (var r in store.ReadAppMapRules(volume))
+            if (!r.IsPattern && string.Equals(r.Key, key, StringComparison.Ordinal))
+                return true;
+        return false;
+    }
+
+    private static string ReadAppended(string file, long from)
+    {
+        if (!File.Exists(file))
+            return string.Empty;
+        using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        if (from > fs.Length) from = 0;
+        fs.Seek(from, SeekOrigin.Begin);
+        using var reader = new StreamReader(fs, Encoding.UTF8);
+        return reader.ReadToEnd();
+    }
+
+    private static void TestCore05DryRunRemoved()
+    {
+        const string otherUserApp = "其他或公共用户数据";
+        const string otherUserCat = "数据仓";
+        const string otherUserNote = "自动 · 非当前用户的用户目录，整棵归「其他或公共用户数据」";
+
+        var user = Panz.Core.Rules.Fingerprint.PathCanon.LocalUserName();
+        T.Check(user.Length > 0, "CORE-05 能取到本机用户目录名");
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var vol = Path.GetPathRoot(profile)?.TrimEnd('\\', ':').ToUpperInvariant() ?? string.Empty;
+        T.Check(vol.Length == 1, "CORE-05 系统盘盘符可判定：" + vol);
+
+        var usersRoot = Path.Combine(_tempRoot, "core05-users-" + Guid.NewGuid().ToString("N")[..6]);
+        var home = Path.Combine(usersRoot, user);
+        Directory.CreateDirectory(home);
+        var key = home.Trim().ToLowerInvariant().TrimEnd('\\');
+
+        var db = NewDbPath("core05");
+        using var store = Store.Open(db);
+
+        // 预置所有安装区根为 wide：让 SeedInstallAreaRoots 全部跳过（seeded=0），
+        // 本用例只观察 removed 这一条路径（否则 seeded>0 会顺带触发 Reclassify，掩盖问题）。
+        var map0 = AppMap.Load(store, vol);
+        foreach (var area in map0.Traits.InstallAreas)
+        {
+            var rel = area.Replace(Panz.Core.Rules.Fingerprint.PathCanon.UserToken, user, StringComparison.Ordinal);
+            var areaPath = vol + ":\\" + rel;
+            store.UpsertAppMapRule(vol, areaPath.Trim().ToLowerInvariant().TrimEnd('\\'), false, "wide", null, null, "test-seed");
+        }
+
+        var rootId = store.GetOrCreateDir(vol + ":\\", null, 0);
+        var dirId = store.GetOrCreateDir(home, rootId, 1);
+        var snapId = store.BeginSnapshot(vol + ":\\", "normal", "ntfs", 4, "rev", "{}",
+            DateTimeOffset.Parse("2026-12-20T10:00:00Z"));
+        store.InsertMetrics([
+            new MetricRow(snapId, rootId, 4 * 1024 * 1024, 0, 0, 0, 0, 0),
+            new MetricRow(snapId, dirId, 2 * 1024 * 1024, 0, 2 * 1024 * 1024, 3, 0, 0),
+        ]);
+        store.FinishSnapshot(snapId, "done", 10);
+
+        // 现场一条「之前按其他用户封住」的自动规则，并把归属算出来（规则在时归 otherUserApp）
+        store.UpsertAppMapRule(vol, key, false, "app", otherUserApp, otherUserCat, otherUserNote, source: "auto");
+        Reclassify.Run(store, snapId, AppMap.Load(store, vol), "", syncPending: false);
+        T.Eq(otherUserApp, store.AttributionAppOf(snapId, home) ?? "", "CORE-05 预置：自动规则在时归属为「其他或公共用户数据」");
+
+        var logFile = Path.Combine(Panz.Core.Diagnostics.ErrorLog.Directory, $"app-{DateTime.Now:yyyyMMdd}.log");
+        var logStart = File.Exists(logFile) ? new FileInfo(logFile).Length : 0;
+
+        // dryRun：规则必须还在，归属不动，日志报「拟撤销」
+        var dry = AutoClassify.Run(store, vol, snapId, evidenceDir: "", dryRun: true, usersRoot: usersRoot);
+        T.Check(dry.DryRun, "CORE-05 dry-run Result.DryRun=true");
+        T.Check(HasExactRule(store, vol, key), "CORE-05 dryRun=true 不删已存在的自动规则（只统计）");
+        T.Eq(otherUserApp, store.AttributionAppOf(snapId, home) ?? "", "CORE-05 dryRun=true 不重算归属");
+        var logText = ReadAppended(logFile, logStart);
+        T.Contains("拟撤销 1 条", logText, "CORE-05 dryRun 日志报「拟撤销」条数且标明未写库");
+
+        // 非 dryRun，且 writes==0：规则被删，且 removed>0 触发 Reclassify（归属重新算过）
+        AutoClassify.Run(store, vol, snapId, evidenceDir: "", dryRun: false, usersRoot: usersRoot);
+        T.Check(!HasExactRule(store, vol, key), "CORE-05 非 dryRun 删除已存在的自动规则");
+        T.Check(!string.Equals(otherUserApp, store.AttributionAppOf(snapId, home) ?? "", StringComparison.Ordinal),
+            "CORE-05 removed>0 且 writes==0 也触发 Reclassify（归属不再是旧规则给的「其他或公共用户数据」）");
+    }
+
+    private static void TestCore06RulePackBackupRollback()
+    {
+        var dir = Path.Combine(_tempRoot, "rules-bak-" + Guid.NewGuid().ToString("N")[..6]);
+        Directory.CreateDirectory(dir);
+        var first = Path.Combine(dir, "rule-tables.json");
+        var second = Path.Combine(dir, "fingerprints.json");
+        File.WriteAllText(first, "OLD-TABLES");
+        File.WriteAllText(second, "OLD-FP");
+
+        var tables = Encoding.UTF8.GetBytes("{\"new\":\"tables\"}");
+        var fp = Encoding.UTF8.GetBytes("{\"new\":\"fp\"}");
+        var goodTables = new RulePackFile("rule-tables.json", RulePack.Sha256Hex(tables), "https://x/t");
+        var goodFp = new RulePackFile("fingerprints.json", RulePack.Sha256Hex(fp), "https://x/f");
+
+        // 锁住第 2 个目标文件：备份阶段第 1 个已挪成 .bak，第 2 个 File.Move 会抛 IOException
+        string? error;
+        using (var hold = new FileStream(second, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            error = RulePack.Install(dir, [(goodTables, tables), (goodFp, fp)]);
+
+        T.Check(error is not null, "CORE-06 第 2 个目标被独占占用时 Install 返回错误");
+        T.Check(error is null || error.Contains("失败", StringComparison.Ordinal), "CORE-06 错误文案：" + error);
+        T.Check(File.Exists(first), "CORE-06 失败后第 1 个原文件仍在原位");
+        T.Eq("OLD-TABLES", File.Exists(first) ? File.ReadAllText(first) : "<缺失>", "CORE-06 第 1 个原文件内容未被换掉");
+        T.Eq("OLD-FP", File.ReadAllText(second), "CORE-06 被锁的第 2 个原文件未动");
+        var leftovers = Directory.GetFiles(dir).Select(Path.GetFileName).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+        T.Eq("fingerprints.json,rule-tables.json", string.Join(",", leftovers),
+            "CORE-06 备份失败后不留 .bak-<pid> / .new-<pid> 残留");
+
+        // 正常路径不变：解锁后安装成功并清理备份
+        var ok = RulePack.Install(dir, [(goodTables, tables), (goodFp, fp)]);
+        T.Check(ok is null, "CORE-06 解锁后正常安装成功：" + ok);
+        T.Eq("{\"new\":\"tables\"}", File.ReadAllText(first), "CORE-06 正常安装 tables 已替换");
+        T.Eq("{\"new\":\"fp\"}", File.ReadAllText(second), "CORE-06 正常安装 fp 已替换");
+        leftovers = Directory.GetFiles(dir).Select(Path.GetFileName).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+        T.Eq("fingerprints.json,rule-tables.json", string.Join(",", leftovers), "CORE-06 正常安装后无临时文件 / 备份残留");
+    }
+
+    private static async Task TestCli01VerifySnapshot()
+    {
+        ResetLocalConfig();
+        const long mb = 1024 * 1024;
+        var db = NewDbPath("cli01-verify");
+        long snapId, runningId;
+        using (var store = Store.Open(db))
+        {
+            var root = store.GetOrCreateDir("C:\\", null, 0);
+            var totals = "{\"total\":104857600,\"used\":52428800,\"avail\":52428800,\"reserved\":0,\"metaBytes\":0,\"scanSec\":1,\"cluster\":4096}";
+            snapId = store.BeginSnapshot("C:\\", "normal", "ntfs", 4, "rev", totals, DateTimeOffset.Parse("2026-12-19T16:00:00Z"));
+            store.InsertMetrics([new MetricRow(snapId, root, 50 * mb, 0, 50 * mb, 1, 0, 0)]);
+            store.FinishSnapshot(snapId, "done", 10);
+
+            runningId = store.BeginSnapshot("C:\\", "normal", "ntfs", 4, "rev", totals, DateTimeOffset.Parse("2026-12-19T17:00:00Z"));
+        }
+
+        string[] baseArgs = ["verify", "--db", db, "--data-dir", _tempRoot];
+
+        var (exit, outText, err) = await RunPanzCli([.. baseArgs, "--snapshot", "abc"]);
+        T.Eq(2, exit, "CLI-01 verify --snapshot abc exit 2");
+        T.Eq("", outText, "CLI-01 verify --snapshot abc 不往 stdout 打 checked 行（不许静默改验最新）");
+        T.Contains("--snapshot 不是有效的快照 id", err, "CLI-01 verify --snapshot abc stderr 文案");
+
+        (exit, outText, err) = await RunPanzCli([.. baseArgs, "--snapshot", "0"]);
+        T.Eq(2, exit, "CLI-01 verify --snapshot 0（非正整数）exit 2");
+        T.Eq("", outText, "CLI-01 verify --snapshot 0 不往 stdout 打 checked 行");
+        T.Contains("--snapshot 不是有效的快照 id", err, "CLI-01 verify --snapshot 0 stderr 文案");
+
+        (exit, outText, err) = await RunPanzCli([.. baseArgs, "--snapshot", "999999"]);
+        T.Eq(2, exit, "CLI-01 verify --snapshot 999999 exit 2");
+        T.Eq("", outText, "CLI-01 verify --snapshot 999999 不往 stdout 打 checked 行");
+        T.Contains("快照 999999 不存在或不是 done", err, "CLI-01 verify --snapshot 999999 stderr 文案");
+
+        (exit, outText, err) = await RunPanzCli([.. baseArgs, "--snapshot", runningId.ToString()]);
+        T.Eq(2, exit, "CLI-01 verify --snapshot 非 done exit 2");
+        T.Contains("不存在或不是 done", err, "CLI-01 verify --snapshot 非 done stderr 文案");
+
+        // 未给 --snapshot：仍验最新一份 done，行为不变
+        (exit, outText, err) = await RunPanzCli(baseArgs);
+        T.Eq(0, exit, "CLI-01 verify 缺省（不给 --snapshot）exit 0");
+        T.Contains("verify: checked=1 ok=1 fail=0 skip=0", outText, "CLI-01 verify 缺省验最新一份 done");
+        T.Eq("", err, "CLI-01 verify 缺省无 stderr");
+
+        // --all 不变
+        (exit, outText, err) = await RunPanzCli([.. baseArgs, "--all"]);
+        T.Eq(0, exit, "CLI-01 verify --all exit 0");
+        T.Contains("verify: checked=1 ok=1 fail=0 skip=0", outText, "CLI-01 verify --all 行为不变");
+        T.Eq("", err, "CLI-01 verify --all 无 stderr");
+
+        // 显式给合法 done id 正常验那一份
+        (exit, outText, err) = await RunPanzCli([.. baseArgs, "--snapshot", snapId.ToString()]);
+        T.Eq(0, exit, "CLI-01 verify --snapshot <done id> exit 0");
+        T.Contains("verify: checked=1 ok=1 fail=0 skip=0", outText, "CLI-01 verify --snapshot <done id> 正常输出");
     }
 
     private static async Task<(int Exit, string Out, string Err)> RunPanzCli(string[] cliArgs)

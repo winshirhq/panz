@@ -232,15 +232,31 @@ public static class RulePack
                 staged.Add((temp, target, target + ".bak-" + Environment.ProcessId));
             }
 
-            // 3) 旧的挪成备份
-            var backedUp = new List<string>();
-            foreach (var (_, target, bak) in staged)
+            // 3) 旧的挪成备份（单独兜错：第 2 个被占用时第 1 个已经挪走了，
+            //    不把备份移回原位的话它就从 rules\ 消失、只剩一个 .bak-<pid>）
+            var backedUp = new List<(string Target, string Bak)>();
+            try
             {
-                if (File.Exists(target))
+                foreach (var (_, target, bak) in staged)
                 {
-                    File.Move(target, bak, overwrite: true);
-                    backedUp.Add(target);
+                    if (File.Exists(target))
+                    {
+                        File.Move(target, bak, overwrite: true);
+                        backedUp.Add((target, bak));
+                    }
                 }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                foreach (var (target, bak) in backedUp)
+                {
+                    try
+                    {
+                        if (File.Exists(bak)) File.Move(bak, target, overwrite: true);
+                    }
+                    catch { /* 尽力而为 */ }
+                }
+                return $"备份规则文件失败：{ex.Message}";
             }
 
             // 4) 新文件到位

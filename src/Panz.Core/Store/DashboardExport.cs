@@ -1417,7 +1417,8 @@ public static class DashboardExport
         var hasPrev = baseline is not null;
         var prevTotals = baseline?.Totals;
         var prevUsed = prevTotals is null ? 0 : Num(prevTotals, "used");
-        var curStartedAt = store.ListSnapshots().FirstOrDefault(s => s.Id == snapshotId).StartedAt ?? string.Empty;
+        // 单列查一次就够 —— 别用 ListSnapshots().FirstOrDefault()（那张表连 raw_json 一起读，几十 MB）。
+        var curStartedAt = store.StartedAtOf(snapshotId) ?? string.Empty;
 
         // 路径集合用 Ordinal：两边的 path 都出自 dirs 表的同一批行（同一个路径只有一行），
         // 不存在「只差大小写」的配对，OrdinalIgnoreCase 只是白花钱（大小写不敏感哈希要逐字符折大小写）。

@@ -359,7 +359,7 @@ internal static class HelpRegistry
                 ["panzcli verify --db panz.db",
                  "panzcli verify --db panz.db --snapshot 142",
                  "panzcli verify --db panz.db --all"],
-                ["0  全部 OK 或 SKIP", "1  有 DIFF / 缺 --db / 没有 done 快照"],
+                ["0  全部 OK 或 SKIP", "1  有 DIFF / 缺 --db / 没有 done 快照", "2  参数错误 / 快照不存在或不是 done"],
                 ["只读、不写库、不联网；不要求激活（无试用档限幅）。"]),
 
             // ---------------- 推导 ----------------

@@ -165,14 +165,18 @@ public static class AutoClassify
         // 用户目录根本不进待复核，于是它的子目录会被 `users\<user>\xxx` 这类指纹规则抢走 ——
         // 那类条目把 `<user>` 抹成任意用户名，别人的桌面 / 图库会被算成「当前用户的」。
         // 提前写成精确规则，整棵先封住，指纹就没机会了。
-        var seededUsers = SeedOtherUserHomes(store, vol, usersRoot, dryRun);
+        // 返回（写入条数, 撤销条数）。dryRun 时两个数都只是「拟」，不写库。
+        var (seededUsers, removedOtherUsers) = SeedOtherUserHomes(store, vol, usersRoot, dryRun);
 
-        if (!dryRun && seeded + seededUsers > 0)
+        // removed 也要算进来：撤销旧规则同样会改归属，writes==0 时以前会漏掉这次 Reclassify
+        // （换过登录用户后撤掉「其他用户目录」规则，快照归属要到下次扫描才变）。
+        if (!dryRun && seeded + seededUsers + removedOtherUsers > 0)
         {
             var mapSeeded = AppMap.Load(store, vol);
             var rs = Reclassify.Run(store, snapshotId, mapSeeded, evidenceDir, syncPending: true, cache: cache);
             ErrorLog.Note("autoclassify",
-                $"seeded {seeded} 个安装区根 + {seededUsers} 个其他用户目录，重算后待复核 {rs.PendingCount} 条");
+                $"seeded {seeded} 个安装区根 + {seededUsers} 个其他用户目录，撤销 {removedOtherUsers} 条，" +
+                $"重算后待复核 {rs.PendingCount} 条");
         }
 
         // 「有 pending 才跑」：没有待办就直接返回，日志里留一行说明。
@@ -396,24 +400,28 @@ public static class AutoClassify
     /// 只给离线调用传 `--users-root` 用（造几个假用户目录就能验这条路径，不必真建
     /// Windows 账户）。默认 null = 取当前用户目录的父级。
     /// </param>
-    private static int SeedOtherUserHomes(
+    /// <returns>
+    /// （写入条数, 撤销条数）。<c>dryRun=true</c> 时两个数都只是拟数：不删规则、不写规则 ——
+    /// 以前撤销那一支没受 dryRun 保护，dry-run 会真把库里的自动规则删掉。
+    /// </returns>
+    private static (int Written, int Removed) SeedOtherUserHomes(
         Store store, string vol, string? usersRootOverride = null, bool dryRun = false)
     {
         // 拿不到当前用户名就不动 —— 分不清谁是「其他用户」，一动就会把当前用户自己封掉。
         var localUser = PathCanon.LocalUserName();
-        if (localUser.Length == 0) return 0;
+        if (localUser.Length == 0) return (0, 0);
 
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        if (profile.Length == 0) return 0;
+        if (profile.Length == 0) return (0, 0);
 
         var sysVol = Path.GetPathRoot(profile)?.TrimEnd('\\', ':').ToUpperInvariant() ?? string.Empty;
         if (sysVol.Length == 0 || !string.Equals(sysVol, vol, StringComparison.OrdinalIgnoreCase))
-            return 0;
+            return (0, 0);
 
         var usersRoot = usersRootOverride is { Length: > 0 }
             ? usersRootOverride
             : Path.GetDirectoryName(profile.TrimEnd('\\'));
-        if (string.IsNullOrEmpty(usersRoot) || !Directory.Exists(usersRoot)) return 0;
+        if (string.IsNullOrEmpty(usersRoot) || !Directory.Exists(usersRoot)) return (0, 0);
 
         // 一次读全卷规则，按 key 建精确索引（不区分大小写：库里的 key 是小写，盘上给的是原样大小写）
         var exact = new Dictionary<string, AppMapRuleRow>(StringComparer.OrdinalIgnoreCase);
@@ -433,7 +441,7 @@ public static class AutoClassify
         catch (Exception ex)
         {
             ErrorLog.Note("autoclassify", $"users 层固化跳过：枚举 {usersRoot} 失败（{ex.GetType().Name}）");
-            return 0;
+            return (0, 0);
         }
 
         foreach (var dir in dirs)
@@ -450,7 +458,11 @@ public static class AutoClassify
                     && own.Source == "auto"
                     && string.Equals(own.Note, OtherUserHomeNote, StringComparison.Ordinal))
                 {
-                    removed += store.DeleteAppMapRule(vol, key, false);
+                    // dry-run 只统计不写库 —— 以前这一支不受 dryRun 保护，dry-run 会真删规则。
+                    if (dryRun)
+                        removed++;
+                    else
+                        removed += store.DeleteAppMapRule(vol, key, false);
                 }
                 continue;
             }
@@ -470,7 +482,7 @@ public static class AutoClassify
             if (writes.Count > 0 || removed > 0)
                 ErrorLog.Note("autoclassify",
                     $"dry-run：拟写入 {writes.Count} 条其他用户目录、拟撤销 {removed} 条（未写库）");
-            return writes.Count;
+            return (writes.Count, removed);
         }
 
         if (writes.Count > 0)
@@ -480,7 +492,7 @@ public static class AutoClassify
             ErrorLog.Note("autoclassify",
                 $"users 层固化：写入 {writes.Count} 条其他用户目录，撤销 {removed} 条（当前用户换人）");
 
-        return writes.Count;
+        return (writes.Count, removed);
     }
 
     /// <summary>目录本身是不是 reparse point（junction / 符号链接）。读不到属性就当是 —— 宁可少写一条。</summary>

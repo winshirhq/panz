@@ -34,4 +34,10 @@
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- 单测工程（tests/Panz.Cli.Tests）直接验两条 Core 内部契约：ViewCache 的缓存分组键（PrefixOf）、
+         MigrationRunner 的版本号（不在测试里写死 24）。与 Panz.Cli 的 InternalsVisibleTo 同一做法。 -->
+    <InternalsVisibleTo Include="Panz.Cli.Tests" />
+  </ItemGroup>
+
 </Project>

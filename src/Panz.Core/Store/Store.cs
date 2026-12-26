@@ -232,6 +232,12 @@ public sealed class Store : IDisposable
 
         command.CommandText = "PRAGMA synchronous = NORMAL;";
         command.ExecuteNonQuery();
+
+        // schema.sql 里 dir_metrics / elevation_delta / reconciliation_runs 的 REFERENCES 靠这个才生效
+        // （连接级开关，事务里改是空操作）。不能靠驱动 / 编译默认值：Microsoft.Data.Sqlite 会复用
+        // 连接池里的连接，别的调用方改过的 foreign_keys 会带到下一次 Open 上。
+        command.CommandText = "PRAGMA foreign_keys = ON;";
+        command.ExecuteNonQuery();
     }
 
     /// <summary>

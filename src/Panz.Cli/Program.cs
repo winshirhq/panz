@@ -1745,8 +1745,26 @@ internal static class Program
             foreach (var s in store.ListDoneSnapshots())
                 ids.Add(s.Id);
         }
-        else if (long.TryParse(OptionValue(args, "--snapshot"), out var one))
+        else if (Array.Exists(args, static a => a == "--snapshot"))
         {
+            // 显式给了 --snapshot 就必须真按它验：解析失败 / 不存在 / 非 done 一律 exit 2，
+            // 不再静默退回「验最新一份」（口径与 View 一致）。
+            var snapArg = OptionValue(args, "--snapshot");
+            if (snapArg is null)
+            {
+                Console.Error.WriteLine("--snapshot 缺少快照 id");
+                return 2;
+            }
+            if (!long.TryParse(snapArg, out var one) || one <= 0)
+            {
+                Console.Error.WriteLine($"--snapshot 不是有效的快照 id：{snapArg}");
+                return 2;
+            }
+            if (store.FindDoneSnapshot(one) is null)
+            {
+                Console.Error.WriteLine($"快照 {one} 不存在或不是 done");
+                return 2;
+            }
             ids.Add(one);
         }
         else

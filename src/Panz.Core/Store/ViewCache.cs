@@ -316,19 +316,20 @@ public static class ViewCache
 
     /// <summary>
     /// 文件名里「同一类」的那一段。boot 带卷（<c>boot-C-…</c>），所以要连卷字母一起取 ——
-    /// 否则两个盘的 boot 会被算成同一组，一起挤在 3 份的额度里。
+    /// 否则两个盘的 boot 会被算成同一组，一起挤在同一份额度里。
+    /// 分组键只到卷字母为止：<c>boot-C-70-…</c> 与 <c>boot-C-71-…</c> 同属 <c>boot-C</c>，
+    /// 「每卷留 1 份」才真正生效（以前把快照 id 也切进分组键 = 每个快照 id 各留 1 份，永不回收）。
     /// </summary>
-    private static string PrefixOf(string fileName)
+    internal static string PrefixOf(string fileName)
     {
         if (fileName.StartsWith("boot-", StringComparison.Ordinal))
         {
-            // 新格式 boot-C-<id>-<hash>：第 6 位是盘符、第 7 位是 '-'，分组键取到那里。
+            // 新格式 boot-<卷>-<id>-<hash>：第 6 位是卷字母、第 7 位是 '-'，分组键取到卷字母（boot-C）。
             // 老格式 boot-<id>-<hash> 没有卷段，整组统一算 "boot"（额度 3，慢慢自然淘汰）。
             var hasVolume = fileName.Length > 7
                             && char.IsLetter(fileName[5])
                             && fileName[6] == '-';
-            var dash = fileName.IndexOf('-', hasVolume ? 7 : 5);
-            return dash > 0 ? fileName[..dash] : "boot";
+            return hasVolume ? fileName[..6] : "boot";
         }
 
         var first = fileName.IndexOf('-');

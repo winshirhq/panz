@@ -9,7 +9,8 @@
 -- 生成方式：从 v20 的库里 select sqlite_master 原样导出（含列上的注释），
 -- 不是手写的，所以跟实际库逐字一致。
 --
--- 外键由 MigrationRunner 在连接上开（PRAGMA 在事务里是空操作，写在这里没用）。
+-- 外键由 Store.Configure 在连接上开（PRAGMA 在事务里是空操作，写在这里没用）；迁移期间
+-- MigrationRunner 临时关闭，完成后开回并跑 foreign_key_check。
 
 
 -- ---------- table: appmap_categories ----------

@@ -57,12 +57,11 @@ internal static class MigrationRunner
         }
 
         // 基线之后的增量（021+）。脚本可能重建表，而子表声明了 REFERENCES，外键开着
-        // DROP TABLE 会直接失败。所以先关掉 —— 只能在事务外关（事务里改这个 PRAGMA 是空操作）。
+        // DROP TABLE 会直接失败。所以迁移期间先关掉 —— 只能在事务外关（事务里改这个 PRAGMA 是空操作）。
         // 跑完再打开，并用 foreign_key_check 兜一次：有孤儿行就抛，不带病启动。
-        var fkEnabled = ReadForeignKeyEnabled(connection);
-        if (fkEnabled)
-            SetForeignKey(connection, false);
-
+        // 外键已由 Store.Configure 在连接上开好，这里无条件关/开（以前先读出开关再决定，
+        // 读到的可能是连接池带过来的 OFF，于是 foreign_key_check 跟着被跳过）。
+        SetForeignKey(connection, false);
         try
         {
             for (var i = current; i < LatestVersion; i++)
@@ -70,12 +69,10 @@ internal static class MigrationRunner
         }
         finally
         {
-            if (fkEnabled)
-            {
-                SetForeignKey(connection, true);
-                AssertNoForeignKeyViolation(connection);
-            }
+            SetForeignKey(connection, true);
         }
+
+        AssertNoForeignKeyViolation(connection);
     }
 
     /// <summary>空库：跑一份 schema.sql 建到位，版本号直接写基线（不逐个版本走增量）。</summary>
@@ -110,13 +107,6 @@ internal static class MigrationRunner
         transaction.Commit();
     }
 
-    private static bool ReadForeignKeyEnabled(SqliteConnection connection)
-    {
-        using var command = connection.CreateCommand();
-        command.CommandText = "PRAGMA foreign_keys";
-        return Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) == 1;
-    }
-
     private static void SetForeignKey(SqliteConnection connection, bool on)
     {
         using var command = connection.CreateCommand();
@@ -135,7 +125,8 @@ internal static class MigrationRunner
         var table = reader.GetString(0);
         var rowId = reader.IsDBNull(1) ? "?" : reader.GetInt64(1).ToString(System.Globalization.CultureInfo.InvariantCulture);
         throw new InvalidOperationException(
-            $"迁移后外键校验失败：表 {table} 第 {rowId} 行指向不存在的父行。库已回滚到迁移前状态，请反馈。");
+            $"迁移后外键校验失败：表 {table} 第 {rowId} 行指向不存在的父行。" +
+            "已应用的版本不会回滚（增量脚本逐版本各自提交），请反馈。");
     }
 
     private static int ReadUserVersion(SqliteConnection connection)
