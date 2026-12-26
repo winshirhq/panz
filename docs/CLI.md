@@ -16,7 +16,7 @@
   「高级」页、给 AI 的 `SKILL.md` 与单测都按它对齐，改动必须同批更新这些地方。
 - `e_sqlite3.dll` 不内嵌进 exe：`Panz.App` / `Panz.Helper` / `Panz.Cli` 三宿主共用安装目录旁挂的一份
   （`SqliteNative` 优先加载 exe 同目录的 `e_sqlite3.dll`，找不到再回退 `<数据根>\native\e_sqlite3.dll`）。
-- 本工程不单独做代码签名（随客户端安装包一起分发）。
+- 不单独申请代码签名证书：`panzcli.exe` 随客户端发布目录一起用同一张证书签名（发布脚本统一签）。
 
 ## 2. 构建与单测
 

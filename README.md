@@ -69,11 +69,11 @@ Windows 磁盘占用分析。扫描磁盘目录，按归属分类，还原每个
 
 程序出网都要你主动触发：点「关于 → 检查更新」；在标题栏「高级」页点激活 / 取消激活 / 升级规则库 / 免费领取激活码 / 获取；以及配好模型后在「设置 → 模型配置」里主动使用 AI 功能。完整说明见 [`PRIVACY.md`](PRIVACY.md)。
 
-## 还没代码签名
+## 代码签名
 
-安装包目前没有签名，第一次运行会看到 Windows 的「未知发布者」，选「更多信息 → 仍要运行」。
+安装包、`Panz.exe`、`Panz.Helper.exe`、`panzcli.exe` 都用 Certum 的 OV 云签名证书签了名，发布者显示 Shanghai Wenxun Information Service Co., Ltd.。证书刚启用，Windows SmartScreen 在声誉积累起来之前仍可能提示一次，选「更多信息 → 仍要运行」。
 
-证书在申请中，下来之前每个版本的 SHA256 公布在发布页，可以自己核对。
+每个版本的产物 SHA256 公布在发布页的 `SHA256SUMS.txt`，可以自己核对。
 
 ## 从源码构建
 
@@ -86,7 +86,7 @@ dotnet run -c Release --project tests\Panz.Cli.Tests\Panz.Cli.Tests.csproj   # C
 ```
 
 `cmd //c` 只有 Git Bash 需要。打安装包要先装 Inno Setup 6：`winget install JRSoftware.InnoSetup`。
-发布目录里 `e_sqlite3.dll` 只有一份，`Panz.exe` / `Panz.Helper.exe` / `panzcli.exe` 共用。
+发布目录里 `e_sqlite3.dll` 只有一份，`Panz.exe` / `Panz.Helper.exe` / `panzcli.exe` 共用。本地构建不签名；签名只在 CI 发版时做（需要 SimplySign 凭据）。
 
 ## 文档
 

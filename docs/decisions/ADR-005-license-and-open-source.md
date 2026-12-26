@@ -61,3 +61,4 @@
   本决策中「全量开源」的范围据此调整。
 - 2026-12-25：`Panz.Cli` 迁回本仓库（`src/Panz.Cli/`），随桌面客户端安装包一起分发、按 Apache-2.0 公开；
   四个项目（`Panz.Core` / `Panz.App` / `Panz.Helper` / `Panz.Cli`）与 `web/` 均为全量开源。上文 2026-12-16 那条按此恢复。
+- 2026-12-26：签名落地 —— 购买 Certum OV 云签名（Standard Code Signing in the Cloud，SimplySign 云端 HSM；主体 `Shanghai Wenxun Information Service Co., Ltd.`，2026-12-22 签发、2027-12-22 到期），未走 SignPath 免费证书。`build.yml` 的 tag 构建自动签名：`Panz.exe` / `Panz.Helper.exe` / `panzcli.exe` / 安装包；许可证决策不受影响。

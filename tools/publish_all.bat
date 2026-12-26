@@ -89,6 +89,39 @@ dir /b "%OUT%"
 echo.
 for %%I in ("%SYM%") do echo symbols: %%~fI
 
+rem ---- signing (optional) -----------------------------------------
+rem Set PANZ_SIGN_SHA1 to the certificate thumbprint to sign the three
+rem shipped exes with Certum SimplySign. signtool must be on PATH and the
+rem SimplySign Desktop session must be active. Left unset, a local build
+rem stays unsigned. Each PE carries its own signature: the installer cannot
+rem lend its signature to the files it installs, so the exes have to be
+rem signed BEFORE ISCC packs them. e_sqlite3.dll and app.ico are not signed.
+if not defined PANZ_SIGN_SHA1 goto :skip_sign_exes
+
+where signtool >nul 2>nul
+if errorlevel 1 (
+    echo [!] PANZ_SIGN_SHA1 is set but signtool.exe is not on PATH
+    exit /b 5
+)
+
+echo.
+echo [sign] publishing exes
+for %%F in (Panz.exe Panz.Helper.exe panzcli.exe) do (
+    signtool sign /fd sha256 /td sha256 /tr http://time.certum.pl /sha1 %PANZ_SIGN_SHA1% "%OUT%\%%F"
+    if errorlevel 1 (
+        echo [!] signing failed: %%F
+        exit /b 6
+    )
+)
+for %%F in (Panz.exe Panz.Helper.exe panzcli.exe) do (
+    signtool verify /pa "%OUT%\%%F"
+    if errorlevel 1 (
+        echo [!] signature verification failed: %%F
+        exit /b 7
+    )
+)
+:skip_sign_exes
+
 rem ---- installer -------------------------------------------------
 rem Inno Setup lands in one of three places depending on how it was installed.
 rem winget puts it under LOCALAPPDATA (per-user, no UAC); the official
@@ -113,6 +146,8 @@ echo [4/4] build installer
 rem Version defaults to the .iss define; PANZ_VERSION overrides it. AppLabel is
 rem what lands in the filename: a real release passes its version, a local
 rem hand-build passes "latest" so the file cannot be mistaken for a release.
+set "LABEL=latest"
+if defined PANZ_VERSION set "LABEL=%PANZ_VERSION%"
 if defined PANZ_VERSION (
     "%ISCC%" /DAppVersion=%PANZ_VERSION% /DAppLabel=%PANZ_VERSION% "installer\Panz.iss"
 ) else (
@@ -121,5 +156,25 @@ if defined PANZ_VERSION (
 if errorlevel 1 (
     echo [!] installer build failed
     exit /b 4
+)
+
+rem ---- sign installer (optional) ------------------------------------
+if not defined PANZ_SIGN_SHA1 exit /b 0
+set "SETUP=dist\Panz-%LABEL%-x64-setup.exe"
+if not exist "%SETUP%" (
+    echo [!] installer missing for signing: %SETUP%
+    exit /b 5
+)
+echo.
+echo [sign] installer
+signtool sign /fd sha256 /td sha256 /tr http://time.certum.pl /sha1 %PANZ_SIGN_SHA1% "%SETUP%"
+if errorlevel 1 (
+    echo [!] signing failed: %SETUP%
+    exit /b 6
+)
+signtool verify /pa "%SETUP%"
+if errorlevel 1 (
+    echo [!] signature verification failed: %SETUP%
+    exit /b 7
 )
 exit /b 0

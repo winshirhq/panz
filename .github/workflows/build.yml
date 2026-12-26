@@ -67,14 +67,43 @@ jobs:
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress --limit-output
 
+      # publish_all.bat calls bare `signtool`; the runner has the Windows SDK
+      # installed but not on PATH. Pin the newest x64 copy.
+      - name: Add signtool to PATH
+        shell: pwsh
+        run: |
+          $st = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin' -Recurse -Filter signtool.exe |
+            Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName | Select-Object -Last 1
+          if (-not $st) { throw 'signtool.exe not found' }
+          Write-Host "signtool: $($st.FullName)"
+          $st.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      # SimplySign Desktop + unattended login on the hosted runner. The action
+      # is community-maintained and receives the TOTP URI by design; pin it to a
+      # full commit (v1.2.5) so a moving tag cannot change what runs with the
+      # secret. Secrets: CERTUM_USERNAME / CERTUM_OTP_URI / CERTUM_KEY_ID.
+      - name: Set up SimplySign
+        uses: dismine/windows-app-signing-setup-action@89ae3b032d4bc7a5b98d1a42a34e61ecb6faad64 # v1.2.5
+        with:
+          certum-username: ${{ secrets.CERTUM_USERNAME }}
+          certum-otp-uri: ${{ secrets.CERTUM_OTP_URI }}
+          certum-key-id: ${{ secrets.CERTUM_KEY_ID }}
+
       # One command instead of re-implementing the steps here. CLI has to be
       # published first, then Helper, then App (App's csproj copies panzcli.exe
       # and Panz.Helper.exe into its own publish folder), and PANZ_VERSION has
       # to reach both assemblies (Panz.exe / panzcli.exe) and the installer .iss
       # - otherwise the About box / panzcli --version and the package report
       # different numbers.
-      - name: Publish and build installer
+      #
+      # PANZ_SIGN_SHA1 turns on signing inside the script: the three exes are
+      # signed after publish and before ISCC packs them, the setup exe after
+      # ISCC. Each PE carries its own signature - signing only the installer
+      # would leave Panz.exe / Panz.Helper.exe / panzcli.exe unsigned.
+      - name: Publish, sign and build installer
         shell: cmd
+        env:
+          PANZ_SIGN_SHA1: ${{ secrets.CERTUM_KEY_ID }}
         run: tools\publish_all.bat
 
       # The publish folder is exactly the portable build: Panz.exe,
@@ -142,7 +171,7 @@ jobs:
 
           **Panz-*-win-x64-portable.zip** —— 免安装。解压到任意目录，直接跑 `Panz.exe`。
 
-          两个产物都没有代码签名，第一次运行 Windows 会拦一次「未知发布者」，选「更多信息 → 仍要运行」。校验用随附的 `SHA256SUMS.txt`。
+          两个产物都已代码签名，发布者显示 Shanghai Wenxun Information Service Co., Ltd.。新证书启用头几个版本 Windows SmartScreen 仍可能提示，选「更多信息 → 仍要运行」；校验用随附的 `SHA256SUMS.txt`。
           FOOTER
 
           echo "----- release-notes.md -----"

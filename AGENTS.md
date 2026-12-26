@@ -108,6 +108,8 @@ var p = "C:" + (char)92 + "PanzSmoke" + (char)92 + "PendProbe";
 
 `publish_all.bat` 是四步：`[1/4]` CLI → `[2/4]` Helper → `[3/4]` App → `[4/4]` 安装包。任一步失败、或发布目录缺 `panzcli.exe` / `Panz.Helper.exe` / `e_sqlite3.dll` 都会非 0 退出，不会静默跳过；第四步找不到 Inno Setup 会打印提示并 `exit /b 3`（skip 掉的包等于没交付）。
 
+**签名是环境变量开关**：设了 `PANZ_SIGN_SHA1`（证书 SHA1 指纹）才签，`signtool` 必须在 PATH 上、SimplySign Desktop 会话必须活着（本地默认不设，产物不签，不会和正式包混）。顺序卡死在脚本里：`[3/4]` 之后、`[4/4]` 之前签 `Panz.exe` / `Panz.Helper.exe` / `panzcli.exe`，打完安装包后再签 `dist\Panz-<版本>-x64-setup.exe`。每个 PE 的 Authenticode 签名各管各的，安装包的签名传不给里面的 exe，所以必须先把 exe 签好再让 ISCC 打包；`e_sqlite3.dll`、`app.ico` 不签。签名失败 exit 5/6，验签失败 exit 7，都会终止发布。
+
 ```
 dist\Panz-<版本>-x64-setup.exe    ← dist/ 已 gitignore
 ```
@@ -192,7 +194,7 @@ git diff --cached | grep -nE "C:\\\\Users\\\\[^<]|@qq\.com|sk-[A-Za-z0-9]{16,}"
 
 **外部贡献**：外部 PR 必须维护者看过再合，不把别人的提交显示成自己的。大功能先开 issue 说清解决什么，再动代码。
 
-**发布与签名**：每个版本打 tag，tag 指向通过编译的提交。构建必须能在 CI 复现——这不只是习惯，代码签名的前提就是「产物由可信构建系统从这份源码构建出来」，本地编的包拿不到签名。签名流程落地后只在 CI 里签。
+**发布与签名**：每个版本打 tag，tag 指向通过编译的提交。构建必须能在 CI 复现——这不只是习惯，代码签名的前提就是「产物由可信构建系统从这份源码构建出来」，本地编的包拿不到签名。签名流程已落地（2026-12-26）：只在 CI 的 tag 构建里签，本地默认 `PANZ_SIGN_SHA1` 不设、不签。
 
 ## 8. 编码与行尾
 
