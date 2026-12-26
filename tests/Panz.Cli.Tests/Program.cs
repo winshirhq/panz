@@ -84,6 +84,9 @@ internal static class Program
             await T.Run("CORE-05 dry-run 不删规则、removed>0 且 writes==0 也触发 Reclassify", TestCore05DryRunRemoved);
             await T.Run("CORE-06 RulePack 备份阶段失败把已挪走的原文件移回原位、不留 .bak，正常安装仍成功", TestCore06RulePackBackupRollback);
             await T.RunAsync("CLI-01 verify --snapshot 显式校验（非正整数 / 不存在 / 非 done → exit 2 + stderr）/ 缺省验最新 / --all 不变", TestCli01VerifySnapshot);
+            await T.Run("CORE-07 LoadDirRecs 顺序=ORDER BY d.path 字典序；注释与 Store/Labeler 实现对上", TestCore07ReclassifyComment);
+            await T.Run("CORE-08 ReadDirFacts 加 path_hash 条件：新旧结果一致 + EXPLAIN QUERY PLAN 走 idx_dirs_hash", TestCore08ReadDirFactsIndex);
+            await T.Run("APP-01 DevTools 仅 DEBUG 构建开、发布分支 false（源码断言）", TestApp01DevToolsRelease);
         }
         finally
         {
@@ -5046,6 +5049,198 @@ internal static class Program
         (exit, outText, err) = await RunPanzCli([.. baseArgs, "--snapshot", snapId.ToString()]);
         T.Eq(0, exit, "CLI-01 verify --snapshot <done id> exit 0");
         T.Contains("verify: checked=1 ok=1 fail=0 skip=0", outText, "CLI-01 verify --snapshot <done id> 正常输出");
+    }
+
+    // ---------------- 1.0.0 巡检 Wave 2（CORE-07 / CORE-08 / APP-01） ----------------
+
+    private static void TestCore07ReclassifyComment()
+    {
+        // 行为：LoadDirRecs 的顺序 = ReadSnapshotDirs 的 ORDER BY d.path（字典序），不是按路径长度。
+        // 造两条长度顺序与字典序相反（等长不做）的路径：C:\aa（5 字符）与 C:\b（4 字符）。
+        var db = NewDbPath("core07");
+        long snap;
+        using (var store = Store.Open(db))
+        {
+            var b = store.GetOrCreateDir("C:\\b", null, 1);
+            var aa = store.GetOrCreateDir("C:\\aa", null, 1);
+            snap = store.BeginSnapshot("C:\\", "normal", "ntfs", 4, "rev", "{}",
+                DateTimeOffset.Parse("2026-12-21T00:00:00Z"));
+            store.InsertMetrics([
+                new MetricRow(snap, b, 1000, 0, 1000, 1, 0, 0),
+                new MetricRow(snap, aa, 1000, 0, 1000, 1, 0, 0),
+            ]);
+            store.FinishSnapshot(snap, "done", 10);
+        }
+
+        using (var store = Store.Open(db))
+        {
+            var recs = Reclassify.LoadDirRecs(store, snap);
+            T.Eq("C:\\aa|C:\\b", string.Join("|", recs.Select(r => r.Path)),
+                "CORE-07 LoadDirRecs 顺序 = ORDER BY d.path（字典序：aa 在 b 前），不是按长度（b 在 aa 前）");
+        }
+
+        // 源码：注释与实现对上（Store.ReadSnapshotDirs 默认 ORDER BY d.path；Labeler 自行按 Path.Length 稳定排序）
+        var root = RepoRoot();
+        T.Check(root.Length > 0, "CORE-07 能找到 client 仓库根");
+        var reclassify = root.Length == 0
+            ? string.Empty
+            : File.ReadAllText(Path.Combine(root, "src", "Panz.Core", "Store", "Reclassify.cs"));
+        T.NotContains("ReadSnapshotDirs 已按路径长度升序", reclassify, "CORE-07 失实的「已按路径长度升序」注释已改掉");
+        T.Contains("字典序", reclassify, "CORE-07 注释写明 ReadSnapshotDirs 按路径字典序（父先于子）");
+        T.Contains("Path.Length", reclassify, "CORE-07 注释点明 Labeler 自行按 Path.Length 稳定排序");
+        var storeSrc = root.Length == 0
+            ? string.Empty
+            : File.ReadAllText(Path.Combine(root, "src", "Panz.Core", "Store", "Store.cs"));
+        T.Contains("orderById ? \" ORDER BY m.dir_id;\" : \" ORDER BY d.path;\"", storeSrc,
+            "CORE-07 Store.ReadSnapshotDirs 默认确实按 d.path 排序（与注释一致）");
+        var labelerSrc = root.Length == 0
+            ? string.Empty
+            : File.ReadAllText(Path.Combine(root, "src", "Panz.Core", "Rules", "Labeler.cs"));
+        T.Contains(".OrderBy(i => dirs[i].Path.Length)", labelerSrc,
+            "CORE-07 Labeler 自行按 Path.Length 稳定排序（注释依据）");
+    }
+
+    private static void TestCore08ReadDirFactsIndex()
+    {
+        const long mb = 1024 * 1024;
+        var db = NewDbPath("core08");
+        long snap;
+        using (var store = Store.Open(db))
+        {
+            var rootId = store.GetOrCreateDir("C:\\", null, 0);
+            var users = store.GetOrCreateDir("C:\\Users", rootId, 1);
+            var me = store.GetOrCreateDir("C:\\Users\\Me", users, 2);
+            var docs = store.GetOrCreateDir("C:\\Users\\Me\\Docs", me, 3);
+            var other = store.GetOrCreateDir("C:\\Other", rootId, 1);
+            snap = store.BeginSnapshot("C:\\", "normal", "ntfs", 4, "rev", "{}",
+                DateTimeOffset.Parse("2026-12-21T00:00:00Z"));
+            store.InsertMetrics([
+                new MetricRow(snap, rootId, 8 * mb, 0, 0, 0, 0, 0, ChildDirs: 0),
+                new MetricRow(snap, users, 4 * mb, 0, 1 * mb, 10, 0, 1 * mb, ChildDirs: 0),
+                new MetricRow(snap, me, 3 * mb, 0, 512 * 1024, 5, 0, 0, ChildDirs: 0),
+                new MetricRow(snap, docs, 2 * mb, 0, 2 * mb, 2, 0, 0, ChildDirs: 0),
+                new MetricRow(snap, other, 1 * mb, 0, 1 * mb, 1, 0, 0, ChildDirs: 0),
+            ]);
+            store.InsertAttribution(snap, docs, "测试应用", "测试类", "app_cat", "rule");
+            store.FinishSnapshot(snap, "done", 10);
+        }
+
+        using var st = Store.Open(db);
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+
+        static string NormFactPath(string path) => path.EndsWith(':') ? path + "\\" : path.TrimEnd('\\');
+
+        // 改前实现（只有 d.path COLLATE NOCASE = $p）的原文 SQL：拿来做新旧结果对照
+        string OldFacts(string queryPath)
+        {
+            using var cmd = st.Connection.CreateCommand();
+            cmd.CommandText = """
+                SELECT m.alloc, m.link, m.self_alloc, m.file_count, m.cloud_count,
+                       m.delta, m.denied, m.child_dirs,
+                       COALESCE(a.app_id, ''), COALESCE(a.category_id, '')
+                  FROM dirs d
+                  JOIN dir_metrics m ON m.dir_id = d.id AND m.snapshot_id = $s
+                  LEFT JOIN dir_attribution a ON a.dir_id = d.id AND a.snapshot_id = $s
+                 WHERE d.path COLLATE NOCASE = $p
+                 LIMIT 1;
+                """;
+            cmd.Parameters.AddWithValue("$s", snap);
+            cmd.Parameters.AddWithValue("$p", NormFactPath(queryPath));
+            using var r = cmd.ExecuteReader();
+            if (!r.Read()) return "<null>";
+            return string.Join("|",
+                r.GetInt64(0).ToString(inv), r.GetInt64(1).ToString(inv), r.GetInt64(2).ToString(inv),
+                r.GetInt32(3).ToString(inv), r.GetInt64(4).ToString(inv),
+                r.IsDBNull(5) ? "null" : r.GetInt64(5).ToString(inv),
+                r.GetInt64(6) != 0 ? "true" : "false",
+                r.GetInt32(7).ToString(inv), r.GetString(8), r.GetString(9));
+        }
+
+        string NewFacts(string queryPath)
+        {
+            if (st.ReadDirFacts(snap, queryPath) is not { } f) return "<null>";
+            return string.Join("|",
+                f.Alloc.ToString(inv), f.Link.ToString(inv), f.SelfAlloc.ToString(inv),
+                f.FileCount.ToString(inv), f.CloudCount.ToString(inv),
+                f.Delta?.ToString(inv) ?? "null", f.Denied ? "true" : "false",
+                f.ChildDirs.ToString(inv), f.App, f.Category);
+        }
+
+        var queries = new[]
+        {
+            "C:\\Users\\Me\\Docs",       // 原样大小写
+            "c:\\users\\me\\docs",       // 归一化小写（实际调用方传的形状）
+            "C:\\USERS\\ME\\DOCS\\",     // 大写 + 尾斜杠（TrimEnd 后仍命中）
+            "C:\\Users\\Me",             // 父目录
+            "C:\\",                      // 卷根：dirs.path 带尾斜杠
+            "c:",                        // 归一化卷根（要补回尾斜杠）
+            "C:\\Users",                 // 无归属的目录
+            "C:\\Users\\Nobody",         // 不存在
+        };
+        foreach (var q in queries)
+            T.Eq(OldFacts(q), NewFacts(q), $"CORE-08 新旧结果一致：{q}");
+
+        T.Eq("2097152|0|2097152|2|0|0|false|0|测试应用|测试类", NewFacts("c:\\users\\me\\docs"),
+            "CORE-08 命中目录返回客观数据 + 归属（与改前同值）");
+        T.Eq("<null>", NewFacts("C:\\Users\\Nobody"), "CORE-08 不存在的路径返回 null");
+        T.Eq("8388608", NewFacts("c:").Split('|')[0], "CORE-08 卷根 c: 补尾斜杠后命中（alloc=8MB）");
+
+        // EXPLAIN QUERY PLAN：按路径定位走 idx_dirs_hash，不再 SCAN dirs
+        var probe = "C:\\Users\\Me\\Docs";
+        var planSql = "EXPLAIN QUERY PLAN " + Store.DirFactsSql;
+        using (var plan = st.Connection.CreateCommand())
+        {
+            plan.CommandText = planSql;
+            plan.Parameters.AddWithValue("$s", snap);
+            plan.Parameters.AddWithValue("$h", Store.PathHash(NormFactPath(probe)));
+            plan.Parameters.AddWithValue("$p", NormFactPath(probe));
+            var details = new List<string>();
+            using (var r = plan.ExecuteReader())
+                while (r.Read())
+                    details.Add(Convert.ToString(r.GetValue(3), inv) ?? string.Empty);
+            var text = string.Join(" | ", details);
+            T.Contains("idx_dirs_hash", text, $"CORE-08 EXPLAIN QUERY PLAN 走 idx_dirs_hash（plan: {text}）");
+            T.Check(!text.Contains("SCAN dirs", StringComparison.Ordinal)
+                    && !text.Contains("SCAN d ", StringComparison.Ordinal)
+                    && !text.EndsWith("SCAN d", StringComparison.Ordinal),
+                $"CORE-08 EXPLAIN QUERY PLAN 不再 SCAN dirs（plan: {text}）");
+        }
+    }
+
+    private static void TestApp01DevToolsRelease()
+    {
+        var root = RepoRoot();
+        T.Check(root.Length > 0, "APP-01 能找到 client 仓库根");
+        var srcPath = root.Length == 0
+            ? string.Empty
+            : Path.Combine(root, "src", "Panz.App", "WebView", "WebViewHost.cs");
+        T.Check(File.Exists(srcPath), "APP-01 WebViewHost.cs 存在");
+        var src = File.Exists(srcPath) ? File.ReadAllText(srcPath) : string.Empty;
+
+        // 注释：仅调试构建开，发布关
+        T.Contains("仅调试构建开", src, "APP-01 注释写明 DevTools 仅调试构建开");
+        T.Contains("发布关", src, "APP-01 注释写明发布关");
+        T.NotContains("开发期开 DevTools，发布前关掉", src, "APP-01 旧的「开发期开」注释已改掉");
+
+        // 发布分支必须是 false：AreDevToolsEnabled 的赋值必须被 #if DEBUG / #else / #endif 包住，
+        // DEBUG 支为 true，发布（#else）支为 false。
+        var assign = src.IndexOf("AreDevToolsEnabled", StringComparison.Ordinal);
+        T.Check(assign > 0, "APP-01 找到 AreDevToolsEnabled 赋值");
+        var ifDebug = src.LastIndexOf("#if DEBUG", assign, StringComparison.Ordinal);
+        var trueIdx = src.IndexOf("AreDevToolsEnabled = true", assign, StringComparison.Ordinal);
+        var elseIdx = src.IndexOf("#else", assign, StringComparison.Ordinal);
+        var falseIdx = src.IndexOf("AreDevToolsEnabled = false", assign, StringComparison.Ordinal);
+        var endIdx = elseIdx > 0 ? src.IndexOf("#endif", elseIdx, StringComparison.Ordinal) : -1;
+        T.Check(ifDebug >= 0 && trueIdx >= 0 && elseIdx > 0 && falseIdx > 0 && endIdx > elseIdx
+                && ifDebug < trueIdx && trueIdx < elseIdx && elseIdx < falseIdx && falseIdx < endIdx,
+            $"APP-01 AreDevToolsEnabled 由 #if DEBUG→true / #else→false / #endif 包住（ifDebug={ifDebug} true={trueIdx} else={elseIdx} false={falseIdx} endif={endIdx}）");
+
+        // 源码里不应再有「无条件 true」的旧赋值：上面区间外的其它赋值只允许这处条件分支
+        var trueCount = 0;
+        for (var i = src.IndexOf("AreDevToolsEnabled", StringComparison.Ordinal); i >= 0;
+             i = src.IndexOf("AreDevToolsEnabled", i + 1, StringComparison.Ordinal))
+            trueCount++;
+        T.Check(trueCount >= 2, "APP-01 AreDevToolsEnabled 出现 true / false 两个分支赋值（实际 " + trueCount + " 处）");
     }
 
     private static async Task<(int Exit, string Out, string Err)> RunPanzCli(string[] cliArgs)

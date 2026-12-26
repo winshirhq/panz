@@ -3572,31 +3572,45 @@ public sealed class Store : IDisposable
     }
 
     /// <summary>
+    /// <see cref="ReadDirFacts"/> 的查询正文（单独拎出来：单测拿同一段跑 <c>EXPLAIN QUERY PLAN</c>，
+    /// 断言按路径定位走 <c>idx_dirs_hash</c>，不另抄一份 SQL）。
+    /// </summary>
+    internal const string DirFactsSql = """
+        SELECT m.alloc, m.link, m.self_alloc, m.file_count, m.cloud_count,
+               m.delta, m.denied, m.child_dirs,
+               COALESCE(a.app_id, ''), COALESCE(a.category_id, '')
+          FROM dirs d
+          CROSS JOIN dir_metrics m ON m.dir_id = d.id AND m.snapshot_id = $s
+          LEFT JOIN dir_attribution a ON a.dir_id = d.id AND a.snapshot_id = $s
+         WHERE d.path_hash = $h AND d.path COLLATE NOCASE = $p
+         LIMIT 1;
+        """;
+
+    /// <summary>
     /// 单条目录在某个快照里的客观数据。给取证工具的 <c>path_facts</c> 用 ——
     /// 只取一行，不建整棵树（<see cref="ViewBuilder"/> 要扫一万条才出一个节点）。
     ///
     /// 路径大小写：<c>dirs.path</c> 存的是枚举出来的原始大小写，待复核路径是归一化小写，
     /// 所以比较用 <c>COLLATE NOCASE</c>。SQLite 的 NOCASE 只折 ASCII —— 路径里混了
     /// 非 ASCII 的大小写差异会漏（实测还没有，真遇到再上自定义排序规则）。
+    /// 定位走 <c>d.path_hash = $h</c>（<c>idx_dirs_hash</c>，<see cref="PathHash"/> 与 NOCASE 同口径只折 A-Z）
+    /// 再用 <c>d.path COLLATE NOCASE</c> 精确核对：光写 <c>d.path</c> 会整表扫 <c>dirs</c>。
+    /// <c>CROSS JOIN</c> 是把 <c>dirs</c> 固定成外层的 join 顺序提示：不固定的话，没跑过 ANALYZE 的库上
+    /// 规划器会先扫整份快照的 <c>dir_metrics</c>（<c>idx_metrics_snap</c>）再按 rowid 回查 <c>dirs</c>，
+    /// <c>idx_dirs_hash</c> 根本用不上（实测计划里是 m 外层 → d 按 rowid，等于整份快照全扫）。
     /// </summary>
     public DirFact? ReadDirFacts(long snapshotId, string path)
     {
         using var command = _connection.CreateCommand();
-        command.CommandText = """
-            SELECT m.alloc, m.link, m.self_alloc, m.file_count, m.cloud_count,
-                   m.delta, m.denied, m.child_dirs,
-                   COALESCE(a.app_id, ''), COALESCE(a.category_id, '')
-              FROM dirs d
-              JOIN dir_metrics m ON m.dir_id = d.id AND m.snapshot_id = $s
-              LEFT JOIN dir_attribution a ON a.dir_id = d.id AND a.snapshot_id = $s
-             WHERE d.path COLLATE NOCASE = $p
-             LIMIT 1;
-            """;
+        command.CommandText = DirFactsSql;
         command.Parameters.AddWithValue("$s", snapshotId);
         // dirs.path 里卷根存的是 "C:\"（带尾斜杠），子目录不带。归一化路径传进来时
         // 卷根已经变成 "c:"（没有尾斜杠），这里补回去，否则根永远查不到。
-        command.Parameters.AddWithValue("$p",
-            path.EndsWith(':') ? path + "\\" : path.TrimEnd('\\'));
+        var queryPath = path.EndsWith(':') ? path + "\\" : path.TrimEnd('\\');
+        // 先按 path_hash 命中 idx_dirs_hash（PathHash 与 dirs.path_hash 同一口径：只折 A-Z 大小写），
+        // 再用 d.path COLLATE NOCASE 精确定位 —— 光写 d.path 是全表扫 dirs（同文件其它按路径查询同款做法）。
+        command.Parameters.AddWithValue("$h", PathHash(queryPath));
+        command.Parameters.AddWithValue("$p", queryPath);
 
         using var reader = command.ExecuteReader();
         if (!reader.Read())

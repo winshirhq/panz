@@ -56,7 +56,8 @@ public static class Reclassify
     /// </summary>
     public static IReadOnlyList<DirRec> LoadDirRecs(Store store, long snapshotId)
     {
-        // ReadSnapshotDirs 已按路径长度升序（父先于子），跟 Labeler 要的顺序一致
+        // ReadSnapshotDirs 默认 ORDER BY d.path —— 按路径字典序（父路径是子路径的前缀，必排在子之前）。
+        // **不是按路径长度**；Labeler.Run 自己会按 Path.Length 稳定排序（Labeler.cs:98-103），这里不依赖这个顺序。
         var rows = store.ReadSnapshotDirs(snapshotId);
         var dirs = new List<DirRec>(rows.Count);
         foreach (var r in rows)

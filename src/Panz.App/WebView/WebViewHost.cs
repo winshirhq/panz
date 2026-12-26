@@ -281,17 +281,22 @@ internal sealed class WebViewHost : IDisposable, Platform.IHostInput
         _webView = _controller.CoreWebView2
             ?? throw new InvalidOperationException("controller.CoreWebView2 is null");
 
-        // 开发期开 DevTools，发布前关掉（Settings 改动走这里统一管）
+        // 仅调试构建开 DevTools，发布关（Settings 改动走这里统一管）
         var settings = _webView.Settings;
         if (settings is not null)
         {
+#if DEBUG
             settings.AreDevToolsEnabled = true;
+#else
+            settings.AreDevToolsEnabled = false;
+#endif
             settings.AreDefaultContextMenusEnabled = false;
 
             // 浏览器加速键全关。Ctrl+R / F5 会重载页面 —— 当前快照、展开的行、
             // 滚动位置、还没保存的编辑全没了，而且重载后要重新拉一遍首屏数据。
             // 桌面应用不该带这套快捷键。
-            // 代价：F12 也一起失效，临时要看 DevTools 就把这一行注释掉。
+            // 代价：F12 也一起失效。调试构建要看 DevTools 用 CoreWebView2.OpenDevToolsWindow()
+            // （或临时把上面那行改成 true）；发布构建压根不给开。
             settings.AreBrowserAcceleratorKeysEnabled = false;
 
             // 自绘标题栏的关键一条。开了之后，页面里标了 app-region: drag 的元素
