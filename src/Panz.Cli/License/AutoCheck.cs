@@ -29,7 +29,7 @@ internal sealed record AutoCheckOutcome(
 ///   · 失败也计 TTL（请求前先记 check.at），避免离线环境每条命令都等超时。
 ///
 /// 跳过：无参数、<c>--version</c>/<c>-v</c>、<c>--help</c>/<c>-h</c>、第一条子命令
-/// <c>activate</c>/<c>deactivate</c>/<c>rules</c>。**不再整体跳过 <c>--json</c>/<c>--out</c>**：
+/// <c>activate</c>/<c>deactivate</c>/<c>refresh</c>/<c>rules</c>。**不再整体跳过 <c>--json</c>/<c>--out</c>**：
 /// 仍受 TTL 与权益约束发一次带设备头的清单请求，但不打印任何提示（新版提示 / 清除提示都不打），
 /// 只用于静默清掉失效许可。
 /// </summary>
@@ -62,7 +62,7 @@ internal static class AutoCheck
             if (a is "--version" or "-v" or "--help" or "-h")
                 return true;
         }
-        return args[0] is "activate" or "deactivate" or "rules";
+        return args[0] is "activate" or "deactivate" or "refresh" or "rules";
     }
 
     /// <summary><c>--json</c> / <c>--out</c>：机器输出模式，自动检查照跑但一个提示都不打。</summary>

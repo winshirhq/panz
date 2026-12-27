@@ -45,7 +45,7 @@ internal static class HelpRegistry
         ("库", ["store", "export-ndjson", "view", "verify"]),
         ("推导", ["derive", "fingerprint"]),
         ("AI", ["review", "prompt", "model"]),
-        ("激活与规则库", ["activate", "deactivate", "status", "rules"]),
+        ("激活与规则库", ["activate", "deactivate", "refresh", "status", "rules"]),
         ("查询", ["overview", "snapshots", "growth", "tree", "pending"]),
     ];
 
@@ -169,6 +169,14 @@ internal static class HelpRegistry
         "source 规则库来源（builtin / external）；v 规则库版本号；pkg 规则包标识；dir 规则目录（默认 <数据根>\\rules）。",
         "files[]{name,exists,bytes}：规则文件清单。name 文件名（fingerprints.json）；exists 文件是否存在；bytes 文件字节数（不存在为 0）。",
         "错误（参数 / 用法错误）走 stderr 文本 + exit 2，不输出 JSON。",
+    ];
+
+    private static readonly string[] RefreshJsonFields =
+    [
+        "成功（exit 0）：单行 {\"code\":\"…\",\"expiresAt\":\"YYYY-MM-DD\",\"activatedAt\":N,\"expired\":false}，与 status --json 的 license 对象同构（字段、顺序一致，同一个拼法）。",
+        "code 激活码（规范化展示码，取自服务端响应）；expiresAt 到期日 YYYY-MM-DD（服务端最新值，已写回本地 LICENSE）；activatedAt 激活 / 登记时间 Unix 秒；expired 是否已过期（today > expiresAt，北京时间；到期日当天仍有效）。",
+        "过期也按成功输出（服务端对过期码也回 200，只读不改库）：expiresAt 照服务端值写回，expired:true。",
+        "失败（exit 1）不输出 JSON：失败原因走 stderr 一行（--json 下同样只打 stderr）；失效类错误码（LICENSE_INVALID / LICENSE_DEVICE_MISMATCH / LICENSE_DEACTIVATED / LICENSE_NOT_ACTIVATED）会清本地许可（--json / --out 下静默清），文本模式的清除提示也是 stderr。",
     ];
 
     private static readonly string[] RulesUpdateJsonFields =
@@ -635,6 +643,22 @@ internal static class HelpRegistry
                 ["0  取消成功（服务端登记已释放，本地许可已清除）",
                  "1  本地没有许可 / 本地码格式无效 / 服务端拒绝 / 网络失败 / 本地写盘失败"],
                 ["会联网（释放登记）；改本地 LICENSE；不要求激活有效（有本地许可即可，可过期）；无参数。"]),
+
+            new(
+                "refresh",
+                "刷新有效期（带本地许可的码 + 设备调服务端，把最新到期日写回本地许可）",
+                "panzcli refresh [--json]",
+                ["本地有许可（已激活或已过期都行）才发请求：拿本地许可的规范化码 + 设备标识调 POST /license/refresh，",
+                 "成功把响应 expiresOn / activatedAt 写回 <数据根>\\LICENSE（续期后让新到期日在本地生效）。",
+                 "服务端对过期码也回 200（只读不改库）：照样写回，按本地今天判是否仍过期。本地无许可 / 许可无效不发请求。"],
+                ["--json              单行 JSON：{code,expiresAt,activatedAt,expired}（与 status --json 的 license 同构）；失败不输出 JSON"],
+                ["panzcli refresh",
+                 "panzcli refresh --json"],
+                ["0  刷新成功（到期日已写回本地许可；仍过期也是 0，文本追加「（已过期）」）",
+                 "1  本地未激活 / 本地许可无效 / 拿不到设备标识 / 服务端拒绝 / 网络失败 / 本地写盘失败"],
+                ["会联网（POST /license/refresh）；写 <数据根>\\LICENSE；不要求未过期（有本地许可即可）；",
+                 "失效类错误码会清本地许可（--json / --out 下静默清）；不改规则库、不碰 rules.appliedVersion / check.at。"],
+                JsonFields: RefreshJsonFields),
 
             new(
                 "status",

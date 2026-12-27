@@ -2489,6 +2489,8 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   #advancedMask .modal{width:min(500px, calc(100vw - 48px))}
   /* 高级页里的按钮统一定宽：激活 / 取消激活 / 更新 视觉等宽（只限本弹层，不动全站 .rl-btn） */
   #advancedMask .rl-btn{min-width:76px; white-space:nowrap}
+  /* 「刷新有效期」只在本地有许可（已激活 / 已过期）时显示；hidden 必须显式压过 .rl-btn 的 display */
+  #advRefresh[hidden]{display:none}
   /* 取消激活确认框：压在高级弹层（.modal-mask z-index 80）之上，低于忙碌蒙层 200。
      只认两个按钮，不放右上角 X —— 点遮罩 / Esc 都不关闭。 */
   #advDeactMask{z-index:95}
@@ -3475,7 +3477,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 
 <!-- 高级页（2026-12-22 重做）：点标题栏「高级」弹居中弹层；打开只推本地状态（不联网）。
      panzcli.exe 随客户端安装包放在应用安装目录（与 Panz.exe 同目录），不再单独下载 / 更新。
-     宿主 op：state / activate / deactivate / rules-upgrade / open(pro|free 枚举)。
+     宿主 op：state / activate / deactivate / refresh / rules-upgrade / open(pro|free 枚举)。
      页面拿不到密钥 / 激活码明文；外链只发枚举，宿主用系统默认浏览器打开。 -->
 <div class="modal-mask" id="advancedMask" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="advTitle">
@@ -3504,6 +3506,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
           </div>
           <div class="adv2-actions">
             <button type="button" class="adv2-link" id="advGet">免费领取激活码</button>
+            <button type="button" class="rl-btn" id="advRefresh" hidden>刷新有效期</button>
           </div>
           <div class="adv2-msg" id="advLicMsg" hidden></div>
         </section>
@@ -12523,15 +12526,17 @@ function bindNotePopOnce() {
   /* ---------- 高级页 ----------
      点标题栏「高级」弹居中弹层；打开只发 op=state（宿主只推本地状态，不自动联网检查）。
      panzcli.exe 随客户端安装包放在应用安装目录（与 Panz.exe 同目录），不再单独下载 / 更新。
-     宿主 op：state / activate / deactivate / rules-upgrade / open（只认 pro|free 枚举）。
+     宿主 op：state / activate / deactivate / refresh / rules-upgrade / open（只认 pro|free 枚举）。
      页面拿不到密钥 / 激活码明文；外链只发枚举，宿主用系统默认浏览器打开。 */
   var advState = null;
   var advMsg = null;                          // 宿主推回的 message（{text,kind,area}）；动作开始时清掉
   var advLocal = { lic: null, rules: null };  // 页面侧校验提示（{text,kind}）
-  var advBusy = '';                           // '' | 'activate' | 'deactivate' | 'rules'
+  var advBusy = '';                           // '' | 'activate' | 'deactivate' | 'refresh' | 'rules'
+  var advKeepCode = false;                    // 这次回来的 lic ok 提示是「刷新有效期」的：别清用户正在填的新码
   var advRulesPrevPkg = '';                   // 点「更新」前的 pkg：更新回来 pkg 没变 = 已是最新
   var advCode = document.getElementById('advCode');
   var advActivate = document.getElementById('advActivate');
+  var advRefresh = document.getElementById('advRefresh');
   var advDeactMask = document.getElementById('advDeactMask');
   var advDeactCancel = document.getElementById('advDeactCancel');
   var advDeactOk = document.getElementById('advDeactOk');
@@ -12623,7 +12628,8 @@ function bindNotePopOnce() {
     else if (mode === 'expired') { advSetPill(advLicPill, 'warn', '已失效，有效期至 ' + advState.license.expiresAt); }
     else { advSetPill(advLicPill, 'neutral', '未激活'); }
 
-    var licBusy = advBusy === 'activate' || advBusy === 'deactivate';
+    var actBusy = advBusy === 'activate' || advBusy === 'deactivate';
+    var licBusy = actBusy || advBusy === 'refresh';   // 激活区任一动作在跑：输入框与关联按钮都禁点
     if (advCode) {
       advCode.placeholder = mode === 'inactive' ? '输入激活码' : '输入新的激活码';
       advCode.disabled = licBusy;
@@ -12631,11 +12637,16 @@ function bindNotePopOnce() {
     var act = advActionMode();
     if (advActivate) {
       advActivate.classList.toggle('primary', act === 'activate');
-      advSetBtn(advActivate, licBusy,
+      advSetBtn(advActivate, actBusy,
         advBusy === 'deactivate' ? '取消中…' : '激活中…',
-        act === 'activate' ? '激活' : '取消激活', !installed);
+        act === 'activate' ? '激活' : '取消激活', !installed || advBusy === 'refresh');
     }
     if (advGet) { advGet.disabled = licBusy; }
+    // 「刷新有效期」只在本机有许可（已激活 / 已过期）时显示；未激活不显示。忙时（含自己在刷新）禁点。
+    if (advRefresh) {
+      advRefresh.hidden = !(installed && (mode === 'active' || mode === 'expired'));
+      advSetBtn(advRefresh, advBusy === 'refresh', '刷新中…', '刷新有效期', !installed || !!advBusy);
+    }
 
     if (!advState) { advSetMsg(advLicMsg, null); return }
     if (advMsg && advMsg.area === 'lic' && advMsg.text) {
@@ -12694,8 +12705,9 @@ function bindNotePopOnce() {
     advMsg = (s.message && s.message.text)
       ? { text: s.message.text, kind: s.message.kind === 'ok' ? 'ok' : 'err', area: s.message.area || '' }
       : null;
-    // 激活成功 / 取消成功后清空输入框，按钮按新状态重算
-    if (advMsg && advMsg.area === 'lic' && advMsg.kind === 'ok' && advCode) { advCode.value = ''; }
+    // 激活成功 / 取消成功后清空输入框，按钮按新状态重算（刷新有效期的 ok 提示不清输入框）
+    if (advMsg && advMsg.area === 'lic' && advMsg.kind === 'ok' && advCode && !advKeepCode) { advCode.value = ''; }
+    advKeepCode = false;
     advRenderAll();
   };
 
@@ -12739,6 +12751,21 @@ function bindNotePopOnce() {
       advLocal.lic = null;
       advRenderAll();
       advPost('deactivate');
+    });
+  }
+  if (advRefresh) {
+    // 刷新有效期：只在本机有许可（已激活 / 已过期）时显示（见 advRenderLic）；调宿主 op=refresh（panzcli refresh --json）。
+    // 不关闭弹层、不改激活 / 取消激活 / 输入码流程；忙时（任何激活区动作在跑）禁点。
+    advRefresh.addEventListener('click', function () {
+      if (!advState || advBusy || advRefresh.disabled) { return; }
+      var m = advLicMode();
+      if (m !== 'active' && m !== 'expired') { return; }
+      advBusy = 'refresh';
+      advKeepCode = true;
+      advMsg = null;
+      advLocal.lic = null;
+      advRenderAll();
+      advPost('refresh');
     });
   }
   if (advCode) {
@@ -12823,6 +12850,7 @@ function bindNotePopOnce() {
       advMsg = null;
       advLocal = { lic: null, rules: null };
       advBusy = '';
+      advKeepCode = false;
       advRulesPrevPkg = '';
       if (advCode) { advCode.value = ''; }
       if (advHelpBtn) { advHelpBtn.setAttribute('aria-expanded', 'false'); }

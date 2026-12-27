@@ -154,6 +154,7 @@ internal static class Program
             // Pro 新增：激活登记 / 状态 / 规则库 / 查询（CLI 侧聚合）
             "activate" => await ActivateCommands.ActivateAsync(args),
             "deactivate" => await ActivateCommands.DeactivateAsync(args),
+            "refresh" => await ActivateCommands.RefreshAsync(args),
             "status" => ActivateCommands.Status(args),
             "rules" => await RulesCommands.RunAsync(args),
             "overview" => QueryCommands.Overview(args),

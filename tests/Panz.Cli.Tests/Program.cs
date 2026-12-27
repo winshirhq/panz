@@ -53,6 +53,7 @@ internal static class Program
             await T.Run("规则包白名单 / 哈希 / 原子写", TestRulePackInstall);
             await T.RunAsync("PanzApi 激活 / 取消各分支", TestPanzApiBranches);
             await T.RunAsync("rules update 各分支（设备头 / 清许可 / 不清）", TestRulesUpdateBranches);
+            await T.RunAsync("refresh 各分支（POST /license/refresh / 写回本地 / 四类错误清本地 / 不改本地）", TestRefreshBranches);
             await T.Run("status --json（未激活）", () => TestStatusJson(activated: false));
             await T.Run("status --json（已激活）", () => TestStatusJson(activated: true));
             await T.Run("status --json（本地坏码 / 手改到期日）", TestStatusJsonTampered);
@@ -1049,6 +1050,270 @@ internal static class Program
                 T.Eq("OLD", File.ReadAllText(Path.Combine(badDir, "fingerprints.json")), $"files[].url 非法不写文件：{badUrl}");
             }
         }
+    }
+
+    // ---------------- refresh（刷新有效期，2026-12-27） ----------------
+
+    private static async Task TestRefreshBranches()
+    {
+        var handler = new FakeHandler();
+        var api = new PanzApi(new HttpClient(handler), "https://panzapi.test");
+        const string today = "20261215";
+
+        // 带 stderr 捕获的调用助手（验「文本模式打一行清除提示 / 静默不打印」）
+        async Task<(RefreshResult Result, string Err)> RunRefreshAsync(
+            CliConfig cfg, PanzApi theApi, bool silent = false, string day = today,
+            Func<(string? DeviceId, string? Error)>? device = null)
+        {
+            var oldErr = Console.Error;
+            var sw = new StringWriter();
+            Console.SetError(sw);
+            try
+            {
+                var res = await RefreshCore.RunAsync(
+                    cfg, day, device ?? (() => (DeviceA, null)), theApi, CancellationToken.None, silent);
+                return (res, sw.ToString());
+            }
+            finally
+            {
+                Console.SetError(oldErr);
+            }
+        }
+
+        // ① 本地没有许可：不发请求、报未激活、不写文件
+        ResetLocalConfig();
+        {
+            handler.Requests.Clear();
+            var cfg = new CliConfig();
+            var (r, err) = await RunRefreshAsync(cfg, api);
+            T.Check(!r.Ok && r.Code == "LICENSE_INVALID", "refresh 本地无许可：报 LICENSE_INVALID");
+            T.Contains("尚未激活", r.Message, "refresh 本地无许可：提示未激活");
+            T.Check(cfg.License is null && !r.Cleared, "refresh 本地无许可：不清也不写许可");
+            T.Eq(0, handler.Requests.Count, "refresh 本地无许可：不发请求");
+            T.Eq(0, err.Length, "refresh 本地无许可：core 不打印（由命令入口打一行）");
+            T.Check(!File.Exists(CliConfig.FilePath), "refresh 本地无许可：不建 LICENSE 文件");
+        }
+
+        // ② 本地许可无效（坏码 / 坏到期日）：同样不发请求
+        foreach (var (badCode, badExp, label) in new[]
+                 {
+                     ("P-7K3M-9Q2X-4TRD-8VWI", "2027-12-16", "本地坏码"),
+                     (VecDisplayP, "2027-99-99", "本地坏到期日"),
+                 })
+        {
+            handler.Requests.Clear();
+            var cfg = new CliConfig { License = new CliConfig.LicenseSection(badCode, badExp, 1700000000) };
+            var (r, _) = await RunRefreshAsync(cfg, api);
+            T.Check(!r.Ok && r.Code == "LICENSE_INVALID", $"{label}：报 LICENSE_INVALID");
+            T.Contains("本地许可无效", r.Message, $"{label}：提示本地许可无效");
+            T.Eq(0, handler.Requests.Count, $"{label}：不发请求");
+        }
+
+        // ③ 拿不到设备标识：不发请求、本地不动
+        {
+            handler.Requests.Clear();
+            var cfg = CfgFor("2027-12-16");
+            var (r, _) = await RunRefreshAsync(cfg, api, device: () => (null, "读取 MachineGuid 失败：拒绝访问"));
+            T.Check(!r.Ok && r.Code == "DEVICE_ID", "refresh 设备标识缺失报 DEVICE_ID");
+            T.Contains("未发送刷新请求", r.Message, "refresh 设备标识缺失说明");
+            T.Eq(0, handler.Requests.Count, "refresh 设备标识缺失不发请求");
+            T.Check(cfg.License is not null && cfg.License.ExpiresAt == "2027-12-16" && !r.Cleared,
+                "refresh 设备标识缺失不误清 / 不改本地许可");
+        }
+
+        // ④ 成功（本地已过期 → 服务端回新到期日）：POST /license/refresh（码 + 设备）→ 写回本地 → 同构输出
+        ResetLocalConfig();
+        {
+            handler.Requests.Clear();
+            string? seenBody = null;
+            handler.Responder = req =>
+            {
+                if (req.RequestUri!.AbsolutePath == "/license/refresh" && req.Content is not null)
+                    seenBody = req.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                return FakeHandler.Json("{\"code\":\"" + VecDisplayP + "\",\"expiresOn\":\"2099-12-31\",\"activatedAt\":1800000000}");
+            };
+            var cfg = CfgFor("2026-12-01");   // 本地到期日已过
+            T.Check(cfg.Save() is null, "refresh 成功用例：先落一份已过期的本地许可");
+            var (r, err) = await RunRefreshAsync(cfg, api);
+            T.Check(r.Ok, "refresh 成功：" + r.Message);
+            T.Eq("2099-12-31", r.ExpiresAtIso, "refresh 成功：结果取服务端 expiresOn");
+            T.Eq(1800000000L, r.ActivatedAt, "refresh 成功：结果取服务端 activatedAt");
+            T.Check(!r.Expired, "refresh 成功：新到期日在未来 → expired=false");
+            T.Eq(VecDisplayP, r.Code, "refresh 成功：code 为规范化展示码");
+            T.Eq(1, handler.Requests.Count, "refresh 成功：只发 1 条请求");
+            T.Check(handler.Requests[0].Method == HttpMethod.Post
+                    && handler.Requests[0].RequestUri!.AbsolutePath == "/license/refresh",
+                "refresh 走 POST /license/refresh");
+            T.Check(seenBody is not null && seenBody.Contains(VecDisplayP) && seenBody.Contains(DeviceA),
+                "refresh 请求体带 code + deviceId");
+            T.Eq(0, err.Length, "refresh 成功：不打印 stderr");
+            T.Check(cfg.License is not null && cfg.License.ExpiresAt == "2099-12-31"
+                    && cfg.License.ActivatedAt == 1800000000L && cfg.License.Code == VecDisplayP,
+                "refresh 成功：内存里的本地许可已写回 expiresOn / activatedAt");
+
+            var reloaded = CliConfig.Load();
+            T.Check(reloaded.License is not null && reloaded.License.ExpiresAt == "2099-12-31"
+                    && reloaded.License.ActivatedAt == 1800000000L,
+                "refresh 成功：LICENSE 落盘（重读得到新到期日）");
+
+            T.Eq("到期日 2099-12-31", ActivateCommands.FormatRefreshText(r), "refresh 文本输出：到期日 YYYY-MM-DD");
+            var refreshJson = ActivateCommands.FormatRefreshJson(r);
+            T.Eq("{\"code\":\"" + VecDisplayP + "\",\"expiresAt\":\"2099-12-31\",\"activatedAt\":1800000000,\"expired\":false}",
+                refreshJson, "refresh --json 单行 JSON 字段与顺序");
+            var (stExit, stOut, _) = Capture(() => ActivateCommands.Status(["--json"]));
+            T.Eq(0, stExit, "刷新后 status --json exit 0");
+            T.Contains("\"license\":" + refreshJson + ",", stOut, "refresh --json 与 status --json 的 license 同构（逐字一致）");
+        }
+
+        // ⑤ 过期也 200：照样写回，按本地今天判 expired=true；文本追加「（已过期）」
+        {
+            handler.Requests.Clear();
+            handler.Responder = _ => FakeHandler.Json(
+                "{\"code\":\"" + VecDisplayP + "\",\"expiresOn\":\"2020-01-01\",\"activatedAt\":1800000000}");
+            var cfg = CfgFor("2099-12-31");
+            var (r, _) = await RunRefreshAsync(cfg, api, day: "20261215");
+            T.Check(r.Ok && r.Expired, "refresh 服务端仍回过期日：成功且 expired=true");
+            T.Eq("2020-01-01", r.ExpiresAtIso, "refresh 服务端仍回过期日：照样写回服务端值");
+            T.Eq("到期日 2020-01-01（已过期）", ActivateCommands.FormatRefreshText(r), "refresh 文本输出：过期追加「（已过期）」");
+            T.Contains("\"expired\":true", ActivateCommands.FormatRefreshJson(r), "refresh --json：expired=true");
+            var reloaded = CliConfig.Load();
+            T.Check(reloaded.License is not null && reloaded.License.ExpiresAt == "2020-01-01", "refresh 过期日也写回本地");
+        }
+
+        // ⑤b 到期日当天：仍不算过期（today == expiresOn）
+        {
+            handler.Responder = _ => FakeHandler.Json(
+                "{\"code\":\"" + VecDisplayP + "\",\"expiresOn\":\"2026-12-15\",\"activatedAt\":1800000000}");
+            var (r, _) = await RunRefreshAsync(CfgFor("2020-01-01"), api, day: "20261215");
+            T.Check(r.Ok && !r.Expired, "refresh 到期日当天不算过期（today == expiresAt → expired=false）");
+            T.Eq("到期日 2026-12-15", ActivateCommands.FormatRefreshText(r), "refresh 到期日当天文本不带「（已过期）」");
+        }
+
+        // 响应 code 小写 / 无横杠：照规范化展示码存
+        {
+            handler.Responder = _ => FakeHandler.Json(
+                "{\"code\":\"p7k3m9q2x4trd8vwn\",\"expiresOn\":\"2099-12-31\",\"activatedAt\":1800000000}");
+            var (r, _) = await RunRefreshAsync(CfgFor("2027-01-01"), api);
+            T.Check(r.Ok && r.Code == VecDisplayP, "refresh 响应码小写无横杠 → 存规范化展示码");
+            T.Check(CliConfig.Load().License?.Code == VecDisplayP, "refresh 响应码规范化后落盘");
+        }
+
+        // 响应没带 activatedAt（0 / 缺省）：保留本地原值
+        {
+            handler.Responder = _ => FakeHandler.Json(
+                "{\"code\":\"" + VecDisplayP + "\",\"expiresOn\":\"2099-12-31\"}");
+            var cfg = CfgFor("2027-01-01");
+            var (r, _) = await RunRefreshAsync(cfg, api);
+            T.Check(r.Ok && r.ActivatedAt == 1700000000L, "refresh 响应缺 activatedAt：保留本地登记时间");
+        }
+
+        // ⑥ 坏响应（缺字段 / 坏 JSON / 到期日不合法）：报 BAD_RESPONSE，本地一个字节都不动
+        foreach (var (body, expect, label, note) in new[]
+                 {
+                     ("{\"unexpected\":true}", "缺 code / expiresOn", "缺字段", ""),
+                     ("not json", "不是合法 JSON", "坏 JSON", ""),
+                     ("{\"code\":\"" + VecDisplayP + "\",\"expiresOn\":\"2027-02-30\",\"activatedAt\":1800000000}",
+                         "到期日不合法", "到期日不是真实日期", "本地许可未改动"),
+                     ("{\"code\":\"" + VecDisplayP + "\",\"expiresOn\":\"明年\",\"activatedAt\":1800000000}",
+                         "到期日不合法", "到期日不是 YYYY-MM-DD", "本地许可未改动"),
+                 })
+        {
+            handler.Responder = _ => FakeHandler.Json(body);
+            var cfg = CfgFor("2027-12-16");
+            T.Check(cfg.Save() is null, $"refresh 坏响应（{label}）：先落本地许可");
+            var (r, err) = await RunRefreshAsync(cfg, api);
+            T.Check(!r.Ok && r.Code == "BAD_RESPONSE", $"refresh 坏响应（{label}）：报 BAD_RESPONSE");
+            T.Contains(expect, r.Message, $"refresh 坏响应（{label}）：原因");
+            if (note.Length > 0)
+                T.Contains(note, r.Message, $"refresh 坏响应（{label}）：说明本地未动");
+            T.Eq(0, err.Length, $"refresh 坏响应（{label}）：不打印清除提示");
+            var reloaded = CliConfig.Load();
+            T.Check(reloaded.License is not null && reloaded.License.ExpiresAt == "2027-12-16"
+                    && reloaded.License.ActivatedAt == 1700000000L,
+                $"refresh 坏响应（{label}）：本地 LICENSE 原样（到期日 / 登记时间未变）");
+            T.Check(cfg.License is not null && cfg.License.ExpiresAt == "2027-12-16",
+                $"refresh 坏响应（{label}）：内存里的本地许可也未改");
+        }
+
+        // ⑦ 不清类错误（限速 / 服务端忙 / 服务端说过期 / 网络）：报错、本地许可保留、不打印清除提示
+        foreach (var (mode, status, code, message) in new[]
+                 {
+                     ("status", HttpStatusCode.TooManyRequests, "RATE_LIMITED", "请求太频繁，请稍后再试"),
+                     ("status", HttpStatusCode.InternalServerError, "SERVER_BUSY", "服务端开小差，请稍后再试"),
+                     ("status", HttpStatusCode.Forbidden, "LICENSE_EXPIRED", "激活码已过期"),
+                     ("throw", HttpStatusCode.ServiceUnavailable, "NETWORK", "connection refused"),
+                 })
+        {
+            handler.Responder = _ => mode == "throw"
+                ? throw new HttpRequestException(message)
+                : FakeHandler.Error(status, code, message);
+            var cfg = CfgFor("2027-12-16");
+            T.Check(cfg.Save() is null, $"refresh {code}：先落本地许可");
+            var (r, err) = await RunRefreshAsync(cfg, api);
+            T.Check(!r.Ok && r.Code == code, $"refresh 错误码透传：{code}");
+            T.Contains("刷新失败", r.Message, $"refresh {code}：失败行带「刷新失败」");
+            T.Contains(code, r.Message, $"refresh {code}：失败行带错误码");
+            T.Check(!r.Cleared && cfg.License is not null && cfg.License.ExpiresAt == "2027-12-16",
+                $"refresh {code}：不清也不改本地许可");
+            T.Eq(0, err.Length, $"refresh {code}：不打印清除提示");
+            var reloaded = CliConfig.Load();
+            T.Check(reloaded.License is not null && reloaded.License.ExpiresAt == "2027-12-16",
+                $"refresh {code}：本地 LICENSE 原样");
+            T.Eq(1, r.Message!.Trim().Split('\n').Length, $"refresh {code}：失败消息是一行");
+        }
+
+        // ⑧ 失效类四码：按 LicenseInvalidator 口径清本地 + 文本模式一行提示
+        foreach (var (status, code, message) in new[]
+                 {
+                     (HttpStatusCode.Forbidden, "LICENSE_DEVICE_MISMATCH", "激活码在当前设备已失效"),
+                     (HttpStatusCode.Forbidden, "LICENSE_NOT_ACTIVATED", "该码还没有激活登记"),
+                     (HttpStatusCode.Forbidden, "LICENSE_DEACTIVATED", "该码的登记已取消激活"),
+                     (HttpStatusCode.Unauthorized, "LICENSE_INVALID", "激活码无效"),
+                 })
+        {
+            handler.Responder = _ => FakeHandler.Error(status, code, message);
+            var cfg = CfgFor("2027-12-16");
+            T.Check(cfg.Save() is null, $"refresh {code}：先落本地许可");
+            var (r, err) = await RunRefreshAsync(cfg, api);
+            T.Check(!r.Ok && r.Code == code && r.Cleared, $"refresh {code}：失败且 Cleared");
+            T.Check(cfg.License is null, $"refresh {code}：清内存里的本地许可");
+            T.Contains("刷新失败", r.Message, $"refresh {code}：失败行带「刷新失败」");
+            T.Contains("本地许可已清除", r.Message, $"refresh {code}：失败行点出已清除（--json 下也看得到）");
+            T.Eq($"提示：激活状态已失效（{message}），本机许可已清除，请重新激活。", err.Trim(),
+                $"refresh {code}：文本模式一行清除提示（LicenseInvalidator 原文）");
+            var reloaded = CliConfig.Load();
+            T.Check(reloaded.License is null, $"refresh {code}：本地 LICENSE 已清（重读为未激活）");
+        }
+
+        // ⑧b --json / --out（silent）：照清本地，但不打印清除提示；失败行仍带「本地许可已清除」
+        {
+            handler.Responder = _ => FakeHandler.Error(HttpStatusCode.Unauthorized, "LICENSE_INVALID", "激活码无效");
+            var cfg = CfgFor("2027-12-16");
+            T.Check(cfg.Save() is null, "refresh silent：先落本地许可");
+            var (r, err) = await RunRefreshAsync(cfg, api, silent: true);
+            T.Check(!r.Ok && r.Cleared && cfg.License is null, "refresh silent：失效类错误静默清本地许可");
+            T.Eq("", err, "refresh silent：不打印清除提示");
+            T.Contains("本地许可已清除", r.Message, "refresh silent：失败行仍点出已清除");
+            T.Check(CliConfig.Load().License is null, "refresh silent：本地 LICENSE 已清");
+        }
+
+        // ⑨ 命令入口：本地未激活（--json 与文本）→ 不发请求、stdout 无 JSON、stderr 恰一行、exit 1
+        ResetLocalConfig();
+        {
+            var (exitJson, outJson, errJson) = await CaptureAsync(() => ActivateCommands.RefreshAsync(["--json"]));
+            T.Eq(1, exitJson, "refresh --json 本地未激活 exit 1");
+            T.Eq(string.Empty, outJson.Trim(), "refresh --json 本地未激活不输出 JSON");
+            T.Contains("尚未激活", errJson, "refresh --json 本地未激活 stderr 报未激活");
+            T.Eq(1, errJson.Trim().Split('\n').Length, "refresh --json 本地未激活 stderr 恰一行");
+
+            var (exitText, outText, errText) = await CaptureAsync(() => ActivateCommands.RefreshAsync([]));
+            T.Eq(1, exitText, "refresh 本地未激活 exit 1（文本）");
+            T.Eq(string.Empty, outText.Trim(), "refresh 本地未激活 stdout 为空");
+            T.Contains("尚未激活", errText, "refresh 文本 stderr 报未激活");
+            T.Check(!File.Exists(CliConfig.FilePath), "refresh 本地未激活不建 LICENSE 文件");
+        }
+
+        ResetLocalConfig();
     }
 
     // ---------------- AI 双档（custom / trial，2026-12-20） ----------------
@@ -2648,7 +2913,7 @@ internal static class Program
             .Select(static m => m.Groups[1].Value).Distinct()
             .OrderBy(static s => s, StringComparer.Ordinal).ToList();
         var declared = HelpRegistry.TopLevelKeys.OrderBy(static s => s, StringComparer.Ordinal).ToList();
-        T.Eq(22, dispatched.Count, "Main switch 顶层命令数 22");
+        T.Eq(23, dispatched.Count, "Main switch 顶层命令数 23");
         T.Check(dispatched.SequenceEqual(declared), "Main switch 的每个顶层命令都有 help（清单一致）");
 
         // 2) 危险区恰为四个，且与条目 Dangerous 标记一致
@@ -2794,6 +3059,7 @@ internal static class Program
         ("why", ["dir", "pending", "rules", "fingerprint", "exe", "reason", "note", "[conf N · 规则]", "未归入任何主体"]),
         ("pending", ["trial", "total", "matched", "categories", "items", "reason", "note", "试用档"]),
         ("status", ["version", "license", "expiresAt", "activatedAt", "expired", "trial", "rules", "pkg"]),
+        ("refresh", ["code", "expiresAt", "activatedAt", "expired", "status --json", "stderr", "LICENSE_INVALID", "exit 0"]),
         ("rules status", ["source", "pkg", "dir", "files", "exists", "bytes"]),
         ("rules update", ["ok", "pkg", "installed", "reminder", "code", "error"]),
         ("pending apply", ["ok", "dryRun", "mode", "applied", "items", "errors", "conclusion", "rule", "NOT_PENDING", "BAD_CATEGORY"]),
@@ -2806,7 +3072,7 @@ internal static class Program
     {
         var jsonKeys = HelpJsonFieldExpectations.Select(static e => e.Key).ToHashSet(StringComparer.Ordinal);
 
-        // 1) 11 个会输出 --json 的命令：含「JSON 字段」段，位于「参数」之后、「示例」之前，两空格缩进，关键字段词覆盖
+        // 1) 12 个会输出 --json 的命令：含「JSON 字段」段，位于「参数」之后、「示例」之前，两空格缩进，关键字段词覆盖
         foreach (var (key, words) in HelpJsonFieldExpectations)
         {
             var parts = key.Split(' ', 2);
@@ -4203,7 +4469,7 @@ internal static class Program
         T.Check(AutoCheck.FormatHint("1", " 1 ") is null, "版本比较去空白");
         T.Check(AutoCheck.FormatHint("1", "") is null, "清单 version 为空不提示");
 
-        // 跳过口径：无参数 / --version|--help / 首子命令 activate|deactivate|rules；
+        // 跳过口径：无参数 / --version|--help / 首子命令 activate|deactivate|refresh|rules；
         // --json / --out 不再整体跳过（照发一次带设备头的请求，只是静默）
         T.Check(AutoCheck.ShouldSkip([]), "无参数跳过自动检查");
         T.Check(AutoCheck.ShouldSkip(["--version"]), "--version 跳过自动检查");
@@ -4212,6 +4478,8 @@ internal static class Program
         T.Check(AutoCheck.ShouldSkip(["-h"]), "-h 跳过自动检查");
         T.Check(AutoCheck.ShouldSkip(["activate", VecDisplayP]), "activate 跳过自动检查");
         T.Check(AutoCheck.ShouldSkip(["deactivate"]), "deactivate 跳过自动检查");
+        T.Check(AutoCheck.ShouldSkip(["refresh"]), "refresh 跳过自动检查（许可命令自己联网 / 不自动查规则库）");
+        T.Check(AutoCheck.ShouldSkip(["refresh", "--json"]), "refresh --json 跳过自动检查");
         T.Check(AutoCheck.ShouldSkip(["rules", "status"]), "rules 子命令跳过自动检查");
         T.Check(AutoCheck.ShouldSkip(["snapshots", "--version"]), "参数里带 --version 也跳过");
         T.Check(!AutoCheck.ShouldSkip(["snapshots"]), "普通命令走自动检查");

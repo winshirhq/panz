@@ -2826,7 +2826,8 @@ internal static class Program
     /// 高级弹层（`#advancedMask`，审计 I 组整组零点击）。
     ///
     /// 只做**不联网、不真激活**的那几条：打开 / 关闭 / 遮罩外点、空激活码提交的本地提示、
-    /// 未激活时点「规则库更新」的本地拒绝提示、`#advHelpBtn` 展开收起。
+    /// 未激活时点「规则库更新」的本地拒绝提示、`#advHelpBtn` 展开收起、「刷新有效期」按钮的显隐
+    /// （本地许可存在才显示，未激活不显示；只读断言，**不点** —— 点了会联网调 `panzcli refresh`）。
     /// `#advGet` / `#advIntroUrl` / `#advRulesMsg` 里的跳转链接**不点** —— 点了会把用户的
     /// 系统浏览器拉起来。已激活时的取消确认只在真已激活的环境里验（否则 Skip）。
     /// </summary>
@@ -2846,6 +2847,15 @@ internal static class Program
         var pill = ((await host.ExecuteScriptAsync(
             "String((document.getElementById('advLicPill')||{}).textContent||'').trim()")) ?? "").Trim('"');
         Log($"advOpen    = licPill=\"{pill}\"  (临时数据根里没有许可 → 期望「未激活」)");
+
+        // 「刷新有效期」按钮：本地许可存在（已激活 / 已过期）才显示，未激活不显示。只读断言，不点。
+        var refreshShown = ((await host.ExecuteScriptAsync(
+            "String(!!document.getElementById('advRefresh') && !document.getElementById('advRefresh').hidden)")) ?? "").Trim('"');
+        Log($"advRefresh = visible={refreshShown}  (licPill=\"{pill}\")");
+        if (pill == "未激活" && refreshShown != "false")
+            c.Fail("advRefreshHidden", "未激活时高级弹层的「刷新有效期」按钮不该显示");
+        else if (pill != "未激活" && refreshShown != "true")
+            c.Fail("advRefreshShown", $"本地许可状态「{pill}」时「刷新有效期」按钮应显示");
 
         var actDisabled = ((await host.ExecuteScriptAsync(
             "String(!!document.getElementById('advActivate').disabled)")) ?? "").Trim('"');

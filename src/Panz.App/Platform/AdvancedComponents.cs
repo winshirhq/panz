@@ -9,19 +9,22 @@ using Panz.App.WebView;
 namespace Panz.App.Platform;
 
 /// <summary>
-/// 「高级」页（<c>panzcli.exe</c>）的宿主逻辑：本地状态 / 激活 / 取消激活 / 规则库升级 /
+/// 「高级」页（<c>panzcli.exe</c>）的宿主逻辑：本地状态 / 激活 / 取消激活 / 刷新有效期 / 规则库升级 /
 /// 打开官网教程页（系统默认浏览器）。
 ///
 /// 边界（需求 2026-12-25-cli-bundle-into-client）：
 ///   · <c>panzcli.exe</c> 随客户端安装包装进应用安装目录（与 <c>Panz.exe</c> 同目录），
 ///     **不写 PATH、不提权**；不再单独下载 / 更新；
 ///     找不到它（被删 / 被安全软件隔离）直接给出明确错误，不联网下载；
-///   · 激活 / 取消激活 / 状态 / 规则库升级都调 <c>panzcli</c> 子进程（联网在 CLI 里做，
+///   · 激活 / 取消激活 / 刷新有效期 / 状态 / 规则库升级都调 <c>panzcli</c> 子进程（联网在 CLI 里做，
 ///     失败原因原样给页面），传输参数用 <c>--data-dir &lt;本客户端的数据根&gt;</c>，
 ///     保证两边读写同一份 <c>LICENSE</c> / 规则库；
 ///   · <c>op=state</c> 只推本地状态（CLI 在不在、版本、许可、规则库 pkg），不联网；
 ///   · 规则库状态只显示当前 <c>pkg</c>（取自 <c>panzcli status --json</c> 的 <c>rules.pkg</c>）；
 ///     <c>op=rules-upgrade</c> 调 <c>panzcli rules update --json</c>，成功提示去「规则」页重建；
+///   · <c>op=refresh</c>（需求 2026-12-27-license-expiry-refresh §3.4）调 <c>panzcli refresh --json</c>：
+///     成功用返回的 <c>expiresAt</c> / <c>expired</c> 刷新状态行并提示「有效期已刷新（到期日 D）」，
+///     失败把 CLI 的 stderr 一行原样给页面；本地许可没了（被清）时重新读状态会回到未激活；
 ///   · 外链（<c>op=open</c>）只认枚举 <c>pro</c> / <c>free</c> → 固定两个官网地址，用系统默认浏览器打开，
 ///     不接受页面传任意 URL；
 ///   · 到期口径：<c>today &gt; 到期日</c>（北京时间）才算过期，到期日当天仍有效；过期后
@@ -88,6 +91,9 @@ internal static class AdvancedComponents
                 break;
             case "deactivate":
                 await HandleDeactivateAsync(host);
+                break;
+            case "refresh":
+                await HandleRefreshAsync(host);
                 break;
             case "rules-upgrade":
                 await HandleRulesUpgradeAsync(host);
@@ -193,6 +199,71 @@ internal static class AdvancedComponents
         catch (Exception ex)
         {
             ErrorLog.Report(Tag + "-deactivate", ex);
+        }
+    }
+
+    /// <summary>
+    /// 「刷新有效期」：调 <c>panzcli refresh --json</c>（自动带 <c>--data-dir</c>，需求 2026-12-27-license-expiry-refresh §3.4）。
+    /// 成功：用返回的 <c>expiresAt</c> / <c>expired</c> 刷新状态行并提示「有效期已刷新（到期日 D）」；
+    /// 失败：CLI 的 stderr 一行原样给页面（失效类错误 CLI 已清本地许可，下面重新读的状态自然回到未激活）。
+    /// 按钮只在本机有许可（已激活 / 已过期）时显示，未激活不显示（页面侧控制，见 dashboard.html）。
+    /// </summary>
+    private static async Task HandleRefreshAsync(WebViewHost host)
+    {
+        State s;
+        try
+        {
+            s = await BuildLocalStateAsync(null, "", "lic");
+            if (!s.Installed)
+            {
+                s.Message = MissingCliMessage;
+                s.MessageKind = "err";
+                s.MessageArea = "lic";
+                await PushAsync(host, s);
+                return;
+            }
+
+            var (exit, stdout, stderr) = await RunCliAsync(["refresh", "--json"]);
+            string? expiresAt = null;
+            var expired = false;
+            try
+            {
+                using var doc = JsonDocument.Parse(stdout);
+                var root = doc.RootElement;
+                if (root.TryGetProperty("expiresAt", out var e) && e.ValueKind == JsonValueKind.String)
+                    expiresAt = e.GetString();
+                expired = root.TryGetProperty("expired", out var ex) && ex.ValueKind == JsonValueKind.True;
+            }
+            catch (JsonException)
+            {
+                // 失败时 CLI 不输出 JSON（只打 stderr 一行）：下面按 exit / stderr 兜底。
+            }
+
+            if (exit != 0 || string.IsNullOrEmpty(expiresAt))
+            {
+                var text = stderr.Trim().Length > 0
+                    ? stderr.Trim()
+                    : (stdout.Trim().Length > 0 ? stdout.Trim() : "刷新有效期失败（退出码 " + exit + "）");
+                ErrorLog.Note(Tag, "refresh fail exit=" + exit);
+                var failed = await BuildLocalStateAsync(text, "err", "lic");
+                await PushAsync(host, failed);
+                return;
+            }
+
+            // 重新读本地状态（CLI 已把新到期日写回 LICENSE），再用返回值覆盖到期日 / 已过期，保证与这次响应一致
+            var refreshed = await BuildLocalStateAsync(null, "", "lic");
+            refreshed.LicenseExpiresAt = expiresAt;
+            refreshed.LicenseExpired = expired;
+            refreshed.Trial = expired;
+            refreshed.Message = "有效期已刷新（到期日 " + expiresAt + "）";
+            refreshed.MessageKind = "ok";
+            refreshed.MessageArea = "lic";
+            ErrorLog.Note(Tag, "refresh ok expiresAt=" + expiresAt + " expired=" + JsonText.Bool(expired));
+            await PushAsync(host, refreshed);
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Report(Tag + "-refresh", ex);
         }
     }
 

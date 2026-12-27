@@ -4,7 +4,7 @@
 > `panzcli.exe` 随桌面客户端安装在应用安装目录（与 `Panz.exe`、`Panz.Helper.exe` 同目录），
 > 随客户端一起更新、一起卸载；不写 PATH、不提权，没有独立的版本号 —— 版本跟随客户端发布版本
 > （`Directory.Build.props` 的 `PanzClientVersion`，发布时由 `-p:Version=` 同时传给 CLI 与 App）。
-> 它是「高级」页能力的命令行实现：`activate` / `deactivate` / `status` / `rules`，以及
+> 它是「高级」页能力的命令行实现：`activate` / `deactivate` / `refresh` / `status` / `rules`，以及
 > `why` / `view` / `reclassify` / `migrate` / `overview` / `snapshots` / `growth` / `pending`（含 `pending apply`）。
 
 ## 1. 范围与边界
@@ -47,6 +47,15 @@
   到期边界统一 `today > 到期日`（北京时间；到期日当天仍有效，次日 0 点起过期；激活、规则更新、查询档位同一口径）。
 - 激活：格式非法 / 服务端拒绝（已被使用 / 无效 / 过期 / 缺设备）/ 网络失败 / 超时 —— 都报错且**不改本地许可**；
   成功后写 `license {code 格式化展示码, expiresAt, activatedAt}`；`deactivate` 成功后清本地许可、失败不动本地。
+- 刷新有效期（`refresh [--json]`，`RefreshCore`，需求 2026-12-27-license-expiry-refresh §3.3）：
+  本地有许可（已激活或已过期都行）且格式合法才发请求（带本地展示码 + 设备标识调 `POST /license/refresh`）；
+  本地无许可 / 许可无效 / 拿不到设备标识都不发请求、exit 1、本地不动；
+  成功把响应 `expiresOn`（先验成合法 `YYYY-MM-DD`，坏值报 `BAD_RESPONSE` 不改本地）与 `activatedAt` 写回 `license`
+  （`activatedAt` 响应为 0 时保留本地原值）；服务端对过期码也回 200 —— 照样写回，按本地今天判 `expired`；
+  文本输出 `到期日 YYYY-MM-DD`（过期追加「（已过期）」），`--json` 输出与 `status --json` 的 `license` 同构的单行
+  JSON（共用 `ActivateCommands.AppendLicenseJson`，`code/expiresAt/activatedAt/expired` 同字段同顺序）；
+  失败只打 stderr 一行、exit 1、不输出 JSON；失效类四码按 `LicenseInvalidator` 清本地（`--json` / `--out` 下静默清），
+  网络 / 限速 / 5xx / 坏响应不清本地、不改本地。
 - 规则请求：`rules update` 与自动检查都带 `X-Panz-License` + `X-Panz-Device`；拿不到设备标识时不发请求
   （`rules update` 报 `DEVICE_ID`、自动检查静默跳过），都不误清本地许可。
 - 清本地许可：`LICENSE_DEVICE_MISMATCH` / `LICENSE_NOT_ACTIVATED` / `LICENSE_DEACTIVATED` / `LICENSE_INVALID`
@@ -56,7 +65,7 @@
   `--panz-exe` 给了读不到直接报错；四级都读不到报错**不猜**。
 - `rules update`：未激活 / 到期 / 拿不到设备标识 / 清单各错误码 / 坏清单 / `minClient` 不满足 /
   包下载失败 / sha256 不符 / 成功写入 —— 任何失败都不能破坏 `<数据根>\rules\` 里的现有文件。
-- 自动检查：跳过无参数、`--version`/`-v`、`--help`/`-h`、首子命令 `activate`/`deactivate`/`rules`；
+- 自动检查：跳过无参数、`--version`/`-v`、`--help`/`-h`、首子命令 `activate`/`deactivate`/`refresh`/`rules`；
   `--json` / `--out` 不再整体跳过（仍受 TTL 与权益约束，发一次带设备头的请求但不打印任何提示，只静默清失效许可）。
 - 试用档：`overview` / `view` 只许最新一份 done 快照（显式旧 id → `TRIAL_LIMIT` exit 3；文本 stderr、`--json` stdout `{"error","message","latest"}`；
   已过期首句带到期日）、`snapshots` 只最新一份、`growth` 只 top 3 且截断、`pending` 只给总数；`why` 全量；
@@ -99,7 +108,8 @@
   `pending --json`（已激活）带 `categories[]`（`appmap_categories` 原值，`pending apply` 的 `cat` 必须在这里）。
 - `reclassify` 的 `--db` 可省（缺省 `AppPaths.Db`；库不存在 stderr `没有库：` exit 2）——`rules update` / `pending apply --save-rule`
   打印的提示命令 `panzcli reclassify --vol X --all` / `--all` 才能直接跑。
-- `status --json`：`license` 段只有 `code/expiresAt/activatedAt/expired`（一个到期字段 `expired`），`trial` 过期时为 true。
+- `status --json`：`license` 段只有 `code/expiresAt/activatedAt/expired`（一个到期字段 `expired`），`trial` 过期时为 true；
+  `refresh --json` 成功输出的是同一个 license 对象（与 `status --json` 同构，共用 `AppendLicenseJson`）。
 - 查询 limit 强制上限（默认 20 / 上限 100，只对 `snapshots` / `growth` / `pending`；`tree --limit` 不设上限）、
   路径折叠 `~`（`~` 可原样传给 `why` / `pending apply` / `tree`，按主目录展开）。
 - 给冷启动 AI 的 `SKILL.md` 是唯一使用说明：改任何命令/参数/退出码/错误文案必须同批改 `SKILL.md` 与 `--help`；
@@ -184,9 +194,12 @@
 - 码本身**不携带签名与到期日**：本地只做格式规范化与展示格式化；认码、到期、设备绑定全部以在线服务端的
   码表 / 激活登记为准。
 - 到期判定按**北京时间**，唯一口径 `today > 到期日`：到期日当天仍有效，次日 0 点起过期；
-  激活、规则更新、查询档位用同一口径。`R` 兑换码到期日 = 兑换当天 + 30 天（服务端定，CLI 不解析码）。
+  激活、规则更新、查询档位用同一口径。到期日由服务端按「首次激活当天 + 有效天数」定（2026-12-27 起；
+  本地只在 `activate` / `refresh` 成功时照抄服务端返回的 `expiresOn`，CLI 不解析码、不自己算到期日）；
+  续期后本地要 `panzcli refresh` 才拿到新到期日。
 - 本地配置 `<数据根>\LICENSE`（明文逻辑结构 `{"license":{"code","expiresAt","activatedAt"},"check":{"at"},"rules":{"appliedVersion"}}`）；
-  `license` 独立一段（后续 `subscription` 另起字段不覆盖）；`expiresAt` 取自 `activate` 响应的 `expiresOn`。
+  `license` 独立一段（后续 `subscription` 另起字段不覆盖）；`expiresAt` 取自 `activate` 响应的 `expiresOn`，
+  之后每次 `refresh` 成功用 `/license/refresh` 响应的 `expiresOn`（与 `activatedAt`）覆盖。
   **落盘是加密信封**：`{"v":1,"nonce":"<base64 12B>","data":"<base64 密文+tag>"}`，AES-256-GCM，
   密钥 = `SHA256("panz-cli-config-v1|" + 内置密钥 + "|" + 设备标识)`（`DeviceIdentity.Current()`；读不到设备标识时退化为
   `no-device`，不把 CLI 弄坏），AAD `panz-cli-config-v1`，每次保存随机 nonce（`CliConfigCrypto`）。
