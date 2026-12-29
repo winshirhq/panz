@@ -365,7 +365,7 @@ elevationDelta: {
 | 层级 | 底色差 + 1px hairline，**零投影**（Linear 的 surface ladder） | 阴影只有两个值：菜单、模态 |
 | 尺寸 | 密集行 26px（固定，虚拟滚动前提）/ Top 榜行 40px / 命中区 32px（触摸 44px） | |
 | 最小窗口 | **720px** | 刻意低于 WizTree 被吐槽的 965px —— 多盘用户会贴半屏 |
-| 主题 | 深浅跟随系统 | Win32 标题栏**必须自己设 `DWMWA_USE_IMMERSIVE_DARK_MODE`**（Win32 标题栏不会自动跟随深色） |
+| 主题 | 默认深色，三态可选（跟随系统 / 浅色 / 深色） | Win32 标题栏**必须自己设 `DWMWA_USE_IMMERSIVE_DARK_MODE`**（Win32 标题栏不会自动跟随深色） |
 
 **对标品牌**：WizTree（同品类第一锚）+ TreeSize Free（第二锚）+ Linear/Raycast（交互层）+ **Windows 11 原生规范（平台层，最高优先级）**。理由：这是桌面原生应用，用户期待的是「一个像 Windows 应用的 Windows 应用」，不是一个好看的网页。
 
@@ -380,7 +380,7 @@ elevationDelta: {
 - **禁止弹跳缓动** `cubic-bezier(0.68,-0.55,0.265,1.55)`，只允许 `cubic-bezier(0.4,0,0.2,1)` 与 `cubic-bezier(0.2,0,0,1)`，120–200ms
 - **增长/缩减不能只靠颜色区分**，必须同时有 +/− 符号
 - AI 相关 UI 遵循五态：Loading / Empty / Error / Populated / Edge
-- 深浅色跟随系统
+- 默认深色，三态可选（跟随系统 / 浅色 / 深色）
 
 ### 8.1 趋势面板与 NFR-7（页面 08，2026-10-28 新增）
 

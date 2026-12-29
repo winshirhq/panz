@@ -374,8 +374,7 @@ internal static class Program
             T("窗口创建完成");
 
             // 标题栏在页面上报真实档位之前（约 1 秒）就得先有个颜色。
-            // 直接写死深色的话，浅色系统上会先闪一条黑边再变白 —— 默认档改成
-            // auto 之后这条路径天天有人走，所以按设置算一次。
+            // 默认档是深色，但显式选 auto 的用户在浅色系统上会先闪一条黑边 —— 按设置算一次。
             AppWindow.SetDarkTitleBar(StartupDark());
 
             window.ClientResized += host.Resize;
