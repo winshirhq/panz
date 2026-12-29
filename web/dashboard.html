@@ -2794,10 +2794,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     </div>
     <!-- 扫描：走提权 Helper，会弹一次 UAC；扫描完成后宿主重新导航页面并注入新数据。 -->
     <button type="button" class="scan-btn" id="scanBtn"
-            title="扫描 C 盘（需要管理员权限，会弹一次 UAC）">扫描 C 盘</button>
+            title="扫描 C 盘（需管理员权限，会弹 UAC）">扫描 C 盘</button>
     <!-- 状态载体：加载进度 / 扫描进度都写这里。视觉上不显示（快照时间在下面「当前快照」条里），
          但代码里到处在写它，删掉会一片 undefined。 -->
-    <div class="sr-only" id="headSub">正在加载数据…</div>
+    <div class="sr-only" id="headSub">正在加载…</div>
   </div>
 
   <!-- ================= 总览视图（首屏） =================
@@ -2927,7 +2927,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   <!-- 分栏中缝的拖拽手柄：绝对定位压在竖线上，不参与 grid 布局。
        只在分栏（≥2000）时显示，见 .vol-splitter 那段样式。 -->
   <div class="vol-splitter" id="volSplitter" role="separator" aria-orientation="vertical"
-       aria-label="拖动调整左右两栏宽度" aria-valuemin="28" aria-valuemax="72" aria-valuenow="40"
+       aria-label="拖动调整栏宽" aria-valuemin="28" aria-valuemax="72" aria-valuenow="40"
        tabindex="0"></div>
   </div><!-- /.vol-cols -->
 
@@ -2991,10 +2991,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
           <table class="rl-table">
             <thead>
               <tr><th><span class="sd" data-rlsort="path" data-label="路径 / 模式"
-                        title="点击按路径排序，再点一次切换升 / 降序">路径 / 模式</span></th><th><span class="sd" data-rlsort="form" data-label="形态"
-                        title="点击按形态排序，再点一次切换升 / 降序（待定的行始终垫底）">形态</span></th><th><span class="sd" data-rlsort="app" data-label="主体"
-                        title="点击按主体排序，再点一次切换升 / 降序（没主体的行始终垫底）">主体</span></th><th><span class="sd" data-rlsort="cat" data-label="分类"
-                        title="点击按分类排序，再点一次切换升 / 降序（没分类的行始终垫底）">分类</span></th><th class="rl-act">操作</th></tr>
+                        title="点击排序，再点切换升 / 降序">路径 / 模式</span></th><th><span class="sd" data-rlsort="form" data-label="形态"
+                        title="点击排序，再点切换升 / 降序（待定行垫底）">形态</span></th><th><span class="sd" data-rlsort="app" data-label="主体"
+                        title="点击排序，再点切换升 / 降序（无主体行垫底）">主体</span></th><th><span class="sd" data-rlsort="cat" data-label="分类"
+                        title="点击排序，再点切换升 / 降序（无分类行垫底）">分类</span></th><th class="rl-act">操作</th></tr>
             </thead>
           </table>
         </div>
@@ -3011,10 +3011,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
           <table class="rl-table">
             <thead>
               <tr><th><span class="sd" data-rlsort="path" data-label="路径 / 模式"
-                        title="点击按路径排序，再点一次切换升 / 降序">路径 / 模式</span></th><th><span class="sd" data-rlsort="form" data-label="形态"
-                        title="点击按形态排序，再点一次切换升 / 降序（待定的行始终垫底）">形态</span></th><th><span class="sd" data-rlsort="app" data-label="主体"
-                        title="点击按主体排序，再点一次切换升 / 降序（没主体的行始终垫底）">主体</span></th><th><span class="sd" data-rlsort="cat" data-label="分类"
-                        title="点击按分类排序，再点一次切换升 / 降序（没分类的行始终垫底）">分类</span></th><th class="rl-act">操作</th></tr>
+                        title="点击排序，再点切换升 / 降序">路径 / 模式</span></th><th><span class="sd" data-rlsort="form" data-label="形态"
+                        title="点击排序，再点切换升 / 降序（待定行垫底）">形态</span></th><th><span class="sd" data-rlsort="app" data-label="主体"
+                        title="点击排序，再点切换升 / 降序（无主体行垫底）">主体</span></th><th><span class="sd" data-rlsort="cat" data-label="分类"
+                        title="点击排序，再点切换升 / 降序（无分类行垫底）">分类</span></th><th class="rl-act">操作</th></tr>
             </thead>
           </table>
         </div>
@@ -3028,7 +3028,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 
       <div id="rlCatsPane" hidden>
         <div class="rl-catbar">
-          <input class="rl-input" id="rlNewCat" placeholder="新分类名（比如「设计工具」）" />
+          <input class="rl-input" id="rlNewCat" placeholder="新分类名，如「设计工具」" />
           <button type="button" class="rl-btn" id="rlAddCat">添加</button>
         </div>
         <ul class="rl-cats" id="rlCats"></ul>
@@ -3039,10 +3039,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
           <table class="rl-table">
             <thead>
               <tr><th><span class="sd" data-rlsort="path" data-label="路径 / 模式"
-                        title="点击按路径排序，再点一次切换升 / 降序">路径 / 模式</span></th><th><span class="sd" data-rlsort="form" data-label="形态"
-                        title="点击按形态排序，再点一次切换升 / 降序（待定的行始终垫底）">形态</span></th><th><span class="sd" data-rlsort="app" data-label="主体"
-                        title="点击按主体排序，再点一次切换升 / 降序（没主体的行始终垫底）">主体</span></th><th><span class="sd" data-rlsort="cat" data-label="分类"
-                        title="点击按分类排序，再点一次切换升 / 降序（没分类的行始终垫底）">分类</span></th><th class="rl-act">操作</th></tr>
+                        title="点击排序，再点切换升 / 降序">路径 / 模式</span></th><th><span class="sd" data-rlsort="form" data-label="形态"
+                        title="点击排序，再点切换升 / 降序（待定行垫底）">形态</span></th><th><span class="sd" data-rlsort="app" data-label="主体"
+                        title="点击排序，再点切换升 / 降序（无主体行垫底）">主体</span></th><th><span class="sd" data-rlsort="cat" data-label="分类"
+                        title="点击排序，再点切换升 / 降序（无分类行垫底）">分类</span></th><th class="rl-act">操作</th></tr>
             </thead>
           </table>
         </div>
@@ -3054,8 +3054,8 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
         </div>
       </div>
 
-      <p class="rl-note">改动先攒在页面里（绿=新增、黄=修改、红=删除），点「保存」才写库。
-        写库后还要<b>重建归属</b>才会反映到已经扫过的数据上 —— 重建只算归属，不重扫、不新增快照。</p>
+      <p class="rl-note">改动先暂存（绿=新增、黄=修改、红=删除），点「保存」才写入。
+        写入后要<b>重建归属</b>才会更新已有快照；重建只算归属，不重扫。</p>
     </section>
   </div>
 
@@ -3067,7 +3067,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     <div class="modal-head">
       <div class="modal-head-main">
         <h2 id="ruleTitle">新增规则</h2>
-        <p class="modal-sub" id="ruleSub" hidden>提取成本机规则覆盖掉内置的，可修改。</p>
+        <p class="modal-sub" id="ruleSub" hidden>提取为本机规则，覆盖内置项，可继续修改。</p>
       </div>
       <button type="button" class="modal-x" id="ruleClose" title="关闭" aria-label="关闭">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -3081,9 +3081,9 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
         <div class="rl-line">
           <label class="rl-lab" for="rfKey">路径 / 模式</label>
           <input class="rl-input" id="rfKey"
-                 placeholder="C:\Program Files\Foo　或　C:\Users\*\AppData\Roaming\Foo" />
+                 placeholder="C:\Program Files\Foo 或 C:\Users\*\AppData\Roaming\Foo" />
         </div>
-        <p class="rl-hint" id="rfKeyHint">带 * 或 ? 自动按通配处理；保存时统一转小写、去掉尾随反斜杠。</p>
+        <p class="rl-hint" id="rfKeyHint">含 * 或 ? 按通配处理；保存时转小写并去掉末尾反斜杠。</p>
       </div>
 
       <div class="rl-field stack">
@@ -3095,16 +3095,16 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
             <div class="seg-item" data-form="nonapp" role="radio" aria-checked="false">杂项</div>
           </div>
         </div>
-        <p class="rl-hint" id="rfFormHint">主体：该目录有确定归属，整个挂在指定主体名下。</p>
+        <p class="rl-hint" id="rfFormHint">主体：整个目录归一个主体。</p>
       </div>
 
       <div class="rl-field" id="rfAppRow">
         <span class="rl-lab">主体名</span>
         <div class="rl-combo">
-          <input class="rl-input" id="rfApp" placeholder="选已有主体，或直接输入新名字" autocomplete="off"
+          <input class="rl-input" id="rfApp" placeholder="选已有主体，或输入新名字" autocomplete="off"
                  role="combobox" aria-expanded="false" aria-controls="rfAppList" aria-autocomplete="list" />
           <button type="button" class="rl-btn rl-combo-add" id="rfAppAdd"
-                  title="把输入的名字作为新主体">添加</button>
+                  title="把输入的名字添加为新主体">添加</button>
         </div>
       </div>
       <label class="rl-field" id="rfCatRow">
@@ -3171,38 +3171,36 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
       </button>
     </div>
     <div class="modal-body">
-      <p class="rb-lead" id="rbLead">历史快照需重新构建才会生效</p>
-      <p class="rb-sub" id="rbSub">规则会立即写库，但已经扫过的快照里「哪个目录归哪个主体」还是旧结果。
-        重建会按新规则重算一遍，同时给未归类目录重跑一次推导，把建议的主体和类别补进待复核。</p>
+      <p class="rb-lead" id="rbLead">历史快照要重建后才生效</p>
+      <p class="rb-sub" id="rbSub">规则会立即保存，但已有快照里的归属还是旧的。重建会按新规则重算，并给未归类目录补上推导建议。</p>
       <div class="rb-opts" id="rbOpts" role="radiogroup" aria-label="重建方式">
         <div class="rb-opt" data-rb="latest" role="radio" aria-checked="true">
           <span class="rb-dot" aria-hidden="true"></span>
           <span class="rb-text">
             <span class="rb-name">只重建最新一份 <span class="rb-rec">推荐</span></span>
-            <span class="rb-desc" id="rbLatestDesc">只重算当前卷最新一份。更早的历史保持原样。</span>
+            <span class="rb-desc" id="rbLatestDesc">只重算最新一份，更早的历史不动。</span>
           </span>
         </div>
         <div class="rb-opt" data-rb="all" role="radio" aria-checked="false">
           <span class="rb-dot" aria-hidden="true"></span>
           <span class="rb-text">
             <span class="rb-name" id="rbAllName">重建全部历史</span>
-            <span class="rb-desc" id="rbAllDesc">把这份规则应用到每一份历史快照。</span>
+            <span class="rb-desc" id="rbAllDesc">所有历史快照都按新规则重算。</span>
           </span>
         </div>
         <div class="rb-opt rb-save-only" data-rb="none" role="radio" aria-checked="false">
           <span class="rb-dot" aria-hidden="true"></span>
           <span class="rb-text">
             <span class="rb-name">先不重建</span>
-            <span class="rb-desc">规则已保存。归属要等下次扫描或重建才更新，这次也不会补推导建议。</span>
+            <span class="rb-desc">规则已保存。归属要等下次扫描或重建才更新，这次也不补推导建议。</span>
           </span>
         </div>
       </div>
       <label class="rb-check" for="rbAuto">
         <input type="checkbox" id="rbAuto">
         <span class="rb-text">
-          <span class="rb-name">重建后自动判定</span>
-          <span class="rb-desc">对上面推导出的候选判定一遍：分数够、名称没有冲突的直接落成规则。
-            之后在规则页把来源筛选切到「自动」，能看到所有自动判定的规则。</span>
+          <span class="rb-name">重建后自动归类</span>
+          <span class="rb-desc">对推导出的候选自动判定：分数够、名称不冲突的直接写成规则。之后可在规则页把来源筛选切到「自动」查看。</span>
         </span>
       </label>
       <div class="rl-actions">
@@ -3227,21 +3225,21 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
       </button>
     </div>
     <div class="modal-body">
-      <p class="rb-lead">用哪种权限扫？</p>
-      <p class="rb-sub">两种权限扫出来的快照不能直接对比。</p>
+      <p class="rb-lead">选择扫描权限</p>
+      <p class="rb-sub">两种权限的快照不能直接对比。</p>
       <div class="rb-opts" id="scOpts" role="radiogroup" aria-label="扫描权限">
         <div class="rb-opt is-on" data-sc="elevated" role="radio" aria-checked="true">
           <span class="rb-dot" aria-hidden="true"></span>
           <span class="rb-text">
             <span class="rb-name">管理员权限 <span class="rb-rec">推荐</span></span>
-            <span class="rb-desc">能读到的目录比普通权限多，扫得也快得多 —— 提权后直接读 NTFS 的文件索引表，几秒钟扫完普通权限需要几分钟的盘。会弹一次 UAC，需要你点「是」。</span>
+            <span class="rb-desc">能读到更多目录，速度也快得多：直接读 NTFS 文件索引表，几秒扫完普通权限要几分钟的盘。会弹一次 UAC，点「是」即可。</span>
           </span>
         </div>
         <div class="rb-opt" data-sc="normal" role="radio" aria-checked="false">
           <span class="rb-dot" aria-hidden="true"></span>
           <span class="rb-text">
             <span class="rb-name">普通权限</span>
-            <span class="rb-desc">不弹 UAC，直接开扫。很多系统目录读不到，那部分会算进「隐藏的目录 / 大小」；扫描是逐目录枚举，比管理员权限慢。</span>
+            <span class="rb-desc">不弹 UAC，直接扫描。部分系统目录读不到，会算进「隐藏的目录 / 大小」。逐目录枚举，比管理员权限慢。</span>
           </span>
         </div>
       </div>
@@ -3252,8 +3250,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
         <input type="checkbox" id="scDerive" checked>
         <span class="rb-text">
           <span class="rb-name">扫描后整理归属</span>
-          <span class="rb-desc">勾选后：给未归类目录推导出建议的主体和类别，分数够、名称没冲突的直接落成规则。
-            不勾选：未归类的目录只进待复核，建议留空 —— 扫描更快，之后可以去规则页手动设置和重建。</span>
+          <span class="rb-desc">勾选：给未归类目录推导主体和分类，有把握的直接写成规则。不勾选：只进待复核，建议留空，扫描更快。</span>
         </span>
       </label>
       <div class="rl-actions">
@@ -3282,7 +3279,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     </div>
     <div class="modal-body">
       <p class="rb-lead" id="doneLead">扫描完成</p>
-      <p class="rb-sub" id="doneSub">是否立即查看这份最新快照？</p>
+      <p class="rb-sub" id="doneSub">现在查看最新快照？</p>
       <div class="rl-actions">
         <button type="button" class="rl-btn" id="doneStay">留在此页</button>
         <button type="button" class="rl-btn primary" id="doneGo">查看最新快照</button>
@@ -3308,7 +3305,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     </div>
     <div class="modal-body">
       <p class="rb-lead" id="snapDelLead">删除这份快照？</p>
-      <p class="rb-sub" id="snapDelSub">删除后不能恢复。删掉的空间会被后续扫描复用，不会立刻还给磁盘。</p>
+      <p class="rb-sub" id="snapDelSub">删除后无法恢复。磁盘空间要等后续扫描复用，不会立刻释放。</p>
       <div class="rl-actions">
         <button type="button" class="rl-btn" id="snapDelCancel">取消</button>
         <button type="button" class="rl-btn danger" id="snapDelOk">删除</button>
@@ -3340,10 +3337,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     </div>
     <div class="modal-body">
       <p class="rb-lead" id="limLead">上限改成 30 份</p>
-      <p class="rb-sub" id="limSub">当前 45 份，会删掉 15 份更早的历史快照。</p>
+      <p class="rb-sub" id="limSub">当前 45 份，将删除 15 份更早的快照。</p>
       <div class="rl-actions">
         <button type="button" class="rl-btn" id="limCancel">取消</button>
-        <button type="button" class="rl-btn" id="limLater">下次扫描再删</button>
+        <button type="button" class="rl-btn" id="limLater">下次再删</button>
         <button type="button" class="rl-btn primary" id="limNow">立即删除</button>
       </div>
     </div>
@@ -3404,7 +3401,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
           <div class="set-name">采集门槛</div>
           <!-- 两段说明并成一段、中间只换行：原本第二段是个独立行框，
                和上面那句被分隔线切成两块，看着像两个设置项。 -->
-          <div class="set-desc" id="scanLimitDesc">小于这个体积的目录不进目录树。1 KB 最细，目录最全、快照也最大；1 MB 最省空间。</div>
+          <div class="set-desc" id="scanLimitDesc">小于此体积的目录不进目录树。1 KB 最全但快照最大，1 MB 最省空间。</div>
         </div>
         <div class="set-num">
           <input class="rl-input" id="scanLimit" type="number" min="1" max="1024" step="1" value="1"
@@ -3426,7 +3423,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
               <div class="seg-item" data-mode="trial" role="radio" aria-checked="false">免费试用</div>
             </div>
           </div>
-          <div class="set-desc" id="modelDesc" hidden>未配置。填接口地址、模型名和 API Key，待复核页就能让模型取证给建议。</div>
+          <div class="set-desc" id="modelDesc" hidden>未配置。填好接口地址、模型和 API Key 后，可在待复核页用 AI 取证。</div>
         </div>
 
         <!-- 自定义档：三输入 + 测试连接（与原有相同） -->
@@ -3450,7 +3447,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
           </div>
           <div class="set-ai-foot">
             <div class="set-hint">
-              Key 存在 <code>%USERPROFILE%\.panz\model.json</code>，不会上传到别处；已配置时留空不会覆盖。
+              Key 保存在 <code>%USERPROFILE%\.panz\model.json</code>，不会上传；已配置时留空不覆盖。
             </div>
             <button type="button" class="rl-btn" id="mfTest">测试连接</button>
           </div>
@@ -3467,7 +3464,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
               <button type="button" class="rl-btn" id="mfGet">获取</button>
             </div>
           </div>
-          <div class="set-hint" id="mfTrialState" style="display:block; margin-top:8px">未配置，点「获取」按钮免费领取授权码</div>
+          <div class="set-hint" id="mfTrialState" style="display:block; margin-top:8px">未配置，点「获取」免费领取授权码</div>
           <div class="adv-hint" id="mfTrialHint"></div>
         </div>
       </div>
@@ -3537,10 +3534,10 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
           </button>
         </div>
         <div class="adv2-panel" id="advHelpPanel" hidden>
-          <p class="adv2-intro-lead">激活高级功能，你将获得：</p>
+          <p class="adv2-intro-lead">激活后可获得：</p>
           <ol class="adv2-list adv2-intro">
-            <li>规则库更新权益，内置规则库随时保持最新。</li>
-            <li>接入 AI 助手，直接跟它说：「整理一下待复核里的目录」「最近哪些目录涨得最快？是哪来的？」「XX 最近涨了 1 GB，什么原因？能不能清理？」接入方法见 <span class="adv2-url" id="advIntroUrl" role="link" tabindex="0">https://panz.winshir.com/pro</span>。</li>
+            <li>规则库订阅更新，保持最新。</li>
+            <li>接入 AI 助手：直接说「整理一下待复核里的目录」「最近哪些目录涨得最快？」「XX 涨了 1 GB，什么原因？能清理吗？」接入方法见 <span class="adv2-url" id="advIntroUrl" role="link" tabindex="0">https://panz.winshir.com/pro</span></li>
           </ol>
         </div>
 
@@ -3559,7 +3556,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
       <h2 id="advDeactTitle">取消激活</h2>
     </div>
     <div class="modal-body">
-      <p class="rb-lead" id="advDeactText">确定取消激活吗？取消后需重新填入激活码激活。</p>
+      <p class="rb-lead" id="advDeactText">确定取消激活？取消后需要重新输入激活码。</p>
       <div class="rl-actions">
         <button type="button" class="rl-btn" id="advDeactCancel">暂不取消</button>
         <button type="button" class="rl-btn danger" id="advDeactOk">取消激活</button>
@@ -3584,63 +3581,56 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
       </button>
     </div>
     <div class="modal-body help-doc">
-      <p class="help-lead">Panz 只做一件事：把一块盘的空间按「谁占的」拆开给你看。
-        下面六节是按顺序写的，照着走一遍就都会了。</p>
+      <p class="help-lead">Panz 只做一件事：把磁盘空间按「谁占的」拆开给你看。下面六节照着走一遍就会了。</p>
 
       <h3>一、先扫一次</h3>
-      <p>点右上角的「扫描」按钮（按钮上写着当前盘符）。第一次会问用哪种权限，选完再点「开始扫描」。</p>
+      <p>点右上角「扫描 C 盘」。首次会让你选权限，选完点「开始扫描」。</p>
       <ul>
-        <li><b>管理员权限</b>：能读到的目录比普通权限多，扫得也快 —— 提权后直接读 NTFS 的文件索引表，<span style="white-space:nowrap">几秒钟扫完普通权限需要几分钟的盘</span>。会弹一次 UAC，需要你点「是」。推荐这个。</li>
-        <li><b>普通权限</b>：不弹窗，直接开扫，但很多系统目录读不到，那部分会算进「隐藏的目录 / 大小」。扫描是逐目录枚举，<span style="white-space:nowrap">比管理员权限慢</span> —— SSD&nbsp;盘几十秒，HDD&nbsp;甚至要几分钟。</li>
+        <li><b>管理员权限</b>：能读到更多目录，也快得多：直接读 NTFS 文件索引表，几秒扫完。会弹一次 UAC，点「是」。推荐。</li>
+        <li><b>普通权限</b>：不弹窗，直接扫描。部分系统目录读不到，会算进「隐藏的目录 / 大小」。逐目录枚举，SSD 几十秒，HDD 可能几分钟。</li>
       </ul>
-      <p>两种权限扫出来的快照不能直接对比，所以尽量固定用一种。</p>
+      <p>两种权限的快照不能直接对比，尽量固定用一种。</p>
 
       <h3>二、看懂那四张卡</h3>
-      <p>扫描完，每块盘上方有四张卡，回答的是同一个问题：这块盘的空间都去哪了。</p>
+      <p>扫描后，盘详情上方有四张卡，回答同一个问题：空间都去哪了。</p>
       <table>
         <thead>
-          <tr><th>卡片</th><th>说的是什么</th></tr>
+          <tr><th>卡片</th><th>说明</th></tr>
         </thead>
         <tbody>
           <tr><td>目录树合计</td><td>扫到的目录实际占了多少盘。</td></tr>
-          <tr><td>NTFS 元数据</td><td>文件系统自用的「内部数据」，目录里看不见。普通权限只能读到其中约 85%，剩下的算在「隐藏」里。</td></tr>
-          <tr><td>预留存储</td><td>系统提前划走的一块，扫描看不到，但算进「已用」。</td></tr>
-          <tr><td>隐藏的目录 / 大小</td><td>已用里扫描没算到的部分 —— 主要是读不到的目录，
-            加上没读到的元数据。</td></tr>
+          <tr><td>NTFS 元数据</td><td>文件系统自用的内部数据，目录里看不见。普通权限只能读到约 85%，其余算在「隐藏」里。</td></tr>
+          <tr><td>预留存储</td><td>系统提前划走的空间，扫描看不到，但算进「已用」。</td></tr>
+          <tr><td>隐藏的目录 / 大小</td><td>已用里扫描没算到的部分：读不到的目录和元数据。</td></tr>
         </tbody>
       </table>
-      <p>这四张加起来正好是「已使用」。每张卡右上角有个「?」，点开是这一格的口径，
-      算不清的时候看那里。</p>
+      <p>四张加起来就是「已用」。每张卡右上角的「?」有口径说明，算不清时看那里。</p>
 
       <h3>三、看目录树</h3>
-      <p>点卷卡片进到这个盘的详情。目录按路径一层层展开，一行的数字是这个目录连同子目录的合计。</p>
+      <p>点卷卡片进入详情。目录按层展开，每行数字包含子目录。</p>
       <ul>
-        <li><b>红色</b>：这个目录自己读不到，数字是残缺的。</li>
-        <li><b>琥珀色</b>：它自己能读，但里面有些子目录读不到。</li>
-        <li><b>灰色删除线</b>：上次扫描还在，这次没了，后面跟的是释放出来的量。</li>
+        <li><b>红色</b>：这个目录读不到，数字不完整。</li>
+        <li><b>琥珀色</b>：自己能读，但有子目录读不到。</li>
+        <li><b>灰色删除线</b>：上次还在，这次已删，后面是释放的空间。</li>
       </ul>
 
       <h3>四、让目录归到「主体」</h3>
-      <p>扫描只知道每个目录占多少，不知道它属于哪个软件。这一步靠规则，在标题栏「规则」里做。</p>
-      <p>「待复核」列出扫描时认不出的目录。逐条定下形态 / 主体 / 分类，攒成一批点「保存」写库。</p>
-      <p>已经扫过的快照里存的还是旧归属。保存之后要让它生效，得选一种重建：「只重算最新一份」
-      快，或者「全部历史」把以前的快照也按新规则重算一遍。</p>
-      <p>占用小于 1 MB 的目录不会进待复核 —— 数量太多，会淹掉真正要看的东西。想管它们，
-      去「规则」栏手动加。</p>
+      <p>扫描只知道每个目录占多少，不知道属于哪个软件。归属靠规则，在标题栏「规则」里设置。</p>
+      <p>「待复核」列出认不出归属的目录。逐条定下形态、主体、分类，再点「保存」。</p>
+      <p>已有快照里还是旧归属。保存后选一种重建：「只重建最新一份」快，「重建全部历史」会按新规则重算以前所有快照。</p>
+      <p>小于 1 MB 的目录不进待复核，免得淹没重点。想管它们，去「规则」栏手动添加。</p>
 
       <h3>五、看变化</h3>
-      <p>每次扫描存一份快照，只追加、不覆盖。所以随时能回头看：半个月前这块盘是什么样。</p>
-      <p>在卷详情上方打开「对比」，选一份基线，就能看到两个时间点之间哪些目录变大、哪些变小。</p>
-      <p>对比只在同一口径之间才有意义：同样权限、同样采集门槛。跨口径相减出来的是假数。</p>
+      <p>每次扫描存一份快照，只追加不覆盖，随时能回看半个月前的样子。</p>
+      <p>在卷详情点「对比」，选一份基线，就能看到两个时间点之间哪些目录变大、哪些变小。</p>
+      <p>对比只对同权限、同采集门槛的快照有意义，跨口径相减是假数。</p>
 
       <h3>六、数据在哪</h3>
-      <p>扫描数据只存在本机，不上传。程序只在两件事上联网：你点的「检查更新」，和你在设置里
-      自己配的模型接口。</p>
-      <p>数据目录在 <code>%LOCALAPPDATA%\Winshir\Panz</code>。删掉它等于清空全部历史；
-      备份就是关掉程序，拷这一个目录。</p>
+      <p>扫描数据只存本机，不上传。只在你主动使用 AI 功能时，才会将相关数据发送给大模型。</p>
+      <p>数据在 <code>%LOCALAPPDATA%\Winshir\Panz</code>。删掉等于清空历史；备份就是关掉程序后拷走这个目录。</p>
 
       <div class="help-foot">
-        还有不明白的，看四张卡右上角的「?」—— 那里的口径比这里细。版本和更新在标题栏「关于」里。
+        还有疑问，看四张卡右上角的「?」，口径更细。版本和更新在「关于」里。
       </div>
     </div>
   </div>
@@ -3692,13 +3682,12 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
         </div>
       </div>
       <div class="about-desc">
-        按主体归类的磁盘占用分析。扫描数据只存在本机，不联网、不上传 ——
-        除了你主动配的模型接口，程序不会往外发任何东西。
+        按主体归类看磁盘占用。扫描数据只存本机，不上传；除了你主动使用的 AI 相关功能，不会向外发送任何数据。
       </div>
       <div class="about-license">Apache-2.0</div>
       <div class="set-ai-foot about-foot">
         <div class="set-hint" id="aboutHint">
-          更新包还没做代码签名，检查更新只告诉你有没有新版，不会自己装。
+          检查更新只提示新版本，不会自动安装。
         </div>
         <button type="button" class="rl-btn" id="aboutCheck">检查更新</button>
       </div>
@@ -3910,7 +3899,7 @@ function __dwTrendRenderPlaceholder() {
     chart.innerHTML =
       '<div class="trend-load trend-empty" role="status" aria-live="polite" style="height:' + m.h + 'px">' +
         __dwTrendSkeletonSvg(m.w, m.h) +
-        '<div class="el-msg"><div class="el-main">' + __dwTrendPlaceEscape(place.main || '这一卷还没有趋势数据。') + '</div>' +
+        '<div class="el-msg"><div class="el-main">' + __dwTrendPlaceEscape(place.main || '还没有趋势数据。') + '</div>' +
         sub + '</div>' +
       '</div>';
   }
@@ -3932,7 +3921,7 @@ window.__dwTrendShowEmpty = function (main, sub) {
   window.__dwTrendLoadingVol = '';
   window.__dwTrendPlace = {
     kind: 'empty',
-    main: String(main || '这一卷还没有趋势数据。'),
+    main: String(main || '还没有趋势数据。'),
     sub: String(sub || '')
   };
   __dwTrendRenderPlaceholder();
@@ -4023,7 +4012,7 @@ window.__dwBoot = function (payload, req) {
     if (window.__dwTrendReset) {
       window.__dwTrendReset(failedVol);
     } else {
-      window.__dwTrendShowEmpty('这一卷还没有趋势数据。', '');
+      window.__dwTrendShowEmpty('还没有趋势数据。', '');
     }
     // 不动 headSub：它是「当前这份数据是什么时候的」的状态载体，
     // 某个卷没数据不该把它覆盖掉 —— 空态提示由 volEmpty 自己承担。
@@ -4234,7 +4223,7 @@ window.__dwSnapDiff = function (id, cmp, patch, gen, vol) {
       + tierName(tier) + '</span></div>'
       + '<div class="ov-hero"><span class="ov-num">' + fmtSize(free) + '</span>'
       + '<span class="ov-unit">可用</span>'
-      + '<span class="ov-live" title="容量与可用是读 Windows 拿的当前值（加载页面 / 切换卷时刷新），不是上次扫描时的快照">实时</span></div>'
+      + '<span class="ov-live" title="当前值，不是快照数据">实时</span></div>'
       + '<div class="ov-bar"><i class="' + lv + '" style="width:' + p.toFixed(1) + '%"></i></div>'
       + '<div class="ov-cfoot">已用 ' + fmtSize(vu) + ' / ' + fmtSize(v.total)
       + '<span class="pct ' + lv + '">' + p.toFixed(1) + '%</span></div>'
@@ -4327,7 +4316,7 @@ window.__dwSnapDiff = function (id, cmp, patch, gen, vol) {
     if (!grid) { return; }
 
     if (!vols.length) {
-      grid.innerHTML = '<div class="ov-empty">没有读到本地磁盘</div>';
+      grid.innerHTML = '<div class="ov-empty">没有检测到本地磁盘</div>';
       grid.dataset.cards = '';
       return;
     }
@@ -4538,7 +4527,7 @@ window.__dwSnapDiff = function (id, cmp, patch, gen, vol) {
     if (btn.dataset.busy === '1') { return; }   // 扫描中的文案归扫描流程管
     btn.textContent = idleLabel();
     var scanTip = window.__dwView === 'rules'
-      ? '用当前规则重建 ' + L + ' 盘的归属（不重扫、不新增快照）'
+      ? '用当前规则重建 ' + L + ' 盘归属（不重扫、不新增快照）'
       : '扫描 ' + L + ' 盘（需要管理员权限，会弹一次 UAC）';
     // 走 __dwSetTip：鼠标正停在这颗按钮上时直接写 title 会叠出一份系统提示
     if (window.__dwSetTip) { window.__dwSetTip(btn, scanTip) } else { btn.title = scanTip }
@@ -4623,9 +4612,8 @@ window.__dwSnapDiff = function (id, cmp, patch, gen, vol) {
     if (empty) {
       empty.hidden = !(wantVolume && noData);
       if (wantVolume && noData) {
-        empty.innerHTML = '<div class="ve-title">还没有 ' + esc(cur) + ' 盘的扫描数据</div>'
-          + '<div class="ve-desc">点右上角「扫描 ' + esc(cur) + ' 盘」跑一次，'
-          + '会用管理员权限读取该卷全部目录，完成之前别关窗口。</div>';
+        empty.innerHTML = '<div class="ve-title">还没有 ' + esc(cur) + ' 盘的数据</div>'
+          + '<div class="ve-desc">点右上角「扫描 ' + esc(cur) + ' 盘」开始，扫描期间别关窗口。</div>';
       }
     }
 
@@ -5277,7 +5265,7 @@ function __dwMain(bootSnap) {
   var dash = window.DASH_DATA;
   if (!dash) {
     document.getElementById('headSub').textContent =
-      '未找到数据文件 data/vol_' + window.__dwVol + '/dashboard-data.js，请先运行 build.ps1';
+      '未找到数据文件，请先扫描一次';
     return;
   }
 
@@ -5552,17 +5540,17 @@ function __dwMain(bootSnap) {
         // 别钳成 0，钳了恒等式就对不上（2026-10-16 踩过）。
         var hText = '';
         if (Math.abs(diff.hiddenCur) < 67108864) {
-          hText = '这张卡 ≈ 0，两侧账基本对齐。';
+          hText = '约为 0，两边账目已对齐。';
         }
         else if (diff.hiddenCur > 0) {
           // 构成已经写在卡片说明行里，这里不重复
           hText = '';
         }
         else {
-          hText = '这张卡算出来是<b>负数</b>（' + esc(signed(diff.hiddenCur)) + '）：' +
-            '记录到的磁盘占用比卷级 used 还多。主因是<b>硬链接</b> —— 同一份数据在多处各挂一条链接' +
-            '（典型是 <code>C:\\Windows\\WinSxS</code> 与 <code>System32</code>），每条都按整份大小算了一次；' +
-            '压缩文件也按逻辑大小计。不是算错，也不是盘上真多占了几十 GB。';
+          hText = '结果是<b>负数</b>（' + esc(signed(diff.hiddenCur)) + '）：' +
+            '记录的占用比卷级已用还多。主因是<b>硬链接</b>（如 <code>WinSxS</code> 与 ' +
+            '<code>System32</code>）被重复计算，压缩文件也按逻辑大小计。' +
+            '不是算错，也不是真多占了几十 GB。';
         }
 
         // 权限变化：这次比上次多读 / 少读了多少目录 —— 差异里会掺进一次性的补全 / 假释放
@@ -5572,10 +5560,10 @@ function __dwMain(bootSnap) {
           var dDenied = diff.deniedPrev - diff.deniedCur;
           if (Math.abs(dDenied) >= 5) {
             perm = dDenied > 0
-              ? ' 【注意】这次比基线那份<b>多读到 ' + dDenied + ' 个</b>以前没权限的目录（无权限目录 ' +
-                diff.deniedPrev + ' → ' + diff.deniedCur + '），它们的历史占用是一次性<b>「补全」</b>，' +
-                '混在这次的差异里 —— 别当成真实增长。'
-              : ' 【注意】这次比基线那份<b>少读 ' + Math.abs(dDenied) + ' 个</b>目录（无权限目录 ' +
+              ? ' 注意：比基线<b>多读到 ' + dDenied + ' 个</b>目录（无权限目录 ' +
+                diff.deniedPrev + ' → ' + diff.deniedCur + '），这部分是一次性<b>补全</b>，' +
+                '别当成真实增长。'
+              : ' 注意：比基线<b>少读 ' + Math.abs(dDenied) + ' 个</b>目录（无权限目录 ' +
                 diff.deniedPrev + ' → ' + diff.deniedCur + '），差异里会有一批<b>假释放</b>。';
           }
         }
@@ -5583,9 +5571,8 @@ function __dwMain(bootSnap) {
         hiddenText = hText + perm;
       }
 
-      note = '目录树变化按<b>真实磁盘分配</b>统计，云端 / 手机占位文件不计入，过滤 ' + diffMinText +
-             ' 以下，含已删除目录的释放。卷级变化 − 目录树变化 = 「NTFS 元数据」+「预留存储」+ ' +
-             '「隐藏的目录 / 大小」三卡的变化之和。' +
+      note = '目录树变化按<b>实际磁盘占用</b>算，不含云占位文件，过滤 ' + diffMinText +
+             ' 以下，含已删除目录的释放。卷级变化 − 目录树变化 = 后三张卡的变化之和。' +
              hiddenText;
     }
     // 第一份快照（没有基线）：不出占位卡 —— 「目录树变化」已经并进合计卡当徽标，
@@ -5607,12 +5594,12 @@ function __dwMain(bootSnap) {
 
     var reservedNote;
     if (reservedCur < 0) {
-      reservedNote = '这份快照没采到';
+      reservedNote = '这份没采到';
     } else if (storageCur >= 0) {
       var protectCur = reservedCur - storageCur;
-      reservedNote = '其中系统更新预留 ' + fmt(storageCur) + '，满盘保护 ' + fmt(protectCur < 0 ? 0 : protectCur);
+      reservedNote = '含系统更新预留 ' + fmt(storageCur) + '、满盘保护 ' + fmt(protectCur < 0 ? 0 : protectCur);
     } else {
-      reservedNote = '老快照没有拆分数据，只有总数';
+      reservedNote = '老快照只有总数，没有拆分';
     }
 
     cards.push(cardOf(
@@ -5663,7 +5650,7 @@ function __dwMain(bootSnap) {
       cards.push(cardOf(
         '隐藏的目录 / 大小',
         (denied === null ? '' : denied + ' / ') + fmt(hiddenCur),
-        '本次扫描没有统计到的目录和文件大小',
+        '扫描没统计到的目录和文件',
         { cls: 'warn', help: 'hidden', delta: hiddenDelta, b: hiddenCur }
       ));
     }
@@ -5703,7 +5690,7 @@ function __dwMain(bootSnap) {
         // 但四个数（合计 / 元数据 / 预留 / 隐藏）自己就能加减出来，多一条细线只会让人
         // 拿它去和顶栏的已用占比对，两个分母还不一样（一个减预留、一个不减）。
         cards.push(cardOf('目录树合计', fmt(treeUniq),
-          '含硬链接 ' + fmt(treeUniq + treeLink) + '（本地实际 ' + fmt(treeUniq) + '）',
+          '含硬链接 ' + fmt(treeUniq + treeLink) + '，去重后 ' + fmt(treeUniq),
           {
             help: 'tree',
             delta: recon ? recon.treeDelta : null,
@@ -5729,7 +5716,7 @@ function __dwMain(bootSnap) {
       cards.push(cardOf('NTFS 元数据', fmt(metaVal),
         // 说明行说「这是什么」（2026-12-07 用户改）；只有量不到时才换成提示 ——
         // 0 B 配上一句定义，看着像「文件系统占了 0」，得说清是这份没量。
-        metaVal > 0 ? '文件系统自己使用的「内部数据」' : '这份快照没量到（重扫一次就有）',
+        metaVal > 0 ? '文件系统自用的内部数据' : '这份没量到（重扫一次即可）',
         { cls: 'dim', help: 'meta', delta: metaDelta, b: metaVal }));
 
       // 预留存储 / 隐藏的目录·大小（各自带变化徽标）
@@ -5808,53 +5795,47 @@ function __dwMain(bootSnap) {
     tree: {
       title: '目录树合计',
       html:
-        '<p>扫到的目录里，文件实际占了多少盘（资源管理器的「占用空间」，不是文件大小）。' +
-        '云端 / 手机占位不计入 —— 本地不占盘。</p>' +
-        '<p><b>为什么比「已用」小</b>：已用 = 目录树合计 + NTFS 元数据 + 预留存储 + ' +
-        '隐藏的目录 / 大小。后三块不对应任何目录，扫不到。</p>' +
-        '<p><b>关于目录「占用」和资源管理器「占用空间」不一致</b>：两边对不上是正常的，' +
-        '主要有两处差别。</p>' +
-        '<p><b>权限</b>：普通权限进不去的目录，资源管理器直接按 0 算，里面有多少东西都看不见；' +
-        'Panz 用管理员权限扫描时能进去，会把它们一起统计。</p>' +
-        '<p><b>硬链接</b>：同一份数据挂在多个位置（如 <code>WinSxS</code> 和 ' +
-        '<code>System32</code>），资源管理器按每条路径各算一遍，挂几处就重复算几次；' +
-        'Panz 按实际占用空间只算一次。</p>'
+        '<p>扫到的目录实际占了多少盘（资源管理器的「占用空间」，不是文件大小）。' +
+        '云占位文件不计入。</p>' +
+        '<p><b>为什么比「已用」小</b>：已用 = 这四张卡之和。后三块不对应目录，扫不到。</p>' +
+        '<p><b>和资源管理器「占用空间」对不上？</b>正常，主要是两点。</p>' +
+        '<p><b>权限</b>：普通权限进不去的目录，资源管理器按 0 算；' +
+        'Panz 用管理员权限扫描能读全。</p>' +
+        '<p><b>硬链接</b>：同一份数据挂在多处（如 <code>WinSxS</code> 和 ' +
+        '<code>System32</code>），资源管理器每条路径各算一次；Panz 只算一次。</p>'
     },
     reserved: {
       title: '预留存储',
       html:
-        '<p>系统提前划走的一块空间，不对应任何目录或文件 —— 扫描看不到，但算进「已用」。</p>' +
-        '<p><b>分两块</b>：<b>系统更新预留</b>（Windows 的「保留存储」，给更新包和临时文件留的' +
-        '余量，通常几个 GB）；<b>满盘保护</b>（NTFS 自留的几 MB，盘写满时还能写元数据）。</p>' +
-        '<p><b>想腾出来</b>：开始菜单搜索并打开「磁盘清理」→「清理系统文件」→' +
-        '勾上「Windows 更新清理」→确定。</p>'
+        '<p>系统提前划走的空间，不对应任何目录，扫描看不到，但算进「已用」。</p>' +
+        '<p><b>分两块</b>：<b>系统更新预留</b>（Windows「保留存储」，给更新包留的余量，' +
+        '通常几个 GB）；<b>满盘保护</b>（NTFS 自留的几 MB，盘满时还能写元数据）。</p>' +
+        '<p><b>想腾出来</b>：打开「磁盘清理」→「清理系统文件」→ 勾选「Windows 更新清理」。</p>'
     },
     hidden: {
       title: '隐藏的目录 / 大小',
       html:
-        '<p>已经用掉、但扫描没算到的部分：<b>卷级已用 − 目录树合计 − NTFS 元数据 − 预留存储</b>。</p>' +
-        '<p>主要是两样：<b>读不到的目录</b>（前面那个数就是这类目录的个数，普通权限下不少' +
-        '系统目录会被跳过）；<b>读不到的 NTFS 元数据</b>（普通权限拿不到 <code>$LogFile</code> / ' +
-        '<code>$Bitmap</code> / <code>$Secure</code> / <code>$Extend</code> 子树，这部分留在这一格里）。</p>' +
-        '<p>提权走 MFT 扫描时元数据能全部量到；普通权限只量得到 <code>$MFT</code> 和目录索引块那几项，' +
-        '所以同一个卷换个权限扫，这一格和「NTFS 元数据」都会变。</p>'
+        '<p>已用但没算到的部分：<b>卷级已用 − 目录树合计 − NTFS 元数据 − 预留存储</b>。</p>' +
+        '<p>主要是<b>读不到的目录</b>（前面的数字是个数，普通权限常会跳过系统目录）和' +
+        '<b>读不到的 NTFS 元数据</b>（<code>$LogFile</code> / <code>$Bitmap</code> / ' +
+        '<code>$Secure</code> / <code>$Extend</code>，普通权限拿不到）。</p>' +
+        '<p>管理员扫描能量到全部元数据；普通权限只量到 <code>$MFT</code> 和目录索引块，' +
+        '所以换权限后这一格和「NTFS 元数据」都会变。</p>'
     },
     meta: {
       title: 'NTFS 元数据',
       html:
-        '<p>文件系统自己用的文件：<code>$MFT</code>（全部文件的索引）、' +
-        '<code>$LogFile</code>（日志）、<code>$Bitmap</code>（簇占用位图）、' +
+        '<p>文件系统自用的文件：<code>$MFT</code>（文件索引）、' +
+        '<code>$LogFile</code>（日志）、<code>$Bitmap</code>（簇位图）、' +
         '<code>$Secure</code>（权限表）、<code>$Boot</code> 等。</p>' +
-        '<p>还有 <code>$Extend</code> 那一支：<code>$UsnJrnl</code>（变更日志，改一个文件追加一条）、' +
-        '<code>$Quota</code>（磁盘配额）、<code>$Reparse</code>（目录联结的索引表）。' +
-        '它也挂在根目录下，同样看不见。</p>' +
-        '<p>另外每个目录自己还有一份 B 树索引块（<code>$INDEX_ALLOCATION</code>，子项多的目录才占地方），' +
-        '它不算任何文件、资源管理器的「大小」也不含它，同样记在这一格里。</p>' +
-        '<p><b>两种模式拿到的范围不同</b>：提权走 MFT 是全集；普通权限只能按名字读到 ' +
+        '<p><code>$Extend</code> 下还有 <code>$UsnJrnl</code>（变更日志）、' +
+        '<code>$Quota</code>（磁盘配额）、<code>$Reparse</code>（目录联结索引），同样看不见。</p>' +
+        '<p>每个目录还有一份索引块（<code>$INDEX_ALLOCATION</code>，子项多才占空间），' +
+        '不算文件，资源管理器的「大小」也不含它，记在这一格。</p>' +
+        '<p><b>两种权限范围不同</b>：管理员能读全集；普通权限只读到 ' +
         '<code>$MFT</code> / <code>$MFTMirr</code> / <code>$AttrDef</code> / <code>$UpCase</code> ' +
-        '和每个目录的索引块（本机 C 盘约占全集的 85%），<code>$LogFile</code> / <code>$Bitmap</code> / ' +
-        '<code>$Secure</code> / <code>$Extend</code> 子树读不到，仍留在「隐藏」里。</p>' +
-        '<p>大小和卷有关：<code>$MFT</code> 按记录数 × 1 KB 算，几十万文件就是几百 MB 到 2 GB；' +
+        '和目录索引块（C 盘约占 85%），其余留在「隐藏」里。</p>' +
+        '<p><code>$MFT</code> 按记录数 × 1 KB 算，几十万文件约几百 MB 到 2 GB；' +
         '系统盘还多一份 <code>$LogFile</code> 和权限表。</p>'
     }
   };
@@ -6042,7 +6023,7 @@ function __dwMain(bootSnap) {
         items[i].setAttribute('aria-checked', on ? 'true' : 'false');
       }
       // 不按「这一档有没有数据」禁用。本机全是管理员快照时，普通那档按下去就是一张空图 ——
-      // 但那比一个点不动的按钮好：空图上写着「这一卷没有普通权限下采集的快照」，
+      // 但那比一个点不动的按钮好：空图上写着「没有普通权限的快照」，
       // 用户至少知道是自己没扫过，而不是功能坏了。
     }
 
@@ -6096,7 +6077,7 @@ function __dwMain(bootSnap) {
     setScopeDisabled(true);
     // 直接落等高空态占位，不经过 renderChart：切到一个没扫过的新卷时，本闭包还属于上一个卷，
     // renderChart 顶部会因盘号不符拒绝重画，旧的加载提示就收不掉了。
-    window.__dwTrendShowEmpty('这一卷还没有趋势数据。', '');
+    window.__dwTrendShowEmpty('还没有趋势数据。', '');
   };
 
   function renderChart() {
@@ -6116,16 +6097,16 @@ function __dwMain(bootSnap) {
 
     if (points.length === 0) {
       /* 整卷没有数据（一次都没扫过）优先说这句。按口径解释会骗人 ——
-         「这一卷没有普通权限下采集的快照」听起来像切到管理员就有了。 */
+         「没有普通权限的快照」听起来像切到管理员就有了。 */
       var noVol = String(window.__dwBootFailedVol || '') === String(window.__dwVol || '').toUpperCase();
       var sc = noVol ? '' : effectiveScope();
-      var main = '这一卷还没有趋势数据。';
+      var main = '还没有趋势数据。';
       var sub = '';
       if (sc === 'normal') {
-        main = '这一卷没有普通权限下采集的快照。';
-        sub = '管理员扫描能看到更多目录，切回左边看。';
+        main = '没有普通权限的快照。';
+        sub = '切到「管理员」查看。';
       } else if (sc === 'elevated') {
-        main = '这一卷没有管理员权限下采集的快照。';
+        main = '没有管理员权限的快照。';
       }
       window.__dwTrendShowEmpty(main, sub);
       return;
@@ -6170,7 +6151,7 @@ function __dwMain(bootSnap) {
 
     var svg = '<svg viewBox="0 0 ' + width + ' ' + height + '" width="100%" height="' + height +
               '" role="img" ' +
-              'aria-label="' + window.__dwVol + ' 盘已用与可用空间趋势折线图" style="display:block">';
+              'aria-label="' + window.__dwVol + ' 盘已用与可用空间趋势图" style="display:block">';
 
     var gridCount = 5;
     for (var i = 0; i <= gridCount; i++) {
@@ -6280,7 +6261,7 @@ function __dwMain(bootSnap) {
       var reused = [];
       if (live.r !== null && !live.rLive) { reused.push('预留') }
       var reusedLine = reused.length
-        ? '&#10;' + reused.join('、') + '沿用最后一份快照'
+        ? '&#10;' + reused.join('、') + '沿用上一份快照'
         : '';
 
       svg += '<circle cx="' + lx + '" cy="' + ly + '" r="11" class="dt-hot"' +
@@ -6314,10 +6295,10 @@ function __dwMain(bootSnap) {
     var tail = points[points.length - 1];
     var spanDelta = (head && tail) ? (tail.u - head.u) : 0;
     var snapCount = live ? points.length - 1 : points.length;
-    var scopeTxt = effectiveScope() === 'normal' ? '普通权限' : '管理员权限';
+    var scopeTxt = effectiveScope() === 'normal' ? '普通' : '管理员';
     document.getElementById('trendTag').textContent =
       timeText(head.t) + ' → ' + (live ? '现在' : timeText(tail.t)) + ' · ' + snapCount +
-      ' 个点 · ' + scopeTxt + '已用 ' + signed(spanDelta);
+      ' 份快照 · ' + scopeTxt + '已用 ' + signed(spanDelta);
   }
 
   /* 卷清单重推之后重画趋势图：末端那个实时点读的是 Windows 的当前值，不重画就停在旧数上。
@@ -6438,7 +6419,7 @@ function __dwMain(bootSnap) {
        区块标题删掉之后，Top N 这件事只能靠列头说清楚，所以列头带「Top5」
        （2026-11-17 用户要求）。右侧沿用「缩减」—— 这个说法在别处用了很久，
        不跟在用户口头的「减少」另造一个词。 */
-    var word = positive ? '增长Top5' : '缩减Top5';
+    var word = positive ? '增长 Top5' : '缩减 Top5';
     var apps = (latest && latest.apps) || [];
     var all = [];
 
@@ -6470,7 +6451,7 @@ function __dwMain(bootSnap) {
 
     if (!all.length) {
       // 哪怕一行都没有，也照常输出带表头的表格，只把文案放进表体居中。
-      box.innerHTML = diffTableHtml(word, diffEmptyRowHtml('没有' + word + '的主体。'));
+      box.innerHTML = diffTableHtml(word, diffEmptyRowHtml('暂无' + (positive ? '增长' : '缩减') + '的主体。'));
       return;
     }
 
@@ -6479,7 +6460,7 @@ function __dwMain(bootSnap) {
          用 className 拼而不是往里塞 inline style —— 颜色只写在 CSS 里一份。 */
       return '<tr class="diff-goto" data-goto-app="' + x.i + '">' +
              '<td class="' + (x.cls ? 'path ' + x.cls : 'path') + '" title="'
-               + esc(x.tip ? x.tip : x.n + '（点击跳到按主体视图）') + '">' + esc(x.n) + '</td>' +
+               + esc(x.tip ? x.tip : x.n + '点击跳到按主体视图') + '">' + esc(x.n) + '</td>' +
              '<td class="sz ' + (positive ? 'up' : 'down') + '">' + esc(signed(x.d)) + '</td>' +
              '<td class="sz note">' + esc(fmt(x.b)) + '</td>' +
              '</tr>';
@@ -6526,10 +6507,10 @@ function __dwMain(bootSnap) {
     // 「需要两次全量快照 / 该快照之前没有更早的全量快照」。这套 PS 版就有，别另写新的。
     else {
       // 两侧都走同一个表壳：即便没有基线，表头「主体 / 增长 / 占用」也该在。
-      document.getElementById('grownBox').innerHTML = diffTableHtml('增长Top5',
-        diffEmptyRowHtml('该快照之前没有更早的全量快照，无法计算差异。'));
-      document.getElementById('shrunkBox').innerHTML = diffTableHtml('缩减Top5',
-        diffEmptyRowHtml('同上'));
+      document.getElementById('grownBox').innerHTML = diffTableHtml('增长 Top5',
+        diffEmptyRowHtml('之前没有更早的全量快照，无法对比。'));
+      document.getElementById('shrunkBox').innerHTML = diffTableHtml('缩减 Top5',
+        diffEmptyRowHtml('暂无缩减的主体。'));
     }
   }
 
@@ -6550,7 +6531,7 @@ function __dwMain(bootSnap) {
 
   // 兜底条目名：appIdx = -1 的目录「没有应用归属」，但它仍然有类别。
   // 叫「未归类目录」会被理解成「没分类」，实际含义是「没归入某个应用」。
-  var UNCLASSIFIED_LABEL = '未归入主体的目录';
+  var UNCLASSIFIED_LABEL = '未归主体目录';
 
   // 切回一个看过的卷时沿用上次的样子（模式 tab + 排序），不要每次都回到「按主体 + 按占用降序」。
   // 只认已知的取值：状态是内存里的，但白名单能挡住旧版本残留的脏值。
@@ -8125,7 +8106,7 @@ function __dwMain(bootSnap) {
       id: 'tree-drill',
       anchor: 'treeBack',
       when: function () { return crumbTrail && crumbTrail.length > 1 },
-      body: '<b>进到下一层了。</b>想回去，点表头左上角的 <span class="k">\u21a9</span> 就行。'
+      body: '<b>已进入下一层。</b>点左上角 <span class="k">\u21a9</span> 返回。'
     }
   ];
 
@@ -8263,21 +8244,21 @@ function __dwMain(bootSnap) {
   function allocTipOf(node) {
     var link = node.linkAlloc || 0;
     // 只有真有硬链接才提这茬：没有硬链接的行去解释一条并不存在的规则，是纯噪音。
-    var dedupe = link > 0 ? '，硬链接不会重复占空间，已去重' : '';
+    var dedupe = link > 0 ? '，已去重硬链接' : '';
     var base;
     if (node.isApp || node.isCat) {
-      base = '属于它的所有目录加起来 ' + fmt(node.alloc) + dedupe;
+      base = '名下所有目录合计 ' + fmt(node.alloc) + dedupe;
     }
     else if (node.ownOnly) {
-      base = '这一层文件夹自己和下面几层里没人认领的零碎文件，共 ' + fmt(node.alloc) + dedupe + '\n'
-           + '里面的已归类主体目录分别算给各自的主体行了，所以这里只剩这点';
+      base = '这一层和下面几层没人认领的零散文件，共 ' + fmt(node.alloc) + dedupe + '\n'
+           + '已归主体的目录已分别计入，这里只剩这些';
     }
     else {
-      base = '连同下面所有内容一共 ' + fmt(node.alloc) + dedupe;
+      base = '连同子目录一共 ' + fmt(node.alloc) + dedupe;
     }
 
     var share = link > 0
-      ? '\n加上硬链接后占用 ' + fmt((node.alloc || 0) + link) + '，才是资源管理器显示的「占用空间」'
+      ? '\n加上硬链接共 ' + fmt((node.alloc || 0) + link) + '，即资源管理器显示的「占用空间」'
       : '';
 
     return base + share;
@@ -8290,10 +8271,10 @@ function __dwMain(bootSnap) {
      照抄库里那套形态下标，别按 form 取反）。Top5 的点击下标从 key 里解析，不另存一份。
      cls 是名字的语义色，跟「按主体」视图的 .tnm.fm-* 同一套：容器紫 / 杂项·零散灰 / 未归类琥珀。 */
   var BUCKET_ROWS = [
-    { form: 3, label: '未归类', key: 'app:-3', cls: 'fm-none', tip: '这些目录还没判断出属于哪个主体。\n到「规则 → 待复核」里给它们写一条规则，也可以让 AI 判。' },
-    { form: 1, label: '容器', key: 'app:-2', cls: 'fm-cont', tip: '装着多个主体的文件夹，比如 AppData、Program Files。\n里面的内容已经分别算给各自的主体了。' },
-    { form: 2, label: '杂项', key: 'app:-1', cls: 'fm-nonapp', tip: '不属于任何主体的目录。\n系统临时文件、卸载残留多半落在这里。' },
-    { form: 4, label: '零散目录', key: 'app:-4', cls: 'fm-scatter', tip: '一堆小目录凑成的地方，每个都不到 1 MB。\n单独列出来没有意义，所以合成一行。' }
+    { form: 3, label: '未归类', key: 'app:-3', cls: 'fm-none', tip: '还没判断归属的目录。\n到「规则 → 待复核」里定归属，也可以让 AI 取证。' },
+    { form: 1, label: '容器', key: 'app:-2', cls: 'fm-cont', tip: '装着多个主体的文件夹，如 AppData、Program Files。\n里面的内容已分别算给各自的主体。' },
+    { form: 2, label: '杂项', key: 'app:-1', cls: 'fm-nonapp', tip: '不属于任何主体。\n临时文件、卸载残留多在这里。' },
+    { form: 4, label: '零散目录', key: 'app:-4', cls: 'fm-scatter', tip: '一堆不到 1 MB 的小目录，合并成一行。' }
   ];
 
   /* form → 那一行。按形态认，因为「按主体」和「按类别（无主 × 形态）」两处标签逐字相同。
@@ -8308,8 +8289,8 @@ function __dwMain(bootSnap) {
 
   /* 「卷根散文件」这个名字是宿主那边的口径常量（Labeler.VolumeRootFiles），
      这里按名字认行，跟上面四个桶同一套做法。 */
-  var VOLUME_ROOT_TIP = '直接放在磁盘最外层、不属于任何文件夹的文件。\n' +
-                        '虚拟内存、休眠文件这类系统文件就放在这里。';
+  var VOLUME_ROOT_TIP = '直接放在盘根、不在任何文件夹里的文件。\n' +
+                        '虚拟内存、休眠文件就在这里。';
 
   /* 名字格的提示文案。只留**说明性**的，路径类的走 data-tip-path（截断才显示，
      见 renderTree 末尾那段委托）。2026-11-29 用户要求：
@@ -8496,17 +8477,17 @@ function __dwMain(bootSnap) {
            改成容器就出「容器」。否则要在弹窗和树之间来回看才能确认改的是哪一行。 */
         if (treeEdit && treeEdit.form) {
           if (treeEdit.form === 'wide') {
-            badges += ' <span class="pill p-cont" title="暂存：保存后这一行按「容器」算，子目录各自判归属">容器</span>';
+            badges += ' <span class="pill p-cont" title="保存后按「容器」算，子目录各自定归属">容器</span>';
           }
           else if (treeEdit.form === 'nonapp') {
             // 杂项用灰标，跟真实渲染一致 —— 之前这里误用了容器的紫标，
             // 改成杂项后文字变了颜色没变，看着像还是容器。
-            badges += ' <span class="pill p-nonapp" title="暂存：保存后这一行按「杂项」算，整棵归到非应用目录">杂项</span>';
+            badges += ' <span class="pill p-nonapp" title="保存后按「杂项」算，整棵不算应用">杂项</span>';
           }
           else {
             // 名字还空着时用黄标（未归类那套），填了才变主体蓝 —— 暂存态也要能一眼看出「还没填」
             var tmpApp = String(treeEdit.app || '').trim();
-            badges += ' <span class="pill ' + (tmpApp ? 'p-app' : 'p-none') + '" title="暂存：保存后这一行归到这个主体">' +
+            badges += ' <span class="pill ' + (tmpApp ? 'p-app' : 'p-none') + '" title="保存后归到这个主体">' +
                       esc(tmpApp || '未填主体') + '</span>';
           }
         }
@@ -8514,8 +8495,8 @@ function __dwMain(bootSnap) {
           // 容器行**无条件标**（2026-11-09 定）：容器跟父容器是两回事，每一层都得能看出
           // 「这一行不是主体、子目录各自判」。跟下面那个「归属变了才标」的规则不同 ——
           // 主体名重复不携带信息，而容器标记本身就是这一行的性质。
-          badges += ' <span class="pill p-cont" title="容器：它本身不是主体。占用 / 文件数 = 自己的散文件加上子容器' +
-                    '的散文件，已归到具体应用的目录不计入；子目录各自判归属">容器</span>';
+          badges += ' <span class="pill p-cont" title="容器不是主体。占用和文件数是自己的散文件加子容器的散文件，' +
+                    '不含已归属目录。">容器</span>';
         }
         else if (appIdxOfRow !== parentAppIdx) {
           /* 标签文字和颜色都由「这一行是什么」决定（2026-11-25）：appIdx ≥ 0 是真实主体，
@@ -8528,16 +8509,16 @@ function __dwMain(bootSnap) {
             var labForm = (node.form !== undefined) ? node.form : 3;
             labCls = labForm === 2 ? 'p-nonapp' : (labForm === 4 ? 'p-scatter' : 'p-none');
           }
-          badges += ' <span class="pill ' + labCls + '" title="这一行归到的主体；子目录若没被单独判过，跟父目录一致">' +
+          badges += ' <span class="pill ' + labCls + '" title="这一行归到的主体；子目录没单独判过就跟随父目录">' +
                     esc(labTxt) + '</span>';
         }
       }
       if (node.ownOnly) {
-        badges += ' <span class="pill p-cont" title="容器：它本身不是主体。这一行的占用 / 文件数 / 云占位 = 自己的散文件 + 全部子容器的散文件，' +
-                  '已归到别的主体 / 类别的目录不计入；展开后只列下一层容器">容器</span>';
+        badges += ' <span class="pill p-cont" title="容器不是主体。占用、文件数、云占位是这一脉的散文件，' +
+                  '不含已归属目录。展开只看下一层容器。">容器</span>';
       }
       if (node.cloud > 0) {
-        badges += ' <span class="pill p-cloud" title="云占位：这些字节在云上（OneDrive / 网盘等），本地只留了占位文件，不占盘">云占位 ' + esc(fmt(node.cloud)) + '</span>';
+        badges += ' <span class="pill p-cloud" title="文件在云端（OneDrive 等），本地只有占位，不占盘">云占位 ' + esc(fmt(node.cloud)) + '</span>';
       }
       /* 「N 处」= 这一行展开后能看到几行。
          数字必须来自**数据**（摘要里的 tc / 全量建出来的 children），不能只看 children：
@@ -8551,7 +8532,7 @@ function __dwMain(bootSnap) {
       /* 「加载中」对所有行都显示 —— 它原来缩在 `!isApp && !isCat` 里面，
          而主体行（isApp）和类别行（isCat）正好是唯一走按需加载的两种，
          于是点了之后界面上什么都不变（2026-11-10 用户报的）。 */
-      if (node.loading) { badges += ' <span class="p-load" title="正在加载这一层…"><i></i></span>'; }
+      if (node.loading) { badges += ' <span class="p-load" title="加载中…"><i></i></span>'; }
       if (!node.isApp && !node.isCat) {
         // 「已删除」标记直接用 node.gone 判断，别依赖 record.flags：
         // diff.all 有 1KB 阈值过滤，own≈0 的聚合目录（全是被删子目录、自身没文件）没有 flags 记录，
@@ -8575,10 +8556,10 @@ function __dwMain(bootSnap) {
       // 它们的占用本来就是名下所有目录自身占用之和，再显示一遍「自身占用」只是重复。
       // 容器行不在此列 —— 它代表「自己这一脉的散文件」，那个数是实的。
       var ownCellHtml = esc(fmt(ownUniq));
-      var ownCellTip = '该目录自身文件（不含子目录内文件）的占用，已扣掉硬链接；低于采集门槛的子目录不单列，其占用也并在这里';
+      var ownCellTip = '只算这一层自己的文件，已去重硬链接。低于采集门槛的子目录并在这里。';
       if (node.isApp || node.isCat) {
         ownCellHtml = '<span class="tdn zero">—</span>';
-        ownCellTip = '聚合行没有「自身」这一层：它的占用就是名下所有目录自身占用之和，看「占用」列';
+        ownCellTip = '聚合行没有自身占用，看「占用」列。';
       }
       if (deltaValue !== 0) {
         var cls = deltaValue > 0 ? 'up' : 'down';
@@ -8586,11 +8567,11 @@ function __dwMain(bootSnap) {
         deltaTip = node.gone
           ? ('已删除，释放 ' + signed(Math.abs(deltaValue)))
           : (node.ownOnly
-              ? ('自身 + 子容器变化 ' + signed(deltaValue) + '（容器行只算自己这一脉的散文件）')
-              : ('含子树 ' + signed(deltaValue) + '　自身变化 ' + signed(ownDelta)));
+              ? ('自身 + 子容器 ' + signed(deltaValue) + '（只算这一脉散文件）')
+              : ('含子树 ' + signed(deltaValue) + ' · 自身 ' + signed(ownDelta)));
       }
       else if (record) {
-        deltaTip = '自身与子树均无变化';
+        deltaTip = '无变化';
       }
 
       // 自身变化列：该目录直接文件的变化（已扣除子目录；门槛以下子目录的变化也并在这里）。
@@ -8642,9 +8623,9 @@ function __dwMain(bootSnap) {
         var vss = (latest && latest.vssCount !== undefined && latest.vssCount !== null)
           ? Number(latest.vssCount) : -1;
         filesCell = vss >= 0
-          ? '<span class="tc" title="卷影副本（VSS 差异区）：这一行的文件和占用不在目录树里，' +
-            '这里显示本卷的备份点数量 —— ' + vss + ' 个。占用按 WMI 报的差异区大小补的">' + vss + ' 个</span>'
-          : '<span class="tc" title="卷影副本：本次没采到备份点数量（读 VSS 要提权，普通权限扫描拿不到）">—</span>';
+          ? '<span class="tc" title="卷影副本（VSS）：文件和占用不在目录树里，' +
+            '这里显示本卷的备份点数。占用按 WMI 报的差异区补。">' + vss + ' 个</span>'
+          : '<span class="tc" title="卷影副本：本次没采到备份点数（需要管理员权限）">—</span>';
       }
       else {
         filesCell = '<span class="tc">' + esc(node.files.toLocaleString()) + '</span>';
@@ -8677,7 +8658,7 @@ function __dwMain(bootSnap) {
                 '" title="撤销这一条的改动">↶</button>'
               : '') +
             '<button type="button" class="t-pen" data-pen="' + rowId +
-              '" title="给这条目录单独定规则（占位 / 这个目录本身，不含子目录）">✎</button>' +
+              '" title="给这条目录单独定规则（只管这一层，不含子目录）">✎</button>' +
             '</span>';
         }
       }
@@ -8709,12 +8690,12 @@ function __dwMain(bootSnap) {
 
       var denShareCls = denSelf ? ' den' : (denSub ? ' den-sub' : '');
       var denShareTip = denSelf
-        ? '该目录无权限读取，这个数只统计到读得到的部分'
-        : (denSub ? '部分子目录无权限读取，这个数只统计到读得到的部分' : '');
+        ? '无权限读取，只统计到读得到的部分'
+        : (denSub ? '部分子目录无权限，只统计到读得到的部分' : '');
 
       var denSelfCls = denSelf ? ' den' : '';
       var denSelfTip = denSelf
-        ? '该目录自身无权限读取，自身占用只统计到读得到的文件'
+        ? '自身无权限，只统计到读得到的文件'
         : '';
 
       // 名字格的两套提示，二选一（理由见 rowTipOf 上面那段）：
@@ -8746,9 +8727,9 @@ function __dwMain(bootSnap) {
           '<span class="to' + denSelfCls +
             '"' + (denSelfCls ? ' data-tip-den="self"' : '') +
             ' title="' + esc((denSelfCls ? denSelfTip + '\n' : '') + ownCellTip) + '">' + ownCellHtml + '</span>' +
-          '<span class="tdn" title="该目录直接文件的变化（已扣除子目录；门槛以下子目录的变化也并在这里）。本次被删掉的子目录，其释放量也记在这一格 —— 去目录树展开该行能看到（灰色删除线）">' + ownHtml + '</span>' +
+          '<span class="tdn" title="该目录直接文件的变化，不含子目录（门槛以下子目录的变化并入）。被删子目录的释放量也记在这里。">' + ownHtml + '</span>' +
           filesCell +
-          '<span class="tlk" title="硬链接占用：同一份数据同时挂在另一条路径上，删掉当前这条不会释放这部分空间。占用 + 硬链接 = 资源管理器显示的占用空间。">' +
+          '<span class="tlk" title="硬链接占用：同一份数据还挂在别处，删掉这条不会释放。占用 + 硬链接 = 资源管理器显示的占用空间。">' +
             (linkSum > 0 ? esc(fmt(linkSum)) : '<span class="tdn zero">—</span>') + '</span>' +
           (node.isApp || node.isCat
             ? '<span></span>'
@@ -8799,33 +8780,33 @@ function __dwMain(bootSnap) {
         ((crumbTrail && crumbTrail.length > 1)
           ? '<span class="tw tree-back" id="treeBack" title="返回上一层">\u21a9</span>'
           : '<span class="tw"></span>') +
-        '<span class="tl">' + sortHead('name', nameHead, '点击按名称排序，再点一次切换升 / 降序') + '</span>' +
-        '<span class="tn">' + sortHead('alloc', '占用', '去重后的真实占用：已扣掉「同一份数据挂在别的路径」的部分。点击按占用排序，再点一次切换升 / 降序') + '</span>' +
+        '<span class="tl">' + sortHead('name', nameHead, '点击排序，再点切换升 / 降序') + '</span>' +
+        '<span class="tn">' + sortHead('alloc', '占用', '去重后的占用，已扣掉硬链接。点击排序，再点切换升 / 降序') + '</span>' +
         '<span class="td" style="color:var(--fg-2);font-weight:600">' +
-          sortHead('delta', '变化', '点击按含子树的变化排序（真实磁盘分配口径，云端 / 手机占位文件不计入），再点一次切换升 / 降序') +
+          sortHead('delta', '变化', '按含子树的变化排序（实际占用，不含云占位）。点击排序，再点切换升 / 降序') +
         '</span>' +
         '<span class="to" style="color:var(--fg-2);font-weight:600">' +
-          sortHead('ownAlloc', '自身占用', '目录自己的散文件（不含子目录）。低于采集门槛的子目录不单列，它的占用也并在这里。聚合行 = 名下所有目录自身占用之和。点击按这一列排序，再点一次切换升 / 降序') +
+          sortHead('ownAlloc', '自身占用', '这一层自己的文件，不含子目录；低于门槛的子目录并入。聚合行为名下目录之和。点击排序，再点切换升 / 降序') +
         '</span>' +
         '<span class="tdn" style="color:var(--fg-2);font-weight:600">' +
-          sortHead('own', '自身变化', '该目录直接文件的变化，不含子目录（低于采集门槛的子目录的变化也并在这里）。注意：本次被删掉的子目录，其释放量也记在这一格 —— 整块消失的东西没有别的地方可挂。去目录树展开该行能看到具体是谁（灰色删除线）') +
+          sortHead('own', '自身变化', '直接文件的变化，不含子目录（低于门槛的并入）。被删子目录的释放量也记在这里。') +
         '</span>' +
         '<span class="tc">文件</span>' +
-        '<span class="tlk" title="同一份数据同时挂在别的路径上、删除当前这条不会释放的量。占用 + 硬链接 = 资源管理器显示的占用空间">硬链接</span>' +
+        '<span class="tlk" title="同一份数据挂在别处，删掉这条不会释放的量。占用 + 硬链接 = 资源管理器显示的占用空间">硬链接</span>' +
         '<span></span>' +
       '</div>';
 
     var html;
     if (lines.length === 0) {
       html = '<div class="tree-wrap"><div class="tree-body">' +
-             '<div class="tree-empty-row">没有匹配的目录。</div></div></div>';
+             '<div class="tree-empty-row">没有匹配的目录</div></div></div>';
     }
     else {
       html = '<div class="tree-wrap">' +
              '<div class="tree-head-row">' + head + '</div>' +
              '<div class="tree-body">' + lines.join('') +
-             (truncated ? '<div class="tree-empty-row">结果过多，仅显示前 ' + MAX_ROWS +
-              ' 行，请输入更精确的关键词。</div>' : '') +
+             (truncated ? '<div class="tree-empty-row">结果过多，只显示前 ' + MAX_ROWS +
+              ' 行，请输入更精确的关键词</div>' : '') +
              '</div></div>';
     }
 
@@ -9821,7 +9802,7 @@ function __dwMain(bootSnap) {
       // 连摘要都没有（今天之前扫的老快照）。**不主动拉全量** —— 拉取入口只留
       // 「展开节点」一处；这里给出可操作的提示，而不是让用户对着「正在加载」干等。
       var box0 = document.getElementById('exploreBox');
-      if (box0) { box0.innerHTML = '<div class="empty">这份快照没有摘要数据，重新扫描一次即可</div>'; }
+      if (box0) { box0.innerHTML = '<div class="empty">这份快照没有摘要，重扫一次即可</div>'; }
       return;
     }
 
@@ -9856,7 +9837,7 @@ function __dwMain(bootSnap) {
 
     // 「占用明细」标题删掉之后这个 tag 也不在了（2026-11-17），判空留着是为了别处复用这块
     if (tag) {
-      tag.textContent = total.toLocaleString() + (currentMode === 'tree' ? ' 条记录' : ' 项');
+      tag.textContent = total.toLocaleString() + (currentMode === 'tree' ? ' 个目录' : ' 项');
     }
 
     renderTools();
@@ -10082,7 +10063,7 @@ function __dwMain(bootSnap) {
       '<div class="snap-wrap cmp-wrap" id="cmpWrap" hidden>' +
         '<div class="snap-bar">' +
           '<button type="button" class="snap-btn" id="cmpPickBtn" aria-expanded="false" aria-controls="cmpMenu"' +
-                  ' title="只列跟当前快照同权限口径、且更早的快照">' +
+                  ' title="只列同权限、更早的快照">' +
             '<span class="s-lab">对比快照</span>' +
             '<span class="s-txt" id="cmpTxt"></span>' +
             '<span class="s-car" aria-hidden="true">&#9662;</span>' +
@@ -10091,7 +10072,7 @@ function __dwMain(bootSnap) {
           // 它占的就是上一行「收起」那颗按钮的位置 —— 同一个 class 同两个字，
           // 宽度天然一致，两行的框右边不用再靠占位格去凑。
           '<button type="button" class="snap-toggle sec" id="cmpResetBtn"' +
-                  ' title="回到最新快照与上一份同口径快照的对比">重置</button>' +
+                  ' title="回到默认对比">重置</button>' +
         '</div>' +
         '<div class="snap-menu" id="cmpMenu" hidden></div>' +
       '</div>' +
@@ -10146,14 +10127,14 @@ function __dwMain(bootSnap) {
       var e = String(item.engine || '').toLowerCase();
       var name = e === 'mft' ? 'MFT' : (e === 'ntquery' ? '枚举' : '');
       if (!name) {
-        return '<span title="这份快照没记录扫描引擎与耗时（早期版本或脚本导入）">—</span>';
+        return '<span title="这份快照没有引擎和耗时记录">—</span>';
       }
       var s = item.scanSec;
       var secText = (s === null || s === undefined || s <= 0) ? ''
         : (s < 1 ? '不到 1 秒' : (s < 60 ? Math.round(s) + ' 秒' : (s / 60).toFixed(1) + ' 分'));
       var tip = e === 'mft'
-        ? 'MFT：直读 $MFT，需要管理员权限（engine=mft）'
-        : '逐目录枚举 NtQueryDirectoryFile，普通权限也能跑（engine=ntquery）';
+        ? 'MFT：直读 $MFT，需管理员权限'
+        : '枚举：逐目录读取，普通权限可用';
       return '<span title="' + esc(tip) + '">' + esc(name) +
              (secText ? ' · ' + esc(secText) : '') + '</span>';
     }
@@ -10171,7 +10152,7 @@ function __dwMain(bootSnap) {
           + ' title="编辑备注：' + esc(note) + '" aria-label="编辑备注">' + NOTE_PENCIL_SVG + '</button>';
       }
       return '<button type="button" class="snap-note-btn add" data-note-edit="' + item.id + '"'
-        + ' title="给这份快照加备注" aria-label="加备注">＋ 备注</button>';
+        + ' title="添加备注" aria-label="添加备注">＋ 备注</button>';
     }
 
     function noteLineHtml(item, noindent) {
@@ -10184,7 +10165,7 @@ function __dwMain(bootSnap) {
     function rowHtml(item, index) {
       // 清单里列的都是库里 done 的快照，正常都有数据；判不出来时只是不给点。
       var usable = snapAvailable(item.id);
-      var badge = isLatestSnap(item.id) ? '最新' : (usable ? '' : '无数据文件');
+      var badge = isLatestSnap(item.id) ? '最新' : (usable ? '' : '无数据');
 
       return '<tr data-idx="' + index + '"' + (usable ? '' : ' class="off"') + '>' +
              '<td class="path"><div class="snap-cell">' +
@@ -10236,8 +10217,8 @@ function __dwMain(bootSnap) {
           '<th>快照时间</th>' +
           '<th style="text-align:right">已用</th>' +
           '<th style="text-align:right">可用</th>' +
-          '<th style="text-align:right" title="卷级已用空间之差：本份 used − 同组（同权限）上一份 used，右侧标着两者的时间间隔。跨口径相减是假数：普通扫描少看见几百个目录">较上次（卷级）</th>' +
-          '<th style="text-align:right" title="扫描引擎与墙钟耗时。MFT = 直读 $MFT（需管理员），枚举 = NtQueryDirectoryFile（普通权限）。引擎不同也能比；不能相减的只有权限口径（普通 / 管理员）">引擎 / 耗时</th>' +
+          '<th style="text-align:right" title="卷级已用之差：本份 − 上一份同权限快照，右侧为两次扫描间隔。跨权限相减是假数。">较上次（卷级）</th>' +
+          '<th style="text-align:right" title="MFT：直读 $MFT，需管理员。枚举：NtQueryDirectoryFile，普通权限可用。引擎不同可比，权限不同不可比。">引擎 / 耗时</th>' +
         '</tr></thead></table></div>' +
       '<div class="diff-scroll"><table>' + snapColsHtml + '<tbody>' + rows + '</tbody></table></div>';
 
@@ -10283,8 +10264,8 @@ function __dwMain(bootSnap) {
         cmpBtn.setAttribute('aria-expanded', cmpOpen ? 'true' : 'false');
         cmpBtn.disabled = earlier.length === 0;
         cmpBtn.title = earlier.length
-          ? (cmpOpen ? '收起对比框（基线不变）' : '跟同口径的任意一份更早快照对比')
-          : '同权限口径（' + modeTextOf(cur && cur.mode) + '）下没有更早的快照，无法对比';
+          ? (cmpOpen ? '收起（基线不变）' : '选一份更早的同权限快照对比')
+          : '没有更早的' + modeTextOf(cur && cur.mode) + '权限快照可对比';
       }
 
       // 「重置」= 回到「最新快照 vs 它上一份同口径快照」。已经在那个状态就灰掉 ——
@@ -10295,8 +10276,8 @@ function __dwMain(bootSnap) {
                         && (compareSnapId || 0) === dflt;
         cmpReset.disabled = atDefault;
         cmpReset.title = atDefault
-          ? '现在就是最新快照与上一份同口径快照的对比'
-          : '回到最新快照与上一份同口径快照的对比';
+          ? '已是默认对比'
+          : '回到默认对比';
       }
 
       if (!cmpOpen) { return; }
@@ -10340,8 +10321,8 @@ function __dwMain(bootSnap) {
             '<th>快照时间</th>' +
             '<th style="text-align:right">已用</th>' +
             '<th style="text-align:right">可用</th>' +
-            '<th style="text-align:right" title="这份比当前快照早多久">比当前早</th>' +
-            '<th style="text-align:right" title="扫描引擎与墙钟耗时。引擎不同也能比（MFT 升级后历史不断），不能相减的只有权限口径">引擎 / 耗时</th>' +
+            '<th style="text-align:right" title="比当前快照早多久">比当前早</th>' +
+            '<th style="text-align:right" title="扫描引擎与耗时。引擎不同也能比，权限口径不同不可比。">引擎 / 耗时</th>' +
           '</tr></thead></table></div>' +
           '<div class="diff-scroll"><table>' + snapColsHtml + '<tbody>' + rows + '</tbody></table></div>';
       }
@@ -10368,10 +10349,10 @@ function __dwMain(bootSnap) {
       }
 
       if (!baseTime) {
-        return '<i title="同权限口径下没有更早的快照，没法比">无对比基线</i>';
+        return '<i title="没有更早的同权限快照">无基线</i>';
       }
 
-      return '<u title="对比基线 ' + esc(baseTime) + '（卷级已用空间之差：这一份的已用 − 基线那份的已用）">较 ' +
+      return '<u title="对比基线 ' + esc(baseTime) + '（卷级已用之差）">较 ' +
              esc(baseTime) + ' ' + deltaHtml(deltaVal) +
              (span && deltaVal !== null ? ' <i>' + esc(span) + '</i>' : '') + '</u>';
     }
@@ -10528,10 +10509,10 @@ function __dwMain(bootSnap) {
 
     var lead = document.getElementById('snapDelLead');
     var sub = document.getElementById('snapDelSub');
-    if (lead) { lead.textContent = '删除 ' + item.time + ' 这份快照？' }
+    if (lead) { lead.textContent = '删除 ' + item.time + ' 的快照？' }
     if (sub) {
-      sub.textContent = '删除后不能恢复。删掉的空间会被后续扫描复用，不会立刻还给磁盘。'
-        + (isLatestSnap(item.id) ? '这是当前卷最新的一份，删完会回落到上一份。' : '');
+      sub.textContent = '删除后无法恢复。磁盘空间要等后续扫描复用，不会立刻释放。'
+        + (isLatestSnap(item.id) ? '这是最新快照，删后会回落到上一份。' : '');
     }
 
     var mask = document.getElementById('snapDelMask');
@@ -10559,7 +10540,7 @@ function __dwMain(bootSnap) {
        一直不动的：消息根本没发出去，宿主日志里一行都没有。 */
     try {
       if (!window.chrome || !window.chrome.webview || !window.chrome.webview.postMessage) {
-        throw new Error('宿主未连接');
+        throw new Error('未连接到客户端');
       }
       window.chrome.webview.postMessage({
         action: 'snapshots', op: 'delete', id: id, vol: String(window.__dwVol || ''),
@@ -10600,7 +10581,7 @@ function __dwMain(bootSnap) {
     }
 
     closeSnapDelete();
-    if (window.__dwToast) { window.__dwToast('已删除这份快照', 'ok') }
+    if (window.__dwToast) { window.__dwToast('已删除快照', 'ok') }
   };
 
   if (document.getElementById('snapDelMask')) {
@@ -10685,7 +10666,7 @@ function __dwMain(bootSnap) {
       if (!item) { return; }
 
       if (!snapAvailable(item.id)) {
-        if (snapSetStatus) { snapSetStatus('该快照在库里找不到（可能已被历史上限裁掉）。', true); }
+        if (snapSetStatus) { snapSetStatus('找不到这份快照（可能已被上限清理）。', true); }
         return;
       }
 
@@ -10719,7 +10700,7 @@ function __dwMain(bootSnap) {
       var cur = snapItems[snapIndexOf(currentSnapId)];
       var earlier = snapEarlierOf(cur);
       if (earlier.length === 0) {
-        if (snapSetStatus) { snapSetStatus('同权限口径下没有更早的快照，没有可以对比的对象。', false); }
+        if (snapSetStatus) { snapSetStatus('没有更早的同权限快照可对比。', false); }
         return;
       }
 
@@ -10809,7 +10790,7 @@ function __dwMain(bootSnap) {
     s.onload = function () {
       var nd = window.DASH_DATA;
       if (!nd || !nd.meta) {
-        if (headSub) { headSub.textContent = '加载卷数据失败：' + s.src + '（该卷可能还没跑过 build.ps1）'; }
+        if (headSub) { headSub.textContent = '加载卷数据失败：' + s.src + '（该卷可能还没有扫描数据）'; }
         volLoading = false;
         return;
       }
@@ -10839,7 +10820,7 @@ function __dwMain(bootSnap) {
       bs.onload = function () {
         var payload = (window.SNAP_DATA || {})[currentStamp];
         if (!payload) {
-          if (headSub) { headSub.textContent = '数据文件里没有 ' + currentStamp + ' 的内容，重新运行 build.ps1 可生成'; }
+          if (headSub) { headSub.textContent = '没有 ' + currentStamp + ' 的数据，重新扫描一次即可'; }
           volLoading = false;
           return;
         }
@@ -10849,13 +10830,13 @@ function __dwMain(bootSnap) {
         volLoading = false;
       };
       bs.onerror = function () {
-        if (headSub) { headSub.textContent = '加载最新快照失败：' + bs.src + '，重新运行 build.ps1 可生成'; }
+        if (headSub) { headSub.textContent = '加载最新快照失败：' + bs.src + '，请重新扫描'; }
         volLoading = false;
       };
       document.head.appendChild(bs);
     };
     s.onerror = function () {
-      if (headSub) { headSub.textContent = '加载卷数据失败：' + s.src + '（该卷可能还没跑过 build.ps1）'; }
+      if (headSub) { headSub.textContent = '加载卷数据失败：' + s.src + '（该卷可能还没有扫描数据）'; }
       volLoading = false;
     };
     document.head.appendChild(s);
@@ -11078,7 +11059,7 @@ function __dwMain(bootSnap) {
   function requestSnapshot(snapId, cmp) {
     if (!window.chrome || !window.chrome.webview || !window.chrome.webview.postMessage) {
       snapLoading = false;
-      setSnapStatus('宿主未连接，无法加载历史快照', true);
+      setSnapStatus('未连接到客户端，无法加载历史快照', true);
       return;
     }
     // have = 页面上**已经显示**的那一份。宿主据此判断能不能只回 diff 那一段：
@@ -11257,7 +11238,7 @@ function __dwMain(bootSnap) {
     }
 
     if (!snapId) {
-      box.innerHTML = '<div class="sum-empty">还没有选择快照。</div>';
+      box.innerHTML = '<div class="sum-empty">还没有选中快照。</div>';
       return;
     }
     var key = sumKey(vol, snapId, cmpId);
@@ -11345,47 +11326,45 @@ function __dwMain(bootSnap) {
      改这两个功能发什么的时候，回来同步这里，别让声明变成假的。 */
   var PRIVACY = {
     'ai-summary': {
-      title: '隐私说明 · AI 生成概述',
+      title: '隐私说明 · 生成概述',
       html:
-        '<p>这个功能会把下面这些内容发给你自己配置的模型接口。</p>' +
+        '<p>会把以下内容发给你配置的模型接口。</p>' +
         '<p><b>会发</b></p>' +
         '<ul>' +
-        '<li>这块盘的汇总数字：总容量、已用、可用、预留存储、隐藏占用</li>' +
+        '<li>卷的汇总：总容量、已用、可用、预留存储、隐藏占用</li>' +
         '<li>变化最大的目录<b>路径</b>和增减量（最多 15 条）</li>' +
         '<li>各主体、各分类的占用排行（最多 12 条）</li>' +
-        '<li>文件数、目录数、上次扫描用了多久</li>' +
+        '<li>文件数、目录数、上次扫描耗时</li>' +
         '</ul>' +
         '<p><b>不会发</b></p>' +
         '<ul>' +
-        '<li><b>你的文件内容 —— 一个字节都不读。</b>这个功能只读快照里已经算好的数字，' +
-        '不打开任何文件</li>' +
-        '<li>除了你自己的模型接口，不发往任何别的地方</li>' +
+        '<li><b>不读文件内容。</b>只用快照里算好的数字，不打开任何文件</li>' +
+        '<li>除你配置的模型接口外，不发往别处</li>' +
         '</ul>' +
-        '<p>有一点要说明：目录路径里带着你的用户名（<code>C:\\Users\\你的名字\\…</code>），' +
-        '它会跟着变化最大的目录一起发出去。</p>'
+        '<p>注意：目录路径含用户名（<code>C:\\Users\\你的名字\\…</code>），' +
+        '会随变化最大的目录一起发出。</p>'
     },
     'ai-review': {
-      title: '隐私说明 · AI 取证',
+      title: '隐私说明 · 取证',
       html:
-        '<p>这个功能让模型自己找证据，再给这条目录下结论。找什么、发什么，下面写清楚。</p>' +
+        '<p>模型会自己找证据，再给这条目录下结论。找什么、发什么如下。</p>' +
         '<p><b>会发</b></p>' +
         '<ul>' +
-        '<li>待判目录的完整路径、占用、文件数、为什么会进待复核</li>' +
-        '<li>模型要求取证时，它可能读到：目录下的<b>文件名</b>、exe 的版本信息' +
+        '<li>待判目录的完整路径、占用、文件数、进待复核的原因</li>' +
+        '<li>模型取证时可能读到：目录下的<b>文件名</b>、exe 版本信息' +
         '（公司名 / 产品名）、已采集的卸载项和快捷方式名</li>' +
-        '<li>必要时读程序文件（exe / dll / sys 等）里的<b>字符串片段</b>，用来判断这是' +
-        '哪个软件 —— 只发命中的那几段，不发整个文件</li>' +
+        '<li>必要时读 exe / dll / sys 里的<b>字符串片段</b>判断是哪个软件，' +
+        '只发命中的片段，不发整个文件</li>' +
         '</ul>' +
         '<p><b>不会做</b></p>' +
         '<ul>' +
-        '<li><b>不下载云端文件。</b>只在本机留了占位符的文件（OneDrive 之类）一律不读内容 —— ' +
-        '读它等于让云盘把整个文件拉回本地</li>' +
-        '<li><b>不读你的文档、照片、视频、聊天记录、数据库。</b>取证工具是白名单，只能碰' +
-        '上面列的那几类，读取范围只在待判目录里</li>' +
-        '<li>不修改、不删除任何文件，全部只读</li>' +
-        '<li>取证次数有上限，用完就停，不会无限翻你的盘</li>' +
+        '<li>不下载云端文件。OneDrive 等占位文件不读内容，否则会把文件拉回本地。</li>' +
+        '<li>不读文档、照片、视频、聊天记录、数据库。工具是白名单，只碰上面几类，' +
+        '范围限于待判目录。</li>' +
+        '<li>只读，不修改、不删除任何文件</li>' +
+        '<li>取证次数有上限，用完即停</li>' +
         '</ul>' +
-        '<p>结论只是草稿：写进待复核那一行，你点「保存」才进规则库。不同意也可以手动定归属。</p>'
+        '<p>结论只是草稿：填入待复核那一行，点「保存」才进规则库。也可以手动改。</p>'
     }
   };
 
@@ -11461,7 +11440,7 @@ function __dwMain(bootSnap) {
     if (!snapId || !vol) { return }
     if (!window.__dwModelReady) {
       // 这里在 __dwMain 的闭包里，没有规则页那个 toast()，直接走全局的
-      window.__dwToast('还没配模型：设置 → 模型配置（自定义填接口地址 / 模型 / API Key，或免费试用填授权码）', 'err');
+      window.__dwToast('模型未配置，请到 设置 → 模型配置', 'err');
       return;
     }
 
@@ -11499,10 +11478,10 @@ function __dwMain(bootSnap) {
   });
 
   function missingSummary(stamp) {
-    return '<div class="sum-empty">这份快照还没有概述。' +
-      '<div class="sum-hint">可以现在让模型写一份：材料是本快照与「对比快照」的差异数字，' +
-      '不读文件内容，写完存本地。换一个对比基线就是另一份概述，互不覆盖。</div>' +
-      '<div class="sum-act">' + sumGenBtnHtml('用 AI 生成概述', true) + '</div>' +
+    return '<div class="sum-empty">还没有概述。' +
+      '<div class="sum-hint">可以让模型写一份：只发本快照与对比快照的差异数字，' +
+      '不读文件，结果存本地。换基线会另写一份。</div>' +
+      '<div class="sum-act">' + sumGenBtnHtml('生成概述', true) + '</div>' +
       '</div>';
   }
 
@@ -11646,26 +11625,23 @@ function __dwMain(bootSnap) {
     // 当前 diff 的区间就和正文不一致了，这时候数字会对不上，得提醒重新生成。
     var warn = '';
     if (payload.fromT && diff && diff.fromT && String(payload.fromT) !== String(diff.fromT)) {
-      warn = '<div class="sum-warn">这段概述的对比基线是 ' + esc(timeText(payload.fromT)) +
-        '，而当前快照的基线是 ' + esc(timeText(diff.fromT)) +
-        '，文中的变化量与下方「差异」栏可能对不上。' +
-        '点下面的「重新生成」按当前基线再写一份。</div>';
+      warn = '<div class="sum-warn">这份概述按基线 ' + esc(timeText(payload.fromT)) +
+        ' 生成，当前基线是 ' + esc(timeText(diff.fromT)) +
+        '，变化量可能对不上。点「重新生成」按当前基线重写。</div>';
     }
 
     // 编写者：优先用打包时传入的 -Model。留空说明打包时没传，如实写「未标注」——
     // 不要默认成「手工编写」：概述实际上一直是模型写的，那样写等于标错来源。
-    var who = payload.model ? ('模型 ' + esc(payload.model)) : '未标注编写者';
+    var who = payload.model ? ('模型 ' + esc(payload.model)) : '未标注模型';
 
     // 三处说明（原来的标题下提示、元信息行、正文末尾免责声明）合并到正文末尾一整块，
     // 统一用「生成于……」那行的样式：小字、次要色、不抢正文。
     var footLine = '<div class="sum-meta sum-foot">生成于 ' + esc(timeText(payload.generatedAt)) +
       '　·　' + who +
-      '　·　对比基线 ' + (payload.fromT ? esc(timeText(payload.fromT)) : '（首份快照，无基线）') +
+      '　·　对比基线 ' + (payload.fromT ? esc(timeText(payload.fromT)) : '（首份快照）') +
       ' → ' + esc(timeText(payload.toT)) + '</div>';
-    var footNote = '<div class="sum-meta">这段文字由 AI 依据本快照与对比快照的差异材料写成，' +
-      '讲清「发生了什么、是什么东西、能不能删」；数字均来自扫描数据，' +
-      '与下方「占用明细」同口径（主体 / 类别的变化含已删除目录的释放；未归类、容器、杂项这三个桶的散文件不算在主体行里），' +
-      '结论仅供参考。</div>';
+    var footNote = '<div class="sum-meta">由 AI 根据两次快照的差异生成，数字来自扫描数据，' +
+      '口径同下方「占用明细」，仅供参考。</div>';
 
     // 有概述时也给一个重生成入口：基线对不上、或者材料变了，否则那条提示没有处置手段。
     var again = '<div class="sum-act">' + sumGenBtnHtml(errorText ? '重试' : '重新生成', false) + '</div>';
@@ -11944,7 +11920,7 @@ function __dwMain(bootSnap) {
      加载失败时把原因写到头部副标题，别留一片空白让人猜。 */
   /* 桌面端：首份快照由宿主随 __dwBoot 一起注入，不再用 <script> 拉文件。 */
   if (!bootSnap) {
-    document.getElementById('headSub').textContent = '没有可用的快照数据，先点右上角扫描';
+    document.getElementById('headSub').textContent = '还没有扫描数据，点右上角开始扫描';
     return;
   }
 
@@ -12165,11 +12141,11 @@ function bindNotePopOnce() {
       : '';
 
     if (info.pruned > 0) {
-      snapDesc.textContent = '已删掉 ' + info.pruned + ' 份，现在剩 ' + info.total
+      snapDesc.textContent = '已删 ' + info.pruned + ' 份，现剩 ' + info.total
         + ' 份（上限 ' + info.limit + '）。';
     } else if (info.limit > 0) {
       snapDesc.textContent = '上限 ' + info.limit + ' 份，当前 ' + info.total + ' 份'
-        + (info.total > info.limit ? '，超出的会在下次扫描后清掉。' : '。') + unit;
+        + (info.total > info.limit ? '，超出的下次扫描后清理。' : '。') + unit;
     } else {
       snapDesc.textContent = '0 = 不限。当前 ' + info.total + ' 份。' + unit;
     }
@@ -12194,7 +12170,7 @@ function bindNotePopOnce() {
         limWant = n;
         document.getElementById('limLead').textContent = '上限改成 ' + n + ' 份';
         document.getElementById('limSub').textContent = '当前 ' + snapTotal + ' 份，'
-          + '会删掉 ' + (snapTotal - n) + ' 份更早的历史快照。';
+          + '将删除 ' + (snapTotal - n) + ' 份更早的快照。';
         limMask.hidden = false;
         return;                    // 等用户决定，输入框先不动
       }
@@ -12263,7 +12239,7 @@ function bindNotePopOnce() {
     if (!modelDesc) { return }
     if (window.__dwModelReady) { modelDesc.textContent = ''; modelDesc.hidden = true; return }
     if (mfMode === 'trial') { modelDesc.textContent = ''; modelDesc.hidden = true; return }
-    modelDesc.textContent = '未配置。填接口地址、模型名和 API Key，待复核页就能让模型取证给建议。';
+    modelDesc.textContent = '未配置。填好接口地址、模型和 API Key 后，可在待复核页用 AI 取证。';
     modelDesc.hidden = false;
   }
 
@@ -12293,7 +12269,7 @@ function bindNotePopOnce() {
     }
     if (mfTrialKey) { mfTrialKey.value = ''; }
     if (mfTrialState) {
-      mfTrialState.textContent = info.hasTrialKey ? '已配置' : '未配置，点「获取」按钮免费领取授权码';
+      mfTrialState.textContent = info.hasTrialKey ? '已配置' : '未配置，点「获取」免费领取授权码';
     }
 
     window.__dwModelReady = !!info.ready;
@@ -12377,7 +12353,7 @@ function bindNotePopOnce() {
         return;
       }
       if (raw.indexOf('pz_live_') !== 0) {
-        mfShowHint(mfTrialHint, '授权码应以 pz_live_ 开头，请到小程序「接入」页复制。', 'err');
+        mfShowHint(mfTrialHint, '授权码以 pz_live_ 开头，请到小程序「接入」页复制。', 'err');
         return;
       }
       mfPending = 'trial';
@@ -12451,7 +12427,7 @@ function bindNotePopOnce() {
 
     if (payload.state === 'newer') {
       var notes = payload.notes ? '（' + payload.notes + '）' : '';
-      setHint('发现新版本 ' + payload.latest + notes + '。当前 ' + payload.current + '。', 'ok');
+      setHint('发现新版本 ' + payload.latest + notes + '，当前 ' + payload.current + '。', 'ok');
       if (aboutCheck) { aboutCheck.textContent = '打开下载页' }
       return;
     }
@@ -12459,13 +12435,13 @@ function bindNotePopOnce() {
     if (aboutCheck) { aboutCheck.textContent = '检查更新' }
 
     if (payload.state === 'ok') {
-      setHint('已是最新版本（' + payload.current + '）。', 'ok');
+      setHint('已是最新版本（' + payload.current + '）', 'ok');
     } else if (payload.state === 'offline') {
       // 官网还没上线时走的就是这条。不写成「检查失败」—— 用户没错，程序也没错，
       // 只是更新源还没接上。
-      setHint('暂时连不上更新服务器，稍后再试。', 'err');
+      setHint('连不上更新服务器，请稍后再试。', 'err');
     } else {
-      setHint('更新信息读不出来，稍后再试。', 'err');
+      setHint('更新信息解析失败，请稍后再试。', 'err');
     }
   };
 
@@ -12654,7 +12630,7 @@ function bindNotePopOnce() {
     } else if (advLocal.lic) {
       advSetMsg(advLicMsg, advLocal.lic);
     } else if (!installed) {
-      advSetMsg(advLicMsg, { text: '未找到 panzcli.exe，它应与 Panz.exe 同在应用安装目录；请重新安装客户端。', kind: 'err' });
+      advSetMsg(advLicMsg, { text: '未找到 panzcli.exe，请重新安装客户端。', kind: 'err' });
     } else {
       advSetMsg(advLicMsg, null);
     }
@@ -12672,12 +12648,12 @@ function bindNotePopOnce() {
       if (advMsg.kind === 'ok' && advMsg.text.indexOf('规则库') >= 0) {
         var newPkg = (advState.rules && advState.rules.pkg) ? advState.rules.pkg : '';
         if (newPkg && advRulesPrevPkg && newPkg === advRulesPrevPkg) {
-          advSetMsg(advRulesMsg, { text: '当前已是最新的规则库（' + newPkg + '）。', kind: '' });
+          advSetMsg(advRulesMsg, { text: '已是最新规则库（' + newPkg + '）。', kind: '' });
         } else {
           advSetMsg(advRulesMsg, {
             kind: 'ok',
-            text: '规则库已更新到 ' + newPkg + '。请到「规则」页点「重建」',
-            html: '规则库已更新到 <b>' + advEsc(newPkg) + '</b>。请到「规则」页点「重建」'
+            text: '规则库已更新到 ' + newPkg + '，请到「规则」页点「重建」',
+            html: '规则库已更新到 <b>' + advEsc(newPkg) + '</b>，请到「规则」页点「重建」'
               + '<button type="button" class="link-btn" data-act="rules-go">去规则页</button>'
           });
         }
@@ -12722,7 +12698,7 @@ function bindNotePopOnce() {
       var code = advCode ? String(advCode.value || '').trim() : '';
       if (!code) {
         advMsg = null;
-        advLocal.lic = { text: '请先填激活码。', kind: 'err' };
+        advLocal.lic = { text: '请先填写激活码。', kind: 'err' };
         advRenderLic();
         if (advCode) { advCode.focus() }
         return;
@@ -12797,7 +12773,7 @@ function bindNotePopOnce() {
       }
       var mode = advLicMode();
       if (mode === 'inactive' || mode === 'expired') {
-        advLocal.rules = { text: '请先激活高级功能', kind: 'err' };
+        advLocal.rules = { text: '请先激活', kind: 'err' };
         advRenderAll();
         return;
       }
@@ -13057,7 +13033,7 @@ function bindNotePopOnce() {
 
   function scanClockText() {
     var spent = scanClock.base + Math.floor((Date.now() - scanClock.at) / 1000);
-    return '正在扫描 ' + scanClock.root + ' …（已 ' + scanSpanText(spent) + '）完成前请不要关闭窗口';
+    return '正在扫描 ' + scanClock.root + ' …（已 ' + scanSpanText(spent) + '），请勿关闭窗口';
   }
 
   /* 状态变化时只写副标题，**不碰 title**：鼠标正停在按钮上时写回 title，
@@ -13125,7 +13101,7 @@ function bindNotePopOnce() {
       btn.dataset.busy = '';
       btn.textContent = idle();
       if (window.__dwSyncScanBtn) { window.__dwSyncScanBtn(window.__dwScanVol || window.__dwVol || 'C'); }
-      say(s.reason || '另一个任务正在进行，等它结束再试');
+      say(s.reason || '另一个任务正在运行，请稍后再试');
     } else if (s.state === 'busy') {
       // 另一个盘还在扫：宿主直接拒了这次请求。按钮保持 disabled，
       // 否则用户会以为是自己没点到，反复点。
@@ -13133,7 +13109,7 @@ function bindNotePopOnce() {
       btn.disabled = true;
       btn.dataset.busy = '1';
       btn.textContent = '扫描中…';
-      say('正在扫描 ' + other + ' 盘，等它跑完再扫这个');
+      say('正在扫描 ' + other + ' 盘，请等它结束');
     } else if (s.state === 'done') {
       btn.disabled = false;
       btn.dataset.busy = '';
@@ -13144,8 +13120,8 @@ function bindNotePopOnce() {
       // 「N 个目录读不到」只算**整个目录打不开**的。还有一类是目录能列、单个文件
       // 打不开句柄，占用只能按簇估算 —— 不写出来的话，用户会觉得总量对不上又找不到原因。
       if (sub && s.unreadable > 0) {
-        sub.textContent = '扫完了。另有 ' + s.unreadable
-          + ' 个文件拿不到真实占用（打不开句柄，按簇估算），总量会略偏小';
+        sub.textContent = '扫描完成。另有 ' + s.unreadable
+          + ' 个文件打不开句柄，按簇估算，总量会略偏小';
       }
       // 新数据已经在缓存里（宿主用的是 __dwScanHold 注入），上不上屏交给用户。
       // 没带 prompt 的老宿主 / 其它调用点不会弹框，行为跟以前一致。
@@ -13166,14 +13142,14 @@ function bindNotePopOnce() {
       btn.disabled = true;
       btn.dataset.busy = '1';
       btn.textContent = '整理归属…';
-      say('扫描完成，正在给未归类目录推导建议…');
+      say('正在为未归类目录生成建议…');
     } else if (s.state === 'autoclassify') {
       // 数据已经落库，正在决定「哪些候选不用问人」。首扫可能几秒（逐层剥），
       // 不说一声就成了「扫完卡住」。按钮保持 disabled —— 这期间点扫描会撞上写库。
       btn.disabled = true;
       btn.dataset.busy = '1';
       btn.textContent = '整理归属…';
-      say('正在把有把握的目录自动归类，剩下的留给你确认…');
+      say('正在自动归类有把握的目录…');
     } else if (s.state === 'reload') {
       // 归类之后、新数据上屏之前：重算面板 + 构建首屏（实测 1.8 秒）。
       // 这一段原来算在「整理归属」里 —— 归类 0 ms 一轮时，用户看到「整理归属」停了两秒，
@@ -13181,14 +13157,14 @@ function bindNotePopOnce() {
       btn.disabled = true;
       btn.dataset.busy = '1';
       btn.textContent = '刷新界面…';
-      say('归属已整理完，正在重算面板与首屏…');
+      say('归属已整理，正在刷新界面…');
     } else if (s.state === 'cancelled') {
       // UAC 上点了「否」。宿主不会再降级跑一遍，所以这里必须把「什么都没扫」说清楚，
       // 不能只把按钮恢复原样 —— 那样看起来像扫描成功了。
       btn.disabled = false;
       btn.dataset.busy = '';
       btn.textContent = idle();
-      say('已取消扫描：没有拿到管理员权限，这次没有扫（不会降级成普通权限再跑一遍）');
+      say('已取消：没有管理员权限，未扫描（不会改用普通权限）');
     } else if (s.state === 'error') {
       btn.disabled = false;
       btn.dataset.busy = '';
@@ -13234,7 +13210,7 @@ function bindNotePopOnce() {
       btn.disabled = true;
       btn.dataset.busy = '1';
       btn.textContent = '重建中…';
-      btn.title = '正在按当前规则重建归属，别关窗口…';
+      btn.title = '正在按当前规则重建归属，请勿关闭窗口…';
       return;
     }
 
@@ -13315,18 +13291,18 @@ function bindNotePopOnce() {
     if (s.derive === false) {
       /* 没勾「扫描后整理归属」。必须说一句 —— 否则待复核里一条建议都没有，
          用户会以为推导坏了。 */
-      autoText = '这次没有整理归属：未归类的目录只进了待复核，建议留空。';
+      autoText = '未整理归属：未归类目录只进了待复核，建议为空。';
     } else if (s.auto) {
       var a = s.auto;
       var parts = [];
       if (a.written > 0) {
         parts.push('已自动归类 ' + a.written + ' 处'
-          + (a.inferred > 0 ? '（其中 ' + a.inferred + ' 处是推断，可在规则页查看和修改）' : ''));
+          + (a.inferred > 0 ? '（' + a.inferred + ' 处为推断，可在规则页修改）' : ''));
       } else {
-        parts.push('这次没有可自动归类的目录');
+        parts.push('没有可自动归类的目录');
       }
       if (a.pending > 0) {
-        parts.push('还有 ' + a.pending + ' 处没能判断，需要你确认');
+        parts.push('还有 ' + a.pending + ' 处待确认');
       }
       autoText = parts.join('；') + '。';
     }
@@ -13401,7 +13377,7 @@ function bindNotePopOnce() {
 
     if (!window.chrome || !window.chrome.webview || !window.chrome.webview.postMessage) {
       var sub = document.getElementById('headSub');
-      if (sub) { sub.textContent = '宿主未连接，无法触发扫描'; }
+      if (sub) { sub.textContent = '未连接到客户端，无法开始扫描'; }
       return;
     }
     openScanDialog();
@@ -13551,10 +13527,10 @@ function bindNotePopOnce() {
   // 判据是「这棵子树有没有单一主人」，不是「它是不是软件」。
   var FORM_NAME = { app: '主体', wide: '容器', nonapp: '杂项' };
   var FORM_HINT = {
-    app: '主体：该目录有确定归属，整个挂在指定主体名下。给一个应用的安装目录、数据目录、'
-      + '缓存目录指定同一个主体，就能拼出它实际占了多少空间。',
-    wide: '容器：该目录只是一个壳，其下有多个独立的应用数据，需要为子目录各自定归属。',
-    nonapp: '杂项：确定不了归属，通常是多方共用的缓存、临时目录之类。'
+    app: '主体：整个目录归一个主体。把应用的安装、数据、缓存目录设成同一主体，'
+      + '就能看到它实际占了多少空间。',
+    wide: '容器：只是个外壳，下面有多个应用，需要给子目录分别定归属。',
+    nonapp: '杂项：无法确定归属，通常是共用缓存、临时目录。'
   };
 
   function mkRow(r) {
@@ -13700,7 +13676,7 @@ function bindNotePopOnce() {
       // 规则页那本盘不是当前这盘：切过去，但绝不能冲掉那边的未保存改动
       if (String(state.volume || '').toUpperCase() !== vol) {
         if (isDirty()) {
-          toast('规则页还有 ' + pending().n + ' 处改动没保存，先保存或撤销再切到 ' + vol + ' 盘编辑', 'err');
+          toast('规则页还有 ' + pending().n + ' 处改动未保存，请先保存或撤销再切换', 'err');
           return;
         }
         state.volume = vol;
@@ -13758,7 +13734,7 @@ function bindNotePopOnce() {
     treeTouched = [];
     treeRuleMode = false;
     if (window.__dwTreeRender) { window.__dwTreeRender(true) }
-    if (n) { toast('已放弃 ' + n + ' 处没保存的改动', 'ok') }
+    if (n) { toast('已放弃 ' + n + ' 处未保存的改动', 'ok') }
     syncSave();
   }
 
@@ -13833,7 +13809,7 @@ function bindNotePopOnce() {
     letter = String(letter || '').toUpperCase();
     if (!letter || letter === state.volume || saving) { return }
     if (isDirty()) {
-      toast('还有 ' + pending().n + ' 处改动没保存，先保存或撤销再切卷', 'err');
+      toast('还有 ' + pending().n + ' 处改动未保存，请先保存或撤销再切卷', 'err');
       if (window.__dwChrome) { window.__dwChrome() }   // 把高亮退回原卷
       return;
     }
@@ -14003,7 +13979,7 @@ function bindNotePopOnce() {
         function () {
           chainedRebuildAt = 0;
           if (window.__dwRebuildState) { window.__dwRebuildState('done') }
-          toast('宿主没有响应，重建没跑起来', 'err');
+          toast('客户端没有响应，重建未启动', 'err');
         });
     }
   };
@@ -14032,11 +14008,11 @@ function bindNotePopOnce() {
   var TAB_META = {
     pending: {
       name: '待复核',
-      desc: '这里都是无法确定归属的目录。占用小于 1 MB 的默认归到零散目录，不会出现在这里，想给它们定归属就去「规则」栏手动添加。'
+      desc: '无法确定归属的目录。小于 1 MB 的默认归入零散目录，不在这里；要管它们请在「规则」栏手动添加。'
     },
     rules: {
       name: '规则',
-      desc: '已经确认过归属的目录。部分规则为自动判定，若发现有误可手动修改。修改后下次扫描生效，已有快照得重建归属才能生效。'
+      desc: '已确认归属的目录。自动判定的规则标有「自动判定」，可以手动改。改动下次扫描生效，已有快照要重建归属才生效。'
     },
     fp: {
       name: '指纹库',
@@ -14046,14 +14022,14 @@ function bindNotePopOnce() {
         if (!fpMeta) { return '正在读取指纹库…' }
         var ver = String(fpMeta.pkg || '').trim().replace(/-/g, '');
         if (!ver || ver.toLowerCase() === 'unknown') { ver = '未知' }
-        return 'v' + ver + '，共' + (fpMeta.total || 0) + '条，命中' + (fpMeta.hit || 0)
-          + '条，本机规则覆盖' + (fpMeta.excluded || 0)
-          + '条。应用内置规则，会逐渐完善。点标题栏「高级」激活后可享受订阅更新。';
+        return 'v' + ver + ' · 共 ' + (fpMeta.total || 0) + ' 条 · 命中 ' + (fpMeta.hit || 0)
+          + ' 条 · 被本机规则覆盖 ' + (fpMeta.excluded || 0)
+          + ' 条。内置指纹库会持续完善，激活高级版可订阅更新。';
       }
     },
     cats: {
       name: '分类',
-      desc: '跨卷共用的分类表，规则里的「分类」只能从这里选。删之前得先把引用它的规则改到别处。'
+      desc: '各卷共用的分类表，规则只能从这里选分类。删除前要先把引用它的规则改到别的分类。'
     }
   };
 
@@ -14152,7 +14128,7 @@ function bindNotePopOnce() {
     var empty = $('rlFpEmpty');
     if (empty && !fpItems.length) {
       empty.hidden = false;
-      empty.textContent = '正在读指纹库…';
+      empty.textContent = '正在读取指纹库…';
       $('rlFpRows').innerHTML = '';
     }
     post({ action: 'rules', op: 'fp', volume: state.volume });
@@ -14165,7 +14141,7 @@ function bindNotePopOnce() {
     fpMeta = payload;
     fpItems = payload.items || [];
     $('rlFpCount').textContent = fpItems.length;
-    if (payload.error) { toast('指纹命中取不到：' + payload.error, 'err') }
+    if (payload.error) { toast('读取指纹命中失败：' + payload.error, 'err') }
     // 指纹库栏的副文案吃 fpMeta（版本 / 总数 / 命中 / 本机规则覆盖），
     // 正在看这一栏时当场重写；别的栏等切过去由 renderTab 的 paintTabMeta 现算。
     if (tab === 'fp') { paintTabMeta(); renderFp() }
@@ -14241,8 +14217,8 @@ function bindNotePopOnce() {
       empty.hidden = false;
       empty.textContent = fpItems.length
         ? '没有匹配的路径 / 主体 / 分类'
-        : (state.volume + ' 盘还没有指纹命中 —— 要么还没扫过这个卷，'
-           + '要么扫过了但一条出厂指纹都没落到目录上（列表只读扫描时记下的结果，不现场算）'
+        : (state.volume + ' 盘没有指纹命中。可能还没扫过，'
+           + '或扫过了但没有指纹匹配到目录（这里只读扫描结果，不现场计算）'
            + (fpMeta && fpMeta.error ? '（' + fpMeta.error + '）' : ''));
       return;
     }
@@ -14556,14 +14532,14 @@ function bindNotePopOnce() {
      「未归入任何主体」就是自相矛盾（2026-11-24 报）。有形态就按草稿说保存后归到哪。
      存量行里还存着改名前的「未归入任何应用」（2026-11-26 改词），一并按新词显示。 */
   function pendStatus(p) {
-    if (p.st === 'del') { return '保存后从清单里移除' }
+    if (p.st === 'del') { return '保存后从待复核移除' }
     if (!p.form) {
-      var why = p.reason || '没有给出原因';
-      return why === '未归入任何应用' ? '未归入任何主体' : why;
+      var why = p.reason || '未说明原因';
+      return why === '未归入任何主体' ? '未归入任何主体' : why;
     }
     if (p.form === 'app') {
       var who = (p.app || '').trim();
-      return who ? '保存后归入「' + who + '」' : '保存后归入一个主体';
+      return who ? '保存后归入「' + who + '」' : '保存后归入主体';
     }
     var formName = FORM_NAME[p.form];
     return formName ? '保存后记为' + formName : '保存后形态 ' + p.form;
@@ -14580,7 +14556,7 @@ function bindNotePopOnce() {
       empty.hidden = false;
       empty.textContent = pends.length
         ? '没有匹配的待复核项'
-        : (state.volume + ' 盘没有待复核的目录 —— 扫描时没把握归类的目录会列在这里');
+        : (state.volume + ' 盘没有待复核的目录。扫描时拿不准归属的目录会列在这里。');
       return;
     }
     empty.hidden = true;
@@ -14597,7 +14573,7 @@ function bindNotePopOnce() {
       var aiBtn = p.aiBusy
         ? '<button type="button" class="rl-mini" disabled>取证中…</button>'
         : '<button type="button" class="rl-mini" data-pai="' + p.id + '"'
-          + (window.__dwModelReady ? ' title="让模型自己取证，给形态 / 主体名 / 分类的建议"' : ' title="先在设置 → 模型配置里选择自定义或免费试用并配置"')
+          + (window.__dwModelReady ? ' title="让模型取证，给出形态、主体名、分类建议"' : ' title="请先在 设置 → 模型配置 中配置模型"')
           + '>取证</button>';
 
       var acts;
@@ -14613,7 +14589,7 @@ function bindNotePopOnce() {
         var okBtn = p.form
           ? '<button type="button" class="rl-mini" data-pok="' + p.id + '">确认</button>'
           : '<button type="button" class="rl-mini" disabled'
-            + ' title="这条还没判出形态，先点编辑选主体 / 容器 / 杂项">确认</button>';
+            + ' title="还没判出形态，先点「编辑」选主体 / 容器 / 杂项">确认</button>';
         acts = okBtn
           + '<button type="button" class="rl-mini" data-pedit="' + p.id + '">编辑</button>'
           + aiBtn
@@ -14632,11 +14608,11 @@ function bindNotePopOnce() {
         + '<td><div class="rl-key rl-open' + changedCell(p, 'key') + '"'
         // 打开的是**原始路径**：确认之后 key 已经换成带 * 的通配键，
         // 拿它去 Shell 打开会被当成非法字符（2026-11-20）。
-        + ' data-open="' + esc(p.path || p.key) + '" title="点击在资源管理器里打开">'
+        + ' data-open="' + esc(p.path || p.key) + '" title="在资源管理器中打开">'
         + esc(p.key) + badge + '</div>'
         + '<div class="rl-hint" title="' + esc(hint) + '">'
         + (size ? '<b>' + size + '</b> · ' : '')
-        + (merged ? '已并入 ' + p.coverCount + ' 条被这条通配覆盖的目录 · ' : '')
+        + (merged ? '已并入 ' + p.coverCount + ' 条被通配覆盖的目录 ·' : '')
         + esc(status) + '</div></td>'
         + '<td><span class="rl-form ' + esc(p.form) + '">'
         + esc(p.form ? (FORM_NAME[p.form] || p.form) : '待定') + '</span></td>'
@@ -14673,14 +14649,14 @@ function bindNotePopOnce() {
       var a = pendById(btn.dataset.pok);
       // 待定（没有形态）不该出现确认按钮，这里再挡一道：键盘/脚本触发时也不能写空形态
       if (a && !a.form) {
-        toast('这条还没判出形态，先选主体 / 容器 / 杂项', 'err');
+        toast('还没判出形态，请先选主体 / 容器 / 杂项', 'err');
         openEditor(a);
         return;
       }
       // 主体形态但还没填主体名/分类：直接标确认会在保存时被宿主打回来。
       // 这里顺手把编辑器打开，让人当场填完 —— 比报错强。
       if (a && a.form === 'app' && (!a.app || !a.cat)) {
-        toast('这条还没填主体名和分类，填完会自动算确认', 'err');
+        toast('还没填主体名和分类，填完会自动确认', 'err');
         openEditor(a);
         return;
       }
@@ -14714,7 +14690,7 @@ function bindNotePopOnce() {
   function revealPath(path) {
     if (!path) { return }
     if (!window.chrome || !window.chrome.webview || !window.chrome.webview.postMessage) {
-      toast('宿主未连接，打不开资源管理器', 'err');
+      toast('未连接到客户端，打不开资源管理器', 'err');
       return;
     }
     window.chrome.webview.postMessage({ action: 'reveal', path: path });
@@ -14722,7 +14698,7 @@ function bindNotePopOnce() {
 
   window.__dwReveal = function (r) {
     if (!r || r.ok) { return }
-    toast(r.error || '打不开这个路径', 'err');
+    toast(r.error || '无法打开这个路径', 'err');
   };
 
   /* ---------- AI 复核 ----------
@@ -14838,7 +14814,7 @@ function bindNotePopOnce() {
   function runAiReview(p) {
     if (!p || p.aiBusy) { return }
     if (!window.__dwModelReady) {
-      toast('还没配模型：设置 → 模型配置（自定义填接口地址 / 模型 / API Key，或免费试用填授权码）', 'err');
+      toast('模型未配置，请到 设置 → 模型配置', 'err');
       return;
     }
     // 首次用这个功能先过一遍隐私说明。取证会读文件名、exe 版本资源、甚至二进制里的
@@ -14912,7 +14888,7 @@ function bindNotePopOnce() {
     // 模型没下结论（证据不足 / 额度用完）—— 把它查到的东西摆出来，别当成失败
     if (!r.form) {
       // 模型没下结论时会把「查了什么、为什么定不了」写进正文（UndecidedNote），落到这条的备注里。
-      // **不置 st** —— 没有形态的待复核行存不下去（ApplyBatch 会以「还没选形态」打回整批），
+      // **不置 st** —— 没有形态的待复核行存不下去（ApplyBatch 会以「还没有选择形态」打回整批），
       // 所以这只是展示：刷新后回到库里原本的备注，这段说明留在 review_calls 审计里。
       if (r.note && p.note !== r.note) { p.note = r.note; p.st = 'edit' }
       renderAll();
@@ -15013,12 +14989,12 @@ function bindNotePopOnce() {
       // 否则一个空表看起来像坏了。
       if (srcFilter === 'auto') {
         empty.textContent = rows.length
-          ? (state.volume + ' 盘还没有自动判定的规则 —— 扫描完，系统会把有把握的目录自己判掉，剩下的才进「待复核」。')
-          : (state.volume + ' 盘还没有任何规则 —— 先扫一次盘，扫描时会把需要确认的目录列出来');
+          ? (state.volume + ' 盘还没有自动判定的规则。扫描后系统会自动判定有把握的目录，其余进「待复核」。')
+          : (state.volume + ' 盘还没有规则。先扫描一次，需要确认的目录会列出来。');
       } else {
         empty.textContent = rows.length
           ? '没有匹配的规则'
-          : (state.volume + ' 盘还没有任何规则 —— 先扫一次盘，扫描时会把需要确认的目录列出来');
+          : (state.volume + ' 盘还没有规则。先扫描一次，需要确认的目录会列出来。');
       }
       return;
     }
@@ -15050,9 +15026,9 @@ function bindNotePopOnce() {
     var aiBtn = r.aiBusy
       ? '<button type="button" class="rl-mini" disabled>取证中…</button>'
       : (r.pattern
-        ? '<button type="button" class="rl-mini" disabled title="通配规则不是真实目录，没有东西可以取证">取证</button>'
+        ? '<button type="button" class="rl-mini" disabled title="通配规则不是真实目录，无法取证">取证</button>'
         : '<button type="button" class="rl-mini" data-rai="' + r.id + '"'
-          + (window.__dwModelReady ? ' title="让模型自己取证，给形态 / 主体名 / 分类的建议"' : ' title="先在设置 → 模型配置里选择自定义或免费试用并配置"')
+          + (window.__dwModelReady ? ' title="让模型取证，给出形态、主体名、分类建议"' : ' title="请先在 设置 → 模型配置 中配置模型"')
           + '>取证</button>');
 
     // 三态跟待复核那一栏完全一致（2026-11-06 用户要求）：
@@ -15084,13 +15060,13 @@ function bindNotePopOnce() {
     // 无值属性，class 里就没有它了。
     var openCls = r.pattern ? '' : ' rl-open';
     var openData = r.pattern ? ''
-      : ' data-open="' + esc(r.key) + '" title="点击在资源管理器里打开"';
+      : ' data-open="' + esc(r.key) + '" title="在资源管理器中打开"';
 
     return '<tr' + (st ? ' class="is-' + st + '"' : '') + '>'
       + '<td><div class="rl-key' + openCls + changedCell(r, 'key') + '"' + openData + '>'
       + esc(r.key)
       + (r.pattern ? '<span class="rl-tag">通配</span>' : '')
-      + (r.src === 'auto' ? '<span class="rl-tag ok" title="这条是自动判定写的 —— 分数够、名字没冲突，没经人手">自动判定</span>' : '')
+      + (r.src === 'auto' ? '<span class="rl-tag ok" title="系统自动判定：分数够且名称无冲突">自动判定</span>' : '')
       + badge + '</div>'
       + (r.note
         ? '<div class="rl-hint" title="' + esc(r.note) + '">' + esc(r.note) + '</div>'
@@ -15282,7 +15258,7 @@ function bindNotePopOnce() {
       if (c.st === 'del') {
         ops = '<button type="button" class="rl-mini" data-undo="1">撤销</button>';
       } else if (c.builtin) {
-        ops = '<span class="rl-lock" title="内置分类：推导判据按名字引用它，改名或删除会让判据失效">内置</span>';
+        ops = '<span class="rl-lock" title="内置分类：判据按名称引用，改名或删除会失效">内置</span>';
       } else {
         ops = '<button type="button" class="rl-mini" data-ren="1">改名</button>'
           + '<button type="button" class="rl-mini danger" data-rm="1">删除</button>';
@@ -15327,7 +15303,7 @@ function bindNotePopOnce() {
     if (btn.dataset.rm !== undefined) {
       var used = rows.filter(function (r) { return r.st !== 'del' && r.cat === name }).length;
       if (used > 0) {
-        toast('还有 ' + used + ' 条规则在用「' + name + '」，先改到别的分类', 'err');
+        toast('还有 ' + used + ' 条规则在用「' + name + '」，请先改到其他分类', 'err');
         return;
       }
       if (target.st === 'new') {
@@ -15354,7 +15330,7 @@ function bindNotePopOnce() {
         var to = trim(input.value);
         if (!to || to === name) { renderCats(); return }
         var clash = cats.some(function (c) { return c !== target && c.st !== 'del' && c.name === to });
-        if (clash) { toast('已经有个叫「' + to + '」的分类了', 'err'); renderCats(); return }
+        if (clash) { toast('已有同名分类「' + to + '」', 'err'); renderCats(); return }
 
         rewriteRuleCats(name, to);
         if (target.st === 'new') {
@@ -15383,9 +15359,9 @@ function bindNotePopOnce() {
   $('rlAddCat').addEventListener('click', function () {
     var input = $('rlNewCat');
     var name = trim(input.value);
-    if (!name) { toast('先填分类名', 'err'); input.focus(); return }
+    if (!name) { toast('请先填写分类名', 'err'); input.focus(); return }
     if (cats.some(function (c) { return c.st !== 'del' && c.name === name })) {
-      toast('分类「' + name + '」已经有了', 'err');
+      toast('分类「' + name + '」已存在', 'err');
       return;
     }
     cats.push({ name: name, st: 'new', from: '', was: '' });
@@ -15456,11 +15432,11 @@ function bindNotePopOnce() {
     $('rfKey').value = auto ? sug : (src ? src.key : '');
     $('rfKey').disabled = lockKey;
     $('rfKeyHint').textContent = lockKey
-      ? '路径来自指纹库，不可修改；保存时统一转小写、去掉尾随反斜杠。'
+      ? '路径来自指纹库，不可修改；保存时转小写并去掉末尾反斜杠。'
       : (sug
-          ? 'AppX 包目录：已按包名转成通配，覆盖同一个包的所有版本和架构。'
-            + '改回原始路径可以只给这一个包定规则。'
-          : '带 * 或 ? 自动按通配处理；保存时统一转小写、去掉尾随反斜杠。');
+          ? 'AppX 包目录已按包名转为通配，覆盖同包的所有版本和架构。'
+            + '改回原始路径则只对这一份生效。'
+          : '含 * 或 ? 按通配处理；保存时转小写并去掉末尾反斜杠。');
     $('rfApp').value = src && src.app ? src.app : '';
     $('rfNote').value = src && src.note ? src.note : '';
     $('rfErr').hidden = true;
@@ -15573,7 +15549,7 @@ function bindNotePopOnce() {
     appIdx = appHits.length ? 0 : -1;
 
     if (!appHits.length) {
-      appList.innerHTML = '<div class="rl-combo-empty">没有匹配的主体 —— 直接点「添加」新建</div>';
+      appList.innerHTML = '<div class="rl-combo-empty">没有匹配的主体，点「添加」新建</div>';
     } else {
       appList.innerHTML = appHits.map(function (n, i) {
         return '<div class="rl-combo-item' + (i === 0 ? ' is-active' : '') + '" role="option"'
@@ -15760,14 +15736,14 @@ function bindNotePopOnce() {
   function addApp() {
     var name = trim(appInput.value);
     if (!name) {
-      toast('先填主体名，或从列表里选一个', 'err');
+      toast('请填主体名，或从列表中选择', 'err');
       appInput.focus();
       return;
     }
     if (draftApps.indexOf(name) < 0
         && (state.apps || []).indexOf(name) < 0) {
       draftApps.push(name);
-      toast('新主体「' + name + '」保存规则后进清单', 'ok');
+      toast('新主体「' + name + '」会在保存后加入清单', 'ok');
     }
     appInput.value = name;
     applyCatForApp(name);      // 名字其实早就在库里（只是打成新名字点添加）也能带上
@@ -15834,13 +15810,13 @@ function bindNotePopOnce() {
     var key = trim($('rfKey').value);
     var err = $('rfErr');
 
-    if (!key) { err.textContent = '路径 / 模式不能为空'; err.hidden = false; return }
+    if (!key) { err.textContent = '请填写路径或模式'; err.hidden = false; return }
     if (formValue === 'app') {
       if (!trim($('rfApp').value)) {
-        err.textContent = '主体形态必须填主体名'; err.hidden = false; return
+        err.textContent = '主体形态需要填主体名'; err.hidden = false; return
       }
       if (!$('rfCat').value) {
-        err.textContent = '先建一个分类再选'; err.hidden = false; return
+        err.textContent = '请先新建分类'; err.hidden = false; return
       }
     }
 
@@ -15940,16 +15916,16 @@ function bindNotePopOnce() {
     rbMode = 'save';
     rbMask.dataset.mode = 'save';
     $('rbTitle').textContent = '保存规则';
-    $('rbLead').textContent = '历史快照需重新构建才会生效';
-    $('rbSub').textContent = '规则会立即写库，但已经扫过的快照里「哪个目录归哪个主体」还是旧结果。'
-      + '重建会按新规则重算一遍，同时给未归类目录重跑一次推导，把建议的主体和类别补进待复核。';
+    $('rbLead').textContent = '历史快照要重建后才生效';
+    $('rbSub').textContent = '规则会立即保存，但已有快照里的归属还是旧的。'
+      + '重建会按新规则重算，并给未归类目录补上推导建议。';
     $('rbOk').textContent = '保存';
 
-    $('rbLatestDesc').textContent = '只重算当前卷最新一份。更早的历史保持原样。';
+    $('rbLatestDesc').textContent = '只重算最新一份，更早的历史不动。';
     $('rbAllName').textContent = n ? '重建全部历史（' + n + ' 份快照）' : '重建全部历史';
     $('rbAllDesc').textContent = n
-      ? '这 ' + n + ' 份全部重算。之后对比历史会按新归属算。'
-      : '这个卷还没有历史快照，选了也没有可重算的。';
+      ? n + ' 份全部重算，历史对比会按新归属显示。'
+      : '这个卷还没有历史快照，无需重算。';
 
     setRb('latest');
     // 保存模式也清一次：这个勾选项在上一种用途里可能被勾上，留着会在下次切回重建时骗人。
@@ -15964,13 +15940,13 @@ function bindNotePopOnce() {
     /* 扫描 / 重建还在跑：这一步纯粹是重建，不该插队。
        宿主那边还有一道（TaskLease），这里挡的是「页面自己知道」的那部分 —— 弹窗先别出现。 */
     if (heavyTaskBusy()) {
-      toast('扫描 / 重建还没结束，等它跑完再重建', 'err');
+      toast('扫描或重建还在进行，请等它结束', 'err');
       return;
     }
     // 有未保存改动时挡住：重建读的是库里的规则，跟页面上的暂存不是一个东西，
     // 而且重建回来的 payload 会把暂存冲掉 —— 说清楚比默默丢掉好
     if (isDirty()) {
-      toast('还有 ' + pending().n + ' 处改动没保存，先保存或撤销再重建', 'err');
+      toast('还有 ' + pending().n + ' 处改动未保存，请先保存或撤销', 'err');
       return;
     }
     var n = state.snapshots || 0;
@@ -15980,16 +15956,15 @@ function bindNotePopOnce() {
     rbMask.dataset.mode = 'build';
     $('rbTitle').textContent = '重建 ' + vol + ' 盘';
     $('rbLead').textContent = '按当前规则重建归属';
-    $('rbSub').textContent = '已经扫过的快照里存的是扫描当时算出来的归属。这里按现在这套规则重算一遍，'
-      + '不重扫、不新增快照。同时会给未归类目录重跑一次推导，把建议的主体和类别补进待复核 —— '
-      + '扫描时没勾「扫描后整理归属」的，重建会补上这一步。';
+    $('rbSub').textContent = '按当前规则重算已有快照的归属，不重扫、不新增快照；'
+      + '同时给未归类目录补上推导建议。扫描时没勾「扫描后整理归属」的，会在这里补上。';
     $('rbOk').textContent = '重建';
 
-    $('rbLatestDesc').textContent = '只重算当前卷最新一份。更早的历史保持原样。';
+    $('rbLatestDesc').textContent = '只重算最新一份，更早的历史不动。';
     $('rbAllName').textContent = n ? '重建全部历史（' + n + ' 份快照）' : '重建全部历史';
     $('rbAllDesc').textContent = n
-      ? '这 ' + n + ' 份全部重算。之后对比历史会按新归属算。'
-      : '这个卷还没有历史快照，选了也没有可重算的。';
+      ? n + ' 份全部重算，历史对比会按新归属显示。'
+      : '这个卷还没有历史快照，无需重算。';
 
     setRb('latest');
     // 每次打开都回到未勾选：自动归档会写规则，不能靠上次的选择替这次做决定。
@@ -16012,7 +15987,7 @@ function bindNotePopOnce() {
       closeSave();
       syncSave();
       toast(rb === 'all'
-        ? '正在重建 ' + vol + ' 盘全部历史，别关窗口…'
+        ? '正在重建 ' + vol + ' 盘全部历史，请勿关闭窗口…'
         : '正在重建 ' + vol + ' 盘最新一份…', 'ok');
       // 沙漏放按钮上，不只是 toast —— 重建期间这颗按钮按下去不会有第二次请求，
       // 但看起来「还亮着」会让人重复点。回执由 __dwRules 收回。
@@ -16025,7 +16000,7 @@ function bindNotePopOnce() {
           saving = false;
           syncSave();
           if (window.__dwRebuildState) { window.__dwRebuildState('done') }
-          toast('宿主没有响应，重建没跑起来', 'err');
+          toast('客户端没有响应，重建未启动', 'err');
         });
       return;
     }
@@ -16035,7 +16010,7 @@ function bindNotePopOnce() {
        绿色「已保存」，用户以为重建跑过了 —— 功能看起来就是坏的（2026-11-19 用户报的）。
        **不关弹窗**：用户就在弹窗里，让他直接改成「先不重建」再保存，比重新点一遍保存省事。 */
     if (rb !== 'none' && heavyTaskBusy()) {
-      toast('有正在进行的任务（扫描 / 重建），这次没有保存；等它结束再来，或选「先不重建」只保存规则', 'err');
+      toast('有任务正在运行（扫描 / 重建），这次没有保存。等它结束，或选「先不重建」只保存规则。', 'err');
       return;
     }
 
@@ -16089,7 +16064,7 @@ function bindNotePopOnce() {
       if (!saving) { return }
       saving = false;
       syncSave();
-      toast('宿主没有响应，改动还留在页面上', 'err');
+      toast('客户端没有响应，改动还在页面上', 'err');
     }, 120000);
   }
 
@@ -16338,11 +16313,11 @@ function bindNotePopOnce() {
 <div class="note-pop" id="notePop" role="dialog" aria-label="快照备注" hidden>
   <div class="note-pop-row">
     <input class="rl-input note-input" id="noteInput" type="text" maxlength="30" spellcheck="false" autocomplete="off"
-           placeholder="例如：安装某某软件前" aria-label="快照备注（最多 30 字）">
+           placeholder="例如：装某软件前" aria-label="快照备注（最多 30 字）">
     <span class="note-count" id="noteCount">0/30</span>
   </div>
   <div class="note-pop-foot">
-    <span class="note-pop-hint"><kbd>Enter</kbd> 保存 · <kbd>Esc</kbd> 取消 · 清空后保存即删除</span>
+    <span class="note-pop-hint"><kbd>Enter</kbd> 保存 · <kbd>Esc</kbd> 取消 · 清空即删除</span>
     <button type="button" class="note-clear" id="noteClear" hidden>清除</button>
   </div>
 </div>

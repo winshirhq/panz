@@ -23,7 +23,7 @@ namespace Panz.App.Platform;
 ///   · 规则库状态只显示当前 <c>pkg</c>（取自 <c>panzcli status --json</c> 的 <c>rules.pkg</c>）；
 ///     <c>op=rules-upgrade</c> 调 <c>panzcli rules update --json</c>，成功提示去「规则」页重建；
 ///   · <c>op=refresh</c>（需求 2026-12-27-license-expiry-refresh §3.4）调 <c>panzcli refresh --json</c>：
-///     成功用返回的 <c>expiresAt</c> / <c>expired</c> 刷新状态行并提示「有效期已刷新（到期日 D）」，
+///     成功用返回的 <c>expiresAt</c> / <c>expired</c> 刷新状态行并提示「有效期已刷新，到期日 D」，
 ///     失败把 CLI 的 stderr 一行原样给页面；本地许可没了（被清）时重新读状态会回到未激活；
 ///   · 外链（<c>op=open</c>）只认枚举 <c>pro</c> / <c>free</c> → 固定两个官网地址，用系统默认浏览器打开，
 ///     不接受页面传任意 URL；
@@ -51,7 +51,7 @@ internal static class AdvancedComponents
 
     /// <summary>随包 CLI 缺失时给页面的统一提示（不联网补装）。</summary>
     private const string MissingCliMessage =
-        "未找到 panzcli.exe：它应与 Panz.exe 同在应用安装目录（可能被删除或被安全软件隔离）。请重新安装客户端。";
+        "未找到 panzcli.exe，请重新安装客户端。";
 
     /// <summary>随包的 panzcli.exe：与 Panz.exe 同目录（安装后 {app}\panzcli.exe）。</summary>
     public static string CliPath => Path.Combine(AppContext.BaseDirectory, "panzcli.exe");
@@ -146,7 +146,7 @@ internal static class AdvancedComponents
             if (code.Length == 0 || code.Length > MaxCodeLength
                 || code.Any(static c => char.IsWhiteSpace(c) || char.IsControl(c)))
             {
-                s.Message = "请填写有效的激活码（不能为空、不能含空白字符）。";
+                s.Message = "请输入有效的激活码（不能为空，不能含空格）。";
                 s.MessageKind = "err";
                 await PushAsync(host, s);
                 return;
@@ -156,7 +156,7 @@ internal static class AdvancedComponents
             var text = (stderr.Trim().Length > 0 ? stderr : stdout).Trim();
             s = await BuildLocalStateAsync(null, "", "lic");
             s.Message = exit == 0
-                ? (s.LicenseExpiresAt is null ? "激活成功。" : "激活成功：到期日 " + s.LicenseExpiresAt)
+                ? (s.LicenseExpiresAt is null ? "激活成功" : "激活成功，有效期至 " + s.LicenseExpiresAt)
                 : (text.Length > 0 ? text : "激活失败（退出码 " + exit + "）");
             s.MessageKind = exit == 0 ? "ok" : "err";
             s.MessageArea = "lic";
@@ -188,7 +188,7 @@ internal static class AdvancedComponents
             var text = (stderr.Trim().Length > 0 ? stderr : stdout).Trim();
             var message = exit != 0
                 ? (text.Length > 0 ? text : "取消激活失败（退出码 " + exit + "）")
-                : (text.Length > 0 ? text : "已取消激活。");
+                : (text.Length > 0 ? text : "已取消激活");
             s = await BuildLocalStateAsync(message, exit == 0 ? "ok" : "err", "lic");
             s.Message = message;
             s.MessageKind = exit == 0 ? "ok" : "err";
@@ -204,7 +204,7 @@ internal static class AdvancedComponents
 
     /// <summary>
     /// 「刷新有效期」：调 <c>panzcli refresh --json</c>（自动带 <c>--data-dir</c>，需求 2026-12-27-license-expiry-refresh §3.4）。
-    /// 成功：用返回的 <c>expiresAt</c> / <c>expired</c> 刷新状态行并提示「有效期已刷新（到期日 D）」；
+    /// 成功：用返回的 <c>expiresAt</c> / <c>expired</c> 刷新状态行并提示「有效期已刷新，到期日 D」；
     /// 失败：CLI 的 stderr 一行原样给页面（失效类错误 CLI 已清本地许可，下面重新读的状态自然回到未激活）。
     /// 按钮只在本机有许可（已激活 / 已过期）时显示，未激活不显示（页面侧控制，见 dashboard.html）。
     /// </summary>
@@ -255,7 +255,7 @@ internal static class AdvancedComponents
             refreshed.LicenseExpiresAt = expiresAt;
             refreshed.LicenseExpired = expired;
             refreshed.Trial = expired;
-            refreshed.Message = "有效期已刷新（到期日 " + expiresAt + "）";
+            refreshed.Message = "有效期已刷新，到期日 " + expiresAt;
             refreshed.MessageKind = "ok";
             refreshed.MessageArea = "lic";
             ErrorLog.Note(Tag, "refresh ok expiresAt=" + expiresAt + " expired=" + JsonText.Bool(expired));
@@ -328,7 +328,7 @@ internal static class AdvancedComponents
             // 重新读本地状态（rules.pkg 从 status --json 取最新），再补成功提示。
             var refreshed = await BuildLocalStateAsync(null, "", "rules");
             var newPkg = pkg ?? refreshed.RulesPkg;
-            refreshed.Message = "规则库已升级到 " + newPkg + "。请到「规则」页点「重建」让新规则生效。";
+            refreshed.Message = "规则库已升级到 " + newPkg + "，请到「规则」页点「重建」使其生效";
             refreshed.MessageKind = "ok";
             refreshed.MessageArea = "rules";
             ErrorLog.Note(Tag, "rules-upgrade ok pkg=" + newPkg);
@@ -354,7 +354,7 @@ internal static class AdvancedComponents
         };
         if (url is null)
         {
-            var s = await BuildLocalStateAsync("未知的链接目标。", "err");
+            var s = await BuildLocalStateAsync("无法打开该链接", "err");
             await PushAsync(host, s);
             return;
         }
@@ -486,7 +486,7 @@ internal static class AdvancedComponents
             catch (OperationCanceledException)
             {
                 try { proc.Kill(entireProcessTree: true); } catch { /* 已退出 */ }
-                return (-1, "", "panzcli 执行超时（" + timeoutSeconds + " 秒）");
+                return (-1, "", "panzcli 超时（" + timeoutSeconds + " 秒）");
             }
 
             return (proc.ExitCode, await outTask, await errTask);

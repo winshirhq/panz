@@ -2259,8 +2259,8 @@ internal static class Program
                     v => v is not null && v.Contains("true"), timeoutMs);
             }
             var wantEmpty = scope == "normal"
-                ? "这一卷没有普通权限下采集的快照。"
-                : "这一卷没有管理员权限下采集的快照。";
+                ? "没有普通权限的快照。"
+                : "没有管理员权限的快照。";
             return await c.RequireAsync(what + "Empty",
                 "(function(){var ch=document.getElementById('chart');"
                 + "var m=ch?ch.querySelector('.el-main'):null;"
@@ -2889,7 +2889,7 @@ internal static class Program
             Log($"advRulesUp = \"{rulesMsg}\"");
             if (rulesMsg.Contains("未找到 panzcli.exe"))
                 c.Skip("advRulesUpgradeReject", "本机没找到随包 panzcli.exe（不在发布目录？），未激活拒绝分支无从验");
-            else if (!rulesMsg.Contains("请先激活高级功能"))
+            else if (!rulesMsg.Contains("请先激活"))
                 c.Fail("advRulesRejectText", $"未激活时点规则库更新的提示不对：{rulesMsg}");
         }
         else
@@ -3668,11 +3668,11 @@ internal static class Program
             await CheckRfErrAsync("rfErrAppEmpty",
                 "document.getElementById('rfApp').value=''",
                 "document.getElementById('rfApp').value=" + JsonText.Quote(rfAppOrig),
-                "主体形态必须填主体名");
+                "主体形态需要填主体名");
             await CheckRfErrAsync("rfErrCatEmpty",
                 "document.getElementById('rfCat').value=''",
                 "document.getElementById('rfCat').value=" + JsonText.Quote(rfCatOrig),
-                "先建一个分类再选");
+                "请先新建分类");
 
             // ---- G16 #rfApp 失焦 change 带出分类 ----
             // 从库里挑一条「主体名 + 分类」都齐、且分类在当前分类表里的规则（取不到就 Skip）。
@@ -5765,7 +5765,7 @@ internal static class Program
             var ai = Panz.Core.Llm.AiConfig.Load();
             if (!ai.IsReady)
             {
-                await FailAsync("模型未配置：设置 → 模型配置（自定义填接口地址 / 模型 / API Key，或免费试用填授权码）");
+                await FailAsync("模型未配置，请到 设置 → 模型配置");
                 return;
             }
 
@@ -7373,8 +7373,8 @@ internal static class Program
         // 重建：正常看不到（那个进程就是本 App，关了锁就没了）。真撞上说明有另一个实例在跑，
         // 把现状说清楚，别让按钮看起来能点。Kind="?" 是 owner 读不到（旧版本留下的锁 / 外部占用）。
         var reason = info.Kind == "rebuild"
-            ? "正在重建 " + info.Target + " 盘，等它跑完再操作"
-            : "另一个任务正在进行，等它跑完再操作";
+            ? "正在重建 " + info.Target + " 盘，请稍后再试"
+            : "另一个任务正在运行，请稍后再试";
         try
         {
             await host.ExecuteScriptAsync(
@@ -8227,10 +8227,10 @@ internal static class Program
 
         var answer = Win32Native.MessageBoxW(
             IntPtr.Zero,
-            "Panz 用 WebView2 显示界面，这台机器上没有检测到它。\r\n\r\n"
-            + "点「是」打开微软的下载页，下 Evergreen Standalone Installer（x64），装完重新打开 Panz。\r\n\r\n"
+            "Panz 需要 WebView2 才能显示界面，这台机器上没有检测到。\r\n\r\n"
+            + "点「是」打开微软下载页，安装 Evergreen Standalone Installer（x64）后重新打开 Panz。\r\n\r\n"
             + "点「否」退出。",
-            "Panz 缺少 WebView2 Runtime",
+            "Panz 缺少 WebView2",
             Win32Native.MB_YESNO | Win32Native.MB_ICONERROR | Win32Native.MB_SETFOREGROUND);
 
         if (answer == Win32Native.IDYES)
@@ -8248,12 +8248,11 @@ internal static class Program
 
         var answer = Win32Native.MessageBoxW(
             IntPtr.Zero,
-            "Panz 需要较新版本的 WebView2 Runtime，这台机器上的是 " + actual + "，"
-            + "至少要 " + WebViewHost.MinimumRuntime + "。\r\n\r\n"
-            + "它随 Edge 自动更新，通常保持联网几天就会升上去；也可以点「是」打开下载页，"
-            + "选 Evergreen Standalone Installer（x64）手动装一次。\r\n\r\n"
+            "Panz 需要更新 WebView2，当前版本 " + actual + "，至少需要 " + WebViewHost.MinimumRuntime + "。\r\n\r\n"
+            + "它会随 Edge 自动更新，也可以点「是」打开下载页，"
+            + "安装 Evergreen Standalone Installer（x64）。\r\n\r\n"
             + "点「否」退出。",
-            "Panz 需要更新 WebView2 Runtime",
+            "Panz 需要更新 WebView2",
             Win32Native.MB_YESNO | Win32Native.MB_ICONWARNING | Win32Native.MB_SETFOREGROUND);
 
         if (answer == Win32Native.IDYES)

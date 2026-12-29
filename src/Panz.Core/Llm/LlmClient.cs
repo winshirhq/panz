@@ -56,7 +56,7 @@ public sealed record ChatReply(
 public sealed class LlmClient
 {
     private const string NotConfiguredError =
-        "模型未配置：设置 → 模型配置（自定义填接口地址 / 模型 / API Key，或免费试用填授权码）";
+        "模型未配置，请到 设置 → 模型配置";
 
     private static readonly HttpClient Http = new(new SocketsHttpHandler
     {
@@ -118,7 +118,7 @@ public sealed class LlmClient
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            return ChatReply.Fail("请求超时（90 秒）。模型或网络太慢，换个小模型或稍后再试。");
+            return ChatReply.Fail("请求超时（90 秒），请稍后再试或换更小的模型。");
         }
         catch (HttpRequestException ex)
         {
@@ -181,7 +181,7 @@ public sealed class LlmClient
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                return ChatReply.Fail("请求超时（90 秒）。模型或网络太慢，换个小模型或稍后再试。");
+                return ChatReply.Fail("请求超时（90 秒），请稍后再试或换更小的模型。");
             }
             catch (HttpRequestException ex)
             {
@@ -310,7 +310,7 @@ public sealed class LlmClient
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            return ChatReply.Fail("读取流式响应超时（90 秒）");
+            return ChatReply.Fail("流式响应超时（90 秒）");
         }
         catch (IOException ex)
         {

@@ -38,7 +38,7 @@ public static class SummaryWriter
     {
         if (!config.IsReady)
             return new SummaryResult(false,
-                "模型未配置：设置 → 模型配置（自定义填接口地址 / 模型 / API Key，或免费试用填授权码）",
+                "模型未配置，请到 设置 → 模型配置",
                 string.Empty, 0, 0);
 
         // 提示词只有内置一处（程序集里的 Prompts/summary_prompt.md）。
@@ -46,7 +46,7 @@ public static class SummaryWriter
         var systemPrompt = SummaryPrompt.System();
         if (systemPrompt.Length == 0)
             return new SummaryResult(false,
-                "没有概述提示词：内置提示词资源缺失（打包漏了资源）",
+                "缺少概述提示词资源（打包不完整）",
                 string.Empty, 0, 0);
 
         var client = new LlmClient(config);
@@ -67,7 +67,7 @@ public static class SummaryWriter
             {
                 if (thinking) { return; }
                 thinking = true;
-                onDelta?.Invoke(new StreamDelta("note", "模型在思考…"));
+                onDelta?.Invoke(new StreamDelta("note", "思考中…"));
                 return;
             }
             onDelta?.Invoke(delta);
@@ -80,13 +80,13 @@ public static class SummaryWriter
         if (reply.Truncated)
             return new SummaryResult(false,
                 reply.Content.Length > 0
-                    ? $"输出被截断（max_tokens={MaxTokens}，正文只出来一半）。再点一次；连续截断就换个非推理模型。"
-                    : $"输出被截断（max_tokens={MaxTokens}），推理过程把额度吃光了。再点一次；连续这样就把模型换成非推理版。",
+                    ? "输出被截断，请再试一次；连续出现请换非推理模型。"
+                    : "输出被截断，推理耗尽了额度。请重试或换非推理模型。",
                 string.Empty, reply.PromptTokens, reply.CompletionTokens);
 
         var md = reply.Content.Trim();
         if (md.Length == 0)
-            return new SummaryResult(false, "模型返回了空内容", string.Empty,
+            return new SummaryResult(false, "模型返回空内容", string.Empty,
                 reply.PromptTokens, reply.CompletionTokens);
 
         return new SummaryResult(true, string.Empty, md, reply.PromptTokens, reply.CompletionTokens);

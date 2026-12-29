@@ -590,7 +590,7 @@ internal static class RulesAdmin
         {
             var db = dbPath ?? DefaultDb();
             if (!File.Exists(db))
-                return (false, "数据库还不存在，先扫一次盘");
+                return (false, "还没有数据库，请先扫描一次");
 
             using var store = Store.Open(db);
 
@@ -603,24 +603,24 @@ internal static class RulesAdmin
                     case "new":
                         if (c.Name.Length == 0) return (false, "分类名不能为空");
                         if (!catSet.Add(c.Name))
-                            return (false, $"分类「{c.Name}」已经存在");
+                            return (false, $"分类「{c.Name}」已存在");
                         break;
 
                     case "edit":
-                        if (c.Name.Length == 0) return (false, "新分类名不能为空");
+                        if (c.Name.Length == 0) return (false, "分类名不能为空");
                         if (Panz.Core.Rules.AppMapSeed.IsBuiltinCategory(c.From))
-                            return (false, $"「{c.From}」是内置分类，不能改名 —— 推导的关键词表、路径表、"
-                                + "卷级公理都按这些名字输出类别，改了名它们会静默判成「其他」。要新类目请用「新增」。");
+                            return (false, $"「{c.From}」是内置分类，不能改名：判据按名称归类，"
+                                + "改名后会全部判成「其他」。要新类目请点「新增」。");
                         if (!catSet.Remove(c.From))
                             return (false, $"没找到分类「{c.From}」");
                         if (!catSet.Add(c.Name))
-                            return (false, $"分类「{c.Name}」已经存在");
+                            return (false, $"分类「{c.Name}」已存在");
                         break;
 
                     case "del":
                         if (Panz.Core.Rules.AppMapSeed.IsBuiltinCategory(c.Name))
-                            return (false, $"「{c.Name}」是内置分类，不能删除 —— 判据要按这个名字归类，"
-                                + "删掉之后命中它的应用全都会变成「其他」。");
+                            return (false, $"「{c.Name}」是内置分类，不能删除："
+                                + "命中它的应用会全部变成「其他」。");
                         if (!catSet.Remove(c.Name))
                             return (false, $"没找到分类「{c.Name}」");
                         break;
@@ -634,20 +634,20 @@ internal static class RulesAdmin
                     continue;
 
                 if (r.Key.Length == 0)
-                    return (false, "路径/模式不能为空");
+                    return (false, "路径或模式不能为空");
                 if (!Forms.Contains(r.Form))
-                    return (false, $"形态不认识：{r.Form}");
+                    return (false, $"未知形态：{r.Form}");
                 if (!seen.Add(r.Key + "\u0001" + (r.IsPattern ? "1" : "0")))
-                    return (false, $"同一批里有两行路径重复：{r.Key}");
+                    return (false, $"同一批里有重复路径：{r.Key}");
 
                 if (r.Form != "app")
                     continue;
                 if (r.App.Length == 0)
-                    return (false, $"「{r.Key}」是主体形态，必须填主体名");
+                    return (false, $"「{r.Key}」是主体形态，需要填写主体名");
                 if (r.Cat.Length == 0)
-                    return (false, $"「{r.Key}」是主体形态，必须选分类");
+                    return (false, $"「{r.Key}」是主体形态，需要选择分类");
                 if (!catSet.Contains(r.Cat))
-                    return (false, $"分类「{r.Cat}」不在分类表里");
+                    return (false, $"分类「{r.Cat}」不存在");
             }
 
             // 待复核项：确认/编辑都要落成一条规则，所以校验口径跟规则完全一样。
@@ -659,22 +659,22 @@ internal static class RulesAdmin
 
                 var pendKey = NormalizeKey(pc.Key);
                 if (pendKey.Length == 0)
-                    return (false, "待复核项缺路径");
+                    return (false, "待复核项缺少路径");
                 // 待定项（形态还没判出来的）不能直接确认 —— 页面已经不给这颗按钮，
                 // 这里挡的是旧页面 / 脚本直接发过来的。原来会掉进下面那句
                 // 「形态不认识：」后面跟个空串，看着像 bug。
                 if (pc.Form.Length == 0)
-                    return (false, $"「{pendKey}」还没选形态（主体 / 容器 / 杂项）");
+                    return (false, $"「{pendKey}」还没有选择形态（主体 / 容器 / 杂项）");
                 if (!Forms.Contains(pc.Form))
-                    return (false, $"形态不认识：{pc.Form}");
+                    return (false, $"未知形态：{pc.Form}");
                 if (pc.Form != "app")
                     continue;
                 if (pc.App.Length == 0)
-                    return (false, $"「{pendKey}」是主体形态，必须填主体名");
+                    return (false, $"「{pendKey}」是主体形态，需要填写主体名");
                 if (pc.Cat.Length == 0)
-                    return (false, $"「{pendKey}」是主体形态，必须选分类");
+                    return (false, $"「{pendKey}」是主体形态，需要选择分类");
                 if (!catSet.Contains(pc.Cat))
-                    return (false, $"分类「{pc.Cat}」不在分类表里");
+                    return (false, $"分类「{pc.Cat}」不存在");
             }
 
             // 多条待复核会收敛成同一条通配规则：同一个 AppX 包的 x64 / x86 两个目录，
@@ -703,9 +703,9 @@ internal static class RulesAdmin
                     || !string.Equals(first.Cat, pc.Cat, StringComparison.Ordinal))
                 {
                     return (false,
-                        $"有好几条待复核会合并成同一条通配规则，但「{NormalizeKey(pc.Key)}」上的"
-                        + $"形态或主体不一致（{PendLabel(first)} / {PendLabel(pc)}）——"
-                        + "先打开这两条改成一致，再一起确认");
+                        $"多条待复核会合并为同一条通配规则，但「{NormalizeKey(pc.Key)}」上的"
+                        + $"形态或主体不一致（{PendLabel(first)} / {PendLabel(pc)}）。"
+                        + "请先改成一致再确认。");
                 }
             }
 
@@ -773,7 +773,7 @@ internal static class RulesAdmin
                     {
                         case "new":
                             if (!store.AddAppMapCategoryInTransaction(tx, c.Name))
-                                return (false, $"分类「{c.Name}」已经存在");
+                                return (false, $"分类「{c.Name}」已存在");
                             catAdded++;
                             break;
                         case "edit":
@@ -891,8 +891,8 @@ internal static class RulesAdmin
                     tx.Rollback();
                     var first = dangling[0];
                     return (false, dangling.Count == 1
-                        ? $"分类「{first.Cat}」还有 {first.Count} 条规则在用，先把它们改到别的分类"
-                        : $"有 {dangling.Count} 个分类还被规则引用（最多的是「{first.Cat}」，{first.Count} 条），不能删");
+                        ? $"分类「{first.Cat}」还有 {first.Count} 条规则在用，请先改到其他分类"
+                        : $"有 {dangling.Count} 个分类仍被规则引用（最多的是「{first.Cat}」，{first.Count} 条），不能删除");
                 }
 
                 tx.Commit();
@@ -907,10 +907,10 @@ internal static class RulesAdmin
             if (added > 0) parts.Add($"新增 {added}");
             if (edited > 0) parts.Add($"修改 {edited}");
             if (deleted > 0) parts.Add($"删除 {deleted}");
-            if (synced > 0) parts.Add($"同步同主体分类 {synced} 条");
+            if (synced > 0) parts.Add($"同步分类 {synced} 条");
             if (catAdded > 0) parts.Add($"新分类 {catAdded}");
-            if (catRenamed > 0) parts.Add($"改名分类 {catRenamed}");
-            if (catDeleted > 0) parts.Add($"删分类 {catDeleted}");
+            if (catRenamed > 0) parts.Add($"分类改名 {catRenamed}");
+            if (catDeleted > 0) parts.Add($"删除分类 {catDeleted}");
             if (pendConfirmed > 0) parts.Add($"确认 {pendConfirmed}");
             if (pendDropped > 0) parts.Add($"丢弃待复核 {pendDropped}");
             if (coveredDropped > 0) parts.Add($"并入 {coveredDropped} 条被通配覆盖的待复核");

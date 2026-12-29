@@ -61,7 +61,7 @@ public static class ReviewRunner
     {
         if (!config.IsReady)
             return ReviewOutcome.Fail(item.Path,
-                "模型未配置：设置 → 模型配置（自定义填接口地址 / 模型 / API Key，或免费试用填授权码）");
+                "模型未配置，请到 设置 → 模型配置");
 
         // 空系统提示词 = 内置资源没打进来。没有判据的取证只会乱下结论，
         // 直接报错比发一次空提示词便宜。
