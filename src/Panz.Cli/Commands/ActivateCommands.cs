@@ -5,15 +5,18 @@ namespace Panz.Cli.License;
 /// <summary>
 /// 激活登记相关命令：<c>activate &lt;码&gt;</c> / <c>deactivate</c> / <c>refresh [--json]</c> / <c>status [--json]</c>。
 ///
-/// 激活口径（需求 2026-12-19-license-short-code §2 / API.md §9）：
-///   ① 本地只做非空 / 规范化（格式）检查，不做任何密码学验签（码是 16 位随机短码，服务端查码表）；
+/// 激活口径（需求 2026-12-19-license-short-code §2 / 2026-12-31-license-signing §6 / API.md §9）：
+///   ① 本地只做非空 / 规范化（格式）检查（码是 16 位随机短码，服务端查码表）；
 ///   ② 带规范化展示码 + 设备标识请求服务端登记；
-///   ③ 服务端成功才写本地许可（<c>LICENSE</c> 的 license {code: 格式化码, expiresAt: 响应 expiresOn, activatedAt}）；
-///      「已被使用」/ 无效 / 过期 / 网络失败 / 超时都报错且**不改本地**；
+///   ③ 服务端 200 **只回 ECDSA P-256 签名的许可串**（<c>PZL1…</c>），客户端按契约顺序
+///      <see cref="LicenseVerifier.VerifyResponse"/> 校验：解析 → 按 kid 取公钥验签 → payload 字段齐全且
+///      <c>expiresOn</c> 合法 → <c>deviceId</c> 等于本机 → <c>code</c> 规范化后等于本次请求的码；
+///      全过才把许可串原文写进本地许可（<c>LICENSE</c> 的 v:2 明文 <c>license</c> 字段）；
+///      「已被使用」/ 无效 / 过期 / 网络失败 / 超时 / 许可串验签不过（本地 <c>BAD_RESPONSE</c>）都报错且**不改本地**；
 ///   ④ 本地写失败仍提示「服务端已登记成功，但本地许可写入失败」并返回非 0。
 ///
 /// <c>refresh</c>（需求 2026-12-27-license-expiry-refresh §3.3）流程核心在 <see cref="RefreshCore"/>：
-/// 把服务端最新的 <c>expiresOn</c> 写回本地许可，让续期后的码在本地生效。
+/// 服务端重新签发的许可串验签通过后原样写回本地许可，让续期后的码在本地生效。
 /// </summary>
 internal static class ActivateCommands
 {
@@ -28,45 +31,16 @@ internal static class ActivateCommands
             return 2;
         }
 
-        // 本地只做规范化/格式检查：小写、缺横杠、带空白都接受；格式非法不发请求
-        var parsed = LicenseCode.Parse(raw);
-        if (parsed is null)
-        {
-            Console.Error.WriteLine("激活码格式无效（应为 P 或 R 开头、16 位字母数字短码，例 P-7K3M-9Q2X-4TRD-8VWN）。");
-            return 1;
-        }
-
-        var (deviceId, deviceError) = DeviceIdentity.Current();
-        if (deviceId is null)
-        {
-            Console.Error.WriteLine(deviceError!);
-            return 1;
-        }
-
         using var http = PanzApi.CreateDefault();
         var api = new PanzApi(http);
-        var (result, failure) = await api.ActivateAsync(parsed.Display, deviceId, CancellationToken.None);
-        if (failure is not null)
+        var outcome = await ActivateCore.RunAsync(raw, DeviceIdentity.Current, api, CancellationToken.None);
+        if (!outcome.Ok)
         {
-            // 服务端拒绝 / 网络失败：原样报原因，本地许可不动
-            Console.Error.WriteLine(FormatFailure("激活失败", failure));
+            Console.Error.WriteLine(outcome.Message);
             return 1;
         }
 
-        // 服务端返回规范化后的展示码；照它存（拿不到就用手上的展示形态）
-        var respCanonical = LicenseCode.Normalize(result!.Code);
-        var storedCode = respCanonical is not null ? LicenseCode.Format(respCanonical) : parsed.Display;
-
-        var cfg = CliConfig.Load();
-        cfg.License = new CliConfig.LicenseSection(storedCode, result.ExpiresOnIso, result.ActivatedAt);
-        if (cfg.Save() is { } saveError)
-        {
-            // 服务端已登记 —— 说清两步结果，别让用户以为没激活
-            Console.Error.WriteLine("服务端已登记成功，但本地许可写入失败：" + saveError);
-            return 1;
-        }
-
-        Console.WriteLine(FormatActivateSuccess(result.ExpiresOnIso, result.ActivatedAt));
+        Console.WriteLine(outcome.Message);
         return 0;
     }
 
@@ -126,7 +100,8 @@ internal static class ActivateCommands
 
     /// <summary>
     /// <c>refresh [--json]</c>（需求 2026-12-27-license-expiry-refresh §3.3）：读本地许可拿码 + 设备 → 调服务端
-    /// <c>POST /license/refresh</c> → 成功把响应 <c>expiresOn</c> / <c>activatedAt</c> 写回本地 <c>LICENSE</c>。
+    /// <c>POST /license/refresh</c> → 200 只回重新签发的许可串：验签通过才把 payload 的 <c>expiresOn</c> /
+    /// <c>activatedAt</c> 写回本地 <c>LICENSE</c>（许可串原文落盘）。
     /// 文本输出 <c>到期日 YYYY-MM-DD</c>（过期追加「（已过期）」）；<c>--json</c> 输出与 <c>status --json</c> 的
     /// <c>license</c> 同构的单行 JSON（同一个拼法 <see cref="AppendLicenseJson"/>）。任何失败都只打 stderr 一行、
     /// exit 1、不输出 JSON（<c>--json</c> 的失效类错误只静默清本地许可，见 <see cref="LicenseInvalidator"/>）。
@@ -260,13 +235,16 @@ internal sealed record RefreshResult(
 /// <summary>
 /// <c>refresh</c> 的流程核心（可注入设备标识读取与 API，单测直接跑各分支）。
 ///
-/// 口径（需求 2026-12-27-license-expiry-refresh §3.3；接口 <c>POST /license/refresh</c> 见 API.md §9）：
+/// 口径（需求 2026-12-27-license-expiry-refresh §3.3 / 2026-12-31-license-signing §6；接口 <c>POST /license/refresh</c> 见 API.md §9）：
 ///   · 本地许可存在（已激活或已过期都行 —— 过期后正是要刷新的时候）且格式合法才发请求；
 ///     本地无许可 / 许可无效 → 不发请求、exit 1（同 <c>activate</c> 的失败口径），本地文件不动。
-///   · 带本地许可的规范化展示码 + 设备标识调 <c>POST /license/refresh</c>；服务端 200 即成功（过期码也 200，只读不改库）。
-///   · 成功把响应 <c>expiresOn</c>（先验成合法 YYYY-MM-DD）与 <c>activatedAt</c> 写回本地 <c>LICENSE</c> 的 license 段
-///     （码用响应里的规范化展示码；响应缺 <c>activatedAt</c> 时保留本地原值）；是否过期按本地今天判
-///     （<c>today &gt; expiresOn</c>，服务端返回的最新到期日也可能是已过期的）。
+///   · 带本地许可的规范化展示码 + 设备标识调 <c>POST /license/refresh</c>；服务端 200 只回重新签发的许可串
+///     （过期码也 200，只读不改库）。
+///   · 许可串按契约顺序校验（<see cref="LicenseVerifier.VerifyResponse"/>）：解析 → 按 kid 取公钥验签 →
+///     payload 字段齐全且 <c>expiresOn</c> 合法 <c>YYYY-MM-DD</c> → <c>deviceId</c> 等于本次请求的设备标识 →
+///     <c>code</c> 规范化后等于本地许可的码。任一不过报本地 <c>BAD_RESPONSE</c>、**旧 LICENSE 一个字节都不动**。
+///   · 通过后把许可串原文与 payload 的 <c>expiresOn</c> / <c>activatedAt</c> / 规范化展示码写回本地 <c>LICENSE</c>；
+///     是否过期按本地今天判（<c>today &gt; expiresOn</c>，服务端返回的到期日也可能是已过期的）。
 ///   · 失效类错误码（<c>LICENSE_INVALID</c> / <c>DEVICE_MISMATCH</c> / <c>DEACTIVATED</c> / <c>NOT_ACTIVATED</c>）
 ///     按 <see cref="LicenseInvalidator"/> 既有口径清本地并提示（<paramref name="silent"/> 时只静默清）；
 ///     网络 / 限速 / 5xx / 坏响应**不改本地**。
@@ -300,27 +278,25 @@ internal static class RefreshCore
         if (failure is not null)
             return FailClearing(cfg, failure, silent);
 
-        // 服务端回来的到期日必须先验成合法日期再写：坏值进了本地 LICENSE，status 会把它当无效许可
-        var expiresCompact = LicenseCode.CompactDate(result!.ExpiresOnIso);
-        if (!LicenseCode.ValidDate(expiresCompact))
-            return Fail("BAD_RESPONSE", $"服务端刷新响应的到期日不合法（{result.ExpiresOnIso}）：本地许可未改动。");
+        // 200 只回许可串：验签 + 绑定本机 deviceId + code 等于本地许可的码。任一不过报本地 BAD_RESPONSE，
+        // 旧 LICENSE 一个字节都不动（旧到期日 / 旧登记时间原样留着）。
+        var (payload, verifyFailure) = LicenseVerifier.VerifyResponse("刷新", result!.License, deviceId, code);
+        if (verifyFailure is not null)
+            return Fail("BAD_RESPONSE", verifyFailure.Message + "：本地许可未改动。");
 
-        // 服务端返回规范化后的展示码；照它存（拿不到就用手上的展示形态）
-        var respCanonical = LicenseCode.Normalize(result.Code);
-        var storedCode = respCanonical is not null ? LicenseCode.Format(respCanonical) : code;
-        // activatedAt 同步服务端的登记时间；响应没带（0）就保留本地原值，别把登记时间抹成 0
-        var activatedAt = result.ActivatedAt > 0 ? result.ActivatedAt : rt.ActivatedAt;
-        var expiresAtIso = LicenseCode.IsoDate(expiresCompact!);
+        // expiresOn 已由许可串校验保证是合法 YYYY-MM-DD（不是真实日期 / 不是 ISO 格式都在验签那一关被拒）
+        var expiresCompact = LicenseCode.CompactDate(payload!.ExpiresOn)!;
+        var storedCode = LicenseCode.Normalize(payload.Code) is { } canonical ? LicenseCode.Format(canonical) : code;
 
-        cfg.License = new CliConfig.LicenseSection(storedCode, expiresAtIso, activatedAt);
+        cfg.License = CliConfig.LicenseSection.FromPayload(result.License, payload);
         if (cfg.Save() is { } saveError)
             return Fail("SAVE_FAILED", $"服务端已返回最新到期日，但本地许可写入失败：{saveError}");
 
         return new RefreshResult(
             true,
-            ExpiresAtIso: expiresAtIso,
-            ActivatedAt: activatedAt,
-            Expired: LicenseCode.Expired(expiresCompact!, today),
+            ExpiresAtIso: payload.ExpiresOn,
+            ActivatedAt: payload.ActivatedAt,
+            Expired: LicenseCode.Expired(expiresCompact, today),
             Code: storedCode);
     }
 
@@ -338,4 +314,59 @@ internal static class RefreshCore
 
     private static RefreshResult Fail(string code, string message)
         => new(false, Code: code, Message: message);
+}
+
+/// <summary><c>activate</c> 的结果：<see cref="Message"/> 是完整一行（成功写 stdout，失败写 stderr）。</summary>
+internal sealed record ActivateOutcome(bool Ok, string Message, string? Code = null);
+
+/// <summary>
+/// <c>activate</c> 的流程核心（可注入设备标识读取与 API，单测直接跑各分支）。
+///
+/// 口径（需求 2026-12-19-license-short-code §2 / 2026-12-31-license-signing §6；接口 <c>POST /license/activate</c> 见 API.md §9）：
+///   · 本地只做规范化 / 格式检查（小写、缺横杠、带空白都接受）；格式非法不发请求。
+///   · 带规范化展示码 + 设备标识调服务端登记；服务端拒绝 / 网络失败原样报原因，本地许可不动。
+///   · 200 只回许可串：按契约顺序校验（<see cref="LicenseVerifier.VerifyResponse"/>）—— 解析 → 按 kid 取公钥验签 →
+///     payload 字段齐全且 <c>expiresOn</c> 合法 → <c>deviceId</c> 等于本机（读不到设备标识即不通过）→
+///     <c>code</c> 规范化后等于本次请求的码；任一不过报本地 <c>BAD_RESPONSE</c>、**不改本地许可**。
+///   · 全过才把许可串原文写进本地 <c>LICENSE</c>（v:2 明文 <c>license</c>）；
+///     写盘失败说清「服务端已登记成功，但本地许可写入失败」并返回失败。
+/// </summary>
+internal static class ActivateCore
+{
+    public static async Task<ActivateOutcome> RunAsync(
+        string rawCode,
+        Func<(string? DeviceId, string? Error)> resolveDevice,
+        PanzApi api,
+        CancellationToken ct)
+    {
+        // 本地只做规范化/格式检查：小写、缺横杠、带空白都接受；格式非法不发请求
+        var parsed = LicenseCode.Parse(rawCode);
+        if (parsed is null)
+            return new ActivateOutcome(false,
+                "激活码格式无效（应为 P 或 R 开头、16 位字母数字短码，例 P-7K3M-9Q2X-4TRD-8VWN）。", "LICENSE_FORMAT");
+
+        var (deviceId, deviceError) = resolveDevice();
+        if (deviceId is null)
+            return new ActivateOutcome(false, deviceError!, "DEVICE_ID");
+
+        var (result, failure) = await api.ActivateAsync(parsed.Display, deviceId, ct).ConfigureAwait(false);
+        if (failure is not null)
+            // 服务端拒绝 / 网络失败：原样报原因，本地许可不动
+            return new ActivateOutcome(false, ActivateCommands.FormatFailure("激活失败", failure), failure.Code);
+
+        // 200 只回许可串：验签 + 绑定本机 deviceId + code 等于本次请求的码，全过才算成功（API.md §9 校验顺序）。
+        // 任一不过报本地 BAD_RESPONSE（沿用现有失败呈现），本地许可一个字节都不动。
+        var (payload, verifyFailure) = LicenseVerifier.VerifyResponse("激活", result!.License, deviceId, parsed.Display);
+        if (verifyFailure is not null)
+            return new ActivateOutcome(false, ActivateCommands.FormatFailure("激活失败", verifyFailure), verifyFailure.Code);
+
+        // 许可串原文落盘（不重新序列化 payload）；字段取自验签通过的 payload
+        var cfg = CliConfig.Load();
+        cfg.License = CliConfig.LicenseSection.FromPayload(result.License, payload!);
+        if (cfg.Save() is { } saveError)
+            // 服务端已登记 —— 说清两步结果，别让用户以为没激活
+            return new ActivateOutcome(false, "服务端已登记成功，但本地许可写入失败：" + saveError, "SAVE_FAILED");
+
+        return new ActivateOutcome(true, ActivateCommands.FormatActivateSuccess(payload!.ExpiresOn, payload.ActivatedAt));
+    }
 }

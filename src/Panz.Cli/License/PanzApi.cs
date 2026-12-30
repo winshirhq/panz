@@ -9,8 +9,13 @@ namespace Panz.Cli.License;
 /// <summary>接口失败：<see cref="Code"/> 取服务端错误码或本地 <c>NETWORK</c>；<see cref="Message"/> 可直接上屏。</summary>
 internal sealed record ApiFailure(string Code, string Message, int HttpStatus);
 
-/// <summary><c>POST /license/activate</c> 与 <c>POST /license/refresh</c> 的 200 响应（两者形状相同）。</summary>
-internal sealed record ActivationResult(string Code, string ExpiresOnIso, long ActivatedAt);
+/// <summary>
+/// <c>POST /license/activate</c> 与 <c>POST /license/refresh</c> 的 200 响应：**只含 <c>license</c> 一个字段**
+/// （<c>PZL1.&lt;payload_b64url&gt;.&lt;sig_b64url&gt;</c> 许可串，API.md §9「许可串格式」）。
+/// 本类只管 HTTP 与响应形状（缺 <c>license</c> 报 <c>BAD_RESPONSE</c>）；验签与设备 / 码绑定由上层
+/// <see cref="LicenseVerifier.VerifyResponse"/> 做。旧版明文响应字段不再解析、不做兼容。
+/// </summary>
+internal sealed record LicenseResponse(string License);
 
 /// <summary>
 /// 服务端接口：激活登记 / 取消激活 / 刷新有效期（<c>https://panzapi.winshir.com</c>，<c>server/docs/API.md</c> §9）
@@ -86,40 +91,43 @@ internal sealed class PanzApi
         return http;
     }
 
-    public async Task<(ActivationResult? Ok, ApiFailure? Error)> ActivateAsync(
+    public async Task<(LicenseResponse? Ok, ApiFailure? Error)> ActivateAsync(
         string code, string deviceId, CancellationToken ct)
     {
         var (json, failure) = await PostJsonAsync("/license/activate", CodeDeviceBody(code, deviceId), ct).ConfigureAwait(false);
-        return failure is not null ? (null, failure) : ParseActivation(json!, "激活");
+        return failure is not null ? (null, failure) : ParseLicenseResponse(json!, "激活");
     }
 
     /// <summary>
     /// 刷新有效期（<c>POST /license/refresh</c>，需求 2026-12-27-license-expiry-refresh §3.2）：入参与响应形状
-    /// 同激活；过期码服务端也回 200，只读不改库（不续期）。错误码沿用激活那套（<c>API.md</c> §9）。
+    /// 同激活（200 只回重新签发的许可串）；过期码服务端也回 200，只读不改库（不续期）。错误码沿用激活那套（<c>API.md</c> §9）。
     /// </summary>
-    public async Task<(ActivationResult? Ok, ApiFailure? Error)> RefreshAsync(
+    public async Task<(LicenseResponse? Ok, ApiFailure? Error)> RefreshAsync(
         string code, string deviceId, CancellationToken ct)
     {
         var (json, failure) = await PostJsonAsync("/license/refresh", CodeDeviceBody(code, deviceId), ct).ConfigureAwait(false);
-        return failure is not null ? (null, failure) : ParseActivation(json!, "刷新");
+        return failure is not null ? (null, failure) : ParseLicenseResponse(json!, "刷新");
     }
 
     private static string CodeDeviceBody(string code, string deviceId)
         => "{\"code\":" + Util.JsonOut.Quote(code) + ",\"deviceId\":" + Util.JsonOut.Quote(deviceId) + "}";
 
-    /// <summary>解析激活 / 刷新共用的 200 响应：<c>code</c> 与 <c>expiresOn</c> 必须有，<c>activatedAt</c> 缺按 0。</summary>
-    private static (ActivationResult? Ok, ApiFailure? Error) ParseActivation(string json, string action)
+    /// <summary>
+    /// 解析激活 / 刷新共用的 200 响应：**只认 <c>license</c> 字段**（非空字符串，原样返回，不在这里验签）。
+    /// 缺 <c>license</c> / 不是字符串 / 空串 / 根不是对象 → <c>BAD_RESPONSE</c>；
+    /// 旧版明文响应（<c>code</c> / <c>expiresOn</c> / <c>activatedAt</c>）没有 <c>license</c>，就是坏响应，不做兼容。
+    /// </summary>
+    private static (LicenseResponse? Ok, ApiFailure? Error) ParseLicenseResponse(string json, string action)
     {
         try
         {
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
-            var respCode = root.TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
-            var expiresOn = root.TryGetProperty("expiresOn", out var e) && e.ValueKind == JsonValueKind.String ? e.GetString() : null;
-            var activatedAt = root.TryGetProperty("activatedAt", out var a) && a.ValueKind == JsonValueKind.Number && a.TryGetInt64(out var v) ? v : 0;
-            if (string.IsNullOrWhiteSpace(respCode) || string.IsNullOrWhiteSpace(expiresOn))
-                return (null, new ApiFailure("BAD_RESPONSE", $"服务端{action}响应缺 code / expiresOn", 200));
-            return (new ActivationResult(respCode!, expiresOn!, activatedAt), null);
+            if (root.ValueKind == JsonValueKind.Object
+                && root.TryGetProperty("license", out var licEl) && licEl.ValueKind == JsonValueKind.String
+                && !string.IsNullOrWhiteSpace(licEl.GetString()))
+                return (new LicenseResponse(licEl.GetString()!), null);
+            return (null, new ApiFailure("BAD_RESPONSE", $"服务端{action}响应缺 license 许可串", 200));
         }
         catch (JsonException ex)
         {

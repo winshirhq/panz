@@ -27,7 +27,9 @@
 
 - 单测是自带的极简 runner（不引第三方测试框架，AOT / 离线可跑）：全过退出码 `0`，有失败退出码 `1`，
   末尾打印 `tests: pass=N fail=M` 和每个 `FAIL ...`。**不许把 FAIL 当通过**，也不许删掉出问题的用例换绿。
-- 单测不依赖外部服务、不内置密钥：激活码用与服务端 `license_test.go` 同一组固定向量。
+- 单测不依赖外部服务、不内置密钥：激活码用与服务端 `license_test.go` 同一组固定向量；许可串用
+  `server/docs/API.md` §9「测试向量」的测试公钥与许可串原文（测试专用，不是生产公钥），
+  其余分支的许可串由进程内现生成的 P-256 测试密钥签（不进仓库、不进生产公钥表）。
 - 手工验证命令一律用**临时数据目录**，且必须传绝对路径：
 
   ```bash
@@ -45,17 +47,34 @@
 - 激活码：`Normalize` / `Format` / `Parse` 与服务端 `internal/license` 用同一组测试向量（展示形态 / 小写 /
   去横杠 / 空白都认；少位 / 多位 / 错前缀 / 易混字母 I L O U / 杂字符 / 全角都拒）；
   到期边界统一 `today > 到期日`（北京时间；到期日当天仍有效，次日 0 点起过期；激活、规则更新、查询档位同一口径）。
-- 激活：格式非法 / 服务端拒绝（已被使用 / 无效 / 过期 / 缺设备）/ 网络失败 / 超时 —— 都报错且**不改本地许可**；
-  成功后写 `license {code 格式化展示码, expiresAt, activatedAt}`；`deactivate` 成功后清本地许可、失败不动本地。
-- 刷新有效期（`refresh [--json]`，`RefreshCore`，需求 2026-12-27-license-expiry-refresh §3.3）：
+- 激活：格式非法 / 服务端拒绝（已被使用 / 无效 / 过期 / 缺设备）/ 网络失败 / 超时 / **200 的许可串验签不过**
+  （缺 `license`、旧版明文响应、许可串形态非法、payload 改 1 字节、签名改 1 字节、换一把公钥、未知 kid、
+  `deviceId` 不匹配、`code` 与请求的码不符、`expiresOn` 不合法）—— 都报错（验签类报本地 `BAD_RESPONSE`，
+  沿用现有失败呈现）且**不改本地许可**；成功后把许可串原文写进 `LICENSE` v:2 的 `license` 字段
+  （`code/expiresAt/activatedAt` 取自验签通过的 payload）；`deactivate` 成功后把 `license` 清成 `null`、失败不动本地。
+- 许可串（`LicenseVerifier`，API.md §9「许可串格式」）：`PZL1.<payload_b64url>.<sig_b64url>`，两段 base64url 无填充；
+  ECDSA P-256 + SHA-256，签名 P1363 64 字节；验签对象是解码后的 payload **原始字节**（不重新序列化）；
+  公钥按 payload 的 `kid` 从内嵌的 `kid → SPKI PEM` 表里取（生产初始只有 `k1` 一把），表里没有的 kid 一律拒。
+  校验顺序：解析 → 按 kid 取公钥验签 → payload 字段齐全且 `expiresOn` 是合法 `YYYY-MM-DD` →
+  `deviceId` 等于本机 `DeviceIdentity.Current().DeviceId`（读不到即不通过）→ `code` 规范化后等于本次请求的码。
+  单测用 API.md §9 的**测试向量**（固定测试公钥表：验签通过写入 + 必拒：payload 改 1 字节、签名改 1 字节、
+  换一把公钥、未知 kid `k9`、设备不符）与进程内现生成的**测试密钥**（签各种到期日 / 码 / 设备的许可串喂其它分支）；
+  生产公钥不进单测的验签路径（`LicenseVerifier.KeyTableOverride` 整张替换生产表）。
+- 刷新有效期（`refresh [--json]`，`RefreshCore`，需求 2026-12-27-license-expiry-refresh §3.3 / 2026-12-31-license-signing §6）：
   本地有许可（已激活或已过期都行）且格式合法才发请求（带本地展示码 + 设备标识调 `POST /license/refresh`）；
   本地无许可 / 许可无效 / 拿不到设备标识都不发请求、exit 1、本地不动；
-  成功把响应 `expiresOn`（先验成合法 `YYYY-MM-DD`，坏值报 `BAD_RESPONSE` 不改本地）与 `activatedAt` 写回 `license`
-  （`activatedAt` 响应为 0 时保留本地原值）；服务端对过期码也回 200 —— 照样写回，按本地今天判 `expired`；
+  200 只回重新签发的许可串：按上面的校验顺序验签（含 `deviceId` 等于本次请求的设备标识、`code` 等于本地许可的码），
+  **不过报本地 `BAD_RESPONSE`、旧 LICENSE 一个字节都不覆盖**；通过才把许可串原文与 payload 的
+  `expiresOn` / `activatedAt` 写回 `license`；服务端对过期码也回 200 —— 照样写回，按本地今天判 `expired`；
   文本输出 `到期日 YYYY-MM-DD`（过期追加「（已过期）」），`--json` 输出与 `status --json` 的 `license` 同构的单行
   JSON（共用 `ActivateCommands.AppendLicenseJson`，`code/expiresAt/activatedAt/expired` 同字段同顺序）；
   失败只打 stderr 一行、exit 1、不输出 JSON；失效类四码按 `LicenseInvalidator` 清本地（`--json` / `--out` 下静默清），
   网络 / 限速 / 5xx / 坏响应不清本地、不改本地。
+- `LICENSE` 读取（`CliConfig.Load`，**每次读都验签、不缓存信任**）：明文 JSON `v:2`
+  （`{"v":2,"license":"PZL1…" | null,"check":{"at":N},"rules":{"appliedVersion":"…"}}`）；
+  `v` 不是 2（含旧 AES 信封 `v:1`）/ 验签不过 / payload 不合法 / 设备不匹配 / 旧明文格式 → 按未激活
+  （stderr 一行「读取 CLI 配置失败（按未激活处理）…」，`license: null` 或缺省则安静地按未激活）；
+  旧文件不迁移、不回写、不自动 refresh；`check.at` / `rules.appliedVersion` 是明文段，许可无效也照读。
 - 规则请求：`rules update` 与自动检查都带 `X-Panz-License` + `X-Panz-Device`；拿不到设备标识时不发请求
   （`rules update` 报 `DEVICE_ID`、自动检查静默跳过），都不误清本地许可。
 - 清本地许可：`LICENSE_DEVICE_MISMATCH` / `LICENSE_NOT_ACTIVATED` / `LICENSE_DEACTIVATED` / `LICENSE_INVALID`
@@ -172,10 +191,12 @@
 
 ## 4. 密钥与日志（红线）
 
-- **CLI 不内置任何激活码密钥**：激活码是 16 位随机短码，认码 / 到期 / 设备校验全在服务端码表与激活登记里；
+- **CLI 不内置私钥、不内置任何激活码密钥**：只内嵌**验签公钥**（`kid → SPKI PEM` 表，生产初始一把 `k1`，
+  `src/Panz.Cli/License/LicenseVerifier.cs`；私钥只在服务端）；认码 / 到期 / 设备登记全在服务端码表与激活登记里；
   构建 `panzcli` 不需要任何环境变量。
-- 不许把真实激活码、证书 / 私钥文件（`*.pfx` / `*.snk` / `.env`）写进仓库或测试夹具；
-  不许在日志 / 错误消息里打激活码原文（日志只说错误码）。
+- 不许把真实激活码、私钥、证书 / 私钥文件（`*.pfx` / `*.snk` / `.env`）写进仓库或测试夹具；
+  不许在日志 / 错误消息里打激活码原文（日志只说错误码）。单测只用 API.md §9 的测试公钥 / 测试许可串与
+  进程内现生成的测试密钥，生产公钥不进单测的验签路径。
 - `Panz.Core` 里不许放密钥或授权判断；规则包的「下载 / sha256 / 原子写」在 `Panz.Core.Rules.RulePack`，
   「能不能更新」在 `src/Panz.Cli/Commands/RulesCommands.cs` 外层判断。
 
@@ -191,21 +212,31 @@
 规范化  ：去首尾空白 → 转大写 → 去掉所有 "-" 和空白 → ^[PR][0-9A-HJKMNP-TV-Z]{16}$（17 位）
 ```
 
-- 码本身**不携带签名与到期日**：本地只做格式规范化与展示格式化；认码、到期、设备绑定全部以在线服务端的
-  码表 / 激活登记为准。
+- 码本身**不携带签名与到期日**：它们都在服务端签发的许可串里（下面）。本地做格式规范化与展示格式化、
+  许可串验签（`LicenseVerifier`）与到期判定；认码、到期、设备绑定仍以在线服务端的码表 / 激活登记为准。
 - 到期判定按**北京时间**，唯一口径 `today > 到期日`：到期日当天仍有效，次日 0 点起过期；
   激活、规则更新、查询档位用同一口径。到期日由服务端按「首次激活当天 + 有效天数」定（2026-12-27 起；
-  本地只在 `activate` / `refresh` 成功时照抄服务端返回的 `expiresOn`，CLI 不解析码、不自己算到期日）；
-  续期后本地要 `panzcli refresh` 才拿到新到期日。
-- 本地配置 `<数据根>\LICENSE`（明文逻辑结构 `{"license":{"code","expiresAt","activatedAt"},"check":{"at"},"rules":{"appliedVersion"}}`）；
-  `license` 独立一段（后续 `subscription` 另起字段不覆盖）；`expiresAt` 取自 `activate` 响应的 `expiresOn`，
-  之后每次 `refresh` 成功用 `/license/refresh` 响应的 `expiresOn`（与 `activatedAt`）覆盖。
-  **落盘是加密信封**：`{"v":1,"nonce":"<base64 12B>","data":"<base64 密文+tag>"}`，AES-256-GCM，
-  密钥 = `SHA256("panz-cli-config-v1|" + 内置密钥 + "|" + 设备标识)`（`DeviceIdentity.Current()`；读不到设备标识时退化为
-  `no-device`，不把 CLI 弄坏），AAD `panz-cli-config-v1`，每次保存随机 nonce（`CliConfigCrypto`）。
-  改文本 / 拷到别的机器 → 校验失败，`Load` stderr 提示并**按未激活处理**；不接受明文 JSON（读明文按未激活）。
-  **只防随手改，不是安全边界**：内置密钥在 exe 里、MachineGuid 可读，能逆 exe 的人可伪造；真正认码 / 到期 / 设备绑定在服务端。
-- 本地许可判定：查询档位按本地文件判（不做验签）；规则请求带 `X-Panz-License` + `X-Panz-Device`，
+  本地只在 `activate` / `refresh` 成功且**许可串验签通过**时照抄 payload 的 `expiresOn` / `activatedAt`，
+  CLI 不解析码、不自己算到期日）；续期后本地要 `panzcli refresh` 才拿到新到期日。
+- 许可串（`PZL1.<payload_b64url>.<sig_b64url>`，契约见 `server/docs/API.md` §9「许可串格式」）：
+  两段 base64url 无填充；ECDSA P-256 + SHA-256，签名 P1363 固定 64 字节（`r` ‖ `s`）；
+  验签对象是解码后的 payload 原始字节（不重新序列化 JSON）；公钥按 payload 的 `kid` 从内嵌表里取，
+  **表里没有的 kid 一律拒**。payload 字段：`kid`、`code`（规范化展示形态）、`deviceId`、
+  `expiresOn`（`YYYY-MM-DD`）、`activatedAt`（Unix 秒）、`iat`（签发时刻，客户端不校验）。
+- 本地配置 `<数据根>\LICENSE`（明文 JSON，`v:2`，**不再 AES 信封**）：
+
+  ```json
+  {"v":2,"license":"PZL1.<payload>.<sig>","check":{"at":1765432100},"rules":{"appliedVersion":"1"}}
+  ```
+
+  `license` 是服务端签发的许可串原文（落盘原样、不重新序列化）；`null` / 缺省 = 未激活
+  （`deactivate` 成功后清成 `null`）。`check.at`（自动检查节流时间戳）与 `rules.appliedVersion`
+  （最近一次 `rules update` 应用的清单版本）是明文本地状态段，**不参与签名**、许可无效也照读。
+  **每次读都验签，不做缓存信任**（`CliConfig.Load`）：`v` 不是 2（含旧 AES 信封 `{"v":1,"nonce":…,"data":…}`）/
+  验签不过 / payload 不合法 / `deviceId` 不匹配 / 旧明文格式 → 按未激活（stderr 一行提示）；
+  旧文件不迁移、不回写，也不自动调 `refresh`。`code` / `expiresAt`（取自 payload 的 `expiresOn`）/ `activatedAt`
+  一律来自验签通过的 payload。只防改本地文件，**不是访问控制边界**：私钥只在服务端，在线鉴权仍在服务端码表。
+- 本地许可判定：查询档位按本地文件判（读入时已验签，见上）；规则请求带 `X-Panz-License` + `X-Panz-Device`，
   收到 `LICENSE_DEVICE_MISMATCH` / `LICENSE_NOT_ACTIVATED` / `LICENSE_DEACTIVATED` / `LICENSE_INVALID` 时清本地许可
   （`LicenseInvalidator`，普通文本模式 stderr 一行提示，`--json` / `--out` 下只静默清）；
   `LICENSE_EXPIRED` / `RATE_LIMITED` / `SERVER_BUSY` / `NETWORK` 不清。

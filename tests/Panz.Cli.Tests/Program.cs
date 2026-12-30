@@ -36,13 +36,18 @@ internal static class Program
             return 2;
         }
 
+        // 许可串验签：单测全程用测试公钥表 + 固定设备标识 —— 生产公钥不进单测的验签路径
+        LicenseVerifier.KeyTableOverride = TestLicenses.TestKeys;
+        LicenseVerifier.DeviceIdOverride = () => DeviceA;
+
         try
         {
             await T.Run("license 短码规范化 / 格式化 / 解析（与服务端同向量）", TestLicenseCode);
             await T.Run("到期边界（激活 / 规则更新）", TestExpiryBoundaries);
             await T.Run("设备标识：加盐哈希", TestDeviceIdentity);
             await T.Run("本地配置与许可运行时判定", TestConfigAndRuntime);
-            await T.Run("LICENSE 加密：设备绑定 / 手改校验失败 / 明文不认 / 无设备退化", TestCliConfigCrypto);
+            await T.Run("许可串验签：API.md §9 测试向量通过 / payload 改 1 字节、签名改 1 字节、换公钥、未知 kid、设备不符都拒", TestLicenseVerifier);
+            await T.Run("LICENSE 明文 v:2：验签通过写入 / 手改按未激活 / 旧 AES 信封与旧明文不认 / 坏文件", TestCliConfigStorage);
             await T.Run("本地许可失效清除（四类码清 / 其余不清 / 静默）", TestLicenseInvalidator);
             await T.Run("版本闸四级读取链", TestVersionChain);
             await T.Run("版本比较 / minClient", TestVersionCompare);
@@ -52,6 +57,7 @@ internal static class Program
             await T.Run("docs/CLI.md 存在且脱敏（CLI 纪律随仓库公开）", TestCliDocs);
             await T.Run("规则包白名单 / 哈希 / 原子写", TestRulePackInstall);
             await T.RunAsync("PanzApi 激活 / 取消各分支", TestPanzApiBranches);
+            await T.RunAsync("activate 各分支（格式 / 设备 / 服务端拒绝 / 许可串验签失败不写本地 / 成功写入）", TestActivateBranches);
             await T.RunAsync("rules update 各分支（设备头 / 清许可 / 不清）", TestRulesUpdateBranches);
             await T.RunAsync("refresh 各分支（POST /license/refresh / 写回本地 / 四类错误清本地 / 不改本地）", TestRefreshBranches);
             await T.Run("status --json（未激活）", () => TestStatusJson(activated: false));
@@ -202,29 +208,32 @@ internal static class Program
         var cfg = new CliConfig();
         T.Check(cfg.License is null, "空配置无许可");
 
-        cfg.License = new CliConfig.LicenseSection(VecDisplayP, "2027-12-16", 1765432100);
+        var section = TestLicenses.Section(VecDisplayP, "2027-12-16", 1765432100, DeviceA);
+        T.Check(section.Raw.StartsWith("PZL1.", StringComparison.Ordinal), "许可串前缀 PZL1.");
+        cfg.License = section;
         cfg.RulesAppliedVersion = "7";
         var path = Path.Combine(_tempRoot, "config-test.json");
         T.Check(cfg.Save(path) is null, "配置保存成功");
         var loaded = CliConfig.Load(path);
-        T.Check(loaded.License is not null, "配置读回许可");
+        T.Check(loaded.License is not null, "配置读回许可（验签通过）");
         T.Eq(VecDisplayP, loaded.License!.Code, "读回 code（格式化展示码）");
         T.Eq("2027-12-16", loaded.License.ExpiresAt, "读回 expiresAt");
         T.Eq(1765432100L, loaded.License.ActivatedAt, "读回 activatedAt");
+        T.Eq(section.Raw, loaded.License.Raw, "读回许可串原文（逐字节一致）");
         T.Eq("7", loaded.RulesAppliedVersion, "读回 rules.appliedVersion");
         T.Check(new CliConfig().RulesAppliedVersion is null, "没记录过 appliedVersion 为 null");
 
-        // 落盘是加密信封（内嵌密钥 + 设备标识 AES-GCM）：明文里的码 / 到期日 / 字段都不在文件里
+        // 落盘是明文 JSON v:2：{"v":2,"license":"PZL1…","check":{"at":N},"rules":{"appliedVersion":"…"}}
         var raw = File.ReadAllText(path);
-        T.Contains("\"v\":1", raw, "LICENSE 为加密信封 v1");
-        T.Contains("\"nonce\":", raw, "信封带 nonce");
-        T.NotContains("\"license\"", raw, "密文不含 license 字段");
-        T.NotContains(VecDisplayP, raw, "密文不含明文激活码");
-        T.NotContains("2027-12-16", raw, "密文不含明文到期日");
-        T.NotContains("appliedVersion", raw, "密文不含明文 appliedVersion 字段");
-        // 两次保存 nonce 不同（GCM 每次随机）
+        T.Contains("{\"v\":2,\"license\":\"PZL1.", raw, "LICENSE 为明文 v:2 JSON，license 是 PZL1 许可串");
+        T.Contains(",\"check\":{\"at\":0},\"rules\":{\"appliedVersion\":\"7\"}", raw, "check.at / rules.appliedVersion 明文保留");
+        T.NotContains("nonce", raw, "不再是 AES 信封（无 nonce / data）");
+        T.NotContains("\"v\":1", raw, "落盘版本是 2 不是 1");
+        // 许可串在文件里是 base64url（payload 原文被编码）：码与到期日的字面量都不出现在明文里
+        T.NotContains(VecDisplayP, raw, "明文文件里没有展示码字面量（在 base64url payload 里）");
+        T.NotContains("2027-12-16", raw, "明文文件里没有到期日字面量（在 base64url payload 里）");
         T.Check(cfg.Save(path) is null, "再保存一次");
-        T.Check(File.ReadAllText(path) != raw, "同内容两次保存密文不同（随机 nonce）");
+        T.Eq(raw, File.ReadAllText(path), "同内容两次保存字节一致（明文，无随机 nonce）");
 
         var valid = LicenseRuntime.Evaluate(loaded, "20271215");
         T.Check(valid.Present && valid.Valid && !valid.Trial, "有效许可不是试用档");
@@ -244,93 +253,334 @@ internal static class Program
         T.Contains("激活成功：到期日 2027-12-16，登记时间 2025-12-11 13:48（北京时间）。", activateText, "activate 成功文案头部");
         T.Contains("有效期内完整档位与规则更新可用；过期后高级功能停止（查询回到试用档、规则更新停止）。", activateText, "activate 成功文案到期口径");
 
-        // 本地码格式非法（手改坏）→ 按未激活（试用档）
+        // 运行时层的防御判定：码格式非法 / 到期日不是真实日期 → 按未激活（试用档）。
+        // （正常路径上这两类 payload 根本签不出来：验签层 / 许可串校验已先拦下，见 TestLicenseVerifier）
         var badCode = CliConfig.Load(path);
         badCode.License = badCode.License! with { Code = "P-7K3M-9Q2X-4TRD-8VWI" };
         var bad = LicenseRuntime.Evaluate(badCode, "20271215");
         T.Check(bad.Present && !bad.Valid && bad.Trial && !bad.RulesEntitled, "本地码格式非法 → 试用档且不可更新规则");
 
-        // 到期日不是真实日期 → 无效
         var badDate = CliConfig.Load(path);
         badDate.License = badDate.License! with { ExpiresAt = "2027-02-30" };
         var bd = LicenseRuntime.Evaluate(badDate, "20271215");
         T.Check(!bd.Valid && bd.Trial, "本地到期日不是真实日期 → 按未激活");
 
-        // 本地到期日被手改为更晚：本地不做验签、按文件判有效（真正认码/到期以在线服务端为准，
-        // 服务端返回失效类错误码时由 LicenseInvalidator 清本地许可）
+        // 手改 LICENSE 里的许可串（把 payload 的到期日改晚）→ 读时验签失败，按未激活（不再「本地按文件判有效」）
+        var forgedText = raw.Replace(section.Raw, TestLicenses.ReplaceInPayload(section.Raw, "2027-12-16", "2099-12-31"));
+        T.Check(forgedText != raw, "手改到期日：文件字节确实变了");
+        File.WriteAllText(path, forgedText);
+        var oldErr = Console.Error;
+        var sw = new StringWriter();
+        Console.SetError(sw);
         var forged = CliConfig.Load(path);
-        forged.License = forged.License! with { ExpiresAt = "2099-12-31" };
+        Console.SetError(oldErr);
+        T.Check(forged.License is null, "手改到期日：验签失败按未激活");
+        T.Contains("按未激活处理", sw.ToString(), "手改到期日：stderr 提示按未激活");
         var fg = LicenseRuntime.Evaluate(forged, "20271215");
-        T.Check(fg.Valid && !fg.Trial && fg.RulesEntitled, "手改到期日本地仍按文件（无验签），以服务端鉴权为准");
+        T.Check(fg.Trial && !fg.RulesEntitled && !fg.Present, "手改到期日：回到试用档且不可更新规则");
     }
 
-    private static void TestCliConfigCrypto()
+    private static void TestLicenseVerifier()
     {
-        var path = Path.Combine(_tempRoot, "crypto-LICENSE");
-        var oldDevice = CliConfigCrypto.DeviceIdOverride;
+        var oldKeys = LicenseVerifier.KeyTableOverride;
+        var oldDevice = LicenseVerifier.DeviceIdOverride;
+        var oldErr = Console.Error;
         try
         {
-            // 1) 设备绑定：A 机写、B 机读 → 校验失败按未激活（stderr 提示）
-            CliConfigCrypto.DeviceIdOverride = () => "device-A";
-            var a = new CliConfig { License = new CliConfig.LicenseSection(VecDisplayP, "2027-12-16", 1700000000), CheckedAt = 9 };
-            T.Check(a.Save(path) is null, "A 机保存加密配置");
+            // ---------- API.md §9 测试向量（测试公钥表；生产公钥不进这条路径） ----------
+            LicenseVerifier.KeyTableOverride = TestLicenses.VectorKeys;
+            LicenseVerifier.DeviceIdOverride = () => TestLicenses.VectorDevice;
 
-            CliConfigCrypto.DeviceIdOverride = () => "device-B";
-            var oldErr = Console.Error;
-            var sw = new StringWriter();
-            Console.SetError(sw);
-            var onB = CliConfig.Load(path);
-            Console.SetError(oldErr);
-            T.Check(onB.License is null, "拷到 B 机读不出许可（按未激活）");
-            T.Contains("校验失败", sw.ToString(), "B 机读取提示校验失败");
-            T.Contains("按未激活处理", sw.ToString(), "B 机读取提示按未激活");
+            var parts = TestLicenses.VectorLicense.Split('.');
+            T.Eq(3, parts.Length, "测试向量许可串恰三段");
+            T.Eq("PZL1", parts[0], "测试向量前缀 PZL1");
+            T.NotContains("=", parts[1], "测试向量 payload base64url 无填充");
+            T.NotContains("=", parts[2], "测试向量签名 base64url 无填充");
+            T.Eq(TestLicenses.VectorPayloadJson, Encoding.UTF8.GetString(TestLicenses.DecodeBase64Url(parts[1])),
+                "测试向量 payload 原文逐字节一致（与 API.md §9 一致）");
+            T.Eq(64, TestLicenses.DecodeBase64Url(parts[2]).Length, "测试向量签名解码后 64 字节（P1363）");
 
-            // 2) 同机读回正常
-            CliConfigCrypto.DeviceIdOverride = () => "device-A";
-            var onA = CliConfig.Load(path);
-            T.Eq(VecDisplayP, onA.License?.Code, "A 机读回激活码");
-            T.Eq("2027-12-16", onA.License?.ExpiresAt, "A 机读回到期日");
-            T.Eq(9L, onA.CheckedAt, "A 机读回 check.at");
+            var ok = LicenseVerifier.Verify(TestLicenses.VectorLicense, TestLicenses.VectorDevice);
+            T.Check(ok.Ok && ok.Payload is not null, "测试向量验签通过：" + ok.Reason);
+            T.Eq(TestLicenses.VectorKid, ok.Payload?.Kid, "向量 payload.kid");
+            T.Eq(TestLicenses.VectorCode, ok.Payload?.Code, "向量 payload.code");
+            T.Eq(TestLicenses.VectorDevice, ok.Payload?.DeviceId, "向量 payload.deviceId");
+            T.Eq(TestLicenses.VectorExpiresOn, ok.Payload?.ExpiresOn, "向量 payload.expiresOn");
+            T.Eq(TestLicenses.VectorActivatedAt, ok.Payload?.ActivatedAt ?? 0, "向量 payload.activatedAt");
+            T.Eq(TestLicenses.VectorIat, ok.Payload?.Iat ?? 0, "向量 payload.iat");
 
-            // 3) 手改密文（替换 data 里一个字符）→ 校验失败按未激活
-            var text = File.ReadAllText(path);
-            var idx = text.IndexOf("\"data\":\"", StringComparison.Ordinal) + 8;
-            var ch = text[idx] == 'A' ? 'B' : 'A';
-            var tampered = text[..idx] + ch + text[(idx + 1)..];
-            File.WriteAllText(path, tampered);
-            sw = new StringWriter(); Console.SetError(sw);
-            var onTamper = CliConfig.Load(path);
-            Console.SetError(oldErr);
-            T.Check(onTamper.License is null, "手改密文读不出许可（按未激活）");
-            T.Contains("校验失败", sw.ToString(), "手改密文提示校验失败");
+            // 请求码比对：规范化后相等才算（展示形态 / 小写 / 无横杠都认）
+            T.Check(LicenseVerifier.Verify(TestLicenses.VectorLicense, TestLicenses.VectorDevice, TestLicenses.VectorCode).Ok,
+                "向量 + 请求码一致：通过");
+            T.Check(LicenseVerifier.Verify(TestLicenses.VectorLicense, TestLicenses.VectorDevice, "p7k3m9q2x4trd8vwn").Ok,
+                "向量 + 请求码小写无横杠：规范化后一致，通过");
+            var otherCode = LicenseVerifier.Verify(TestLicenses.VectorLicense, TestLicenses.VectorDevice, VecDisplayR);
+            T.Check(!otherCode.Ok, "code 与请求的码不符 → 拒");
+            T.Contains("code", otherCode.Reason, "码不符：原因点名 code");
 
-            // 4) 明文 JSON（旧格式）不再接受：按未激活，且不改写文件
-            var legacy = "{\"license\":{\"code\":\"" + VecDisplayP + "\",\"expiresAt\":\"2027-12-16\",\"activatedAt\":1765432100},\"check\":{\"at\":7},\"rules\":{\"appliedVersion\":\"3\"}}\n";
-            CliConfigCrypto.DeviceIdOverride = () => "device-A";
-            File.WriteAllText(path, legacy);
-            sw = new StringWriter(); Console.SetError(sw);
-            var plain = CliConfig.Load(path);
-            Console.SetError(oldErr);
-            T.Check(plain.License is null && plain.RulesAppliedVersion is null && plain.CheckedAt == 0, "明文旧格式按未激活（空配置）");
-            T.Contains("不是有效的加密配置", sw.ToString(), "明文旧格式提示不是有效加密配置");
-            T.Check(File.ReadAllText(path) == legacy, "明文旧格式不改写文件");
+            // 必拒之一：payload 改 1 字节（2027-01-10 → 2027-01-19，签名不变）
+            var payloadChanged = TestLicenses.ReplaceInPayload(TestLicenses.VectorLicense, "2027-01-10", "2027-01-19");
+            T.Check(payloadChanged != TestLicenses.VectorLicense, "改 payload 后许可串确实变了");
+            var pc = LicenseVerifier.Verify(payloadChanged, TestLicenses.VectorDevice);
+            T.Check(!pc.Ok, "payload 改 1 字节 → 拒");
+            T.Contains("验签失败", pc.Reason, "payload 改 1 字节：原因验签失败");
 
-            // 5) 没有设备标识（MachineGuid 读不到）→ 退化 no-device 密钥，仍能读写
-            CliConfigCrypto.DeviceIdOverride = () => null;
-            var noDev = new CliConfig { License = new CliConfig.LicenseSection(VecDisplayP, "2027-12-16", 1) };
-            T.Check(noDev.Save(path) is null, "无设备标识保存成功");
-            T.Eq(VecDisplayP, CliConfig.Load(path).License?.Code, "无设备标识读回（no-device 退化键）");
+            // 必拒之二：payload 里码改 1 个字符（同一字节改动，还可能是「另一个合法码」）
+            var codeChanged = TestLicenses.ReplaceInPayload(TestLicenses.VectorLicense, TestLicenses.VectorCode, "P-7K3M-9Q2X-4TRD-8VWM");
+            T.Check(!LicenseVerifier.Verify(codeChanged, TestLicenses.VectorDevice).Ok, "payload 里码改 1 个字符 → 拒");
 
-            // 6) 坏 JSON（既不是信封也不是明文对象）→ 按未激活 + 提示
-            File.WriteAllText(path, "not json");
-            sw = new StringWriter(); Console.SetError(sw);
-            T.Check(CliConfig.Load(path).License is null, "坏文件按未激活");
-            Console.SetError(oldErr);
-            T.Contains("读取 CLI 配置失败", sw.ToString(), "坏文件提示");
+            // 必拒之三：签名改 1 字节
+            var sigChanged = TestLicenses.FlipSigChar(TestLicenses.VectorLicense);
+            T.Check(sigChanged != TestLicenses.VectorLicense, "改签名后许可串确实变了");
+            var sc = LicenseVerifier.Verify(sigChanged, TestLicenses.VectorDevice);
+            T.Check(!sc.Ok, "签名改 1 字节 → 拒");
+            T.Contains("验签失败", sc.Reason, "签名改 1 字节：原因验签失败");
+
+            // 必拒之四：payload 原样、但表里 k1 是另一把公钥（换一把公钥）
+            LicenseVerifier.KeyTableOverride = TestLicenses.TestKeys;
+            var otherKey = LicenseVerifier.Verify(TestLicenses.VectorLicense, TestLicenses.VectorDevice);
+            T.Check(!otherKey.Ok, "payload 原样、换一把公钥 → 拒");
+            T.Contains("验签失败", otherKey.Reason, "换公钥：原因验签失败");
+            LicenseVerifier.KeyTableOverride = TestLicenses.VectorKeys;
+
+            // 必拒之五：deviceId 不是本机 / 读不到本机设备标识
+            var devOther = LicenseVerifier.Verify(TestLicenses.VectorLicense, "some-other-device");
+            T.Check(!devOther.Ok, "deviceId 与本机不符 → 拒");
+            T.Contains("deviceId", devOther.Reason, "设备不符：原因点名 deviceId");
+            var devNull = LicenseVerifier.Verify(TestLicenses.VectorLicense, null);
+            T.Check(!devNull.Ok, "读不到本机设备标识 → 拒");
+            T.Contains("读不到本机设备标识", devNull.Reason, "读不到设备标识：原因");
+
+            // ---------- 形态类拒绝（签名都对，只有许可串形态错） ----------
+            LicenseVerifier.KeyTableOverride = TestLicenses.TestKeys;
+            foreach (var (bad, label) in new (string?, string)[]
+                     {
+                         (null, "null"),
+                         ("", "空串"),
+                         ("PZL2." + parts[1] + "." + parts[2], "前缀不是 PZL1"),
+                         ("PZL1." + parts[1], "只有两段"),
+                         ("PZL1." + parts[1] + "." + parts[2] + ".x", "四段"),
+                         ("PZL1.." + parts[2], "payload 为空"),
+                         ("PZL1." + parts[1] + ".", "签名为空"),
+                         ("PZL1." + parts[1] + ".AAAA", "签名解码不是 64 字节"),
+                         ("PZL1." + parts[1] + "." + parts[2] + "=", "带 = 填充不认"),
+                         ("PZL1.!!!." + parts[2], "payload 不是 base64url"),
+                         ("PZL1." + parts[1] + "." + parts[2][..^1] + "!", "签名含 base64url 之外的字符"),
+                     })
+            {
+                var r = LicenseVerifier.Verify(bad, TestLicenses.VectorDevice);
+                T.Check(!r.Ok, $"许可串形态非法被拒：{label}");
+            }
+
+            // 未知 kid：payload 里 kid 换成表里没有的值（签名由测试密钥签得对，但 kid 不在表里 → 不验签直接拒）
+            var unknownKid = TestLicenses.Sign(TestLicenses.VectorCode, DeviceA, "2027-01-10", 1700000000, kid: "k9");
+            var uk = LicenseVerifier.Verify(unknownKid, DeviceA);
+            T.Check(!uk.Ok, "未知 kid k9 → 拒");
+            T.Contains("k9", uk.Reason, "未知 kid：原因点名 k9");
+            T.Contains("公钥表里没有", uk.Reason, "未知 kid：说明不在公钥表");
+
+            // payload 不合法（签名对，字段缺 / 类型错 / expiresOn 不是合法 YYYY-MM-DD）→ 拒
+            foreach (var (payloadJson, label) in new[]
+                     {
+                         ("{\"kid\":\"k1\"}", "只有 kid"),
+                         ("not json", "payload 不是 JSON"),
+                         ("[1,2,3]", "payload 不是对象"),
+                         ("{\"kid\":\"k1\",\"code\":\"" + VecDisplayP + "\",\"deviceId\":\"" + DeviceA + "\",\"expiresOn\":\"2027-01-10\",\"activatedAt\":1700000000}", "缺 iat"),
+                         ("{\"kid\":\"k1\",\"code\":\"" + VecDisplayP + "\",\"deviceId\":\"" + DeviceA + "\",\"expiresOn\":\"2027-01-10\",\"iat\":1766000000}", "缺 activatedAt"),
+                         ("{\"kid\":\"k1\",\"code\":\"" + VecDisplayP + "\",\"expiresOn\":\"2027-01-10\",\"activatedAt\":1700000000,\"iat\":1766000000}", "缺 deviceId"),
+                         ("{\"kid\":\"k1\",\"deviceId\":\"" + DeviceA + "\",\"expiresOn\":\"2027-01-10\",\"activatedAt\":1700000000,\"iat\":1766000000}", "缺 code"),
+                         ("{\"kid\":\"k1\",\"code\":\"" + VecDisplayP + "\",\"deviceId\":\"" + DeviceA + "\",\"expiresOn\":\"2027-02-30\",\"activatedAt\":1700000000,\"iat\":1766000000}", "expiresOn 不是真实日期"),
+                         ("{\"kid\":\"k1\",\"code\":\"" + VecDisplayP + "\",\"deviceId\":\"" + DeviceA + "\",\"expiresOn\":\"20270210\",\"activatedAt\":1700000000,\"iat\":1766000000}", "expiresOn 不是 YYYY-MM-DD（8 位）"),
+                         ("{\"kid\":\"k1\",\"code\":\"" + VecDisplayP + "\",\"deviceId\":\"" + DeviceA + "\",\"expiresOn\":\"明年\",\"activatedAt\":1700000000,\"iat\":1766000000}", "expiresOn 不是日期"),
+                         ("{\"kid\":\"k1\",\"code\":\"" + VecDisplayP + "\",\"deviceId\":\"" + DeviceA + "\",\"expiresOn\":\"2027-01-10\",\"activatedAt\":\"1700000000\",\"iat\":1766000000}", "activatedAt 不是数字"),
+                         ("{\"kid\":\"k1\",\"code\":\"" + VecDisplayP + "\",\"deviceId\":\"" + DeviceA + "\",\"expiresOn\":\"2027-01-10\",\"activatedAt\":1700000000,\"iat\":\"x\"}", "iat 不是数字"),
+                     })
+            {
+                var lic = TestLicenses.SignRawPayload(payloadJson);
+                var r = LicenseVerifier.Verify(lic, DeviceA);
+                T.Check(!r.Ok, $"payload 不合法被拒：{label}");
+            }
+
+            // 测试密钥签的合法许可串照样能过（后面各分支用例的素材都靠它）
+            var mine = TestLicenses.Sign(VecDisplayP, DeviceA, "2027-12-16", 1700000000);
+            var m = LicenseVerifier.Verify(mine, DeviceA, VecDisplayP);
+            T.Check(m.Ok && m.Payload?.Code == VecDisplayP, "进程内测试密钥签的许可串：验签 + 设备 + 码全过：" + m.Reason);
+
+            // 响应包装：任一不过 → 本地 BAD_RESPONSE（不新增服务端错误码）
+            var (rpOk, rpErr) = LicenseVerifier.VerifyResponse("激活", mine, DeviceA, VecDisplayP);
+            T.Check(rpErr is null && rpOk?.Code == VecDisplayP, "VerifyResponse：通过时给 payload");
+            var (rpBad, rpBadErr) = LicenseVerifier.VerifyResponse("刷新", TestLicenses.FlipSigChar(mine), DeviceA, VecDisplayP);
+            T.Check(rpBad is null && rpBadErr is not null && rpBadErr.Code == "BAD_RESPONSE", "VerifyResponse：验签不过报本地 BAD_RESPONSE");
+            T.Eq(200, rpBadErr?.HttpStatus ?? 0, "VerifyResponse：本地 BAD_RESPONSE 带 200（沿用现有呈现）");
+            T.Contains("服务端刷新响应的许可串无效", rpBadErr?.Message, "VerifyResponse：错误消息沿用现有措辞");
         }
         finally
         {
-            CliConfigCrypto.DeviceIdOverride = oldDevice;
+            Console.SetError(oldErr);
+            LicenseVerifier.KeyTableOverride = oldKeys;
+            LicenseVerifier.DeviceIdOverride = oldDevice;
+        }
+    }
+
+    private static void TestCliConfigStorage()
+    {
+        var path = Path.Combine(_tempRoot, "storage-LICENSE");
+        var oldKeys = LicenseVerifier.KeyTableOverride;
+        var oldDevice = LicenseVerifier.DeviceIdOverride;
+        var oldErr = Console.Error;
+        try
+        {
+            // 1) API.md §9 测试向量：验签通过 → 写入 LICENSE（v:2 明文，许可串原文落盘）→ 读回字段全来自 payload
+            LicenseVerifier.KeyTableOverride = TestLicenses.VectorKeys;
+            LicenseVerifier.DeviceIdOverride = () => TestLicenses.VectorDevice;
+            var vcfg = new CliConfig
+            {
+                License = new CliConfig.LicenseSection(
+                    TestLicenses.VectorLicense, TestLicenses.VectorCode, TestLicenses.VectorExpiresOn, TestLicenses.VectorActivatedAt),
+                CheckedAt = 1765432100,
+            };
+            T.Check(vcfg.Save(path) is null, "测试向量：保存 LICENSE 成功");
+            var vtext = File.ReadAllText(path);
+            T.Eq("{\"v\":2,\"license\":" + JsonOut.Quote(TestLicenses.VectorLicense)
+                    + ",\"check\":{\"at\":1765432100},\"rules\":{\"appliedVersion\":null}}",
+                vtext, "测试向量：LICENSE v:2 明文形状逐字一致（v / license / check.at / rules.appliedVersion）");
+            var vloaded = CliConfig.Load(path);
+            T.Check(vloaded.License is not null, "测试向量：读回许可（验签通过）");
+            T.Eq(TestLicenses.VectorLicense, vloaded.License?.Raw, "测试向量：许可串原文原样落盘读回");
+            T.Eq(TestLicenses.VectorCode, vloaded.License?.Code, "测试向量：code 来自 payload");
+            T.Eq(TestLicenses.VectorExpiresOn, vloaded.License?.ExpiresAt, "测试向量：expiresAt 来自 payload.expiresOn");
+            T.Eq(TestLicenses.VectorActivatedAt, vloaded.License?.ActivatedAt ?? 0, "测试向量：activatedAt 来自 payload");
+            T.Eq(1765432100L, vloaded.CheckedAt, "测试向量：check.at 读回");
+            var vrt = LicenseRuntime.Evaluate(vloaded, "20270109");
+            T.Check(vrt.Present && vrt.Valid && !vrt.Trial && vrt.RulesEntitled, "测试向量：到期前一天有效且可更新规则");
+            var vrtOn = LicenseRuntime.Evaluate(vloaded, "20270110");
+            T.Check(vrtOn.Valid && !vrtOn.Expired && !vrtOn.Trial, "测试向量：到期日当天仍有效");
+            var vrtNext = LicenseRuntime.Evaluate(vloaded, "20270111");
+            T.Check(vrtNext.Expired && vrtNext.Trial && !vrtNext.RulesEntitled, "测试向量：到期次日回到试用档");
+
+            // 2) 拷到别的机器（验签过但 deviceId 不是本机）→ 按未激活 + stderr 提示（不动文件）
+            LicenseVerifier.DeviceIdOverride = () => "another-machine";
+            var sw = new StringWriter(); Console.SetError(sw);
+            var onOther = CliConfig.Load(path);
+            Console.SetError(oldErr);
+            T.Check(onOther.License is null, "设备不匹配：按未激活");
+            T.Contains("按未激活处理", sw.ToString(), "设备不匹配：stderr 提示按未激活");
+            T.Contains("deviceId 与本机不符", sw.ToString(), "设备不匹配：原因");
+            T.Eq(vtext, File.ReadAllText(path), "设备不匹配：不改写文件");
+
+            // 3) 读不到设备标识：同样不通过
+            LicenseVerifier.DeviceIdOverride = () => null;
+            sw = new StringWriter(); Console.SetError(sw);
+            var noDev = CliConfig.Load(path);
+            Console.SetError(oldErr);
+            T.Check(noDev.License is null, "读不到设备标识：按未激活");
+            T.Contains("读不到本机设备标识", sw.ToString(), "读不到设备标识：原因");
+
+            // 4) 手改许可串（payload 到期日改晚 / 签名改 1 字符）→ 验签失败按未激活；旧文件不迁移、不回写；
+            //    check / rules 是明文段照读（不因许可坏了丢自动检查节流与已应用规则版本）
+            LicenseVerifier.DeviceIdOverride = () => TestLicenses.VectorDevice;
+            foreach (var (tamperedLic, label) in new[]
+                     {
+                         (TestLicenses.ReplaceInPayload(TestLicenses.VectorLicense, "2027-01-10", "2029-01-10"), "改 payload 到期日"),
+                         (TestLicenses.FlipSigChar(TestLicenses.VectorLicense), "改签名 1 字节"),
+                     })
+            {
+                var tamperedFile = "{\"v\":2,\"license\":" + JsonOut.Quote(tamperedLic)
+                                   + ",\"check\":{\"at\":5},\"rules\":{\"appliedVersion\":\"3\"}}";
+                File.WriteAllText(path, tamperedFile);
+                sw = new StringWriter(); Console.SetError(sw);
+                var t = CliConfig.Load(path);
+                Console.SetError(oldErr);
+                T.Check(t.License is null, $"手改许可串（{label}）：按未激活");
+                T.Contains("许可串无效", sw.ToString(), $"手改许可串（{label}）：stderr 提示");
+                T.Contains("验签失败", sw.ToString(), $"手改许可串（{label}）：原因验签失败");
+                var rt = LicenseRuntime.Evaluate(t, "20261215");
+                T.Check(!rt.Present && rt.Trial && !rt.RulesEntitled, $"手改许可串（{label}）：按未激活（试用档 + 不可更新规则）");
+                T.Eq(5L, t.CheckedAt, $"手改许可串（{label}）：check.at 明文段照读");
+                T.Eq("3", t.RulesAppliedVersion, $"手改许可串（{label}）：rules.appliedVersion 明文段照读");
+                T.Eq(tamperedFile, File.ReadAllText(path), $"手改许可串（{label}）：读不改写文件（不迁移不回写）");
+            }
+
+            // 5) license 为 null / 缺省 = 未激活（不提示；check / rules 照读）
+            var clearedText = "{\"v\":2,\"license\":null,\"check\":{\"at\":7},\"rules\":{\"appliedVersion\":\"3\"}}";
+            File.WriteAllText(path, clearedText);
+            sw = new StringWriter(); Console.SetError(sw);
+            var afterClear = CliConfig.Load(path);
+            Console.SetError(oldErr);
+            T.Check(afterClear.License is null, "license=null：未激活（deactivate 清后就是这个形态）");
+            T.Eq(string.Empty, sw.ToString(), "license=null：不打印提示");
+            T.Eq(7L, afterClear.CheckedAt, "license=null：check.at 读回");
+            T.Eq("3", afterClear.RulesAppliedVersion, "license=null：appliedVersion 读回");
+            T.Check(LicenseRuntime.Evaluate(afterClear, "20261215").Trial, "license=null：试用档");
+            File.WriteAllText(path, "{\"v\":2,\"check\":{\"at\":1}}");
+            sw = new StringWriter(); Console.SetError(sw);
+            var noLicField = CliConfig.Load(path);
+            Console.SetError(oldErr);
+            T.Check(noLicField.License is null && noLicField.CheckedAt == 1 && sw.ToString().Length == 0,
+                "没有 license 字段：未激活、不提示、check.at 照读");
+
+            // 6) 旧 AES 信封（{"v":1,"nonce":…,"data":…}）→ 按未激活；旧文件不迁移、不改写、不自动 refresh
+            var aesEnvelope = "{\"v\":1,\"nonce\":\"AAAAAAAAAAAAAAAA\",\"data\":\"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\"}\n";
+            File.WriteAllText(path, aesEnvelope);
+            sw = new StringWriter(); Console.SetError(sw);
+            var legacy = CliConfig.Load(path);
+            Console.SetError(oldErr);
+            T.Check(legacy.License is null && legacy.CheckedAt == 0 && legacy.RulesAppliedVersion is null,
+                "旧 AES 信封 v:1：按未激活（空配置）");
+            T.Contains("按未激活处理", sw.ToString(), "旧 AES 信封：stderr 提示");
+            T.Check(LicenseRuntime.Evaluate(legacy, "20261215").Trial, "旧 AES 信封：试用档（不自动 refresh，也不回写）");
+            T.Eq(aesEnvelope, File.ReadAllText(path), "旧 AES 信封：不改写文件（不迁移）");
+
+            // 7) 更早的明文格式（没有 v、license 是对象）→ 不认，按未激活
+            var legacyPlain = "{\"license\":{\"code\":\"" + VecDisplayP
+                              + "\",\"expiresAt\":\"2099-12-31\",\"activatedAt\":1765432100},\"check\":{\"at\":7},\"rules\":{\"appliedVersion\":\"3\"}}\n";
+            File.WriteAllText(path, legacyPlain);
+            sw = new StringWriter(); Console.SetError(sw);
+            var plain = CliConfig.Load(path);
+            Console.SetError(oldErr);
+            T.Check(plain.License is null, "旧明文格式（无 v）：按未激活");
+            T.Contains("按未激活处理", sw.ToString(), "旧明文格式：stderr 提示");
+            T.Eq(legacyPlain, File.ReadAllText(path), "旧明文格式：不改写文件");
+
+            // 8) 不认识的 v（3）/ 坏 JSON / 根不是对象 → 按未激活 + 提示，不改写
+            foreach (var (badText, label) in new[]
+                     {
+                         ("not json", "坏 JSON"),
+                         ("[]", "根不是 JSON 对象"),
+                         ("{\"v\":3,\"license\":\"PZL1.x.y\"}", "不认识的 v:3"),
+                     })
+            {
+                File.WriteAllText(path, badText);
+                sw = new StringWriter(); Console.SetError(sw);
+                var b = CliConfig.Load(path);
+                Console.SetError(oldErr);
+                T.Check(b.License is null, $"{label}：按未激活");
+                T.Contains("按未激活处理", sw.ToString(), $"{label}：stderr 提示");
+                T.Eq(badText, File.ReadAllText(path), $"{label}：不改写文件");
+            }
+
+            // 9) v:2 但 license 不是字符串（畸形）→ 按未激活 + 提示
+            var malformed = "{\"v\":2,\"license\":{\"code\":\"" + VecDisplayP + "\"}}";
+            File.WriteAllText(path, malformed);
+            sw = new StringWriter(); Console.SetError(sw);
+            var badLic = CliConfig.Load(path);
+            Console.SetError(oldErr);
+            T.Check(badLic.License is null, "v:2 但 license 是对象：按未激活");
+            T.Contains("许可串无效", sw.ToString(), "v:2 但 license 是对象：stderr 提示");
+
+            // 10) 文件不存在 → 空配置、不提示
+            var missing = Path.Combine(_tempRoot, "no-such-LICENSE");
+            sw = new StringWriter(); Console.SetError(sw);
+            var none = CliConfig.Load(missing);
+            Console.SetError(oldErr);
+            T.Check(none.License is null && none.CheckedAt == 0 && none.RulesAppliedVersion is null && sw.ToString().Length == 0,
+                "LICENSE 不存在：空配置、不提示");
+        }
+        finally
+        {
+            Console.SetError(oldErr);
+            LicenseVerifier.KeyTableOverride = oldKeys;
+            LicenseVerifier.DeviceIdOverride = oldDevice;
         }
     }
 
@@ -349,7 +599,7 @@ internal static class Program
         var path = Path.Combine(_tempRoot, "invalidator-LICENSE");
         var cfg = new CliConfig
         {
-            License = new CliConfig.LicenseSection(VecDisplayP, "2027-12-16", 1700000000),
+            License = TestLicenses.Section(VecDisplayP, "2027-12-16", 1700000000, DeviceA),
             CheckedAt = 123,
             RulesAppliedVersion = "5",
         };
@@ -363,16 +613,17 @@ internal static class Program
             sw.ToString().Trim(), "文本模式打一行清除提示");
         T.Check(cfg.Save(path) is null, "清后保存成功");
         var saved = File.ReadAllText(path);
-        T.Contains("\"v\":1", saved, "落盘为加密信封");
-        T.NotContains("\"license\"", saved, "密文不含明文 license");
-        T.NotContains(VecDisplayP, saved, "密文不含明文激活码");
+        T.Contains("\"v\":2", saved, "落盘为明文 v:2 配置");
+        T.Contains("\"license\":null", saved, "清除后 license 落成 null");
+        T.NotContains("PZL1.", saved, "清除后文件里没有许可串");
+        T.NotContains(VecDisplayP, saved, "明文文件里没有展示码字面量");
         var afterClear = CliConfig.Load(path);
         T.Check(afterClear.License is null, "读回 license 为 null");
         T.Eq("5", afterClear.RulesAppliedVersion, "清除不动 rules.appliedVersion");
         T.Eq(123L, afterClear.CheckedAt, "清除不动 check.at");
 
         // 不该清的码：不改 cfg、不打印
-        var keep = new CliConfig { License = new CliConfig.LicenseSection(VecDisplayP, "2027-12-16", 1700000000) };
+        var keep = new CliConfig { License = TestLicenses.Section(VecDisplayP, "2027-12-16", 1700000000, DeviceA) };
         foreach (var code in new[] { "LICENSE_EXPIRED", "RATE_LIMITED", "SERVER_BUSY", "NETWORK" })
         {
             var outSw = new StringWriter();
@@ -391,7 +642,7 @@ internal static class Program
         T.Check(!cleared && emptySw.ToString().Length == 0, "本地本就无许可：不打印");
 
         // --json / --out（silent）：只静默清，不打印
-        var silentCfg = new CliConfig { License = new CliConfig.LicenseSection(VecDisplayP, "2027-12-16", 1700000000) };
+        var silentCfg = new CliConfig { License = TestLicenses.Section(VecDisplayP, "2027-12-16", 1700000000, DeviceA) };
         var silentSw = new StringWriter();
         Console.SetError(silentSw);
         try { (cleared, _) = LicenseInvalidator.Clear(silentCfg, "LICENSE_DEVICE_MISMATCH", "设备不符", silent: true); }
@@ -655,9 +906,13 @@ internal static class Program
         return sb.Append("]}").ToString();
     }
 
-    /// <summary>本地已激活配置（<c>expiresAt</c> 形如 YYYY-MM-DD）。</summary>
+    /// <summary>
+    /// 本地已激活配置（<c>expiresAt</c> 形如 YYYY-MM-DD）：用进程内测试私钥签一个许可串
+    /// （deviceId = <see cref="DeviceA"/>，kid k1 = <see cref="TestLicenses.TestKeys"/> 那把测试公钥）。
+    /// 只是内存里的 <see cref="CliConfig"/>；要落盘再读回的用例必须走 <c>Save</c> + <c>Load</c>（读时真验签）。
+    /// </summary>
     private static CliConfig CfgFor(string expiresAtIso, string code = VecDisplayP)
-        => new() { License = new CliConfig.LicenseSection(code, expiresAtIso, 1700000000) };
+        => new() { License = TestLicenses.Section(code, expiresAtIso, 1700000000, DeviceA) };
 
     private static string FreshRulesDir(string tag)
     {
@@ -671,23 +926,42 @@ internal static class Program
         var handler = new FakeHandler();
         var api = new PanzApi(new HttpClient(handler), "https://panzapi.test");
 
-        // 激活成功：解析 code / expiresOn / activatedAt，请求体带 code + deviceId
+        // 激活成功：200 只认 license 字段（许可串原样返回，不解析旧明文三字段），请求体带 code + deviceId
         handler.Requests.Clear();
         string? seenBody = null;
         handler.Responder = req =>
         {
             if (req.RequestUri!.AbsolutePath == "/license/activate" && req.Content is not null)
                 seenBody = req.Content.ReadAsStringAsync().GetAwaiter().GetResult();
-            return FakeHandler.Json("{\"code\":\"" + VecDisplayP + "\",\"expiresOn\":\"2027-12-16\",\"activatedAt\":1765432100}");
+            return FakeHandler.Json("{\"license\":" + JsonOut.Quote(TestLicenses.VectorLicense) + "}");
         };
         var (ok, fail) = await api.ActivateAsync(VecDisplayP, DeviceA, CancellationToken.None);
         T.Check(fail is null && ok is not null, "激活 200 解析成功");
-        T.Eq(VecDisplayP, ok?.Code, "激活响应 code");
-        T.Eq("2027-12-16", ok?.ExpiresOnIso, "激活响应 expiresOn");
-        T.Eq(1765432100L, ok?.ActivatedAt ?? 0, "激活响应 activatedAt");
+        T.Eq(TestLicenses.VectorLicense, ok?.License, "激活响应取 license 字段原文");
         T.Check(seenBody is not null && seenBody.Contains(VecDisplayP) && seenBody.Contains(DeviceA), "激活请求体带 code + deviceId");
         T.Check(handler.Requests[0].RequestUri!.AbsolutePath == "/license/activate", "激活走 POST /license/activate");
         T.Check(handler.Requests[0].Method == HttpMethod.Post, "激活方法是 POST");
+
+        // 刷新 200 与激活同一形状：只含 license
+        handler.Responder = _ => FakeHandler.Json("{\"license\":" + JsonOut.Quote(TestLicenses.VectorLicense) + "}");
+        var (rOk, rFail) = await api.RefreshAsync(VecDisplayP, DeviceA, CancellationToken.None);
+        T.Check(rFail is null && rOk?.License == TestLicenses.VectorLicense, "刷新 200 只认 license 字段");
+
+        // 旧版明文响应（code / expiresOn / activatedAt，没有 license）→ BAD_RESPONSE，不做兼容
+        handler.Responder = req => FakeHandler.Json("{\"code\":\"" + VecDisplayP + "\",\"expiresOn\":\"2027-12-16\",\"activatedAt\":1765432100}");
+        var (rOld, fOld) = await api.ActivateAsync(VecDisplayP, DeviceA, CancellationToken.None);
+        T.Check(rOld is null && fOld is not null && fOld.Code == "BAD_RESPONSE", "旧明文响应（无 license）报 BAD_RESPONSE");
+        T.Contains("license", fOld?.Message, "旧明文响应：原因说缺 license");
+        var (rOldRef, fOldRef) = await api.RefreshAsync(VecDisplayP, DeviceA, CancellationToken.None);
+        T.Check(rOldRef is null && fOldRef is not null && fOldRef.Code == "BAD_RESPONSE", "刷新旧明文响应（无 license）报 BAD_RESPONSE");
+
+        // license 缺失 / null / 空串 / 不是字符串 → BAD_RESPONSE
+        foreach (var body in new[] { "{}", "{\"license\":null}", "{\"license\":\"\"}", "{\"license\":123}", "[]" })
+        {
+            handler.Responder = _ => FakeHandler.Json(body);
+            var (rBadLic, fBadLic) = await api.ActivateAsync(VecDisplayP, DeviceA, CancellationToken.None);
+            T.Check(rBadLic is null && fBadLic is not null && fBadLic.Code == "BAD_RESPONSE", $"坏 license 响应报 BAD_RESPONSE：{body}");
+        }
 
         // 已被使用 / 坏码 / 过期 / 缺设备：错误码与消息原样返回
         foreach (var (status, code, message) in new[]
@@ -745,6 +1019,184 @@ internal static class Program
         T.Check(rBroken is null && fBroken is not null && fBroken.Code == "BAD_RESPONSE", "激活响应缺字段报 BAD_RESPONSE");
         var dBroken = await api.DeactivateAsync(VecDisplayP, DeviceA, CancellationToken.None);
         T.Check(dBroken is not null && dBroken.Code == "BAD_RESPONSE", "取消响应未确认释放报 BAD_RESPONSE");
+    }
+
+    private static async Task TestActivateBranches()
+    {
+        var handler = new FakeHandler();
+        var api = new PanzApi(new HttpClient(handler), "https://panzapi.test");
+        static string LicBody(string license) => "{\"license\":" + JsonOut.Quote(license) + "}";
+
+        // 带 stderr 捕获的调用助手（activate 的流程核心可注入设备标识与 API）
+        async Task<(ActivateOutcome Result, string Err)> RunActivateAsync(
+            string rawCode, PanzApi theApi, Func<(string? DeviceId, string? Error)>? device = null)
+        {
+            var oldErr = Console.Error;
+            var sw = new StringWriter();
+            Console.SetError(sw);
+            try
+            {
+                var res = await ActivateCore.RunAsync(rawCode, device ?? (() => (DeviceA, null)), theApi, CancellationToken.None);
+                return (res, sw.ToString());
+            }
+            finally
+            {
+                Console.SetError(oldErr);
+            }
+        }
+
+        // ① 激活码格式非法：不发请求、不写 LICENSE
+        ResetLocalConfig();
+        {
+            handler.Requests.Clear();
+            var (r, err) = await RunActivateAsync("P-7K3M-9Q2X-4TRD-8VWI", api);
+            T.Check(!r.Ok && r.Code == "LICENSE_FORMAT", "activate 格式非法：报 LICENSE_FORMAT");
+            T.Contains("激活码格式无效", r.Message, "activate 格式非法：文案不变");
+            T.Eq(0, handler.Requests.Count, "activate 格式非法：不发请求");
+            T.Eq(0, err.Length, "activate core 不自己打印（由命令入口打一行）");
+            T.Check(!File.Exists(CliConfig.FilePath), "activate 格式非法：不建 LICENSE");
+        }
+
+        // ② 拿不到设备标识：不发请求、不写 LICENSE
+        {
+            handler.Requests.Clear();
+            var (r, _) = await RunActivateAsync(VecDisplayP, api, () => (null, "读取 MachineGuid 失败：拒绝访问"));
+            T.Check(!r.Ok && r.Code == "DEVICE_ID", "activate 设备标识缺失：报 DEVICE_ID");
+            T.Contains("读取 MachineGuid 失败", r.Message, "activate 设备标识缺失：原样报设备错误");
+            T.Eq(0, handler.Requests.Count, "activate 设备标识缺失：不发请求");
+            T.Check(!File.Exists(CliConfig.FilePath), "activate 设备标识缺失：不建 LICENSE");
+        }
+
+        // ③ 服务端拒绝（已被使用 / 无效 / 过期）：错误码透传，本地不动
+        foreach (var (status, code, message) in new[]
+                 {
+                     (HttpStatusCode.Conflict, "LICENSE_IN_USE", "激活码已在其他设备激活"),
+                     (HttpStatusCode.Unauthorized, "LICENSE_INVALID", "激活码无效"),
+                     (HttpStatusCode.Forbidden, "LICENSE_EXPIRED", "激活码已过期"),
+                 })
+        {
+            handler.Responder = _ => FakeHandler.Error(status, code, message);
+            var (r, _) = await RunActivateAsync(VecDisplayP, api);
+            T.Check(!r.Ok && r.Code == code, $"activate 服务端拒绝透传：{code}");
+            T.Contains("激活失败", r.Message, $"activate 服务端拒绝：失败行带「激活失败」");
+            T.Contains(code, r.Message, $"activate 服务端拒绝：失败行带错误码 {code}");
+            T.Check(!File.Exists(CliConfig.FilePath), $"activate 服务端拒绝（{code}）：不建 LICENSE");
+        }
+
+        // ④ 200 但许可串验签不过：本地原本没有许可 → 报 BAD_RESPONSE，且不写本地 LICENSE
+        ResetLocalConfig();
+        {
+            handler.Responder = _ => FakeHandler.Json(LicBody(
+                TestLicenses.FlipSigChar(TestLicenses.Sign(VecDisplayP, DeviceA, "2099-12-31", 1800000000))));
+            var (r, _) = await RunActivateAsync(VecDisplayP, api);
+            T.Check(!r.Ok && r.Code == "BAD_RESPONSE", "activate 验签失败（本地原本没许可）：报 BAD_RESPONSE");
+            T.Contains("激活失败", r.Message, "activate 验签失败：失败行带「激活失败」");
+            T.Contains("BAD_RESPONSE", r.Message, "activate 验签失败：失败行带本地错误码 BAD_RESPONSE");
+            T.Contains("验签失败", r.Message, "activate 验签失败：原因验签失败");
+            T.Contains("服务端激活响应的许可串无效", r.Message, "activate 验签失败：沿用现有失败措辞（服务端…响应的许可串无效）");
+            T.Check(!File.Exists(CliConfig.FilePath), "activate 验签失败：不写本地 LICENSE");
+        }
+
+        // ④b 本地已有旧许可时：许可串任何一项不过 → 报 BAD_RESPONSE，旧 LICENSE 一个字节都不动
+        ResetLocalConfig();
+        {
+            var existing = TestLicenses.Section(VecDisplayP, "2027-12-16", 1700000000, DeviceA);
+            T.Check(new CliConfig { License = existing, CheckedAt = 42 }.Save() is null, "activate 坏响应用例：先落一份旧本地许可");
+            var beforeFile = File.ReadAllText(CliConfig.FilePath);
+            var cases = new (string Body, string Expect, string Label)[]
+            {
+                ("{\"code\":\"" + VecDisplayP + "\",\"expiresOn\":\"2099-12-31\",\"activatedAt\":1800000000}", "缺 license", "旧版明文响应（只有 code/expiresOn/activatedAt）"),
+                ("{\"unexpected\":true}", "缺 license", "缺 license 字段"),
+                ("not json", "不是合法 JSON", "坏 JSON"),
+                (LicBody(TestLicenses.FlipSigChar(TestLicenses.Sign(VecDisplayP, DeviceA, "2099-12-31", 1800000000))), "验签失败", "签名改 1 字节"),
+                (LicBody(TestLicenses.ReplaceInPayload(TestLicenses.Sign(VecDisplayP, DeviceA, "2099-12-31", 1800000000), "2099-12-31", "2099-12-30")), "验签失败", "payload 改 1 字节"),
+                (LicBody(TestLicenses.Sign(VecDisplayP, DeviceA, "2099-12-31", 1800000000, kid: "k9")), "公钥表里没有 kid k9", "未知 kid k9"),
+                (LicBody(TestLicenses.Sign(VecDisplayP, "device-hash-B", "2099-12-31", 1800000000)), "deviceId 与本机不符", "payload deviceId 不是本机"),
+                (LicBody(TestLicenses.Sign(VecDisplayR, DeviceA, "2099-12-31", 1800000000)), "code 与请求的激活码不符", "payload code 是别的码"),
+                (LicBody(TestLicenses.Sign(VecDisplayP, DeviceA, "2099-02-30", 1800000000)), "expiresOn 不是合法", "payload 到期日不是真实日期"),
+            };
+            foreach (var (body, expect, label) in cases)
+            {
+                handler.Responder = _ => FakeHandler.Json(body);
+                var (r, err) = await RunActivateAsync(VecDisplayP, api);
+                T.Check(!r.Ok && r.Code == "BAD_RESPONSE", $"activate 坏响应（{label}）：报 BAD_RESPONSE");
+                T.Contains(expect, r.Message, $"activate 坏响应（{label}）：原因");
+                T.Eq(0, err.Length, $"activate 坏响应（{label}）：不打印清除提示");
+                T.Eq(beforeFile, File.ReadAllText(CliConfig.FilePath), $"activate 坏响应（{label}）：旧 LICENSE 一个字节都没动");
+                var reloaded = CliConfig.Load();
+                T.Check(reloaded.License is not null && reloaded.License.Raw == existing.Raw
+                        && reloaded.License.ExpiresAt == "2027-12-16" && reloaded.CheckedAt == 42,
+                    $"activate 坏响应（{label}）：旧许可原样（许可串 / 到期日 / check.at 未变）");
+            }
+
+            // 换一把公钥（表里 k1 是另一把）：验签不过 → BAD_RESPONSE，旧 LICENSE 不动
+            var oldKeys = LicenseVerifier.KeyTableOverride;
+            try
+            {
+                LicenseVerifier.KeyTableOverride = TestLicenses.VectorKeys;
+                handler.Responder = _ => FakeHandler.Json(LicBody(TestLicenses.Sign(VecDisplayP, DeviceA, "2099-12-31", 1800000000)));
+                var (r, _) = await RunActivateAsync(VecDisplayP, api);
+                T.Check(!r.Ok && r.Code == "BAD_RESPONSE", "activate 换一把公钥（验签不过）：报 BAD_RESPONSE");
+                T.Contains("验签失败", r.Message, "activate 换一把公钥：原因验签失败");
+                T.Eq(beforeFile, File.ReadAllText(CliConfig.FilePath), "activate 换一把公钥：旧 LICENSE 未改动");
+            }
+            finally
+            {
+                LicenseVerifier.KeyTableOverride = oldKeys;
+            }
+        }
+
+        // ⑤ 成功：服务端 200 回许可串 → 验签 + 设备绑定 + 码一致全过 → 写本地 LICENSE（v:2 明文）→ status --json 形状不变
+        ResetLocalConfig();
+        {
+            handler.Requests.Clear();
+            string? seenBody = null;
+            var signed = TestLicenses.Sign(VecDisplayP, DeviceA, "2027-12-16", 1765432100);
+            handler.Responder = req =>
+            {
+                if (req.Content is not null)
+                    seenBody = req.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                return FakeHandler.Json(LicBody(signed));
+            };
+            // 输入小写 / 去横杠 / 带空白：本地规范化成展示码再发请求
+            var (r, _) = await RunActivateAsync("  p-7k3m 9q2x--4trd\t8vwn ", api);
+            T.Check(r.Ok, "activate 成功：" + r.Message);
+            T.Contains("激活成功：到期日 2027-12-16，登记时间 2025-12-11 13:48（北京时间）。", r.Message, "activate 成功文案（到期日 / 登记时间取自 payload）");
+            T.Eq(1, handler.Requests.Count, "activate 成功：只发 1 条请求");
+            T.Check(handler.Requests[0].Method == HttpMethod.Post
+                    && handler.Requests[0].RequestUri!.AbsolutePath == "/license/activate",
+                "activate 走 POST /license/activate");
+            T.Contains(VecDisplayP, seenBody, "activate 请求体带规范化展示码");
+            T.Contains(DeviceA, seenBody, "activate 请求体带设备标识");
+
+            var text = File.ReadAllText(CliConfig.FilePath);
+            T.Contains("\"v\":2", text, "activate 成功：LICENSE 为明文 v:2");
+            T.Contains("{\"v\":2,\"license\":" + JsonOut.Quote(signed), text, "activate 成功：许可串原文落盘");
+            var reloaded = CliConfig.Load();
+            T.Eq(signed, reloaded.License?.Raw, "activate 成功：重读验签通过、许可串逐字一致");
+            T.Eq(VecDisplayP, reloaded.License?.Code, "activate 成功：code 取自 payload");
+            T.Eq("2027-12-16", reloaded.License?.ExpiresAt, "activate 成功：expiresAt 取自 payload.expiresOn");
+            T.Eq(1765432100L, reloaded.License?.ActivatedAt ?? 0, "activate 成功：activatedAt 取自 payload");
+
+            // status --json 形状不变：version / license{code,expiresAt,activatedAt,expired} / trial / rules{source,v,pkg}
+            var (exit, output, _) = Capture(() => ActivateCommands.Status(["--json"]));
+            T.Eq(0, exit, "activate 后 status --json exit 0");
+            using var doc = JsonDocument.Parse(output.Trim());
+            T.Eq("version,license,trial,rules", string.Join(",", doc.RootElement.EnumerateObject().Select(static p => p.Name)),
+                "status --json 顶层字段与顺序不变");
+            var lic = doc.RootElement.GetProperty("license");
+            T.Eq("code,expiresAt,activatedAt,expired", string.Join(",", lic.EnumerateObject().Select(static p => p.Name)),
+                "status --json 的 license 字段与顺序不变");
+            T.Eq(VecDisplayP, lic.GetProperty("code").GetString(), "status --json license.code");
+            T.Eq("2027-12-16", lic.GetProperty("expiresAt").GetString(), "status --json license.expiresAt");
+            T.Eq(1765432100L, lic.GetProperty("activatedAt").GetInt64(), "status --json license.activatedAt");
+            T.Check(!lic.GetProperty("expired").GetBoolean(), "status --json license.expired=false");
+            T.Check(!doc.RootElement.GetProperty("trial").GetBoolean(), "status --json trial=false（已激活）");
+            T.Eq("source,v,pkg", string.Join(",", doc.RootElement.GetProperty("rules").EnumerateObject().Select(static p => p.Name)),
+                "status --json 的 rules 字段与顺序不变");
+        }
+
+        ResetLocalConfig();
     }
 
     private static async Task TestRulesUpdateBranches()
@@ -1060,6 +1512,9 @@ internal static class Program
         var api = new PanzApi(new HttpClient(handler), "https://panzapi.test");
         const string today = "20261215";
 
+        // 200 响应体：只含 license 一个字段（API.md §9「许可串格式」）
+        static string LicBody(string license) => "{\"license\":" + JsonOut.Quote(license) + "}";
+
         // 带 stderr 捕获的调用助手（验「文本模式打一行清除提示 / 静默不打印」）
         async Task<(RefreshResult Result, string Err)> RunRefreshAsync(
             CliConfig cfg, PanzApi theApi, bool silent = false, string day = today,
@@ -1102,7 +1557,7 @@ internal static class Program
                  })
         {
             handler.Requests.Clear();
-            var cfg = new CliConfig { License = new CliConfig.LicenseSection(badCode, badExp, 1700000000) };
+            var cfg = new CliConfig { License = TestLicenses.Section(badCode, badExp, 1700000000, DeviceA) };
             var (r, _) = await RunRefreshAsync(cfg, api);
             T.Check(!r.Ok && r.Code == "LICENSE_INVALID", $"{label}：报 LICENSE_INVALID");
             T.Contains("本地许可无效", r.Message, $"{label}：提示本地许可无效");
@@ -1121,23 +1576,24 @@ internal static class Program
                 "refresh 设备标识缺失不误清 / 不改本地许可");
         }
 
-        // ④ 成功（本地已过期 → 服务端回新到期日）：POST /license/refresh（码 + 设备）→ 写回本地 → 同构输出
+        // ④ 成功（本地已过期 → 服务端回新签发的许可串）：POST /license/refresh（码 + 设备）→ 验签通过 → 写回本地 → 同构输出
         ResetLocalConfig();
         {
             handler.Requests.Clear();
             string? seenBody = null;
+            var signed = TestLicenses.Sign(VecDisplayP, DeviceA, "2099-12-31", 1800000000);
             handler.Responder = req =>
             {
                 if (req.RequestUri!.AbsolutePath == "/license/refresh" && req.Content is not null)
                     seenBody = req.Content.ReadAsStringAsync().GetAwaiter().GetResult();
-                return FakeHandler.Json("{\"code\":\"" + VecDisplayP + "\",\"expiresOn\":\"2099-12-31\",\"activatedAt\":1800000000}");
+                return FakeHandler.Json(LicBody(signed));
             };
             var cfg = CfgFor("2026-12-01");   // 本地到期日已过
             T.Check(cfg.Save() is null, "refresh 成功用例：先落一份已过期的本地许可");
             var (r, err) = await RunRefreshAsync(cfg, api);
             T.Check(r.Ok, "refresh 成功：" + r.Message);
-            T.Eq("2099-12-31", r.ExpiresAtIso, "refresh 成功：结果取服务端 expiresOn");
-            T.Eq(1800000000L, r.ActivatedAt, "refresh 成功：结果取服务端 activatedAt");
+            T.Eq("2099-12-31", r.ExpiresAtIso, "refresh 成功：结果取许可 payload 的 expiresOn");
+            T.Eq(1800000000L, r.ActivatedAt, "refresh 成功：结果取许可 payload 的 activatedAt");
             T.Check(!r.Expired, "refresh 成功：新到期日在未来 → expired=false");
             T.Eq(VecDisplayP, r.Code, "refresh 成功：code 为规范化展示码");
             T.Eq(1, handler.Requests.Count, "refresh 成功：只发 1 条请求");
@@ -1150,11 +1606,13 @@ internal static class Program
             T.Check(cfg.License is not null && cfg.License.ExpiresAt == "2099-12-31"
                     && cfg.License.ActivatedAt == 1800000000L && cfg.License.Code == VecDisplayP,
                 "refresh 成功：内存里的本地许可已写回 expiresOn / activatedAt");
+            T.Eq(signed, cfg.License?.Raw, "refresh 成功：许可串原文写回（不重新序列化）");
 
             var reloaded = CliConfig.Load();
             T.Check(reloaded.License is not null && reloaded.License.ExpiresAt == "2099-12-31"
                     && reloaded.License.ActivatedAt == 1800000000L,
-                "refresh 成功：LICENSE 落盘（重读得到新到期日）");
+                "refresh 成功：LICENSE 落盘（重读验签通过、得到新到期日）");
+            T.Eq(signed, reloaded.License?.Raw, "refresh 成功：重读的许可串就是服务端签的那一串");
 
             T.Eq("到期日 2099-12-31", ActivateCommands.FormatRefreshText(r), "refresh 文本输出：到期日 YYYY-MM-DD");
             var refreshJson = ActivateCommands.FormatRefreshJson(r);
@@ -1165,11 +1623,10 @@ internal static class Program
             T.Contains("\"license\":" + refreshJson + ",", stOut, "refresh --json 与 status --json 的 license 同构（逐字一致）");
         }
 
-        // ⑤ 过期也 200：照样写回，按本地今天判 expired=true；文本追加「（已过期）」
+        // ⑤ 过期也 200：照样验签写回，按本地今天判 expired=true；文本追加「（已过期）」
         {
             handler.Requests.Clear();
-            handler.Responder = _ => FakeHandler.Json(
-                "{\"code\":\"" + VecDisplayP + "\",\"expiresOn\":\"2020-01-01\",\"activatedAt\":1800000000}");
+            handler.Responder = _ => FakeHandler.Json(LicBody(TestLicenses.Sign(VecDisplayP, DeviceA, "2020-01-01", 1800000000)));
             var cfg = CfgFor("2099-12-31");
             var (r, _) = await RunRefreshAsync(cfg, api, day: "20261215");
             T.Check(r.Ok && r.Expired, "refresh 服务端仍回过期日：成功且 expired=true");
@@ -1182,56 +1639,55 @@ internal static class Program
 
         // ⑤b 到期日当天：仍不算过期（today == expiresOn）
         {
-            handler.Responder = _ => FakeHandler.Json(
-                "{\"code\":\"" + VecDisplayP + "\",\"expiresOn\":\"2026-12-15\",\"activatedAt\":1800000000}");
+            handler.Responder = _ => FakeHandler.Json(LicBody(TestLicenses.Sign(VecDisplayP, DeviceA, "2026-12-15", 1800000000)));
             var (r, _) = await RunRefreshAsync(CfgFor("2020-01-01"), api, day: "20261215");
             T.Check(r.Ok && !r.Expired, "refresh 到期日当天不算过期（today == expiresAt → expired=false）");
             T.Eq("到期日 2026-12-15", ActivateCommands.FormatRefreshText(r), "refresh 到期日当天文本不带「（已过期）」");
         }
 
-        // 响应 code 小写 / 无横杠：照规范化展示码存
+        // 许可 payload 里 code 是小写 / 无横杠：规范化后与本地码一致 → 通过，存规范化展示码
         {
-            handler.Responder = _ => FakeHandler.Json(
-                "{\"code\":\"p7k3m9q2x4trd8vwn\",\"expiresOn\":\"2099-12-31\",\"activatedAt\":1800000000}");
+            handler.Responder = _ => FakeHandler.Json(LicBody(TestLicenses.Sign("p7k3m9q2x4trd8vwn", DeviceA, "2099-12-31", 1800000000)));
             var (r, _) = await RunRefreshAsync(CfgFor("2027-01-01"), api);
-            T.Check(r.Ok && r.Code == VecDisplayP, "refresh 响应码小写无横杠 → 存规范化展示码");
-            T.Check(CliConfig.Load().License?.Code == VecDisplayP, "refresh 响应码规范化后落盘");
+            T.Check(r.Ok && r.Code == VecDisplayP, "refresh 许可 payload 的码小写无横杠 → 规范化后等价，存规范化展示码");
+            T.Check(CliConfig.Load().License?.Code == VecDisplayP, "refresh 许可 payload 的码规范化后落盘");
         }
 
-        // 响应没带 activatedAt（0 / 缺省）：保留本地原值
-        {
-            handler.Responder = _ => FakeHandler.Json(
-                "{\"code\":\"" + VecDisplayP + "\",\"expiresOn\":\"2099-12-31\"}");
-            var cfg = CfgFor("2027-01-01");
-            var (r, _) = await RunRefreshAsync(cfg, api);
-            T.Check(r.Ok && r.ActivatedAt == 1700000000L, "refresh 响应缺 activatedAt：保留本地登记时间");
-        }
-
-        // ⑥ 坏响应（缺字段 / 坏 JSON / 到期日不合法）：报 BAD_RESPONSE，本地一个字节都不动
+        // ⑥ 坏响应（缺 license / 坏 JSON / payload 不合法 / 验签不过 / 设备不符 / 码不符 / 未知 kid / 旧明文响应）：
+        //    报本地 BAD_RESPONSE，旧 LICENSE 一个字节都不动、内存里的本地许可也不改
+        var goodOld = TestLicenses.Section(VecDisplayP, "2027-12-16", 1700000000, DeviceA);
         foreach (var (body, expect, label, note) in new[]
                  {
-                     ("{\"unexpected\":true}", "缺 code / expiresOn", "缺字段", ""),
+                     ("{\"unexpected\":true}", "缺 license", "缺 license 字段", ""),
                      ("not json", "不是合法 JSON", "坏 JSON", ""),
-                     ("{\"code\":\"" + VecDisplayP + "\",\"expiresOn\":\"2027-02-30\",\"activatedAt\":1800000000}",
-                         "到期日不合法", "到期日不是真实日期", "本地许可未改动"),
-                     ("{\"code\":\"" + VecDisplayP + "\",\"expiresOn\":\"明年\",\"activatedAt\":1800000000}",
-                         "到期日不合法", "到期日不是 YYYY-MM-DD", "本地许可未改动"),
+                     ("{\"code\":\"" + VecDisplayP + "\",\"expiresOn\":\"2099-12-31\",\"activatedAt\":1800000000}", "缺 license", "旧版明文响应（只有 code/expiresOn/activatedAt）", ""),
+                     (LicBody(TestLicenses.Sign(VecDisplayP, DeviceA, "2027-02-30", 1800000000)), "expiresOn 不是合法", "payload 到期日不是真实日期", "本地许可未改动"),
+                     (LicBody(TestLicenses.Sign(VecDisplayP, DeviceA, "明年", 1800000000)), "expiresOn 不是合法", "payload 到期日不是 YYYY-MM-DD", "本地许可未改动"),
+                     (LicBody(TestLicenses.SignRawPayload(TestLicenses.PayloadJson("k1", VecDisplayP, DeviceA, "2099-12-31", 1800000000).Replace(",\"iat\":1766000000", string.Empty))), "缺字段 iat", "payload 缺 iat", "本地许可未改动"),
+                     (LicBody(TestLicenses.Sign(VecDisplayP, "device-hash-B", "2099-12-31", 1800000000)), "deviceId 与本机不符", "payload deviceId 不是本机", "本地许可未改动"),
+                     (LicBody(TestLicenses.Sign(VecDisplayR, DeviceA, "2099-12-31", 1800000000)), "code 与请求的激活码不符", "payload code 是别的码", "本地许可未改动"),
+                     (LicBody(TestLicenses.Sign(VecDisplayP, DeviceA, "2099-12-31", 1800000000, kid: "k9")), "公钥表里没有 kid k9", "未知 kid k9", "本地许可未改动"),
+                     (LicBody(TestLicenses.ReplaceInPayload(TestLicenses.Sign(VecDisplayP, DeviceA, "2099-12-31", 1800000000), "2099-12-31", "2099-12-30")), "验签失败", "payload 被改 1 字节", "本地许可未改动"),
+                     (LicBody(TestLicenses.FlipSigChar(TestLicenses.Sign(VecDisplayP, DeviceA, "2099-12-31", 1800000000))), "验签失败", "签名被改 1 字节", "本地许可未改动"),
                  })
         {
             handler.Responder = _ => FakeHandler.Json(body);
-            var cfg = CfgFor("2027-12-16");
+            var cfg = new CliConfig { License = goodOld };
             T.Check(cfg.Save() is null, $"refresh 坏响应（{label}）：先落本地许可");
+            var before = File.ReadAllText(CliConfig.FilePath);
             var (r, err) = await RunRefreshAsync(cfg, api);
             T.Check(!r.Ok && r.Code == "BAD_RESPONSE", $"refresh 坏响应（{label}）：报 BAD_RESPONSE");
             T.Contains(expect, r.Message, $"refresh 坏响应（{label}）：原因");
             if (note.Length > 0)
                 T.Contains(note, r.Message, $"refresh 坏响应（{label}）：说明本地未动");
             T.Eq(0, err.Length, $"refresh 坏响应（{label}）：不打印清除提示");
+            T.Check(!r.Cleared, $"refresh 坏响应（{label}）：不清本地许可");
+            T.Eq(before, File.ReadAllText(CliConfig.FilePath), $"refresh 坏响应（{label}）：本地 LICENSE 一个字节都没动");
             var reloaded = CliConfig.Load();
             T.Check(reloaded.License is not null && reloaded.License.ExpiresAt == "2027-12-16"
-                    && reloaded.License.ActivatedAt == 1700000000L,
-                $"refresh 坏响应（{label}）：本地 LICENSE 原样（到期日 / 登记时间未变）");
-            T.Check(cfg.License is not null && cfg.License.ExpiresAt == "2027-12-16",
+                    && reloaded.License.ActivatedAt == 1700000000L && reloaded.License.Raw == goodOld.Raw,
+                $"refresh 坏响应（{label}）：旧 LICENSE 原样（到期日 / 登记时间 / 许可串未变）");
+            T.Check(cfg.License is not null && cfg.License.ExpiresAt == "2027-12-16" && cfg.License.Raw == goodOld.Raw,
                 $"refresh 坏响应（{label}）：内存里的本地许可也未改");
         }
 
@@ -1283,6 +1739,7 @@ internal static class Program
                 $"refresh {code}：文本模式一行清除提示（LicenseInvalidator 原文）");
             var reloaded = CliConfig.Load();
             T.Check(reloaded.License is null, $"refresh {code}：本地 LICENSE 已清（重读为未激活）");
+            T.Contains("\"license\":null", File.ReadAllText(CliConfig.FilePath), $"refresh {code}：落盘 license 为 null");
         }
 
         // ⑧b --json / --out（silent）：照清本地，但不打印清除提示；失败行仍带「本地许可已清除」
@@ -1578,7 +2035,7 @@ internal static class Program
 
     private static void WriteActiveLicense()
     {
-        var cfg = new CliConfig { License = new CliConfig.LicenseSection(VecDisplayP, "2099-12-31", 1700000000) };
+        var cfg = new CliConfig { License = TestLicenses.Section(VecDisplayP, "2099-12-31", 1700000000, DeviceA) };
         var err = cfg.Save();
         T.Check(err is null, "写本地许可：" + err);
     }
@@ -1613,30 +2070,45 @@ internal static class Program
 
     private static void TestStatusJsonTampered()
     {
-        // 本地 LICENSE 里码格式非法 → 按未激活（试用档），不猜也不回滚别的字段
+        // 本地 LICENSE 里许可串验签通过、但 payload 的码格式非法（只有服务端签得出这种；运行时防御判无效）
+        // → 按未激活（license=null、试用档）
         ResetLocalConfig();
-        var badCfg = new CliConfig { License = new CliConfig.LicenseSection("P-7K3M-9Q2X-4TRD-8VWI", "2099-12-31", 1700000000) };
-        T.Check(badCfg.Save() is null, "写本地坏码许可");
-        var (exit, output, _) = Capture(() => ActivateCommands.Status(["--json"]));
+        var badCfg = new CliConfig { License = TestLicenses.Section("P-7K3M-9Q2X-4TRD-8VWI", "2099-12-31", 1700000000, DeviceA) };
+        T.Check(badCfg.Save() is null, "写本地坏码许可（payload 里码格式非法）");
+        var (exit, output, err) = Capture(() => ActivateCommands.Status(["--json"]));
         T.Eq(0, exit, "坏码 status 退出码 0");
+        T.Eq(string.Empty, err, "坏码 status：验签通过，stderr 无提示");
         using (var doc = JsonDocument.Parse(output.Trim()))
         {
             T.Eq(JsonValueKind.Null, doc.RootElement.GetProperty("license").ValueKind, "坏码 status license=null");
             T.Check(doc.RootElement.GetProperty("trial").GetBoolean(), "坏码 status 按试用档");
         }
 
-        // 本地 LICENSE 的码合法、到期日被手改为 2099 → 本地不做验签、按文件判有效（查询完整档不回滚）；
-        // 真正认码 / 到期 / 设备以在线服务端为准（rules update / 自动检查收到失效类错误码会清本地）
-        var forged = new CliConfig { License = new CliConfig.LicenseSection(VecDisplayP, "2099-12-31", 1700000000) };
-        T.Check(forged.Save() is null, "写手改到期日的许可");
-        (exit, output, _) = Capture(() => ActivateCommands.Status(["--json"]));
+        // 手改 LICENSE 里的许可串（把 payload 的到期日从 2027-12-16 改晚到 2099-12-31）→ 验签失败，按未激活（试用档）：
+        // 本地不再「按文件判到期」，到期 / 码 / 设备都以服务端签发的 payload 为准
+        var good = TestLicenses.Section(VecDisplayP, "2027-12-16", 1700000000, DeviceA);
+        T.Check(new CliConfig { License = good }.Save() is null, "写正常许可（供手改用）");
+        var tampered = TestLicenses.ReplaceInPayload(good.Raw, "2027-12-16", "2099-12-31");
+        T.Check(new CliConfig { License = good with { Raw = tampered } }.Save() is null, "写手改到期日的许可串");
+        (exit, output, err) = Capture(() => ActivateCommands.Status(["--json"]));
         T.Eq(0, exit, "手改到期日 status 退出码 0");
+        T.Contains("许可串无效", err, "手改到期日：stderr 提示许可串无效（按未激活处理）");
+        T.Contains("验签失败", err, "手改到期日：stderr 给出原因验签失败");
         using (var doc = JsonDocument.Parse(output.Trim()))
         {
-            var lic = doc.RootElement.GetProperty("license");
-            T.Eq(VecDisplayP, lic.GetProperty("code").GetString(), "手改到期日 license.code 原样显示");
-            T.Eq("2099-12-31", lic.GetProperty("expiresAt").GetString(), "手改到期日 expiresAt 按本地文件显示");
-            T.Check(!doc.RootElement.GetProperty("trial").GetBoolean(), "手改到期日本地不回滚试用档");
+            T.Eq(JsonValueKind.Null, doc.RootElement.GetProperty("license").ValueKind, "手改到期日：license=null（按未激活）");
+            T.Check(doc.RootElement.GetProperty("trial").GetBoolean(), "手改到期日：trial=true（试用档）");
+        }
+
+        // 旧 AES 信封 LICENSE 同样按未激活（不迁移、不自动 refresh）
+        File.WriteAllText(CliConfig.FilePath, "{\"v\":1,\"nonce\":\"AAAAAAAAAAAAAAAA\",\"data\":\"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\"}");
+        (exit, output, err) = Capture(() => ActivateCommands.Status(["--json"]));
+        T.Eq(0, exit, "旧 AES 信封 status 退出码 0");
+        T.Contains("按未激活处理", err, "旧 AES 信封：stderr 提示按未激活处理");
+        using (var doc = JsonDocument.Parse(output.Trim()))
+        {
+            T.Eq(JsonValueKind.Null, doc.RootElement.GetProperty("license").ValueKind, "旧 AES 信封：license=null");
+            T.Check(doc.RootElement.GetProperty("trial").GetBoolean(), "旧 AES 信封：trial=true");
         }
         ResetLocalConfig();
     }
@@ -1645,7 +2117,7 @@ internal static class Program
     {
         // 本地许可到期日 2020-01-01（肯定已过）→ 已过期：文本与 --json 都明确、trial=true
         ResetLocalConfig();
-        var cfg = new CliConfig { License = new CliConfig.LicenseSection(VecDisplayP, "2020-01-01", 1700000000) };
+        var cfg = new CliConfig { License = TestLicenses.Section(VecDisplayP, "2020-01-01", 1700000000, DeviceA) };
         T.Check(cfg.Save() is null, "写已过期本地许可");
 
         var (exit, jsonOut, _) = Capture(() => ActivateCommands.Status(["--json"]));
@@ -1767,7 +2239,7 @@ internal static class Program
     private static void TestQueryExpiredTier()
     {
         ResetLocalConfig();
-        var expiredCfg = new CliConfig { License = new CliConfig.LicenseSection(VecDisplayP, "2020-01-01", 1700000000) };
+        var expiredCfg = new CliConfig { License = TestLicenses.Section(VecDisplayP, "2020-01-01", 1700000000, DeviceA) };
         T.Check(expiredCfg.Save() is null, "写已过期本地许可（查询用）");
         var db = BuildQueryDb(out var latest, out _);
 
@@ -2128,7 +2600,7 @@ internal static class Program
         T.Eq($"试用档只能看最新快照（#{snapNull}）；激活后可看任意历史快照。", err.Trim(), "overview 旧 id 文本 stderr 文案");
 
         // 已过期：规则同 view，首句「激活码已过期（到期日 D）」
-        var expiredCfg = new CliConfig { License = new CliConfig.LicenseSection(VecDisplayP, "2020-01-01", 1700000000) };
+        var expiredCfg = new CliConfig { License = TestLicenses.Section(VecDisplayP, "2020-01-01", 1700000000, DeviceA) };
         T.Check(expiredCfg.Save() is null, "写已过期本地许可（overview）");
         (exit, output, _) = Capture(() => QueryCommands.Overview(["--json", "--db", db, "--snapshot", snapOk.ToString()]));
         T.Eq(3, exit, "overview 已过期旧 id exit 3");
@@ -2250,7 +2722,7 @@ internal static class Program
         T.Contains("pending apply 需要已激活的 Pro 激活码：先运行 panzcli activate <激活码>", err, "pending apply 未激活 gate 文案");
         T.Eq(state0, PendingSnapshotState(db), "pending apply 未激活不改库");
 
-        var expiredCfg = new CliConfig { License = new CliConfig.LicenseSection(VecDisplayP, "2020-01-01", 1700000000) };
+        var expiredCfg = new CliConfig { License = TestLicenses.Section(VecDisplayP, "2020-01-01", 1700000000, DeviceA) };
         T.Check(expiredCfg.Save() is null, "写已过期本地许可（apply）");
         (exit, output, err) = Capture(() => PendingApplyCommand.Run(
             ["pending", "apply", "--from", validOne, "--dry-run", "--json", "--db", db]));
@@ -2778,7 +3250,7 @@ internal static class Program
             T.Check(root.GetProperty("truncated").GetBoolean(), "between 试用档带截断");
         }
 
-        var expiredCfg = new CliConfig { License = new CliConfig.LicenseSection(VecDisplayP, "2020-01-01", 1700000000) };
+        var expiredCfg = new CliConfig { License = TestLicenses.Section(VecDisplayP, "2020-01-01", 1700000000, DeviceA) };
         T.Check(expiredCfg.Save() is null, "写已过期本地许可（growth between）");
         (exit, output, _) = Capture(() => QueryCommands.Growth(
             ["--json", "--from", s1.ToString(), "--to", s3.ToString(), "--db", db]));
@@ -2836,7 +3308,7 @@ internal static class Program
         }
 
         // 已过期：同样 exit 3，文案带到期日，不产生任何文件
-        var expiredCfg = new CliConfig { License = new CliConfig.LicenseSection(VecDisplayP, "2020-01-01", 1700000000) };
+        var expiredCfg = new CliConfig { License = TestLicenses.Section(VecDisplayP, "2020-01-01", 1700000000, DeviceA) };
         T.Check(expiredCfg.Save() is null, "写已过期本地许可（gate）");
         foreach (var (label, cmd, cliArgs) in cases)
         {
@@ -3504,7 +3976,7 @@ internal static class Program
         T.Eq(0, exit, "view 试用档显式最新允许");
 
         // 已过期：首句换「激活码已过期（到期日 D）…」
-        var expiredCfg = new CliConfig { License = new CliConfig.LicenseSection(VecDisplayP, "2020-01-01", 1700000000) };
+        var expiredCfg = new CliConfig { License = TestLicenses.Section(VecDisplayP, "2020-01-01", 1700000000, DeviceA) };
         T.Check(expiredCfg.Save() is null, "写已过期本地许可（view）");
         (exit, output, _) = Capture(() => Panz.Cli.Program.View(["--json", "--db", db, "--snapshot", first.ToString()]));
         T.Eq(3, exit, "view 已过期旧快照 --json exit 3");
@@ -4144,7 +4616,7 @@ internal static class Program
             T.Eq("TRIAL_LIMIT", doc.RootElement.GetProperty("error").GetString(), "tree 别卷旧 id TRIAL_LIMIT");
 
         // 已过期：首句带到期日；最新仍允许
-        var expiredCfg = new CliConfig { License = new CliConfig.LicenseSection(VecDisplayP, "2020-01-01", 1700000000) };
+        var expiredCfg = new CliConfig { License = TestLicenses.Section(VecDisplayP, "2020-01-01", 1700000000, DeviceA) };
         T.Check(expiredCfg.Save() is null, "写已过期本地许可（tree）");
         (exit, output, _) = Capture(() => TreeCommand.Run(["tree", "--snapshot", s1.ToString(), "--json", "--db", db]));
         T.Eq(3, exit, "tree 已过期旧 id exit 3");

@@ -17,8 +17,8 @@ internal sealed record ParsedCode(string Canonical)
 /// 随机部分：16 个 Crockford Base32 字符（0123456789ABCDEFGHJKMNPQRSTVWXYZ，无 I/L/O/U）
 /// 规范化  ：去首尾空白 → 转大写 → 去掉所有 "-" 和空白 → ^[PR][0-9A-HJKMNP-TV-Z]{16}$
 /// </code>
-/// 码本身不携带签名与到期日：认码、到期都查服务端码表；本地只做格式规范化与展示格式化。
-/// 本类不读环境变量、不写日志、错误信息不带码原文。
+/// 码本身不携带签名与到期日：它们都在服务端签发的许可串（<see cref="LicenseVerifier"/>）里。
+/// 本类只管码的格式规范化与展示格式化，不读环境变量、不写日志、错误信息不带码原文。
 /// </summary>
 internal static partial class LicenseCode
 {

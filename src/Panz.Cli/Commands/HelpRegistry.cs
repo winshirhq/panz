@@ -159,7 +159,7 @@ internal static class HelpRegistry
     private static readonly string[] StatusJsonFields =
     [
         "version：panzcli 版本。",
-        "license：null（未激活或本地许可无效）或 {code,expiresAt,activatedAt,expired}。code 激活码；expiresAt 到期日 YYYY-MM-DD；activatedAt 激活时间 Unix 秒；expired 是否已过期（到期判定 today > expiresAt，到期日当天仍有效）。",
+        "license：null（未激活或本地许可无效）或 {code,expiresAt,activatedAt,expired}。code 激活码（取自验签通过的许可 payload）；expiresAt 到期日 YYYY-MM-DD；activatedAt 激活时间 Unix 秒；expired 是否已过期（到期判定 today > expiresAt，到期日当天仍有效）。",
         "trial：是否处于试用档（未激活 / 本地许可无效 / 已过期均为 true）。",
         "rules{source,v,pkg}：source 规则库来源（builtin / external）；v 规则库版本号；pkg 规则包标识。",
     ];
@@ -174,7 +174,7 @@ internal static class HelpRegistry
     private static readonly string[] RefreshJsonFields =
     [
         "成功（exit 0）：单行 {\"code\":\"…\",\"expiresAt\":\"YYYY-MM-DD\",\"activatedAt\":N,\"expired\":false}，与 status --json 的 license 对象同构（字段、顺序一致，同一个拼法）。",
-        "code 激活码（规范化展示码，取自服务端响应）；expiresAt 到期日 YYYY-MM-DD（服务端最新值，已写回本地 LICENSE）；activatedAt 激活 / 登记时间 Unix 秒；expired 是否已过期（today > expiresAt，北京时间；到期日当天仍有效）。",
+        "code 激活码（规范化展示码，取自验签通过的许可 payload）；expiresAt 到期日 YYYY-MM-DD（服务端最新值，已写回本地 LICENSE）；activatedAt 激活 / 登记时间 Unix 秒；expired 是否已过期（today > expiresAt，北京时间；到期日当天仍有效）。",
         "过期也按成功输出（服务端对过期码也回 200，只读不改库）：expiresAt 照服务端值写回，expired:true。",
         "失败（exit 1）不输出 JSON：失败原因走 stderr 一行（--json 下同样只打 stderr）；失效类错误码（LICENSE_INVALID / LICENSE_DEVICE_MISMATCH / LICENSE_DEACTIVATED / LICENSE_NOT_ACTIVATED）会清本地许可（--json / --out 下静默清），文本模式的清除提示也是 stderr。",
     ];
@@ -622,13 +622,14 @@ internal static class HelpRegistry
                 "用激活码激活本机（本地规范化 → 服务端登记 → 成功才写本地许可）",
                 "panzcli activate <激活码>",
                 ["激活码是 P / R 开头 16 位 Crockford Base32 短码（可带 - / 小写 / 空白）。本地只做规范化与格式校验，",
-                 "然后带设备标识请求服务端查码表登记；服务端成功才写本地许可（加密信封 LICENSE）。失败不改本地许可。"],
+                 "然后带设备标识请求服务端查码表登记；服务端 200 只回 ECDSA 签名的许可串（PZL1…），",
+                 "本地公开钥验签 + deviceId 等于本机 + code 等于本次的码，全过才写本地许可（明文 v:2 LICENSE）。任何失败都不改本地许可。"],
                 ["<激活码>            必填（位置参数；也可用 --code <码> 指定）",
                  "--code <码>         同上，替代位置参数"],
                 ["panzcli activate P-7K3M-9Q2X-4TRD-8VWN",
                  "panzcli activate p7k3m9q2x4trd8vwn"],
                 ["0  激活成功并写入本地许可",
-                 "1  激活码格式无效 / 服务端拒绝 / 网络失败 / 本地写盘失败",
+                 "1  激活码格式无效 / 服务端拒绝 / 响应许可串验签不过（BAD_RESPONSE）/ 网络失败 / 本地写盘失败",
                  "2  缺激活码（用法错）"],
                 ["会联网（激活登记）；写 <数据根>\\LICENSE；不要求已激活；设备标识按 MachineGuid 派生。"]),
 
@@ -649,13 +650,13 @@ internal static class HelpRegistry
                 "刷新有效期（带本地许可的码 + 设备调服务端，把最新到期日写回本地许可）",
                 "panzcli refresh [--json]",
                 ["本地有许可（已激活或已过期都行）才发请求：拿本地许可的规范化码 + 设备标识调 POST /license/refresh，",
-                 "成功把响应 expiresOn / activatedAt 写回 <数据根>\\LICENSE（续期后让新到期日在本地生效）。",
+                 "200 只回重新签发的许可串（PZL1…）：验签通过才把 payload 的 expiresOn / activatedAt 写回 <数据根>\\LICENSE。",
                  "服务端对过期码也回 200（只读不改库）：照样写回，按本地今天判是否仍过期。本地无许可 / 许可无效不发请求。"],
                 ["--json              单行 JSON：{code,expiresAt,activatedAt,expired}（与 status --json 的 license 同构）；失败不输出 JSON"],
                 ["panzcli refresh",
                  "panzcli refresh --json"],
                 ["0  刷新成功（到期日已写回本地许可；仍过期也是 0，文本追加「（已过期）」）",
-                 "1  本地未激活 / 本地许可无效 / 拿不到设备标识 / 服务端拒绝 / 网络失败 / 本地写盘失败"],
+                 "1  本地未激活 / 本地许可无效 / 拿不到设备标识 / 服务端拒绝 / 响应许可串验签不过（BAD_RESPONSE）/ 网络失败 / 本地写盘失败"],
                 ["会联网（POST /license/refresh）；写 <数据根>\\LICENSE；不要求未过期（有本地许可即可）；",
                  "失效类错误码会清本地许可（--json / --out 下静默清）；不改规则库、不碰 rules.appliedVersion / check.at。"],
                 JsonFields: RefreshJsonFields),

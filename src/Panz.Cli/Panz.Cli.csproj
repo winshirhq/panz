@@ -22,7 +22,8 @@
     <ProjectReference Include="..\Panz.Core\Panz.Core.csproj" />
   </ItemGroup>
 
-  <!-- 激活码是 16 位随机短码（服务端码表认码）：CLI 不做验签，无内置密钥、无构建期注入。 -->
+  <!-- 许可串验签只用到内嵌的生产验签公钥（kid → SPKI PEM，见 License/LicenseVerifier.cs）：公钥不是秘密，
+       私钥只在服务端；构建不依赖任何环境变量、不做构建期注入。 -->
 
   <!-- e_sqlite3.dll 不再内嵌（2026-12-25 共用方案）：与 App / Helper 一样从
        NuGet 包取一份旁挂 dll 随发布目录分发（安装后在 {app}\e_sqlite3.dll），
