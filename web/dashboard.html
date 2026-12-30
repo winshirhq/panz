@@ -3490,11 +3490,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
     <div class="modal-body">
       <div class="adv2-body">
 
-        <!-- 激活：标题 + 状态胶囊；[输入框][单一状态按钮]；下一行文字链接「免费领取激活码」 -->
+        <!-- 激活：标题 + 文字链接「免费领取激活码」；[输入框][单一状态按钮]；下一行状态胶囊 +「刷新有效期」 -->
         <section class="adv2-sec" aria-label="激活">
           <div class="adv2-top">
             <span class="adv2-title">激活</span>
-            <span class="adv-pill neutral" id="advLicPill">未激活</span>
+            <button type="button" class="adv2-link" id="advGet">免费领取激活码</button>
           </div>
           <div class="adv2-code-row">
             <input class="rl-input" id="advCode" spellcheck="false" autocomplete="off"
@@ -3502,7 +3502,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
             <button type="button" class="rl-btn primary" id="advActivate">激活</button>
           </div>
           <div class="adv2-actions">
-            <button type="button" class="adv2-link" id="advGet">免费领取激活码</button>
+            <span class="adv-pill neutral" id="advLicPill">未激活</span>
             <button type="button" class="rl-btn" id="advRefresh" hidden>刷新有效期</button>
           </div>
           <div class="adv2-msg" id="advLicMsg" hidden></div>
