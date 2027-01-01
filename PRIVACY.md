@@ -55,7 +55,7 @@ User-Agent: Panz-UpdateCheck
 检查完只显示「有没有新版本」，不下载、不安装。要不要更新由你决定。
 
 「高级」页的激活 / 取消激活 / 升级规则库由你点按钮后调随客户端安装的 `panzcli.exe` 子进程联网（激活与规则请求向 `panz.winshir.com` / `panzapi.winshir.com` 发送激活码与设备标识哈希）；
-「免费领取」「获取」用系统默认浏览器打开官网 `https://panz.winshir.com/pro`、`https://panz.winshir.com/free`，WebView 内不加载外链。
+「免费领取」「获取」与「关于」页的官网地址用系统默认浏览器打开官网 `https://panz.winshir.com`（含 `/pro`、`/free` 页），WebView 内不加载外链。
 
 ### 二、AI 功能
 

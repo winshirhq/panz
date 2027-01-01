@@ -2649,11 +2649,21 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
   .about-name{font-size:16px; font-weight:700; color:var(--fg); line-height:1.25}
   .about-ver{font-size:11.5px; color:var(--muted); margin-top:2px}
   .about-desc{font-size:12.5px; line-height:1.75; color:var(--fg-2)}
-  .about-license{
-    margin-top:10px; font-size:11px; color:var(--muted);
-    display:inline-block; padding:2px 8px; border-radius:5px;
-    background:var(--neutral-soft); border:0.5px solid var(--border);
+  /* 官网行（2027-01-02）：说明下面单独一行「官网 + 完整地址」，点击走宿主外链白名单。
+     原来的 Apache-2.0 徽章按用户要求去掉（协议仍见仓库 LICENSE）。 */
+  .about-site-row{display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; margin-top:10px}
+  .about-site-label{font-size:11.5px; color:var(--muted); white-space:nowrap}
+  .about-site{
+    appearance:none; -webkit-appearance:none;
+    display:inline-flex; align-items:center; gap:3px;
+    border:0; background:none; padding:0; margin:0; border-radius:3px;
+    color:var(--accent); font:inherit; font-size:12px; font-weight:600; line-height:1.5; letter-spacing:.1px;
+    cursor:pointer; white-space:nowrap;
+    text-decoration:underline; text-underline-offset:2.5px; text-decoration-thickness:1px;
   }
+  .about-site .as-ico{width:12px; height:12px; flex:0 0 auto; margin-left:1px; opacity:.85}
+  .about-site:hover{color:var(--accent-hover)}
+  .about-site:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
   /* 检查更新的结果写在这里，替换掉默认那句说明 */
   #aboutHint.ok{color:var(--fg-2)}
   #aboutHint.err{color:var(--muted)}
@@ -3474,7 +3484,7 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
 
 <!-- 高级页（2026-12-22 重做）：点标题栏「高级」弹居中弹层；打开只推本地状态（不联网）。
      panzcli.exe 随客户端安装包放在应用安装目录（与 Panz.exe 同目录），不再单独下载 / 更新。
-     宿主 op：state / activate / deactivate / refresh / rules-upgrade / open(pro|free 枚举)。
+     宿主 op：state / activate / deactivate / refresh / rules-upgrade / open(pro|free|site 枚举)。
      页面拿不到密钥 / 激活码明文；外链只发枚举，宿主用系统默认浏览器打开。 -->
 <div class="modal-mask" id="advancedMask" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="advTitle">
@@ -3684,7 +3694,11 @@ window.__dwT0 = (window.performance && performance.now) ? performance.now() : 0;
       <div class="about-desc">
         按主体归类看磁盘占用。扫描数据只存本机，不上传；除了你主动使用的 AI 相关功能，不会向外发送任何数据。
       </div>
-      <div class="about-license">Apache-2.0</div>
+      <div class="about-site-row">
+        <span class="about-site-label">官网</span>
+        <button type="button" class="about-site" id="aboutSite"
+                aria-label="打开官网 https://panz.winshir.com（在浏览器中打开）">https://panz.winshir.com<svg class="as-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11 11 5M6.2 5H11v4.8"/></svg></button>
+      </div>
       <div class="set-ai-foot about-foot">
         <div class="set-hint" id="aboutHint">
           检查更新只提示新版本，不会自动安装。
@@ -12401,11 +12415,19 @@ function bindNotePopOnce() {
   var aboutCheck = document.getElementById('aboutCheck');
   var aboutHint = document.getElementById('aboutHint');
   var aboutVer = document.getElementById('aboutVersion');
+  var aboutSite = document.getElementById('aboutSite');
   var menuAbout = document.getElementById('menuAbout');
   var aboutHintDefault = aboutHint ? aboutHint.textContent : '';
   var updateState = null;   // 上一次检查结果；有新版时「检查更新」变成「打开下载页」
 
   if (aboutVer && window.__dwAppVer) { aboutVer.textContent = window.__dwAppVer }
+
+  // 官网地址：只发枚举，宿主用系统默认浏览器打开固定地址（同「高级」页的 pro / free 白名单）
+  if (aboutSite) {
+    aboutSite.addEventListener('click', function () {
+      post({ action: 'advanced', op: 'open', target: 'site' });
+    });
+  }
 
   function openAbout(on) {
     if (!aboutMask) { return }
@@ -12502,7 +12524,7 @@ function bindNotePopOnce() {
   /* ---------- 高级页 ----------
      点标题栏「高级」弹居中弹层；打开只发 op=state（宿主只推本地状态，不自动联网检查）。
      panzcli.exe 随客户端安装包放在应用安装目录（与 Panz.exe 同目录），不再单独下载 / 更新。
-     宿主 op：state / activate / deactivate / refresh / rules-upgrade / open（只认 pro|free 枚举）。
+     宿主 op：state / activate / deactivate / refresh / rules-upgrade / open（只认 pro|free|site 枚举）。
      页面拿不到密钥 / 激活码明文；外链只发枚举，宿主用系统默认浏览器打开。 */
   var advState = null;
   var advMsg = null;                          // 宿主推回的 message（{text,kind,area}）；动作开始时清掉

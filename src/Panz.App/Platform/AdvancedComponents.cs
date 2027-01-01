@@ -25,7 +25,7 @@ namespace Panz.App.Platform;
 ///   · <c>op=refresh</c>（需求 2026-12-27-license-expiry-refresh §3.4）调 <c>panzcli refresh --json</c>：
 ///     成功用返回的 <c>expiresAt</c> / <c>expired</c> 刷新状态行并提示「有效期已刷新，到期日 D」，
 ///     失败把 CLI 的 stderr 一行原样给页面；本地许可没了（被清）时重新读状态会回到未激活；
-///   · 外链（<c>op=open</c>）只认枚举 <c>pro</c> / <c>free</c> → 固定两个官网地址，用系统默认浏览器打开，
+///   · 外链（<c>op=open</c>）只认枚举 <c>pro</c> / <c>free</c> / <c>site</c> → 固定三个官网地址（教程页 / 免费页 / 官网首页），用系统默认浏览器打开，
 ///     不接受页面传任意 URL；
 ///   · 到期口径：<c>today &gt; 到期日</c>（北京时间）才算过期，到期日当天仍有效；过期后
 ///     <c>status --json</c> 的 <c>license.expired=true</c> 且 <c>trial=true</c>（查询回试用档、规则更新停止），
@@ -40,7 +40,8 @@ internal static class AdvancedComponents
 {
     private const string Tag = "advanced";
 
-    /// <summary>外链白名单（2026-12-20 确认）：只认这两个固定地址，不接收页面传任意 URL。</summary>
+    /// <summary>外链白名单（2026-12-20 确认；2027-01-02 加 site 给「关于」页官网地址）：只认这三个固定地址，不接收页面传任意 URL。</summary>
+    private const string SiteUrl = "https://panz.winshir.com";
     private const string ProUrl = "https://panz.winshir.com/pro";
     private const string FreeUrl = "https://panz.winshir.com/free";
 
@@ -341,13 +342,14 @@ internal static class AdvancedComponents
     }
 
     /// <summary>
-    /// 打开官网教程页：只认枚举 <c>pro</c> / <c>free</c> → 固定两个地址，交给系统默认浏览器；
+    /// 打开官网页面：只认枚举 <c>pro</c> / <c>free</c> / <c>site</c> → 固定三个地址，交给系统默认浏览器；
     /// 不接受页面传任意 URL（页面只能发枚举值）。
     /// </summary>
     private static async Task HandleOpenAsync(WebViewHost host, string? target)
     {
         var url = target switch
         {
+            "site" => SiteUrl,
             "pro" => ProUrl,
             "free" => FreeUrl,
             _ => null,
